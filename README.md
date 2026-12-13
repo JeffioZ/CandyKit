@@ -66,14 +66,14 @@
 
 ## 📚 Documentation
 
-| | Read this |
+| Document | Covers |
 | --- | --- |
-| 📖 | [User guide](docs/user-guide.md) — features, automatic tasks, context menu, HUD, and CLI |
-| 📝 | [Configuration reference](CandyKit.example.toml) — every TOML field in English and Chinese |
-| 🎨 | [Design specification](DESIGN.md) — CandyKit v3.0 Mineral Cobalt tokens, layout, and motion |
-| 🛠️ | [Development guide](docs/development.md) — architecture, builds, verification, and diagnostics |
-| 🔒 | [Privacy statement](docs/privacy.md) — the only two network features and what stays on your PC |
-| 🗂️ | [Documentation index](docs/README.md) — full doc list, screenshots, and release checklist |
+| 📖&nbsp;[User guide](docs/user-guide.md) | Features, automatic tasks, context menu, HUD, and CLI |
+| 📝&nbsp;[Configuration reference](CandyKit.example.toml) | Every TOML field in English and Chinese |
+| 🎨&nbsp;[Design specification](DESIGN.md) | CandyKit v3.0 Mineral Cobalt tokens, layout, and motion |
+| 🛠️&nbsp;[Development guide](docs/development.md) | Architecture, builds, verification, and diagnostics |
+| 🔒&nbsp;[Privacy statement](docs/privacy.md) | The only two network features and what stays on your PC |
+| 🗂️&nbsp;[Documentation index](docs/README.md) | Full doc list, screenshots, and release checklist |
 
 ## 🤝 Credits
 

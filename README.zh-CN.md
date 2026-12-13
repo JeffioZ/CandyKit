@@ -66,14 +66,14 @@
 
 ## 📚 文档
 
-| | 说明 |
+| 文档 | 说明 |
 | --- | --- |
-| 📖 | [使用指南](docs/user-guide.zh-CN.md)——功能说明、自动任务、右键增强、屏幕提示与命令行用法 |
-| 📝 | [配置参考](CandyKit.example.toml)——所有 TOML 字段的中英文说明 |
-| 🎨 | [设计规范](DESIGN.md)——CandyKit v3.0 矿钴色阶、布局与动效体系 |
-| 🛠️ | [开发指南](docs/development.md)——架构说明、构建验证与诊断开关 |
-| 🔒 | [隐私说明](docs/privacy.md)——仅有的两项联网行为，以及留在本机的数据 |
-| 🗂️ | [文档索引](docs/README.md)——全部文档、界面截图与发布清单 |
+| 📖&nbsp;[使用指南](docs/user-guide.zh-CN.md) | 功能说明、自动任务、右键增强、屏幕提示与命令行用法 |
+| 📝&nbsp;[配置参考](CandyKit.example.toml) | 所有 TOML 字段的中英文说明 |
+| 🎨&nbsp;[设计规范](DESIGN.md) | CandyKit v3.0 矿钴色阶、布局与动效体系 |
+| 🛠️&nbsp;[开发指南](docs/development.md) | 架构说明、构建验证与诊断开关 |
+| 🔒&nbsp;[隐私说明](docs/privacy.md) | 仅有的两项联网行为，以及留在本机的数据 |
+| 🗂️&nbsp;[文档索引](docs/README.md) | 全部文档、界面截图与发布清单 |
 
 ## 🤝 致谢
 
