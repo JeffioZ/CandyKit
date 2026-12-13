@@ -112,78 +112,135 @@ pub enum TagTone {
     Warning,
 }
 
-/// Draws CandyKit's Plan A logo (open rounded frame + centered rounded square
-/// core + top-right bright dot) using `cpui::Canvas` vector primitives (Spec §3).
+/// Draws CandyKit's V3-B logo (open rounded-square frame + centered rounded
+/// square core + top-right dot on Sapphire glaze / Charcoal Night plate,
+/// harmonized with CandyTick V3-B) using `cpui::Canvas` vector primitives.
 pub fn draw_brand_logo(ui: &mut Ui<'_>, size: f32, dark_t: f32) {
     let t = dark_t.clamp(0.0, 1.0);
     ui.canvas(size, size).paint(move |p| {
         let (w, h) = p.size();
         let s: f32 = w.min(h) / 108.0;
-
-        let plate_rect = Rect::new(3.0 * s, 3.0 * s, 102.0 * s, 102.0 * s);
-        let bg_top = Color::hex(0xFFFFFF).mix(Color::hex(0x1A2130), t);
-        let bg_bot = Color::hex(0xF5F8FC).mix(Color::hex(0x0E131D), t);
-        let bg_stops = [ColorStop::new(bg_top, 0.0), ColorStop::new(bg_bot, 1.0)];
-        p.fill_gradient(
-            plate_rect,
-            26.0 * s,
-            GradientShape::Linear(180.0),
-            &bg_stops,
-        );
-
-        let mut rim_path = Path::new();
-        rim_path.rounded_rect(plate_rect, 26.0 * s);
-        let rim_color = Color::hex(0xDCE2EC).mix(Color::hex(0xFFFFFF).alpha(0.11), t);
-        let rim_w = (2.4f32 * s).max(1.0);
-        p.stroke_path(&rim_path, StrokeStyle::new(rim_w), rim_color);
-
         let small = size <= 24.0;
-        let sw = if small { 9.4 } else { 8.4 } * s;
+
+        let inset = if small { 2.0 } else { 3.0 } * s;
+        let plate_rect = Rect::new(
+            inset,
+            inset,
+            108.0 * s - inset * 2.0,
+            108.0 * s - inset * 2.0,
+        );
+        let plate_r = 26.0 * s;
+
+        // V3-B diagonal glaze: Sapphire (light) <-> Charcoal Night (dark)
+        let bg_top = Color::hex(0x4585FF).mix(Color::hex(0x222836), t);
+        let bg_mid = Color::hex(0x295EE0).mix(Color::hex(0x151922), t);
+        let bg_bot = Color::hex(0x1C44BA).mix(Color::hex(0x0D1017), t);
+        let bg_stops = [
+            ColorStop::new(bg_top, 0.0),
+            ColorStop::new(bg_mid, 0.53),
+            ColorStop::new(bg_bot, 1.0),
+        ];
+        p.fill_gradient(plate_rect, plate_r, GradientShape::Linear(142.0), &bg_stops);
+
+        // Subtle rim on dark plate so Charcoal Night separates cleanly on dark surfaces
+        if t > 0.01 {
+            let mut rim_path = Path::new();
+            rim_path.rounded_rect(plate_rect, plate_r);
+            let rim_color = Color::hex(0xFFFFFF).alpha(0.11 * t);
+            let rim_w = (1.8f32 * s).max(1.0);
+            p.stroke_path(&rim_path, StrokeStyle::new(rim_w), rim_color);
+        }
+
+        let sw = if small { 9.8 } else { 8.2 } * s;
         let (x0, x1, r) = if small {
-            (25.0 * s, 83.0 * s, 13.0 * s)
+            (24.0 * s, 84.0 * s, 13.0 * s)
         } else {
             (29.0 * s, 79.0 * s, 12.0 * s)
         };
-        let mut frame = Path::new();
-        frame
-            .move_to(x1, 49.0 * s)
-            .line_to(x1, x1 - r)
-            .quad_to(x1, x1, x1 - r, x1)
-            .line_to(x0 + r, x1)
-            .quad_to(x0, x1, x0, x1 - r)
-            .line_to(x0, x0 + r)
-            .quad_to(x0, x0, x0 + r, x0)
-            .line_to(59.0 * s, x0);
+        let (cx, cs, cr) = if small {
+            (42.5 * s, 23.0 * s, 5.5 * s)
+        } else {
+            (43.5 * s, 21.0 * s, 6.0 * s)
+        };
+        let (dx, dy, dr) = if small {
+            (78.5 * s, 29.5 * s, 6.8 * s)
+        } else {
+            (74.5 * s, 33.5 * s, 5.4 * s)
+        };
 
-        let main_color = Color::hex(0x2558D4).mix(Color::hex(0x6B96FF), t);
-        let core_color = Color::hex(0x3B72F2).mix(Color::hex(0xB3D0FF), t);
-        let dot_color = Color::hex(0x2E64E6).mix(Color::hex(0x82A9FF), t);
+        let build_frame = |off_y: f32| {
+            let mut frame = Path::new();
+            frame
+                .move_to(x1, 49.0 * s + off_y)
+                .line_to(x1, x1 - r + off_y)
+                .quad_to(x1, x1 + off_y, x1 - r, x1 + off_y)
+                .line_to(x0 + r, x1 + off_y)
+                .quad_to(x0, x1 + off_y, x0, x1 - r + off_y)
+                .line_to(x0, x0 + r + off_y)
+                .quad_to(x0, x0 + off_y, x0 + r, x0 + off_y)
+                .line_to(59.0 * s, x0 + off_y);
+            frame
+        };
 
+        // S1 clean downward drop shadow on >= 25px (omitted at <= 24px for razor-sharp small icons)
+        if !small {
+            let sh_base = Color::hex(0x102A7A).mix(Color::hex(0x02050D), t);
+            for (off_y, extra_sw, op_l, op_d) in [
+                (2.6 * s, 1.4 * s, 0.10, 0.16),
+                (1.3 * s, 0.4 * s, 0.12, 0.20),
+            ] {
+                let sh_col = sh_base.alpha(op_l + (op_d - op_l) * t);
+                let sh_frame = build_frame(off_y);
+                p.stroke_path(
+                    &sh_frame,
+                    StrokeStyle::new(sw + extra_sw)
+                        .cap(LineCap::Round)
+                        .join(LineJoin::Round),
+                    sh_col,
+                );
+                let mut sh_core = Path::new();
+                sh_core.rounded_rect(Rect::new(cx, cx + off_y, cs, cs), cr);
+                p.fill_path(&sh_core, FillRule::NonZero, sh_col);
+                let mut sh_dot = Path::new();
+                sh_dot.rounded_rect(Rect::new(dx - dr, dy - dr + off_y, dr * 2.0, dr * 2.0), dr);
+                p.fill_path(&sh_dot, FillRule::NonZero, sh_col);
+            }
+        }
+
+        // Frost-white open rounded-square frame
+        let frame = build_frame(0.0);
         p.stroke_path(
             &frame,
             StrokeStyle::new(sw)
                 .cap(LineCap::Round)
                 .join(LineJoin::Round),
-            main_color,
+            Color::hex(0xF6FAFF),
         );
 
-        let (cx, cs, cr) = if small {
-            (43.0 * s, 22.0 * s, 5.5 * s)
-        } else {
-            (43.5 * s, 21.0 * s, 6.0 * s)
-        };
-        let mut core_path = Path::new();
-        core_path.rounded_rect(Rect::new(cx, cx, cs, cs), cr);
-        p.fill_path(&core_path, FillRule::NonZero, core_color);
+        // Ice-glass rounded-square core
+        let core_stops = [
+            ColorStop::new(Color::hex(0xFFFFFF), 0.0),
+            ColorStop::new(Color::hex(0xE4F3FF), 0.55),
+            ColorStop::new(Color::hex(0xA4CFFF), 1.0),
+        ];
+        p.fill_gradient(
+            Rect::new(cx, cx, cs, cs),
+            cr,
+            GradientShape::Linear(140.0),
+            &core_stops,
+        );
 
-        let (dx, dy, dr) = if small {
-            (77.5 * s, 30.5 * s, 6.6 * s)
-        } else {
-            (74.5 * s, 33.5 * s, 5.4 * s)
-        };
-        let mut dot_path = Path::new();
-        dot_path.rounded_rect(Rect::new(dx - dr, dy - dr, dr * 2.0, dr * 2.0), dr);
-        p.fill_path(&dot_path, FillRule::NonZero, dot_color);
+        // Ice-blue top-right dot
+        let dot_stops = [
+            ColorStop::new(Color::hex(0xF7FCFF), 0.0),
+            ColorStop::new(Color::hex(0xB8E0FF), 1.0),
+        ];
+        p.fill_gradient(
+            Rect::new(dx - dr, dy - dr, dr * 2.0, dr * 2.0),
+            dr,
+            GradientShape::Linear(140.0),
+            &dot_stops,
+        );
     });
 }
 

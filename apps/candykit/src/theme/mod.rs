@@ -46,7 +46,7 @@ const LIGHT_PALETTE: Palette = Palette {
     text: rgb(0x111622),          // Text1
     text2: rgb(0x4E586B),         // Text2
     muted: rgb(0x616D82),         // Text3
-    accent: rgb(0x2558D4),        // Primary
+    accent: rgb(0x295EE0),        // Primary
     danger_text: rgb(0xFFFFFF),
 };
 
@@ -59,7 +59,7 @@ const DARK_PALETTE: Palette = Palette {
     text: rgb(0xEEF1F6),          // Text1
     text2: rgb(0xA4AEBF),         // Text2
     muted: rgb(0x8993A6),         // Text3
-    accent: rgb(0x6B96FF),        // Primary
+    accent: rgb(0x6FA0FF),        // Primary
     danger_text: rgb(0xFFFFFF),
 };
 
