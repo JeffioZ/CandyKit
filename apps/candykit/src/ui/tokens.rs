@@ -21,6 +21,29 @@ pub const R_ROW: f32 = 9.0;
 pub const R_CTRL: f32 = 8.0;
 pub const R_SM: f32 = 6.0;
 
+// ---- Lock-Key HUD Semantic Colors (shared by hud_page.rs & popups.rs) ------
+pub const HUD_RIM_DARK_RGB: u32 = 0x363E4F;
+pub const HUD_DOT_ON_DARK_RGB: u32 = 0x5CE0AA;
+pub const HUD_BADGE_ON_BG_LIGHT_RGB: u32 = 0xDCF2E8;
+pub const HUD_BADGE_ON_BG_DARK_RGB: u32 = 0x244A40;
+pub const HUD_BADGE_ON_FG_LIGHT_RGB: u32 = 0x117350;
+pub const HUD_BADGE_ON_FG_DARK_RGB: u32 = 0x62E3AE;
+pub const HUD_BADGE_OFF_BG_DARK_RGB: u32 = 0x2F3644;
+pub const HUD_BADGE_OFF_FG_DARK_RGB: u32 = 0xB2BCCB;
+
+/// Converts `0xRRGGBB` to Win32 `COLORREF` (`0x00BBGGRR`).
+pub const fn rgb_to_bgr(rgb: u32) -> u32 {
+    ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF)
+}
+
+/// Converts Win32 `COLORREF` (`0x00BBGGRR`) to `cpui::Color`.
+pub fn color_from_bgr(bgr: u32) -> Color {
+    let r = bgr & 0xFF;
+    let g = (bgr >> 8) & 0xFF;
+    let b = (bgr >> 16) & 0xFF;
+    Color::hex((r << 16) | (g << 8) | b)
+}
+
 // ---- Full Mineral Cobalt Solid Surface Palette (Spec §2.1) -----------------
 #[derive(Clone, Copy)]
 pub struct CandyPalette {
@@ -176,7 +199,57 @@ pub const DARK: CandyPalette = CandyPalette {
     shadow_l3: Color::hex(0x000000).alpha(0.45),
 };
 
+/// Returns a system-color palette when Windows High Contrast mode is active.
+/// Returns `None` in standard Light/Dark modes so normal rendering is untouched.
+pub fn high_contrast_palette() -> Option<CandyPalette> {
+    let hc = crate::theme::contrast::palette()?;
+    let bg = color_from_bgr(hc.window_bg);
+    let fg = color_from_bgr(hc.text);
+    let accent = color_from_bgr(hc.accent);
+    let accent_fg = color_from_bgr(hc.danger_text);
+    let is_dark =
+        ((hc.window_bg & 0xFF) + ((hc.window_bg >> 8) & 0xFF) + ((hc.window_bg >> 16) & 0xFF))
+            < 384;
+    Some(CandyPalette {
+        dark: is_dark,
+        l0: bg,
+        l1: bg,
+        l2: bg,
+        l3: bg,
+        row_hover: bg,
+        row_active: bg,
+        menu_hover: bg,
+        menu_active: bg,
+        primary: accent,
+        on_primary: accent_fg,
+        primary_variant: accent,
+        primary_container: accent,
+        on_primary_container: accent_fg,
+        text1: fg,
+        text2: fg,
+        text3: fg,
+        outline: fg,
+        outline_hover: accent,
+        divider: fg,
+        dim: Color::hex(0x000000).alpha(0.65),
+        success: accent,
+        success_bg: bg,
+        warning: accent,
+        warning_bg: bg,
+        error: accent,
+        error_bg: bg,
+        solar_night: bg,
+        solar_dawn: fg,
+        solar_day: accent,
+        shadow_card: Color::hex(0x000000).alpha(0.0),
+        shadow_l3: Color::hex(0x000000).alpha(0.0),
+    })
+}
+
 pub fn palette(dark: bool) -> CandyPalette {
+    if let Some(hc) = high_contrast_palette() {
+        return hc;
+    }
     if dark { DARK } else { LIGHT }
 }
 
@@ -194,8 +267,59 @@ pub fn decel(seconds: f32, reduced_motion: bool) -> Motion {
 /// `motion = 0.12` keeps built-in hover/switch crisp (120ms) and reveals
 /// (`Segmented`/`Sheet`/`Dialog`/`Collapsible` = `motion * 5/3` = 200ms) snappy.
 pub fn build_cpui_theme(dark: bool, reduced_motion: bool) -> Theme {
-    let p = palette(dark);
-    let base = if dark { Theme::dark() } else { Theme::light() };
+    let hc = high_contrast_palette();
+    let p = hc.unwrap_or(if dark { DARK } else { LIGHT });
+    let base = if p.dark {
+        Theme::dark()
+    } else {
+        Theme::light()
+    };
+    if hc.is_some() {
+        return Theme {
+            background: p.l0,
+            foreground: p.text1,
+            surface: p.l0,
+            muted: p.l0,
+            muted_foreground: p.text1,
+            border: p.outline,
+            border_strong: p.primary,
+            accent: p.primary,
+            accent_hover: p.primary,
+            accent_active: p.primary,
+            accent_foreground: p.on_primary,
+            secondary: p.l0,
+            secondary_foreground: p.text1,
+            danger: p.primary,
+            danger_hover: p.primary,
+            danger_active: p.primary,
+            danger_foreground: p.on_primary,
+            success: p.primary,
+            success_foreground: p.on_primary,
+            warning: p.primary,
+            warning_foreground: p.on_primary,
+            ring: p.primary,
+            shadow: Color::hex(0x000000).alpha(0.0),
+            scrim: p.dim,
+            tooltip: p.l0,
+            tooltip_foreground: p.text1,
+            selection: p.primary,
+            font_size: FS_BODY,
+            font_size_sm: FS_CTRL,
+            font_size_heading: FS_PAGE,
+            font_size_title: 20.0,
+            radius_sm: R_SM,
+            radius: R_CTRL,
+            radius_lg: R_MENU,
+            control_height_sm: 28.0,
+            control_height: 30.0,
+            control_height_lg: 36.0,
+            row_height: 28.0,
+            spacing: 8.0,
+            motion: if reduced_motion { 0.0 } else { 0.12 },
+            disabled_opacity: 0.55,
+            ..base
+        };
+    }
     Theme {
         background: p.l0,
         foreground: p.text1,

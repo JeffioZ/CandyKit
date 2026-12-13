@@ -5,7 +5,7 @@
 use cpui::{FileDialog, Sizing, Ui};
 
 use crate::settings::model::AppearanceChanges;
-use crate::ui::state::{ConfirmModal, ThemeSubTab, ToastKind, UiState};
+use crate::ui::state::{ConfirmModal, ThemeSubTab, ToastKind, UiState, UndoPayload};
 use crate::ui::tokens::{CandyPalette, FS_CARD, FS_SUB, decel};
 use crate::ui::widgets::{
     ContainerDynExt, MenuChoice, UiDynExt, chip_button, draw_solar_timeline, l1_card, menu_select,
@@ -59,7 +59,6 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     };
                     if ui
                         .button(repair_lbl)
-                        .outline()
                         .small()
                         .disabled(repairing)
                         .tooltip(t_pub("tip_theme_repair"))
@@ -305,7 +304,7 @@ fn render_schedule(
                         ui,
                         loc_idx,
                         &loc_refs,
-                        Sizing::Fixed(140.0),
+                        Sizing::Fixed(176.0),
                         false,
                         Some(&t_pub("tip_theme_location_source")),
                     ) {
@@ -405,6 +404,12 @@ fn cursor_label(scheme: &str) -> String {
 }
 
 fn remove_wallpaper_from_library(state: &mut UiState, path: &str) {
+    let (light_was, dark_was) = cfg_map(|c| {
+        (
+            c.theme_light_wallpaper.eq_ignore_ascii_case(path),
+            c.theme_dark_wallpaper.eq_ignore_ascii_case(path),
+        )
+    });
     if let Err(err) = crate::edit_config(|c| {
         c.theme_wallpapers.retain(|p| !p.eq_ignore_ascii_case(path));
         if c.theme_light_wallpaper.eq_ignore_ascii_case(path) {
@@ -415,6 +420,15 @@ fn remove_wallpaper_from_library(state: &mut UiState, path: &str) {
         }
     }) {
         state.toast(ToastKind::Error, err);
+    } else {
+        state.toast_undo(
+            t_args("toast_wallpaper_removed", &[&wallpaper_label(path)]),
+            UndoPayload::RestoreWallpaper {
+                path: path.to_string(),
+                light_was,
+                dark_was,
+            },
+        );
     }
 }
 
@@ -571,7 +585,6 @@ fn render_appearance(
             |ui| {
                 if ui
                     .button(t_pub("btn_restore"))
-                    .outline()
                     .small()
                     .disabled(restore_busy || !has_snap)
                     .tooltip(t_pub("tip_theme_restore_prev"))
@@ -593,7 +606,6 @@ fn render_appearance(
             |ui| {
                 if ui
                     .button(t_pub("btn_reset"))
-                    .outline()
                     .small()
                     .disabled(restore_busy)
                     .clicked()

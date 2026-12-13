@@ -67,7 +67,6 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     CtxSubTab::Rules => {
                         if ui
                             .button(t_pub("ctx_add_separator"))
-                            .outline()
                             .small()
                             .tooltip(t_pub("tip_ctx_add_separator"))
                             .clicked()
@@ -115,7 +114,6 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     CtxSubTab::Options => {
                         if ui
                             .button(t_pub("ctx_repair_action"))
-                            .outline()
                             .small()
                             .tooltip(t_pub("tip_ctx_repair"))
                             .clicked()
@@ -805,6 +803,46 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                 });
                                             });
 
+                                            if drawer.draft.selection_mode
+                                                == core_ctx::SelectionMode::Together
+                                                && !drawer.draft.args.contains("%*")
+                                            {
+                                                let (warn_bg, warn_border) = if p.dark {
+                                                    (
+                                                        p.l1.mix(p.warning, 0.14),
+                                                        p.l1.mix(p.warning, 0.34),
+                                                    )
+                                                } else {
+                                                    (
+                                                        p.warning_bg,
+                                                        p.warning_bg.mix(p.warning, 0.24),
+                                                    )
+                                                };
+                                                ui.row()
+                                                    .w_fill()
+                                                    .justify_between()
+                                                    .items_center()
+                                                    .gap(8.0)
+                                                    .bg(warn_bg)
+                                                    .border(1.0, warn_border)
+                                                    .rounded(R_ROW)
+                                                    .px(10.0)
+                                                    .py(6.0)
+                                                    .body(|ui| {
+                                                        ui.text(t_pub("ctx_together_args_hint"))
+                                                            .text_size(FS_SUB)
+                                                            .text_color(p.warning);
+                                                        if ui
+                                                            .button(t_pub("ctx_use_batch_args"))
+                                                            .small()
+                                                            .clicked()
+                                                        {
+                                                            drawer.draft.args = "%*".to_string();
+                                                            drawer.error = None;
+                                                        }
+                                                    });
+                                            }
+
                                             ui.column().w_fill().gap(4.0).body(|ui| {
                                                 ui.text(t_pub("ctx_field_icon"))
                                                     .text_size(FS_SUB)
@@ -903,12 +941,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .gap(8.0)
                             .pt(10.0)
                             .body(|ui| {
-                                if ui
-                                    .button(t_pub("common_cancel"))
-                                    .outline()
-                                    .small()
-                                    .clicked()
-                                {
+                                if ui.button(t_pub("common_cancel")).small().clicked() {
                                     request_close = true;
                                 }
                                 if ui.button(t_pub("common_save")).primary().small().clicked() {

@@ -6,7 +6,7 @@ use cpui::{IconName, Side, Sizing, Ui};
 
 use crate::selfupdate::Phase;
 use crate::ui::state::{ConfirmModal, ToastKind, UiState};
-use crate::ui::tokens::{CandyPalette, FS_BODY, FS_META, FS_MODAL, FS_SUB, R_ROW};
+use crate::ui::tokens::{CandyPalette, FS_BODY, FS_META, FS_MODAL, FS_SUB, R_CTRL, R_ROW};
 use crate::ui::widgets::{
     ContainerDynExt, SheetDynExt, TagTone, UiDynExt, draw_brand_logo, ghost_icon_btn, l1_card,
     page_header, pill_tag, row_divider, section_label, section_label_first, select_index,
@@ -15,6 +15,7 @@ use crate::ui::widgets::{
 use crate::{cfg_map, t_args, t_pub};
 
 const REPO_URL: &str = "https://github.com/JeffioZ/CandyKit";
+const DOCS_URL: &str = "https://github.com/JeffioZ/CandyKit/blob/master/docs/README.md";
 const LICENSE_URL: &str = "https://github.com/JeffioZ/CandyKit/blob/master/LICENSE";
 
 struct OpenSourceDep {
@@ -161,10 +162,67 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 }
             },
         );
+        if hotkeys {
+            let tip = t_pub("tip_hotkeys");
+            let pairs: Vec<(&str, &str)> = tip
+                .lines()
+                .filter_map(|line| {
+                    line.split_once('：')
+                        .or_else(|| line.split_once(':'))
+                        .map(|(k, v)| (k.trim(), v.trim()))
+                })
+                .collect();
+            if !pairs.is_empty() {
+                ui.column().w_fill().px(14.0).pb(12.0).body(|ui| {
+                    ui.column()
+                        .w_fill()
+                        .bg(p.l0)
+                        .border(1.0, p.divider)
+                        .rounded(R_CTRL)
+                        .px(10.0)
+                        .py(8.0)
+                        .gap(6.0)
+                        .body(|ui| {
+                            for chunk in pairs.chunks(2) {
+                                ui.row().w_fill().gap(10.0).body(|ui| {
+                                    for &(combo, desc) in chunk {
+                                        ui.row()
+                                            .w(Sizing::FILL)
+                                            .justify_between()
+                                            .items_center()
+                                            .gap(6.0)
+                                            .body(|ui| {
+                                                ui.text(desc)
+                                                    .text_size(FS_META)
+                                                    .text_color(p.text2)
+                                                    .truncate();
+                                                ui.row()
+                                                    .px(6.0)
+                                                    .py(2.0)
+                                                    .rounded(5.0)
+                                                    .bg(p.l1)
+                                                    .border(1.0, p.outline)
+                                                    .items_center()
+                                                    .body(|ui| {
+                                                        ui.text(combo)
+                                                            .mono()
+                                                            .text_size(10.5)
+                                                            .text_color(p.text1);
+                                                    });
+                                            });
+                                    }
+                                });
+                            }
+                        });
+                });
+            }
+        }
 
         row_divider(ui, p);
-        // Auto-start at Windows sign-in
-        let mut autostart = crate::system::autostart_is_enabled();
+        // Auto-start at Windows sign-in (cached on UiState to avoid per-frame registry reads)
+        let mut autostart = *state
+            .autostart_enabled
+            .get_or_insert_with(crate::system::autostart_is_enabled);
         setting_row(ui, p, &t_pub("menu_autostart"), None, false, |ui| {
             if ui.switch(&mut autostart, "").changed() {
                 let ok = if autostart {
@@ -174,7 +232,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 } else {
                     crate::system::autostart_disable()
                 };
-                if !ok {
+                if ok {
+                    state.autostart_enabled = Some(autostart);
+                } else {
+                    state.autostart_enabled = Some(crate::system::autostart_is_enabled());
                     state.toast(
                         ToastKind::Error,
                         t_pub(if autostart {
@@ -219,7 +280,6 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             |ui| {
                 if ui
                     .button(t_pub("settings_open_dir_short"))
-                    .outline()
                     .small()
                     .clicked()
                     && let Some(dir) = crate::runtime::config_path()
@@ -239,12 +299,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             Some(&t_pub("settings_reset_sub")),
             false,
             |ui| {
-                if ui
-                    .button(t_pub("settings_reset_btn"))
-                    .outline()
-                    .small()
-                    .clicked()
-                {
+                if ui.button(t_pub("settings_reset_btn")).small().clicked() {
                     state.open_confirm(ConfirmModal::ResetSettings);
                 }
             },
@@ -277,13 +332,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             Some(&upd_sub),
             false,
             |ui| {
-                if ui
-                    .button(&btn_lbl)
-                    .outline()
-                    .small()
-                    .disabled(btn_busy)
-                    .clicked()
-                {
+                if ui.button(&btn_lbl).small().disabled(btn_busy).clicked() {
                     crate::selfupdate::manual_check_prompting();
                 }
             },
@@ -305,6 +354,18 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 }
             },
         );
+
+        row_divider(ui, p);
+        if settings_nav_row(
+            ui,
+            p,
+            &t_pub("settings_docs_link"),
+            &t_pub("settings_docs_sub"),
+            None,
+            IconName::ArrowUpRight,
+        ) {
+            open_shell_target(DOCS_URL);
+        }
 
         row_divider(ui, p);
         if settings_nav_row(

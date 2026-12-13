@@ -7,10 +7,10 @@ use crate::ui::pages::home::{toggle_idle, toggle_nosleep};
 use crate::ui::state::{ToastKind, UiState};
 use crate::ui::tokens::CandyPalette;
 use crate::ui::widgets::{
-    TagTone, int_input, l1_card, page_header, pill_tag, row_divider, section_label,
-    section_label_first, select_index, setting_row,
+    MenuChoice, TagTone, int_input, l1_card, menu_select, page_header, pill_tag, row_divider,
+    section_label, section_label_first, setting_row,
 };
-use crate::{cfg_map, t_pub};
+use crate::{cfg_map, t_args, t_pub};
 
 pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette) {
     let power = crate::effective_power_state();
@@ -166,7 +166,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             Some(&t_pub("power_enhanced_sub")),
             idle_disabled,
             |ui| {
-                if ui.switch(&mut enhanced, "").changed()
+                if ui
+                    .switch(&mut enhanced, "")
+                    .tooltip(t_pub("tip_idle_enhanced"))
+                    .changed()
                     && let Err(err) = crate::edit_config(|c| c.idle_enhanced_monitor = enhanced)
                 {
                     state.toast(ToastKind::Error, err);
@@ -230,7 +233,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             let max_warn = (timeout_min * 60 - 10).clamp(10, 3600);
             if warn_sec > max_warn {
                 warn_sec = max_warn;
-                state.toast(ToastKind::Error, t_pub("settings_error_warning_ge_idle"));
+                state.toast(
+                    ToastKind::Warning,
+                    t_args("settings_warn_warning_clamped", &[&max_warn.to_string()]),
+                );
             }
             if let Err(err) = crate::edit_config(|c| {
                 c.idle_timeout_minutes = timeout_min;
@@ -243,15 +249,23 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         }
 
         row_divider(ui, p);
-        let action_labels: Vec<String> = IDLE_ACTIONS
-            .iter()
-            .map(|key| t_pub(&format!("menu_action_{key}")))
-            .collect();
-        let action_refs: Vec<&str> = action_labels.iter().map(String::as_str).collect();
-        let action_idx = IDLE_ACTIONS
-            .iter()
-            .position(|key| *key == cfg.idle_action)
-            .unwrap_or(0);
+        let mut action_choices: Vec<MenuChoice<String>> =
+            Vec::with_capacity(IDLE_ACTIONS.len() + 1);
+        for key in IDLE_ACTIONS {
+            if key == "logoff" {
+                action_choices.push(MenuChoice::Sep);
+            }
+            action_choices.push(MenuChoice::Option {
+                value: key.to_string(),
+                label: t_pub(&format!("menu_action_{key}")),
+            });
+        }
+        let cur_action = if IDLE_ACTIONS.contains(&cfg.idle_action.as_str()) {
+            cfg.idle_action.clone()
+        } else {
+            IDLE_ACTIONS[0].to_string()
+        };
+        let cur_action_label = t_pub(&format!("menu_action_{cur_action}"));
         setting_row(
             ui,
             p,
@@ -259,17 +273,17 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             None,
             idle_disabled,
             |ui| {
-                if let Some(next) = select_index(
+                if let Some(next_action) = menu_select(
                     ui,
-                    action_idx,
-                    &action_refs,
-                    Sizing::Fixed(120.0),
-                    false,
+                    p,
+                    &cur_action_label,
+                    &cur_action,
+                    &action_choices,
+                    Sizing::Fixed(160.0),
+                    idle_disabled,
                     None,
                 ) {
-                    if let Err(err) =
-                        crate::edit_config(|c| c.idle_action = IDLE_ACTIONS[next].to_string())
-                    {
+                    if let Err(err) = crate::edit_config(|c| c.idle_action = next_action) {
                         state.toast(ToastKind::Error, err);
                     } else {
                         crate::refresh_status();

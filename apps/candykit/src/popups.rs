@@ -93,9 +93,10 @@ pub(crate) fn action_snapshot() -> Option<CountdownSnapshot> {
         action: action_key,
         title: crate::t_args("countdown_title", &[&action_label]),
         subtitle: crate::t_args("countdown_action_sub", &[&name]),
-        remaining_pill: crate::t_args("countdown_remaining", &[&secs.to_string()]),
+        remaining_pill: crate::ui::countdown::format_remaining_pill(secs),
         progress,
         cancel_label: crate::t_pub("automation_cancel_once"),
+        snooze_label: Some(crate::t_pub("btn_snooze_5m")),
         execute_label: Some(crate::t_args("countdown_run_named", &[&action_label])),
     })
 }
@@ -144,6 +145,24 @@ pub fn restart_after_resume() {
 
 pub fn cancel_action() {
     close_action(true);
+}
+
+/// Extends an active action countdown by `extra_secs` (e.g. +5 minutes) so the
+/// user can finish saving work without abandoning the scheduled action.
+pub fn snooze_action(extra_secs: u64) {
+    let mut slot = crate::runtime::lock(&CURRENT);
+    let Some(current) = slot.as_mut() else {
+        return;
+    };
+    let now = std::time::Instant::now();
+    let remaining = current.deadline.saturating_duration_since(now).as_secs();
+    let next_secs = remaining.saturating_add(extra_secs).clamp(extra_secs, 3600);
+    current.deadline = now + std::time::Duration::from_secs(next_secs);
+    current.last_secs = next_secs;
+    current.pending.seconds = (next_secs as i32).max(current.pending.seconds);
+    drop(slot);
+    crate::ui::notify_refresh();
+    crate::log_line(&format!("action countdown snoozed by {extra_secs}s"));
 }
 
 fn close_action(cancelled: bool) {
@@ -491,14 +510,26 @@ fn render_surface(
             if hc {
                 (p.accent, p.accent, p.danger_text)
             } else if dark {
-                (0x00AAE05C, 0x00404A24, 0x00AEE362) // #5CE0AA dot, #244A40 lifted emerald bg, #62E3AE fg
+                (
+                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_DOT_ON_DARK_RGB),
+                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_ON_BG_DARK_RGB),
+                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_ON_FG_DARK_RGB),
+                )
             } else {
-                (0x00557A13, 0x00E8F2DC, 0x00507311) // #137A55 dot, #DCF2E8 bg, #117350 fg
+                (
+                    0x00557A13,
+                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_ON_BG_LIGHT_RGB),
+                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_ON_FG_LIGHT_RGB),
+                )
             }
         } else if hc {
             (p.muted, p.hover_surface, p.text2)
         } else if dark {
-            (p.muted, 0x0044362F, 0x00CBBCB2) // #2F3644 elevated pill, #B2BCCB fg
+            (
+                p.muted,
+                crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_OFF_BG_DARK_RGB),
+                crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_OFF_FG_DARK_RGB),
+            )
         } else {
             (p.muted, p.hover_surface, p.text2)
         };
@@ -581,7 +612,11 @@ fn render_surface(
         let (card_hw, card_hh) = (width as f64 * 0.5, height as f64 * 0.5);
         let radius = card_hh;
         let border_w = if hc { 1.5 * scale_f } else { 1.0 * scale_f };
-        let rim_color = if !hc && dark { 0x004F3E36 } else { p.border };
+        let rim_color = if !hc && dark {
+            crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_RIM_DARK_RGB)
+        } else {
+            p.border
+        };
         let (bb, bg_, br_) = unpack_bgr(rim_color);
         let (sb, sg, sr) = unpack_bgr(0x0019_0F0B); // #0B0F19 cool navy shadow
 
@@ -596,6 +631,10 @@ fn render_surface(
         let ambient_dy = 2.8 * scale_f;
         let contact_sigma = 1.8 * scale_f;
         let contact_dy = 1.0 * scale_f;
+        let ambient_inv_2s2 = 1.0 / (2.0 * ambient_sigma * ambient_sigma);
+        let contact_inv_2s2 = 1.0 / (2.0 * contact_sigma * contact_sigma);
+        let ambient_cutoff = 3.5 * ambient_sigma;
+        let contact_cutoff = 3.5 * contact_sigma;
 
         for y in 0..sh {
             let py = y as f64 + 0.5;
@@ -612,13 +651,23 @@ fn render_surface(
                     let sd1 =
                         rounded_rect_sdf(px, py, cx, cy + ambient_dy, card_hw, card_hh, radius)
                             .max(0.0);
-                    let sd2 =
-                        rounded_rect_sdf(px, py, cx, cy + contact_dy, card_hw, card_hh, radius)
-                            .max(0.0);
-                    let s1 =
-                        ambient_str * (-sd1 * sd1 / (2.0 * ambient_sigma * ambient_sigma)).exp();
-                    let s2 =
-                        contact_str * (-sd2 * sd2 / (2.0 * contact_sigma * contact_sigma)).exp();
+                    let s1 = if sd1 < ambient_cutoff {
+                        ambient_str * (-sd1 * sd1 * ambient_inv_2s2).exp()
+                    } else {
+                        0.0
+                    };
+                    let s2 = if sd1 < contact_cutoff + (ambient_dy - contact_dy).abs() {
+                        let sd2 =
+                            rounded_rect_sdf(px, py, cx, cy + contact_dy, card_hw, card_hh, radius)
+                                .max(0.0);
+                        if sd2 < contact_cutoff {
+                            contact_str * (-sd2 * sd2 * contact_inv_2s2).exp()
+                        } else {
+                            0.0
+                        }
+                    } else {
+                        0.0
+                    };
                     (s1 + s2).min(0.36)
                 };
 
@@ -626,6 +675,13 @@ fn render_surface(
                 let alpha = (coverage + shadow_w).clamp(0.0, 1.0);
                 let alpha_u8 = (alpha * 255.0).round().clamp(0.0, 255.0) as u8;
                 let index = ((y * sw + x) * 4) as usize;
+                if alpha_u8 == 0 {
+                    slice[index] = 0;
+                    slice[index + 1] = 0;
+                    slice[index + 2] = 0;
+                    slice[index + 3] = 0;
+                    continue;
+                }
                 for (c, border_channel, shadow_channel) in
                     [(0usize, bb, sb), (1, bg_, sg), (2, br_, sr)]
                 {

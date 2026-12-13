@@ -15,9 +15,9 @@ use crate::ui::tokens::{
 };
 use crate::ui::widgets::{
     ContainerDynExt, MenuChoice, SheetDynExt, TagTone, UiDynExt, animated_paused_banner, day_chip,
-    format_cpui_date, ghost_icon_btn, int_input, l1_card, menu_select, page_header,
-    parse_cpui_date, pill_tag, row_divider, select_index, sheet_canvas_theme, sheet_card,
-    sheet_inner_theme, time_hhmm_input, vertical_row_divider,
+    format_cpui_date, ghost_accent_btn, ghost_icon_btn, int_input, l1_card, menu_select,
+    page_header, parse_cpui_date, pill_tag, row_divider, select_index, sheet_canvas_theme,
+    sheet_card, sheet_inner_theme, time_hhmm_input, vertical_row_divider,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -311,6 +311,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     match res {
                         Ok(items) => {
                             drawer.picker_items = items;
+                            drawer.picker_cache_dirty = true;
                             drawer.picker_error = None;
                         }
                         Err(err) => {
@@ -361,6 +362,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 target,
                             },
                         );
+                        drawer.picker_cache_dirty = true;
                     }
                     drawer.picker_error = None;
                 } else {
@@ -799,12 +801,12 @@ fn render_auto_form(
                                         .font_medium()
                                         .text_color(p.text2);
                                     ui.row().gap(4.0).body(|ui| {
-                                        if ui
-                                            .button(t_pub("automation_days_workdays"))
-                                            .ghost()
-                                            .small()
-                                            .clicked()
-                                        {
+                                        if ghost_accent_btn(
+                                            ui,
+                                            p,
+                                            &t_pub("automation_days_workdays"),
+                                            None,
+                                        ) {
                                             d.days = vec![
                                                 "mon".into(),
                                                 "tue".into(),
@@ -813,12 +815,12 @@ fn render_auto_form(
                                                 "fri".into(),
                                             ];
                                         }
-                                        if ui
-                                            .button(t_pub("automation_days_everyday"))
-                                            .ghost()
-                                            .small()
-                                            .clicked()
-                                        {
+                                        if ghost_accent_btn(
+                                            ui,
+                                            p,
+                                            &t_pub("automation_days_everyday"),
+                                            None,
+                                        ) {
                                             d.days = WEEKDAYS
                                                 .iter()
                                                 .map(|(k, _)| (*k).to_string())
@@ -907,7 +909,6 @@ fn render_auto_form(
                                         .truncate();
                                     if ui
                                         .button(t_pub("automation_choose_processes"))
-                                        .outline()
                                         .small()
                                         .clicked()
                                     {
@@ -924,7 +925,6 @@ fn render_auto_form(
                                     render_selected_process_chips(ui, &mut d.processes, false);
                                     if ui
                                         .button(t_pub("automation_choose_processes"))
-                                        .outline()
                                         .small()
                                         .clicked()
                                     {
@@ -1031,7 +1031,6 @@ fn render_auto_form(
                                             }
                                             if ui
                                                 .button(t_pub("automation_choose_processes"))
-                                                .outline()
                                                 .small()
                                                 .tooltip(t_pub("tip_choose_processes"))
                                                 .clicked()
@@ -1081,83 +1080,68 @@ fn render_auto_form(
                         if d.blocked_policy.is_empty() {
                             d.blocked_policy = auto::BLOCKED_SKIP.into();
                         }
-                        let blocked_keys = rules::blocked_keys();
-                        let blocked_labels: Vec<String> = blocked_keys
-                            .iter()
-                            .map(|k| rules::blocked_label(k))
-                            .collect();
-                        let blocked_refs: Vec<&str> =
-                            blocked_labels.iter().map(String::as_str).collect();
-                        let blocked_idx = blocked_keys
-                            .iter()
-                            .position(|k| *k == d.blocked_policy)
-                            .unwrap_or(0);
                         let has_proc_guard = !is_proc_trig && !d.processes.is_empty();
-                        let reduced = ui.theme().motion == 0.0;
-                        let blocked_op = ui.animate_with(
-                            "auto_blocked_op",
-                            if has_proc_guard { 1.0 } else { 0.54 },
-                            decel(0.15, reduced),
-                        );
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .body(|ui| {
-                                ui.row().opacity(blocked_op).body(|ui| {
+                        if has_proc_guard {
+                            let blocked_keys = rules::blocked_keys();
+                            let blocked_labels: Vec<String> = blocked_keys
+                                .iter()
+                                .map(|k| rules::blocked_label(k))
+                                .collect();
+                            let blocked_refs: Vec<&str> =
+                                blocked_labels.iter().map(String::as_str).collect();
+                            let blocked_idx = blocked_keys
+                                .iter()
+                                .position(|k| *k == d.blocked_policy)
+                                .unwrap_or(0);
+                            ui.row()
+                                .w_fill()
+                                .justify_between()
+                                .items_center()
+                                .body(|ui| {
                                     ui.text(t_pub("automation_blocked_policy"))
                                         .text_size(FS_CTRL)
                                         .font_medium()
                                         .text_color(p.text1);
-                                });
-                                if let Some(next) = select_index(
-                                    ui,
-                                    blocked_idx,
-                                    &blocked_refs,
-                                    Sizing::Fixed(140.0),
-                                    !has_proc_guard,
-                                    Some(&t_pub("tip_blocked_policy")),
-                                ) {
-                                    d.blocked_policy = blocked_keys[next].into();
-                                }
-                            });
-
-                        let wait_disabled =
-                            !has_proc_guard || d.blocked_policy != auto::BLOCKED_WAIT;
-                        let mut max_wait = if d.max_wait_minutes <= 0 {
-                            60
-                        } else {
-                            d.max_wait_minutes
-                        };
-                        let wait_op = ui.animate_with(
-                            "auto_wait_op",
-                            if wait_disabled { 0.54 } else { 1.0 },
-                            decel(0.15, reduced),
-                        );
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .body(|ui| {
-                                ui.row().opacity(wait_op).body(|ui| {
-                                    ui.text(t_pub("automation_max_wait"))
-                                        .text_size(FS_CTRL)
-                                        .font_medium()
-                                        .text_color(p.text1);
-                                });
-                                ui.row().disabled(wait_disabled).body(|ui| {
-                                    if int_input(
+                                    if let Some(next) = select_index(
                                         ui,
-                                        "auto_max_wait",
-                                        &mut max_wait,
-                                        1,
-                                        auto::MAX_IDLE_MINUTES,
-                                        None,
+                                        blocked_idx,
+                                        &blocked_refs,
+                                        Sizing::Fixed(140.0),
+                                        false,
+                                        Some(&t_pub("tip_blocked_policy")),
                                     ) {
-                                        d.max_wait_minutes = max_wait;
+                                        d.blocked_policy = blocked_keys[next].into();
                                     }
                                 });
-                            });
+
+                            if d.blocked_policy == auto::BLOCKED_WAIT {
+                                let mut max_wait = if d.max_wait_minutes <= 0 {
+                                    60
+                                } else {
+                                    d.max_wait_minutes
+                                };
+                                ui.row()
+                                    .w_fill()
+                                    .justify_between()
+                                    .items_center()
+                                    .body(|ui| {
+                                        ui.text(t_pub("automation_max_wait"))
+                                            .text_size(FS_CTRL)
+                                            .font_medium()
+                                            .text_color(p.text1);
+                                        if int_input(
+                                            ui,
+                                            "auto_max_wait",
+                                            &mut max_wait,
+                                            1,
+                                            auto::MAX_IDLE_MINUTES,
+                                            None,
+                                        ) {
+                                            d.max_wait_minutes = max_wait;
+                                        }
+                                    });
+                            }
+                        }
                     }
                 });
             }
@@ -1204,12 +1188,7 @@ fn render_auto_form(
         .gap(8.0)
         .pt(10.0)
         .body(|ui| {
-            if ui
-                .button(t_pub("common_cancel"))
-                .outline()
-                .small()
-                .clicked()
-            {
+            if ui.button(t_pub("common_cancel")).small().clicked() {
                 *close_now = true;
             }
             if ui.button(t_pub("common_save")).primary().small().clicked() {
@@ -1321,17 +1300,9 @@ fn render_inline_process_picker(
         });
     }
 
-    let query = drawer.picker_query.trim().to_lowercase();
-    let filtered: Vec<processes::PickItem> = drawer
-        .picker_items
-        .iter()
-        .filter(|item| {
-            query.is_empty()
-                || item.name.to_lowercase().contains(&query)
-                || item.description.to_lowercase().contains(&query)
-        })
-        .cloned()
-        .collect();
+    drawer.refresh_picker_cache();
+    let selected_keys: std::collections::HashSet<String> =
+        drawer.draft.processes.iter().map(|t| t.key()).collect();
 
     ui.scroll()
         .w_fill()
@@ -1348,7 +1319,7 @@ fn render_inline_process_picker(
                     });
                     return;
                 }
-                if filtered.is_empty() {
+                if drawer.picker_cached_indices.is_empty() {
                     ui.column().w_fill().py(20.0).body(|ui| {
                         ui.empty(t_pub("process_picker_no_results_title"))
                             .icon(IconName::Search)
@@ -1356,12 +1327,14 @@ fn render_inline_process_picker(
                     });
                     return;
                 }
-                for (idx, item) in filtered.iter().enumerate() {
-                    if idx > 0 {
+                let mut toggle_action: Option<(auto::ProcessTarget, bool)> = None;
+                for (pos, &item_idx) in drawer.picker_cached_indices.iter().enumerate() {
+                    let item = &drawer.picker_items[item_idx];
+                    if pos > 0 {
                         row_divider(ui, p);
                     }
                     let key = item.target.key();
-                    let mut checked = drawer.draft.processes.iter().any(|t| t.key() == key);
+                    let mut checked = selected_keys.contains(&key);
                     let mut row_clicked = false;
                     let mut cb_changed = false;
                     ui.row().w_fill().px(3.0).py(3.0).body(|ui| {
@@ -1408,15 +1381,17 @@ fn render_inline_process_picker(
                                     );
                                     cb_changed = ui.checkbox(&mut checked, "").changed();
                                     if cb_changed {
-                                        toggle_draft_proc(drawer, &item.target, checked);
+                                        toggle_action = Some((item.target.clone(), checked));
                                     }
                                 })
                                 .clicked();
                     });
                     if row_clicked && !cb_changed {
-                        let next = !drawer.draft.processes.iter().any(|t| t.key() == key);
-                        toggle_draft_proc(drawer, &item.target, next);
+                        toggle_action = Some((item.target.clone(), !selected_keys.contains(&key)));
                     }
+                }
+                if let Some((target, next)) = toggle_action {
+                    toggle_draft_proc(drawer, &target, next);
                 }
             });
         });
@@ -1435,23 +1410,12 @@ fn render_inline_process_picker(
                     .text_size(FS_SUB)
                     .tabular_nums(true)
                     .text_color(p.text2);
-                if sel_count > 0
-                    && ui
-                        .button(t_pub("btn_clear_selection"))
-                        .ghost()
-                        .small()
-                        .clicked()
-                {
+                if sel_count > 0 && ghost_accent_btn(ui, p, &t_pub("btn_clear_selection"), None) {
                     drawer.draft.processes.clear();
                 }
             });
             ui.row().items_center().gap(8.0).body(|ui| {
-                if ui
-                    .button(t_pub("common_cancel"))
-                    .outline()
-                    .small()
-                    .clicked()
-                {
+                if ui.button(t_pub("common_cancel")).small().clicked() {
                     drawer.draft.processes = drawer.picker_backup.clone();
                     drawer.picker_open = false;
                     drawer.picker_flip = !drawer.picker_flip;

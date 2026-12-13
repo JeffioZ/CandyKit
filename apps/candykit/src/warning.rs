@@ -89,9 +89,10 @@ pub(crate) fn snapshot() -> Option<CountdownSnapshot> {
         action: action_key,
         title: crate::t_args("countdown_title", &[&action_label]),
         subtitle: t("countdown_idle_sub"),
-        remaining_pill: crate::t_args("countdown_remaining", &[&secs.to_string()]),
+        remaining_pill: crate::ui::countdown::format_remaining_pill(secs),
         progress,
-        cancel_label: t("common_cancel"),
+        cancel_label: t("automation_cancel_once"),
+        snooze_label: None,
         execute_label: None,
     })
 }

@@ -10,24 +10,32 @@
 use cpui::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use cpui::{IconName, Key, Options, Sizing, Ui, Window};
 use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GCLP_HBRBACKGROUND, GetWindowRect, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow,
-    SetWindowPos, ShowWindow,
+    GetWindowRect, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos,
+    ShowWindow,
 };
 
 use crate::ui::state::{TrayMenuPlacement, TrayMenuState};
 use crate::ui::tokens::{
-    CandyPalette, DARK, FS_CTRL, FS_SUB, LIGHT, R_SM, build_cpui_theme, candy_fonts, candy_locale,
+    CandyPalette, FS_CTRL, FS_SUB, R_SM, build_cpui_theme, candy_fonts, candy_locale, palette,
 };
 use crate::ui::widgets::{ContainerDynExt, UiDynExt};
 use crate::{cfg_map, t_pub};
 
-pub const MENU_W: f32 = 188.0;
+pub const MENU_W_ZH: f32 = 188.0;
+pub const MENU_W_EN: f32 = 208.0;
 /// Exact fixed height (Win11 borderless):
-/// 4 (top) + 7×28 (196) + 58 (timed strip) + 3×5 (15) + 10×2 (20) + 4 (bottom) = 297px.
+/// 4 (top) + 7×28 (196) + 60 (timed strip) + 3×5 (15) + 10×2 (20) + 4 (bottom) = 299px.
 /// Fixed height prevents any runtime `WM_SIZE` / swapchain recreation flicker.
-pub const MENU_H: f32 = 297.0;
+pub const MENU_H: f32 = 299.0;
+
+fn menu_width_for(chinese: bool) -> f32 {
+    if chinese { MENU_W_ZH } else { MENU_W_EN }
+}
+
+fn menu_width() -> f32 {
+    menu_width_for(crate::i18n_is_chinese())
+}
 
 fn menu_height() -> f32 {
     if crate::system::is_windows_11() {
@@ -51,7 +59,7 @@ pub fn compute_placement(
 ) -> TrayMenuPlacement {
     let dpi = dpi.max(96);
     let scale = (dpi as f32) / 96.0;
-    let w_px = (MENU_W * scale).round() as i32;
+    let w_px = (menu_width() * scale).round() as i32;
     let h_px = (menu_height() * scale).round() as i32;
     let margin_px = (6.0 * scale).round() as i32;
     let offset_x_px = (16.0 * scale).round() as i32;
@@ -80,15 +88,17 @@ pub fn window_options(placement: TrayMenuPlacement, dark: bool, chinese: bool) -
     // adjacent rows from fusing during fast pointer sweeps).
     let mut light_t = build_cpui_theme(false, true);
     let mut dark_t = build_cpui_theme(true, true);
-    light_t.background = LIGHT.l3;
-    dark_t.background = DARK.l3;
+    light_t.background = palette(false).l3;
+    dark_t.background = palette(true).l3;
     // Tray menu sits on elevated L3 (#252A34) in dark mode; lift `border`
     // (used by `ui.separator()`) from L1's #2D3340 to #3E4657 so dividers
     // match the main window's L1 card separator contrast (~1.45:1 on L3).
-    dark_t.border = cpui::Color::hex(0x3E4657);
+    if !crate::theme::contrast::active() {
+        dark_t.border = cpui::Color::hex(0x3E4657);
+    }
 
     Options::new("CandyKit Tray Menu")
-        .size(MENU_W, menu_height())
+        .size(menu_width_for(chinese), menu_height())
         .position(placement.win_x, placement.win_y)
         .decorations(false)
         .transparent(false)
@@ -247,7 +257,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
             MenuRow::new(&t_pub("power_nosleep"), TrayAction::ToggleNoSleep).checked(nosleep_on),
         );
 
-        // 2. Fixed-height Timed Stay Awake block (58px: 4pt + 20h + 5gap + 24h + 5pb)
+        // 2. Fixed-height Timed Stay Awake block (60px: 4pt + 22h + 5gap + 24h + 5pb)
         let timed_title = t_pub(if timed_active {
             "tray_timed_active"
         } else {
@@ -263,7 +273,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
                 // Header row: [check 14px] + label | [remaining + × cancel]
                 ui.row()
                     .w_fill()
-                    .h(20.0)
+                    .h(22.0)
                     .items_center()
                     .justify_between()
                     .gap(6.0)
@@ -298,9 +308,9 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
                                 let highlighted = loop_ctx.active_idx == Some(cancel_idx);
                                 let mut btn = ui
                                     .row()
-                                    .w(18.0)
-                                    .h(18.0)
-                                    .rounded(4.0)
+                                    .w(22.0)
+                                    .h(22.0)
+                                    .rounded(5.0)
                                     .items_center()
                                     .justify_center()
                                     .active({
@@ -312,7 +322,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
                                 }
                                 let resp = btn.body_with_response(|ui| {
                                     ui.icon(IconName::Close)
-                                        .size(10.0)
+                                        .size(11.0)
                                         .text_color(if highlighted { p.error } else { p.text3 });
                                 });
                                 if resp.hovered() {
@@ -535,7 +545,7 @@ pub fn hide_window(ui: &Ui<'_>) {
 /// initial `winit` placement already matches exact pixels).
 fn apply_menu_bounds(ui: &mut Ui<'_>, placement: TrayMenuPlacement) {
     let scale = (placement.dpi.max(96) as f32) / 96.0;
-    let w_px = (MENU_W * scale).round() as i32;
+    let w_px = (menu_width() * scale).round() as i32;
     let h_logical = menu_height();
     let h_px = (h_logical * scale).round() as i32;
     if let Some(hwnd) = tray_hwnd(ui) {
@@ -561,7 +571,7 @@ fn apply_menu_bounds(ui: &mut Ui<'_>, placement: TrayMenuPlacement) {
         }
     } else {
         ui.set_window_position(placement.win_x, placement.win_y);
-        ui.set_window_size(MENU_W, h_logical);
+        ui.set_window_size(menu_width(), h_logical);
     }
 }
 
@@ -574,53 +584,10 @@ fn apply_tray_window_chrome(
     let Some(hwnd) = tray_hwnd(ui) else {
         return;
     };
-    unsafe {
-        #[cfg(target_pointer_width = "64")]
-        use windows::Win32::UI::WindowsAndMessaging::SetClassLongPtrW;
-        #[cfg(target_pointer_width = "32")]
-        use windows::Win32::UI::WindowsAndMessaging::SetClassLongW as SetClassLongPtrW;
-
-        SetClassLongPtrW(
-            hwnd,
-            GCLP_HBRBACKGROUND,
-            crate::theme::elevated_brush().0 as _,
-        );
-        let dark_val: i32 = i32::from(dark);
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(20),
-            &dark_val as *const i32 as *const core::ffi::c_void,
-            std::mem::size_of::<i32>() as u32,
-        );
-        let round: u32 = 2; // DWMWCP_ROUND
-        let rounded = DwmSetWindowAttribute(
-            hwnd,
-            windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(33),
-            &round as *const u32 as *const core::ffi::c_void,
-            std::mem::size_of::<u32>() as u32,
-        )
-        .is_ok();
-        if !rounded {
-            // Windows 10 (no DWMWCP_ROUND): extend DWM frame 1px into the top
-            // client edge so the non-resizable borderless menu gets a native
-            // drop shadow without a 1px black bar (same pattern as Winc).
-            let margins = windows::Win32::UI::Controls::MARGINS {
-                cxLeftWidth: 0,
-                cxRightWidth: 0,
-                cyTopHeight: 1,
-                cyBottomHeight: 0,
-            };
-            let _ = windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea(hwnd, &margins);
-        }
-        let border: u32 = if dark { 0x0040_332D } else { 0x00EC_E2DC };
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(34),
-            &border as *const u32 as *const core::ffi::c_void,
-            std::mem::size_of::<u32>() as u32,
-        );
-        if first_frame {
-            apply_menu_bounds(ui, placement);
+    crate::ui::apply_frameless_dwm_chrome(hwnd, dark, crate::theme::elevated_brush());
+    if first_frame {
+        apply_menu_bounds(ui, placement);
+        unsafe {
             let _ = SetForegroundWindow(hwnd);
         }
     }

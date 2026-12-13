@@ -57,6 +57,7 @@ pub enum ToastKind {
 }
 
 #[derive(Clone)]
+#[allow(clippy::enum_variant_names)]
 pub enum UndoPayload {
     RestoreAutoRule {
         index: usize,
@@ -65,6 +66,11 @@ pub enum UndoPayload {
     RestoreCtxRule {
         index: usize,
         rule: core_ctx::CtxRule,
+    },
+    RestoreWallpaper {
+        path: String,
+        light_was: bool,
+        dark_was: bool,
     },
 }
 
@@ -105,6 +111,9 @@ pub struct AutoDrawer {
     pub picker_open: bool,
     pub picker_query: String,
     pub picker_items: Vec<PickItem>,
+    pub picker_cached_query: String,
+    pub picker_cached_indices: Vec<usize>,
+    pub picker_cache_dirty: bool,
     pub picker_backup: Vec<auto::ProcessTarget>,
     pub picker_loading: bool,
     pub picker_rx: Option<mpsc::Receiver<Result<Vec<PickItem>, String>>>,
@@ -136,6 +145,9 @@ impl AutoDrawer {
             picker_open: false,
             picker_query: String::new(),
             picker_items: Vec::new(),
+            picker_cached_query: String::new(),
+            picker_cached_indices: Vec::new(),
+            picker_cache_dirty: true,
             picker_backup: Vec::new(),
             picker_loading: false,
             picker_rx: None,
@@ -147,6 +159,26 @@ impl AutoDrawer {
 
     pub fn is_dirty(&self) -> bool {
         self.draft != self.initial_draft
+    }
+
+    /// Rebuilds the filtered index list only when `picker_query` or `picker_items` changed,
+    /// avoiding per-frame string lowercasing and full `PickItem` cloning.
+    pub fn refresh_picker_cache(&mut self) {
+        let query = self.picker_query.trim().to_lowercase();
+        if !self.picker_cache_dirty && self.picker_cached_query == query {
+            return;
+        }
+        self.picker_cached_indices.clear();
+        for (i, item) in self.picker_items.iter().enumerate() {
+            if query.is_empty()
+                || item.name.to_lowercase().contains(&query)
+                || item.description.to_lowercase().contains(&query)
+            {
+                self.picker_cached_indices.push(i);
+            }
+        }
+        self.picker_cached_query = query;
+        self.picker_cache_dirty = false;
     }
 }
 
@@ -257,6 +289,10 @@ pub struct UiState {
     pub show_stable_update_pill: bool,
     /// Active confirmation alert dialog.
     pub confirm_modal: Option<ConfirmModal>,
+    /// Deferred page navigation waiting for a dirty-drawer discard confirmation.
+    pub pending_nav: Option<(Page, f32)>,
+    /// Cached Windows sign-in autostart flag (avoids per-frame registry reads on Settings).
+    pub autostart_enabled: Option<bool>,
     /// Pending Win32 dialog trigger flags consumed inside `ui()`.
     pub open_dialog_queue: Vec<&'static str>,
     pub close_dialog_queue: Vec<&'static str>,
@@ -328,6 +364,8 @@ impl UiState {
             update_modal: None,
             show_stable_update_pill: false,
             confirm_modal: None,
+            pending_nav: None,
+            autostart_enabled: None,
             open_dialog_queue: Vec::new(),
             close_dialog_queue: Vec::new(),
             cursor_schemes: Vec::new(),
@@ -372,15 +410,54 @@ impl UiState {
         }
     }
 
+    /// Returns true if an open rule/task drawer currently has unsaved edits.
+    pub fn has_dirty_drawer(&self) -> bool {
+        self.auto_drawer
+            .as_ref()
+            .is_some_and(|d| !d.closing && d.is_dirty())
+            || self
+                .ctx_drawer
+                .as_ref()
+                .is_some_and(|d| !d.closing && d.is_dirty())
+    }
+
     /// Switches active page with rail-indicator glide, scroll reset, and
-    /// automatic drawer dismissal.
+    /// automatic drawer dismissal. Prompts before discarding unsaved drawer edits.
     pub fn navigate_to(&mut self, next: Page, window_h: f32) {
         if self.page == next {
             return;
         }
+        if let Some(d) = self.auto_drawer.as_ref()
+            && !d.closing
+            && d.is_dirty()
+        {
+            self.pending_nav = Some((next, window_h));
+            self.open_confirm(ConfirmModal::DiscardAutoDrawer);
+            return;
+        }
+        if let Some(d) = self.ctx_drawer.as_ref()
+            && !d.closing
+            && d.is_dirty()
+        {
+            self.pending_nav = Some((next, window_h));
+            self.open_confirm(ConfirmModal::DiscardCtxDrawer);
+            return;
+        }
+        self.force_navigate_to(next, window_h);
+    }
+
+    /// Unconditionally switches active page and dismisses any open drawers.
+    pub fn force_navigate_to(&mut self, next: Page, window_h: f32) {
+        if self.page == next {
+            return;
+        }
+        self.pending_nav = None;
         self.page = next;
         self.reset_scroll = true;
         self.page_scrolled = false;
+        if next == Page::Settings {
+            self.autostart_enabled = None;
+        }
         self.rail_from_y = self.rail_shown_y;
         self.rail_to_y = Self::rail_y_for(next, window_h);
         self.rail_flip = !self.rail_flip;
@@ -407,6 +484,8 @@ impl UiState {
         self.cursor_schemes.clear();
         self.cursor_schemes.shrink_to_fit();
         self.cursor_schemes_loaded = false;
+        self.autostart_enabled = None;
+        self.pending_nav = None;
         self.last_undo = None;
         self.toasts.clear();
         self.toasts.shrink_to_fit();

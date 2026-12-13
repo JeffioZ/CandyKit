@@ -20,8 +20,8 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, GetCursorPos, GetSystemMetrics, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW,
-    RegisterWindowMessageW, SM_CXSCREEN, SM_CXSMICON, SM_CYSCREEN, WM_LBUTTONDBLCLK, WM_LBUTTONUP,
-    WM_RBUTTONUP,
+    RegisterWindowMessageW, SM_CXSCREEN, SM_CXSMICON, SM_CYSCREEN, WM_CONTEXTMENU,
+    WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP,
 };
 use windows::core::PCWSTR;
 
@@ -118,7 +118,7 @@ pub fn handle_callback(_wparam: WPARAM, lparam: LPARAM) {
             }
             crate::toggle_panel();
         }
-        WM_RBUTTONUP => open_custom_tray_menu(),
+        WM_RBUTTONUP | WM_CONTEXTMENU => open_custom_tray_menu(),
         _ => {}
     }
 }

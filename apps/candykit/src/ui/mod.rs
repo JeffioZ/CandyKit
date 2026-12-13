@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 
 use cpui::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use cpui::{
-    App, AppControl, Appearance, Edges, IconName, Options, Sizing, Style, ToastPosition, Ui, Waker,
-    Window,
+    App, AppControl, Appearance, Edges, IconName, Options, Shortcut, Sizing, Style, ToastPosition,
+    Ui, Waker, Window,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Dwm::DwmSetWindowAttribute;
@@ -31,10 +31,10 @@ use crate::ui::state::{
     ConfirmModal, Page, ToastKind, TrayMenuState, UiCmd, UiState, UndoPayload, UpdateModal,
 };
 use crate::ui::tokens::{
-    CandyPalette, DARK, FS_BODY, FS_CTRL, FS_META, FS_MODAL, LIGHT, R_MENU, build_cpui_theme,
-    candy_fonts, candy_locale, decel,
+    CandyPalette, DARK, FS_BODY, FS_CTRL, FS_META, FS_MODAL, FS_SUB, LIGHT, R_MENU,
+    build_cpui_theme, candy_fonts, candy_locale, decel, high_contrast_palette, palette,
 };
-use crate::ui::widgets::{ContainerDynExt, TagTone, UiDynExt, draw_brand_logo, pill_tag};
+use crate::ui::widgets::{ContainerDynExt, UiDynExt, draw_brand_logo, ghost_accent_btn};
 use crate::{t_args, t_pub};
 
 cpui::actions! {
@@ -45,6 +45,47 @@ cpui::actions! {
 
 const WINDOW_W: u32 = 700;
 const WINDOW_H: u32 = 540;
+
+/// Keeps `WINDOW_H` untouched on standard displays, and clamps safely into the
+/// active monitor's logical work area only on very short high-DPI screens
+/// (e.g. 1080p at 200% scaling where logical work height is ~500px).
+fn effective_main_window_height() -> u32 {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+    };
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForSystem, MDT_EFFECTIVE_DPI};
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+
+    unsafe {
+        let mut pt = POINT::default();
+        let _ = GetCursorPos(&mut pt);
+        let monitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return WINDOW_H;
+        }
+        let mut dpi_x = 96u32;
+        let mut dpi_y = 96u32;
+        let dpi = if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y).is_ok()
+            && dpi_y > 0
+        {
+            dpi_y
+        } else {
+            GetDpiForSystem().max(96)
+        };
+        let work_h_px = (info.rcWork.bottom - info.rcWork.top).max(0) as u32;
+        let work_h_logical = ((work_h_px as f32) * 96.0 / (dpi as f32)).floor() as u32;
+        if work_h_logical > 0 && work_h_logical < WINDOW_H + 16 {
+            work_h_logical.saturating_sub(16).clamp(420, WINDOW_H)
+        } else {
+            WINDOW_H
+        }
+    }
+}
 /// Grace period (seconds) a hidden main window stays warm for instant reopen
 /// before being destroyed to drop `View`, `FontSystem`, and trim working set.
 const IDLE_RECLAIM_SECS: u64 = 30;
@@ -200,7 +241,7 @@ impl CandyKitApp {
         let dark = self.state.dark;
         let reduced = self.state.reduced_motion;
         Options::new("CandyKit")
-            .size(WINDOW_W, WINDOW_H)
+            .size(WINDOW_W, effective_main_window_height())
             .centered()
             .resizable(false)
             .decorations(false)
@@ -330,7 +371,8 @@ impl App for CandyKitApp {
                     }
                 }
                 UiCmd::OpenPage(page) => {
-                    self.state.navigate_to(page, WINDOW_H as f32);
+                    self.state
+                        .navigate_to(page, effective_main_window_height() as f32);
                     self.open_or_focus_main(app);
                 }
                 UiCmd::ToggleMainWindow => {
@@ -424,11 +466,10 @@ impl App for CandyKitApp {
                 UiCmd::ThemeChanged => {
                     let now_dark = crate::theme::is_dark();
                     let now_reduced = !crate::popups::client_area_animations();
-                    if now_dark != self.state.dark || now_reduced != self.state.reduced_motion {
-                        self.state.dark = now_dark;
-                        self.state.reduced_motion = now_reduced;
-                        self.state.theme_dirty = true;
-                    }
+                    self.state.dark = now_dark;
+                    self.state.reduced_motion = now_reduced;
+                    self.state.theme_dirty = true;
+                    self.state.last_border_dark = None;
                 }
                 UiCmd::OpenUpdateOffer(offer) => {
                     self.open_or_focus_main(app);
@@ -447,9 +488,9 @@ impl App for CandyKitApp {
                     // AccessKit/Touchpad/FrameClock/FontSystem & glyph cache all release.
                     if !MAIN_VISIBLE.load(Ordering::SeqCst) && app.windows().contains(&Window::MAIN)
                     {
-                        if app.windows().contains(&tray_win) {
-                            // Tray menu happened to be open at the 30s mark; re-arm
-                            // so idle reclamation runs once the menu closes.
+                        if app.windows().contains(&tray_win) || self.state.has_dirty_drawer() {
+                            // Tray menu is open or an editor drawer has unsaved changes;
+                            // re-arm so reclamation never silently discards user drafts.
                             MAIN_HIDDEN_SINCE.store(mono_secs_now(), Ordering::SeqCst);
                         } else {
                             app.close_window(Window::MAIN);
@@ -499,7 +540,7 @@ impl App for CandyKitApp {
 
         // Dispatch secondary custom tray-menu window
         if ui.window() == tray_menu::tray_window_key() {
-            let p = if self.state.dark { DARK } else { LIGHT };
+            let p = palette(self.state.dark);
             let should_close = if let Some(menu) = self.state.tray_menu.as_mut() {
                 tray_menu::render(ui, &p, menu, self.state.dark)
             } else {
@@ -514,7 +555,7 @@ impl App for CandyKitApp {
 
         // Dispatch unified non-activating countdown warning windows
         if ui.window() == countdown::window_key(countdown::CountdownKind::Idle) {
-            let p = if self.state.dark { DARK } else { LIGHT };
+            let p = palette(self.state.dark);
             if countdown::render(
                 ui,
                 &p,
@@ -529,7 +570,7 @@ impl App for CandyKitApp {
             return;
         }
         if ui.window() == countdown::window_key(countdown::CountdownKind::Action) {
-            let p = if self.state.dark { DARK } else { LIGHT };
+            let p = palette(self.state.dark);
             if countdown::render(
                 ui,
                 &p,
@@ -570,14 +611,40 @@ impl App for CandyKitApp {
             execute_undo(&mut self.state, payload);
         }
 
-        // Synchronized 170ms Decelerate theme palette interpolation
+        // Main-window keyboard shortcuts (non-intrusive; skipped while a modal is open).
+        if self.state.confirm_modal.is_none() && self.state.update_modal.is_none() {
+            for (ch, page) in [
+                ('1', Page::Home),
+                ('2', Page::Power),
+                ('3', Page::Theme),
+                ('4', Page::Auto),
+                ('5', Page::Ctx),
+                ('6', Page::Hud),
+                ('7', Page::Settings),
+            ] {
+                if ui.shortcut_pressed(Shortcut::command(ch)) {
+                    self.state.navigate_to(page, lh);
+                    break;
+                }
+            }
+            let drawer_open = self.state.auto_drawer.is_some() || self.state.ctx_drawer.is_some();
+            if !drawer_open
+                && ui.shortcut_pressed(Shortcut::command('z'))
+                && let Some(payload) = self.state.last_undo.take()
+            {
+                execute_undo(&mut self.state, payload);
+            }
+        }
+
+        // Synchronized 170ms Decelerate theme palette interpolation (or system High Contrast)
         let theme_t = ui.animate_with(
             "candy_theme_mix",
             if self.state.dark { 1.0 } else { 0.0 },
             decel(0.17, self.state.reduced_motion),
         );
         self.state.theme_t = theme_t;
-        let p = CandyPalette::lerp(&LIGHT, &DARK, theme_t);
+        let p =
+            high_contrast_palette().unwrap_or_else(|| CandyPalette::lerp(&LIGHT, &DARK, theme_t));
 
         // ---- Root Layout: Full-Height 68px Left Rail + Main Column ---------
         let mut root = ui.row().fill().bg(p.l0);
@@ -815,7 +882,11 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         None
     };
 
-    let stable_update_ver = if state.show_stable_update_pill {
+    let downloading_update = match crate::selfupdate::phase() {
+        Phase::Downloading { version, percent } => Some((version, percent)),
+        _ => None,
+    };
+    let stable_update_ver = if downloading_update.is_none() && state.show_stable_update_pill {
         crate::selfupdate::pending_update_version()
     } else {
         None
@@ -842,28 +913,55 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             });
 
             ui.row().items_center().gap(4.0).body(|ui| {
-                if let Some(ver) = &stable_update_ver {
-                    let mut upd_th = ui.theme();
-                    upd_th.secondary = p.primary_container;
-                    upd_th.secondary_foreground = p.on_primary_container;
-                    let mut open_upd = false;
-                    ui.with_theme_body(upd_th, |ui| {
-                        if ui
-                            .button(t_args("title_update_pill", &[ver]))
-                            .small()
-                            .clicked()
-                        {
-                            open_upd = true;
-                        }
-                    });
-                    if open_upd {
+                let top_update_pill: Option<(String, String, bool)> =
+                    if let Some((ver, pct)) = &downloading_update {
+                        Some((
+                            t_args("panel_update_downloading", &[&pct.to_string()]),
+                            ver.clone(),
+                            ver.contains('-'),
+                        ))
+                    } else {
+                        stable_update_ver
+                            .as_ref()
+                            .map(|ver| (t_args("title_update_pill", &[ver]), ver.clone(), false))
+                    };
+                if let Some((pill_lbl, ver, prerelease)) = top_update_pill {
+                    let pill_bg = p.l0.mix(p.primary, if p.dark { 0.16 } else { 0.10 });
+                    let pill_bg_hover = p.l0.mix(p.primary, if p.dark { 0.24 } else { 0.16 });
+                    let pill_bg_active = p.l0.mix(p.primary, if p.dark { 0.30 } else { 0.22 });
+                    let pill_border = p.l0.mix(p.primary, if p.dark { 0.36 } else { 0.24 });
+                    let pill_border_hover = p.l0.mix(p.primary, if p.dark { 0.52 } else { 0.40 });
+                    let resp = ui
+                        .row()
+                        .h(24.0)
+                        .px(9.0)
+                        .rounded(99.0)
+                        .items_center()
+                        .gap(5.0)
+                        .bg(pill_bg)
+                        .border(1.0, pill_border)
+                        .hover(move |s| s.bg(pill_bg_hover).border(1.0, pill_border_hover))
+                        .active(move |s| s.bg(pill_bg_active).border(1.0, pill_border_hover))
+                        .body_with_response(|ui| {
+                            ui.container(
+                                Style::default().w(6.0).h(6.0).rounded(99.0).bg(p.primary),
+                            );
+                            ui.text(&pill_lbl)
+                                .text_size(FS_SUB)
+                                .font_medium()
+                                .tabular_nums(true)
+                                .text_color(p.on_primary_container);
+                        });
+                    if resp.clicked() {
                         state.open_update(UpdateModal {
-                            version: ver.clone(),
-                            prerelease: false,
+                            version: ver,
+                            prerelease,
                             offer: None,
                             closing: false,
                         });
                     }
+                    // Visual separation between app update pill and window controls.
+                    ui.container(Style::default().w(1.0).h(14.0).mx(5.0).bg(p.divider));
                 }
 
                 // Native cpui always-on-top pin button (always Ghost — no resting
@@ -964,6 +1062,7 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
     }
     let confirmed = dlg.confirmed();
     if confirmed {
+        state.confirm_modal = None;
         match kind {
             ConfirmModal::RestoreDefaultAppearance => {
                 if crate::theme::engine::restore_appearance(true, 2) {
@@ -983,6 +1082,7 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
 
                     let autostart_failed = crate::system::autostart_is_enabled()
                         && !crate::system::autostart_disable();
+                    state.autostart_enabled = Some(autostart_failed);
 
                     crate::apply_language("auto");
                     state.chinese = crate::i18n_is_chinese();
@@ -1010,18 +1110,29 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                 }
             }
             ConfirmModal::DiscardAutoDrawer => {
-                if let Some(d) = state.auto_drawer.as_mut() {
-                    d.closing = true;
+                if let Some((target, win_h)) = state.pending_nav.take() {
+                    state.force_navigate_to(target, win_h);
+                } else {
+                    if let Some(d) = state.auto_drawer.as_mut() {
+                        d.closing = true;
+                    }
+                    ui.close_dialog("auto_drawer");
                 }
-                ui.close_dialog("auto_drawer");
             }
             ConfirmModal::DiscardCtxDrawer => {
-                if let Some(d) = state.ctx_drawer.as_mut() {
-                    d.closing = true;
+                if let Some((target, win_h)) = state.pending_nav.take() {
+                    state.force_navigate_to(target, win_h);
+                } else {
+                    if let Some(d) = state.ctx_drawer.as_mut() {
+                        d.closing = true;
+                    }
+                    ui.close_dialog("ctx_drawer");
                 }
-                ui.close_dialog("ctx_drawer");
             }
         }
+    } else if ui.dialog_dismissed("confirm_modal") {
+        state.confirm_modal = None;
+        state.pending_nav = None;
     }
 }
 
@@ -1066,16 +1177,46 @@ fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     } else {
                         t_args("update_badge_stable", &[&modal.version])
                     };
-                    pill_tag(
-                        ui,
-                        p,
-                        &badge_text,
-                        if modal.prerelease {
-                            TagTone::Warning
-                        } else {
-                            TagTone::Primary
-                        },
-                    );
+                    let (tone_fg, tone_bg) = if modal.prerelease {
+                        (p.warning, p.warning_bg)
+                    } else {
+                        (p.primary, p.primary_container)
+                    };
+                    let (badge_bg, badge_border, badge_fg) = if p.dark {
+                        (
+                            p.l3.mix(tone_fg, 0.16),
+                            p.l3.mix(tone_fg, 0.36),
+                            if modal.prerelease {
+                                p.warning
+                            } else {
+                                p.on_primary_container
+                            },
+                        )
+                    } else {
+                        (
+                            tone_bg,
+                            tone_bg.mix(tone_fg, 0.24),
+                            if modal.prerelease {
+                                p.warning
+                            } else {
+                                p.on_primary_container
+                            },
+                        )
+                    };
+                    ui.row()
+                        .px(9.0)
+                        .py(2.0)
+                        .rounded(99.0)
+                        .bg(badge_bg)
+                        .border(1.0, badge_border)
+                        .items_center()
+                        .body(|ui| {
+                            ui.text(&badge_text)
+                                .text_size(FS_SUB)
+                                .font_semibold()
+                                .tabular_nums(true)
+                                .text_color(badge_fg);
+                        });
                 });
 
             let sub = t_args(
@@ -1084,13 +1225,14 @@ fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 } else {
                     "update_confirm_body"
                 },
-                &[crate::APP_VERSION],
+                &[crate::APP_VERSION, &modal.version],
             );
             ui.text(&sub).text_size(FS_CTRL).text_color(p.text2);
 
+            let note_bg = if p.dark { p.l1 } else { p.l0 };
             ui.column()
                 .w_fill()
-                .bg(p.l0)
+                .bg(note_bg)
                 .border(1.0, p.outline)
                 .rounded(R_MENU)
                 .px(14.0)
@@ -1117,13 +1259,12 @@ fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 .items_center()
                 .gap(8.0)
                 .body(|ui| {
-                    if ui
-                        .button(t_pub("update_view_notes"))
-                        .ghost()
-                        .small()
-                        .icon_end(IconName::ArrowUpRight)
-                        .clicked()
-                    {
+                    if ghost_accent_btn(
+                        ui,
+                        p,
+                        &t_pub("update_view_notes"),
+                        Some(IconName::ArrowUpRight),
+                    ) {
                         let url = format!(
                             "https://github.com/{}/releases/tag/v{}",
                             crate::selfupdate::source_repo(),
@@ -1138,7 +1279,7 @@ fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         } else {
                             t_pub("update_later")
                         };
-                        if ui.button(later_lbl).outline().small().clicked() {
+                        if ui.button(later_lbl).small().clicked() {
                             dismiss = true;
                         }
                         let ok_lbl = if let Some(pct) = downloading_pct {
@@ -1229,6 +1370,34 @@ fn execute_undo(state: &mut UiState, payload: UndoPayload) {
                 state.toast(ToastKind::Error, err.message());
             }
         }
+        UndoPayload::RestoreWallpaper {
+            path,
+            light_was,
+            dark_was,
+        } => {
+            if let Err(err) = crate::edit_config(|c| {
+                if !c
+                    .theme_wallpapers
+                    .iter()
+                    .any(|p| p.eq_ignore_ascii_case(&path))
+                {
+                    c.theme_wallpapers.push(path.clone());
+                }
+                if light_was {
+                    c.theme_light_wallpaper = path.clone();
+                }
+                if dark_was {
+                    c.theme_dark_wallpaper = path.clone();
+                }
+            }) {
+                state.toast(ToastKind::Error, err);
+            } else {
+                let mut ch = crate::settings::model::AppearanceChanges::default();
+                ch.wallpaper[0] = light_was;
+                ch.wallpaper[1] = dark_was;
+                crate::theme::engine::apply_current_side(ch);
+            }
+        }
     }
 }
 
@@ -1288,51 +1457,7 @@ fn sync_native_window_chrome(ui: &Ui<'_>, state: &mut UiState) {
         if first_configure {
             install_dpi_drag_subclass(hwnd);
         }
-        unsafe {
-            use windows::Win32::UI::WindowsAndMessaging::GCLP_HBRBACKGROUND;
-            #[cfg(target_pointer_width = "64")]
-            use windows::Win32::UI::WindowsAndMessaging::SetClassLongPtrW;
-            #[cfg(target_pointer_width = "32")]
-            use windows::Win32::UI::WindowsAndMessaging::SetClassLongW as SetClassLongPtrW;
-
-            // Sync underlying Win32 class background brush to L0 BEFORE ShowWindow
-            // so dark-mode cold startup never flashes a white COLOR_WINDOW frame.
-            SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, crate::theme::bg_brush().0 as _);
-            let dark_val: i32 = i32::from(state.dark);
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(20),
-                &dark_val as *const i32 as *const core::ffi::c_void,
-                std::mem::size_of::<i32>() as u32,
-            );
-            let round: u32 = 2; // DWMWCP_ROUND
-            let rounded = DwmSetWindowAttribute(
-                hwnd,
-                windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(33),
-                &round as *const u32 as *const core::ffi::c_void,
-                std::mem::size_of::<u32>() as u32,
-            )
-            .is_ok();
-            if !rounded {
-                // Windows 10 (no DWMWCP_ROUND): extend DWM frame 1px into the top
-                // client edge so the fixed-size borderless window keeps a native
-                // drop shadow without a 1px top bar.
-                let margins = windows::Win32::UI::Controls::MARGINS {
-                    cxLeftWidth: 0,
-                    cxRightWidth: 0,
-                    cyTopHeight: 1,
-                    cyBottomHeight: 0,
-                };
-                let _ = windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea(hwnd, &margins);
-            }
-            let border: u32 = if state.dark { 0x0040_332D } else { 0x00EC_E2DC };
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(34),
-                &border as *const u32 as *const core::ffi::c_void,
-                std::mem::size_of::<u32>() as u32,
-            );
-        }
+        apply_frameless_dwm_chrome(hwnd, state.dark, crate::theme::bg_brush());
     }
 
     if state.file_dialog_open {
@@ -1432,7 +1557,63 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-fn install_dpi_drag_subclass(hwnd: HWND) {
+/// Unified Win11 `DWMWCP_ROUND` + `DWMWA_BORDER_COLOR` + Win10 1px drop-shadow
+/// fallback + pre-show class background brush shared by the main window,
+/// tray context menu, and countdown warning cards.
+pub(crate) fn apply_frameless_dwm_chrome(
+    hwnd: HWND,
+    dark: bool,
+    bg_brush: windows::Win32::Graphics::Gdi::HBRUSH,
+) {
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::GCLP_HBRBACKGROUND;
+        #[cfg(target_pointer_width = "64")]
+        use windows::Win32::UI::WindowsAndMessaging::SetClassLongPtrW;
+        #[cfg(target_pointer_width = "32")]
+        use windows::Win32::UI::WindowsAndMessaging::SetClassLongW as SetClassLongPtrW;
+
+        SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, bg_brush.0 as _);
+        let dark_val: i32 = i32::from(dark);
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(20),
+            &dark_val as *const i32 as *const core::ffi::c_void,
+            std::mem::size_of::<i32>() as u32,
+        );
+        let round: u32 = 2; // DWMWCP_ROUND
+        let rounded = DwmSetWindowAttribute(
+            hwnd,
+            windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(33),
+            &round as *const u32 as *const core::ffi::c_void,
+            std::mem::size_of::<u32>() as u32,
+        )
+        .is_ok();
+        if !rounded {
+            let margins = windows::Win32::UI::Controls::MARGINS {
+                cxLeftWidth: 0,
+                cxRightWidth: 0,
+                cyTopHeight: 1,
+                cyBottomHeight: 0,
+            };
+            let _ = windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea(hwnd, &margins);
+        }
+        let border: u32 = if let Some(hc) = crate::theme::contrast::palette() {
+            hc.border
+        } else if dark {
+            0x0040_332D
+        } else {
+            0x00EC_E2DC
+        };
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(34),
+            &border as *const u32 as *const core::ffi::c_void,
+            std::mem::size_of::<u32>() as u32,
+        );
+    }
+}
+
+pub(crate) fn install_dpi_drag_subclass(hwnd: HWND) {
     unsafe {
         let _ = windows::Win32::UI::Shell::SetWindowSubclass(
             hwnd,

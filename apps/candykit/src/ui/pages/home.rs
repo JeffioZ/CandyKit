@@ -13,8 +13,8 @@ use crate::ui::tokens::{
     CandyPalette, FS_BODY, FS_CARD, FS_CTRL, FS_META, FS_PAGE, FS_SUB, R_CARD, R_ROW, decel,
 };
 use crate::ui::widgets::{
-    ContainerDynExt, TagTone, animated_icon_badge, chip_button, draw_solar_micro_bar, l1_card,
-    pill_tag, row_divider, row_icon_box, vertical_row_divider,
+    ContainerDynExt, TagTone, animated_icon_badge, chip_button, draw_solar_micro_bar,
+    ghost_accent_btn, l1_card, pill_tag, row_divider, row_icon_box, vertical_row_divider,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -250,12 +250,12 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                                         .font_medium()
                                         .tabular_nums(true)
                                         .text_color(p.primary_variant);
-                                        if ui
-                                            .button(t_pub("menu_nosleep_timed_cancel"))
-                                            .link()
-                                            .small()
-                                            .clicked()
-                                        {
+                                        if ghost_accent_btn(
+                                            ui,
+                                            p,
+                                            &t_pub("menu_nosleep_timed_cancel"),
+                                            None,
+                                        ) {
                                             crate::clear_timed_nosleep();
                                         }
                                     });
@@ -476,12 +476,12 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                                             .font_medium()
                                             .tabular_nums(true)
                                             .text_color(p.primary_variant);
-                                        if ui
-                                            .button(t_pub("btn_cancel_snooze"))
-                                            .link()
-                                            .small()
-                                            .clicked()
-                                        {
+                                        if ghost_accent_btn(
+                                            ui,
+                                            p,
+                                            &t_pub("btn_cancel_snooze"),
+                                            None,
+                                        ) {
                                             crate::clear_theme_snooze();
                                         }
                                     });
@@ -517,10 +517,16 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                                 })
                             );
                             let now_lbl = t_args("theme_solar_now", &[&now_hhmm]);
-                            ui.column().w_fill().gap(4.0).opacity(solar_op).body(|ui| {
-                                draw_solar_micro_bar(ui, p, rise_min, set_min, now_min, reduced);
+                            let time_op = if cfg.theme_switch_enabled { 1.0 } else { 0.80 };
+                            ui.column().w_fill().gap(4.0).body(|ui| {
+                                ui.row().w_fill().opacity(solar_op).body(|ui| {
+                                    draw_solar_micro_bar(
+                                        ui, p, rise_min, set_min, now_min, reduced,
+                                    );
+                                });
                                 ui.row()
                                     .w_fill()
+                                    .opacity(time_op)
                                     .justify_between()
                                     .items_center()
                                     .body(|ui| {
@@ -617,6 +623,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 t_args("status_automation_count", &[&auto_enabled.to_string()]),
                 TagTone::Primary,
             )
+        } else if auto_total == 0 {
+            (t_pub("home_awake_off"), TagTone::Neutral)
         } else {
             (t_pub("home_auto_paused"), TagTone::Neutral)
         };
@@ -666,7 +674,13 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
         } else {
             (t_pub("home_awake_off"), TagTone::Neutral)
         };
-        let ctx_sub = if cfg.ctx_copy_enabled {
+        let ctx_sub = if ctx_rule_cnt == 0 {
+            t_pub(if cfg.ctx_copy_enabled {
+                "home_ctx_copy_only"
+            } else {
+                "home_ctx_empty"
+            })
+        } else if cfg.ctx_copy_enabled {
             t_args("home_ctx_sub", &[&ctx_rule_cnt.to_string()])
         } else {
             t_args("home_ctx_sub_rules_only", &[&ctx_rule_cnt.to_string()])

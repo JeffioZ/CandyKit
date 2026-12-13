@@ -8,25 +8,34 @@
 //! 30fps smooth continuous progress track, divider, and named footer actions),
 //! with `WS_EX_NOACTIVATE` and full memory release on close.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use cpui::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use cpui::{IconName, Key, Options, Sizing, Ui, Window};
 use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GCLP_HBRBACKGROUND, GWL_EXSTYLE, GetForegroundWindow, GetWindowLongW, GetWindowRect,
-    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongW, SetWindowPos, WS_EX_NOACTIVATE,
+    GWL_EXSTYLE, GetForegroundWindow, GetWindowLongW, GetWindowRect, SWP_NOACTIVATE, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowLongW, SetWindowPos, WS_EX_NOACTIVATE,
 };
 
 use crate::ui::tokens::{
-    CandyPalette, DARK, FS_CTRL, FS_MODAL, FS_SUB, LIGHT, R_ROW, build_cpui_theme, candy_fonts,
-    candy_locale,
+    CandyPalette, FS_CTRL, FS_MODAL, FS_SUB, R_ROW, build_cpui_theme, candy_fonts, candy_locale,
+    palette,
 };
 use crate::ui::widgets::{ContainerDynExt, UiDynExt, ghost_icon_btn};
 
 pub const CARD_W: f32 = 412.0;
 const CARD_H: f32 = 164.0;
+
+/// Edge-trigger guard so an already-held `Esc` at popup creation does not
+/// immediately cancel an action countdown until released and pressed again.
+static ACTION_ESC_ARMED: AtomicBool = AtomicBool::new(false);
+
+fn esc_key_down() -> bool {
+    (unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE.0)) } as u16 & 0x8000) != 0
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CountdownKind {
@@ -41,6 +50,7 @@ pub struct CountdownSnapshot {
     pub remaining_pill: String,
     pub progress: f64,
     pub cancel_label: String,
+    pub snooze_label: Option<String>,
     pub execute_label: Option<String>,
 }
 
@@ -60,6 +70,25 @@ fn action_visual(action: &str) -> (IconName, bool) {
     }
 }
 
+/// Formats remaining countdown seconds for the header pill:
+/// `< 60s` -> `10 秒后` / `in 10s`; `>= 60s` -> `5 分 10 秒后` / `in 5m 10s`.
+pub(crate) fn format_remaining_pill(secs: u32) -> String {
+    if secs < 60 {
+        crate::t_args("countdown_remaining", &[&secs.to_string()])
+    } else {
+        let m = secs / 60;
+        let s = secs % 60;
+        if s == 0 {
+            crate::t_args("countdown_remaining_min", &[&m.to_string()])
+        } else {
+            crate::t_args(
+                "countdown_remaining_min_sec",
+                &[&m.to_string(), &s.to_string()],
+            )
+        }
+    }
+}
+
 pub fn window_key(kind: CountdownKind) -> Window {
     match kind {
         CountdownKind::Idle => Window::named("candykit_idle_warning"),
@@ -68,18 +97,21 @@ pub fn window_key(kind: CountdownKind) -> Window {
 }
 
 fn card_height() -> f32 {
+    let text_scale = (crate::dpi::text_percent() as f32 / 100.0).clamp(1.0, 1.5);
+    let extra_h = ((text_scale - 1.0) * 60.0).round();
+    let base = CARD_H + extra_h;
     if crate::system::is_windows_11() {
-        CARD_H
+        base
     } else {
-        CARD_H + 2.0
+        base + 2.0
     }
 }
 
 pub fn window_options(dark: bool, reduced_motion: bool, chinese: bool) -> Options {
     let mut light_t = build_cpui_theme(false, reduced_motion);
     let mut dark_t = build_cpui_theme(true, reduced_motion);
-    light_t.background = LIGHT.l3;
-    dark_t.background = DARK.l3;
+    light_t.background = palette(false).l3;
+    dark_t.background = palette(true).l3;
 
     Options::new("CandyKit")
         .size(CARD_W, card_height())
@@ -111,6 +143,9 @@ pub fn render(
     if *chrome_dark != Some(dark) {
         let first_frame = chrome_dark.is_none();
         *chrome_dark = Some(dark);
+        if first_frame && kind == CountdownKind::Action {
+            ACTION_ESC_ARMED.store(!esc_key_down(), Ordering::Relaxed);
+        }
         apply_countdown_chrome(ui, dark, first_frame);
     }
 
@@ -122,15 +157,39 @@ pub fn render(
         return true;
     };
 
-    if ui.key_pressed(Key::Escape) {
+    // Because `WS_EX_NOACTIVATE` keeps focus in the user's active app, poll
+    // `VK_ESCAPE` on action countdowns so pressing Esc always cancels safely.
+    let global_action_esc = if kind == CountdownKind::Action {
+        let down = esc_key_down();
+        if ACTION_ESC_ARMED.load(Ordering::Relaxed) {
+            if down {
+                ACTION_ESC_ARMED.store(false, Ordering::Relaxed);
+                true
+            } else {
+                false
+            }
+        } else {
+            if !down {
+                ACTION_ESC_ARMED.store(true, Ordering::Relaxed);
+            }
+            false
+        }
+    } else {
+        false
+    };
+
+    if ui.key_pressed(Key::Escape) || global_action_esc {
         cancel(kind);
         return true;
     }
 
     // Drive smooth ~30fps continuous progress bar while visible (stops immediately
-    // on close, and respects Windows reduced-motion setting by stepping at 1Hz).
+    // on close; in reduced-motion mode keep a light 100ms poll on action
+    // countdowns so Esc cancellation stays responsive).
     if !reduced_motion && snap.progress > 0.0 {
         ui.request_repaint_after(Duration::from_millis(33));
+    } else if kind == CountdownKind::Action && snap.progress > 0.0 {
+        ui.request_repaint_after(Duration::from_millis(100));
     }
 
     let (icon, destructive) = action_visual(&snap.action);
@@ -139,8 +198,20 @@ pub fn render(
     } else {
         (p.warning, p.warning_bg)
     };
+    // Lift tinted surface and add a crisp 1px semantic rim on dark L3 so the
+    // icon tile, countdown pill, and progress track never blend into #252A34.
+    let (chip_bg, chip_border, track_bg) = if dark {
+        (
+            p.l3.mix(tone_fg, 0.16),
+            p.l3.mix(tone_fg, 0.36),
+            p.l3.mix(tone_fg, 0.22),
+        )
+    } else {
+        (tone_bg, tone_bg.mix(tone_fg, 0.24), tone_bg)
+    };
 
     let mut did_cancel = false;
+    let mut did_snooze = false;
     let mut did_execute = false;
 
     let mut root = ui.column().fill().bg(p.l3);
@@ -162,7 +233,8 @@ pub fn render(
                     .w(34.0)
                     .h(34.0)
                     .rounded(R_ROW)
-                    .bg(tone_bg)
+                    .bg(chip_bg)
+                    .border(1.0, chip_border)
                     .items_center()
                     .justify_center()
                     .body(|ui| {
@@ -185,10 +257,11 @@ pub fn render(
                             ui.row().items_center().gap(6.0).body(|ui| {
                                 // Tabular countdown pill
                                 ui.row()
-                                    .px(8.0)
+                                    .px(9.0)
                                     .py(2.0)
                                     .rounded(999.0)
-                                    .bg(tone_bg)
+                                    .bg(chip_bg)
+                                    .border(1.0, chip_border)
                                     .items_center()
                                     .body(|ui| {
                                         ui.text(&snap.remaining_pill)
@@ -224,7 +297,7 @@ pub fn render(
         ui.row().w_fill().px(18.0).pb(14.0).body(|ui| {
             let mut prog_th = ui.theme();
             prog_th.accent = tone_fg;
-            prog_th.muted = tone_bg;
+            prog_th.muted = track_bg;
             // Direct clock-driven tracking at 30fps eliminates stepping lag.
             if !reduced_motion {
                 prog_th.motion = 0.0;
@@ -241,28 +314,42 @@ pub fn render(
             .w_fill()
             .px(18.0)
             .py(11.0)
-            .justify_end()
+            .justify_between()
             .items_center()
             .gap(8.0)
             .body(|ui| {
-                if let Some(exec_lbl) = &snap.execute_label {
-                    if ui.button(&snap.cancel_label).outline().clicked() {
+                if let Some(snooze_lbl) = &snap.snooze_label {
+                    if ui.button(snooze_lbl).clicked() {
+                        did_snooze = true;
+                    }
+                } else {
+                    ui.spacer();
+                }
+
+                ui.row().items_center().gap(8.0).body(|ui| {
+                    if let Some(exec_lbl) = &snap.execute_label {
+                        if ui.button(&snap.cancel_label).clicked() {
+                            did_cancel = true;
+                        }
+                        let clicked = if destructive {
+                            ui.button(exec_lbl).danger().clicked()
+                        } else {
+                            ui.button(exec_lbl).primary().clicked()
+                        };
+                        if clicked {
+                            did_execute = true;
+                        }
+                    } else if ui.button(&snap.cancel_label).clicked() {
                         did_cancel = true;
                     }
-                    let clicked = if destructive {
-                        ui.button(exec_lbl).danger().clicked()
-                    } else {
-                        ui.button(exec_lbl).primary().clicked()
-                    };
-                    if clicked {
-                        did_execute = true;
-                    }
-                } else if ui.button(&snap.cancel_label).primary().clicked() {
-                    did_cancel = true;
-                }
+                });
             });
     });
 
+    if did_snooze && kind == CountdownKind::Action {
+        crate::popups::snooze_action(300);
+        return false;
+    }
     if did_cancel {
         cancel(kind);
         return true;
@@ -292,12 +379,8 @@ fn apply_countdown_chrome(ui: &Ui<'_>, dark: bool, first_frame: bool) {
     };
     let hwnd = HWND(win32.hwnd.get() as *mut core::ffi::c_void);
     unsafe {
-        #[cfg(target_pointer_width = "64")]
-        use windows::Win32::UI::WindowsAndMessaging::SetClassLongPtrW;
-        #[cfg(target_pointer_width = "32")]
-        use windows::Win32::UI::WindowsAndMessaging::SetClassLongW as SetClassLongPtrW;
-
         if first_frame {
+            crate::ui::install_dpi_drag_subclass(hwnd);
             // Keep focus with the user's active app on show and button clicks.
             let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
             let _ = SetWindowLongW(hwnd, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE.0 as i32);
@@ -340,42 +423,6 @@ fn apply_countdown_chrome(ui: &Ui<'_>, dark: bool, first_frame: bool) {
                 }
             }
         }
-
-        SetClassLongPtrW(
-            hwnd,
-            GCLP_HBRBACKGROUND,
-            crate::theme::elevated_brush().0 as _,
-        );
-        let dark_val: i32 = i32::from(dark);
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(20),
-            &dark_val as *const i32 as *const core::ffi::c_void,
-            std::mem::size_of::<i32>() as u32,
-        );
-        let round: u32 = 2; // DWMWCP_ROUND
-        let rounded = DwmSetWindowAttribute(
-            hwnd,
-            windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(33),
-            &round as *const u32 as *const core::ffi::c_void,
-            std::mem::size_of::<u32>() as u32,
-        )
-        .is_ok();
-        if !rounded {
-            let margins = windows::Win32::UI::Controls::MARGINS {
-                cxLeftWidth: 0,
-                cxRightWidth: 0,
-                cyTopHeight: 1,
-                cyBottomHeight: 0,
-            };
-            let _ = windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea(hwnd, &margins);
-        }
-        let border: u32 = if dark { 0x0040_332D } else { 0x00EC_E2DC };
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(34),
-            &border as *const u32 as *const core::ffi::c_void,
-            std::mem::size_of::<u32>() as u32,
-        );
     }
+    crate::ui::apply_frameless_dwm_chrome(hwnd, dark, crate::theme::elevated_brush());
 }

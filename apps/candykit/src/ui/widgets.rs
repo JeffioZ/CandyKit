@@ -685,13 +685,20 @@ pub fn chip_button(
         });
         clicked
     } else {
-        let mut el = ui.button(label).outline().small().disabled(disabled);
-        if let Some(tip) = tip
-            && !tip.is_empty()
-        {
-            el = el.tooltip(tip);
-        }
-        el.clicked()
+        let mut th = ui.theme();
+        th.secondary = p.l2;
+        th.secondary_foreground = p.text2;
+        let mut clicked = false;
+        ui.with_theme_body(th, |ui| {
+            let mut el = ui.button(label).small().disabled(disabled);
+            if let Some(tip) = tip
+                && !tip.is_empty()
+            {
+                el = el.tooltip(tip);
+            }
+            clicked = el.clicked();
+        });
+        clicked
     }
 }
 
@@ -1186,4 +1193,26 @@ pub fn ghost_icon_btn(
             .disabled(disabled)
             .clicked()
     }
+}
+
+/// Native `cpui::Button::ghost().small()` tinted in Mineral Cobalt brand accent
+/// so link-like actions stay clearly clickable at rest while keeping full
+/// Rest / Hover / Active background states (unlike `ButtonVariant::Link`).
+pub fn ghost_accent_btn(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    label: &str,
+    icon_end: Option<IconName>,
+) -> bool {
+    let mut th = ui.theme();
+    th.foreground = p.primary_variant;
+    let mut clicked = false;
+    ui.with_theme_body(th, |ui| {
+        let mut btn = ui.button(label).ghost().small();
+        if let Some(icon) = icon_end {
+            btn = btn.icon_end(icon);
+        }
+        clicked = btn.clicked();
+    });
+    clicked
 }
