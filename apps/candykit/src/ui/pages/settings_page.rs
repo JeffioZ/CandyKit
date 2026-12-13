@@ -342,9 +342,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         .gap(6.0)
         .pt(16.0)
         .body(|ui| {
-            ui.row().opacity(0.72).body(|ui| {
-                draw_brand_logo(ui, 16.0, state.theme_t);
-            });
+            draw_brand_logo(ui, 16.0, state.theme_t);
             ui.text(colophon)
                 .text_size(FS_META)
                 .tabular_nums(true)
