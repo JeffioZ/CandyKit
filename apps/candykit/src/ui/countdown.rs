@@ -8,13 +8,11 @@
 //! 30fps smooth continuous progress track, divider, and named footer actions),
 //! with `WS_EX_NOACTIVATE` and full memory release on close.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use cpui::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use cpui::{IconName, Key, Options, Sizing, Ui, Window};
 use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetForegroundWindow, GetWindowLongW, GetWindowRect, SWP_NOACTIVATE, SWP_NOSIZE,
     SWP_NOZORDER, SetWindowLongW, SetWindowPos, WS_EX_NOACTIVATE,
@@ -28,14 +26,6 @@ use crate::ui::widgets::{ContainerDynExt, UiDynExt, ghost_icon_btn};
 
 pub const CARD_W: f32 = 412.0;
 const CARD_H: f32 = 164.0;
-
-/// Edge-trigger guard so an already-held `Esc` at popup creation does not
-/// immediately cancel an action countdown until released and pressed again.
-static ACTION_ESC_ARMED: AtomicBool = AtomicBool::new(false);
-
-fn esc_key_down() -> bool {
-    (unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE.0)) } as u16 & 0x8000) != 0
-}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CountdownKind {
@@ -143,9 +133,6 @@ pub fn render(
     if *chrome_dark != Some(dark) {
         let first_frame = chrome_dark.is_none();
         *chrome_dark = Some(dark);
-        if first_frame && kind == CountdownKind::Action {
-            ACTION_ESC_ARMED.store(!esc_key_down(), Ordering::Relaxed);
-        }
         apply_countdown_chrome(ui, dark, first_frame);
     }
 
@@ -157,39 +144,15 @@ pub fn render(
         return true;
     };
 
-    // Because `WS_EX_NOACTIVATE` keeps focus in the user's active app, poll
-    // `VK_ESCAPE` on action countdowns so pressing Esc always cancels safely.
-    let global_action_esc = if kind == CountdownKind::Action {
-        let down = esc_key_down();
-        if ACTION_ESC_ARMED.load(Ordering::Relaxed) {
-            if down {
-                ACTION_ESC_ARMED.store(false, Ordering::Relaxed);
-                true
-            } else {
-                false
-            }
-        } else {
-            if !down {
-                ACTION_ESC_ARMED.store(true, Ordering::Relaxed);
-            }
-            false
-        }
-    } else {
-        false
-    };
-
-    if ui.key_pressed(Key::Escape) || global_action_esc {
+    if ui.key_pressed(Key::Escape) {
         cancel(kind);
         return true;
     }
 
     // Drive smooth ~30fps continuous progress bar while visible (stops immediately
-    // on close; in reduced-motion mode keep a light 100ms poll on action
-    // countdowns so Esc cancellation stays responsive).
+    // on close, and respects Windows reduced-motion setting by stepping at 1Hz).
     if !reduced_motion && snap.progress > 0.0 {
         ui.request_repaint_after(Duration::from_millis(33));
-    } else if kind == CountdownKind::Action && snap.progress > 0.0 {
-        ui.request_repaint_after(Duration::from_millis(100));
     }
 
     let (icon, destructive) = action_visual(&snap.action);
@@ -200,7 +163,10 @@ pub fn render(
     };
     // Lift tinted surface and add a crisp 1px semantic rim on dark L3 so the
     // icon tile, countdown pill, and progress track never blend into #252A34.
-    let (chip_bg, chip_border, track_bg) = if dark {
+    let hc = crate::theme::contrast::active();
+    let (chip_bg, chip_border, track_bg) = if hc {
+        (p.l0, p.primary, p.l0)
+    } else if dark {
         (
             p.l3.mix(tone_fg, 0.16),
             p.l3.mix(tone_fg, 0.36),

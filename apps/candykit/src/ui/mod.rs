@@ -371,8 +371,12 @@ impl App for CandyKitApp {
                     }
                 }
                 UiCmd::OpenPage(page) => {
-                    self.state
-                        .navigate_to(page, effective_main_window_height() as f32);
+                    let win_h = if app.windows().contains(&Window::MAIN) {
+                        self.state.last_window_h
+                    } else {
+                        effective_main_window_height() as f32
+                    };
+                    self.state.navigate_to(page, win_h);
                     self.open_or_focus_main(app);
                 }
                 UiCmd::ToggleMainWindow => {
@@ -589,6 +593,9 @@ impl App for CandyKitApp {
         sync_native_window_chrome(ui, &mut self.state);
 
         let (_, lh) = ui.window_size();
+        if lh > 0.0 {
+            self.state.last_window_h = lh;
+        }
 
         for key in self.state.open_dialog_queue.drain(..) {
             ui.open_dialog(key);
@@ -606,7 +613,7 @@ impl App for CandyKitApp {
         flush_toasts(ui, &mut self.state);
 
         if ui.action(AppAction::Undo)
-            && let Some(payload) = self.state.last_undo.take()
+            && let Some((payload, _)) = self.state.last_undo.take()
         {
             execute_undo(&mut self.state, payload);
         }
@@ -628,11 +635,19 @@ impl App for CandyKitApp {
                 }
             }
             let drawer_open = self.state.auto_drawer.is_some() || self.state.ctx_drawer.is_some();
-            if !drawer_open
-                && ui.shortcut_pressed(Shortcut::command('z'))
-                && let Some(payload) = self.state.last_undo.take()
-            {
-                execute_undo(&mut self.state, payload);
+            if !drawer_open && ui.shortcut_pressed(Shortcut::command('z')) {
+                let undo_fresh = self
+                    .state
+                    .last_undo
+                    .as_ref()
+                    .is_some_and(|(_, at)| at.elapsed() <= Duration::from_secs(6));
+                if undo_fresh {
+                    if let Some((payload, _)) = self.state.last_undo.take() {
+                        execute_undo(&mut self.state, payload);
+                    }
+                } else {
+                    self.state.last_undo = None;
+                }
             }
         }
 
@@ -926,11 +941,20 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .map(|ver| (t_args("title_update_pill", &[ver]), ver.clone(), false))
                     };
                 if let Some((pill_lbl, ver, prerelease)) = top_update_pill {
-                    let pill_bg = p.l0.mix(p.primary, if p.dark { 0.16 } else { 0.10 });
-                    let pill_bg_hover = p.l0.mix(p.primary, if p.dark { 0.24 } else { 0.16 });
-                    let pill_bg_active = p.l0.mix(p.primary, if p.dark { 0.30 } else { 0.22 });
-                    let pill_border = p.l0.mix(p.primary, if p.dark { 0.36 } else { 0.24 });
-                    let pill_border_hover = p.l0.mix(p.primary, if p.dark { 0.52 } else { 0.40 });
+                    let hc = crate::theme::contrast::active();
+                    let (pill_bg, pill_bg_hover, pill_bg_active, pill_border, pill_border_hover) =
+                        if hc {
+                            (p.primary, p.primary, p.primary, p.primary, p.text1)
+                        } else {
+                            (
+                                p.l0.mix(p.primary, if p.dark { 0.16 } else { 0.10 }),
+                                p.l0.mix(p.primary, if p.dark { 0.24 } else { 0.16 }),
+                                p.l0.mix(p.primary, if p.dark { 0.30 } else { 0.22 }),
+                                p.l0.mix(p.primary, if p.dark { 0.36 } else { 0.24 }),
+                                p.l0.mix(p.primary, if p.dark { 0.52 } else { 0.40 }),
+                            )
+                        };
+                    let dot_bg = if hc { p.on_primary } else { p.primary };
                     let resp = ui
                         .row()
                         .h(24.0)
@@ -943,9 +967,7 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         .hover(move |s| s.bg(pill_bg_hover).border(1.0, pill_border_hover))
                         .active(move |s| s.bg(pill_bg_active).border(1.0, pill_border_hover))
                         .body_with_response(|ui| {
-                            ui.container(
-                                Style::default().w(6.0).h(6.0).rounded(99.0).bg(p.primary),
-                            );
+                            ui.container(Style::default().w(6.0).h(6.0).rounded(99.0).bg(dot_bg));
                             ui.text(&pill_lbl)
                                 .text_size(FS_SUB)
                                 .font_medium()
@@ -1182,7 +1204,10 @@ fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     } else {
                         (p.primary, p.primary_container)
                     };
-                    let (badge_bg, badge_border, badge_fg) = if p.dark {
+                    let hc = crate::theme::contrast::active();
+                    let (badge_bg, badge_border, badge_fg) = if hc {
+                        (p.primary, p.primary, p.on_primary)
+                    } else if p.dark {
                         (
                             p.l3.mix(tone_fg, 0.16),
                             p.l3.mix(tone_fg, 0.36),
@@ -1336,7 +1361,7 @@ fn flush_toasts(ui: &mut Ui<'_>, state: &mut UiState) {
             ToastKind::Error => toast.danger().icon(IconName::Error),
         };
         if let Some(undo) = item.undo {
-            state.last_undo = Some(undo);
+            state.last_undo = Some((undo, Instant::now()));
             toast = toast
                 .action(t_pub("btn_undo"), AppAction::Undo)
                 .duration(Duration::from_millis(4500));
@@ -1375,6 +1400,8 @@ fn execute_undo(state: &mut UiState, payload: UndoPayload) {
             light_was,
             dark_was,
         } => {
+            let mut restore_light = false;
+            let mut restore_dark = false;
             if let Err(err) = crate::edit_config(|c| {
                 if !c
                     .theme_wallpapers
@@ -1383,18 +1410,20 @@ fn execute_undo(state: &mut UiState, payload: UndoPayload) {
                 {
                     c.theme_wallpapers.push(path.clone());
                 }
-                if light_was {
+                if light_was && c.theme_light_wallpaper.is_empty() {
                     c.theme_light_wallpaper = path.clone();
+                    restore_light = true;
                 }
-                if dark_was {
+                if dark_was && c.theme_dark_wallpaper.is_empty() {
                     c.theme_dark_wallpaper = path.clone();
+                    restore_dark = true;
                 }
             }) {
                 state.toast(ToastKind::Error, err);
-            } else {
+            } else if restore_light || restore_dark {
                 let mut ch = crate::settings::model::AppearanceChanges::default();
-                ch.wallpaper[0] = light_was;
-                ch.wallpaper[1] = dark_was;
+                ch.wallpaper[0] = restore_light;
+                ch.wallpaper[1] = restore_dark;
                 crate::theme::engine::apply_current_side(ch);
             }
         }

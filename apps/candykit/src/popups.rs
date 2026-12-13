@@ -119,19 +119,26 @@ pub fn tick_action() {
     } else if seconds == 0 {
         execute_action_now();
     } else {
-        let mut current = current;
-        current.last_secs = seconds;
-        *crate::runtime::lock(&CURRENT) = Some(current);
+        let mut slot = crate::runtime::lock(&CURRENT);
+        if let Some(active) = slot.as_mut()
+            && active.deadline == current.deadline
+        {
+            active.last_secs = seconds;
+        }
+        drop(slot);
         crate::ui::notify_refresh();
     }
 }
 
 fn restart(current: Countdown) {
     let seconds = current.pending.seconds as u64;
-    let mut current = current;
-    current.deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
-    current.last_secs = seconds;
-    *crate::runtime::lock(&CURRENT) = Some(current);
+    let mut slot = crate::runtime::lock(&CURRENT);
+    let Some(active) = slot.as_mut() else {
+        return;
+    };
+    active.deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+    active.last_secs = seconds;
+    drop(slot);
     crate::ui::notify_refresh();
     crate::log_line("action countdown restarted after a time jump or resume");
 }
@@ -517,7 +524,7 @@ fn render_surface(
                 )
             } else {
                 (
-                    0x00557A13,
+                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_DOT_ON_LIGHT_RGB),
                     crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_ON_BG_LIGHT_RGB),
                     crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_ON_FG_LIGHT_RGB),
                 )

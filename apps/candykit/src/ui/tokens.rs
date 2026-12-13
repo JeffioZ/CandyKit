@@ -23,6 +23,7 @@ pub const R_SM: f32 = 6.0;
 
 // ---- Lock-Key HUD Semantic Colors (shared by hud_page.rs & popups.rs) ------
 pub const HUD_RIM_DARK_RGB: u32 = 0x363E4F;
+pub const HUD_DOT_ON_LIGHT_RGB: u32 = 0x137A55;
 pub const HUD_DOT_ON_DARK_RGB: u32 = 0x5CE0AA;
 pub const HUD_BADGE_ON_BG_LIGHT_RGB: u32 = 0xDCF2E8;
 pub const HUD_BADGE_ON_BG_DARK_RGB: u32 = 0x244A40;

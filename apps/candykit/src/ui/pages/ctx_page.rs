@@ -803,11 +803,19 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                 });
                                             });
 
-                                            if drawer.draft.selection_mode
+                                            let batch_args_missing = drawer.draft.selection_mode
                                                 == core_ctx::SelectionMode::Together
-                                                && !drawer.draft.args.contains("%*")
-                                            {
-                                                let (warn_bg, warn_border) = if p.dark {
+                                                && drawer.draft.scope != core_ctx::SCOPE_BACKGROUND
+                                                && core_ctx::rule_selection_args(
+                                                    &drawer.draft,
+                                                    &["a".into()],
+                                                )
+                                                .is_none();
+                                            if batch_args_missing {
+                                                let hc = crate::theme::contrast::active();
+                                                let (warn_bg, warn_border) = if hc {
+                                                    (p.l0, p.primary)
+                                                } else if p.dark {
                                                     (
                                                         p.l1.mix(p.warning, 0.14),
                                                         p.l1.mix(p.warning, 0.34),
@@ -837,7 +845,40 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                             .small()
                                                             .clicked()
                                                         {
-                                                            drawer.draft.args = "%*".to_string();
+                                                            let replaced = if drawer
+                                                                .draft
+                                                                .args
+                                                                .contains("\"%1\"")
+                                                            {
+                                                                drawer
+                                                                    .draft
+                                                                    .args
+                                                                    .replace("\"%1\"", "%*")
+                                                            } else if drawer
+                                                                .draft
+                                                                .args
+                                                                .contains("%1")
+                                                            {
+                                                                drawer
+                                                                    .draft
+                                                                    .args
+                                                                    .replace("%1", "%*")
+                                                            } else {
+                                                                "%*".to_string()
+                                                            };
+                                                            let mut probe = drawer.draft.clone();
+                                                            probe.args = replaced.clone();
+                                                            drawer.draft.args =
+                                                                if core_ctx::rule_selection_args(
+                                                                    &probe,
+                                                                    &["a".into()],
+                                                                )
+                                                                .is_some()
+                                                                {
+                                                                    replaced
+                                                                } else {
+                                                                    "%*".to_string()
+                                                                };
                                                             drawer.error = None;
                                                         }
                                                     });

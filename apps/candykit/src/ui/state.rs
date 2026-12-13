@@ -1,6 +1,7 @@
 //! Shared UI state, navigation pages, drawers, dialogs, and toast queue.
 
 use std::sync::mpsc;
+use std::time::Instant;
 
 use candykit_core::automation as auto;
 use candykit_core::ctx_menu as core_ctx;
@@ -271,8 +272,10 @@ pub struct UiState {
     pub chinese: bool,
     /// Pending toasts emitted by pages or backend notifications.
     pub toasts: Vec<PendingToast>,
-    /// Last undoable deletion payload for `AppAction::Undo`.
-    pub last_undo: Option<UndoPayload>,
+    /// Last undoable deletion payload and creation time for `AppAction::Undo` / `Ctrl+Z`.
+    pub last_undo: Option<(UndoPayload, Instant)>,
+    /// Last observed logical main-window height (used by `OpenPage` when main window is open).
+    pub last_window_h: f32,
     /// Active automation drawer.
     pub auto_drawer: Option<AutoDrawer>,
     /// Active context-menu drawer.
@@ -356,6 +359,7 @@ impl UiState {
             chinese: crate::i18n_is_chinese(),
             toasts: Vec::new(),
             last_undo: None,
+            last_window_h: 540.0,
             auto_drawer: None,
             ctx_drawer: None,
             licenses_open: false,
@@ -452,6 +456,7 @@ impl UiState {
             return;
         }
         self.pending_nav = None;
+        self.last_undo = None;
         self.page = next;
         self.reset_scroll = true;
         self.page_scrolled = false;
