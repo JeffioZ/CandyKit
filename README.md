@@ -36,7 +36,11 @@
 
 </div>
 
-> **Renamed from IdleTrigger in v3.0:** Upgrading from IdleTrigger v2.8.0 is seamless—your data folder (`%LOCALAPPDATA%\IdleTrigger` → `%LOCALAPPDATA%\CandyKit`), startup registration, and Explorer context-menu entries migrate automatically on first launch.
+> [!NOTE]
+> **v3.0 Rename & UI Rebuild (formerly IdleTrigger)**
+> - **Why the rename:** What started as an idle-trigger and stay-awake utility now covers power, day/night themes, automatic tasks, Explorer context-menu rules, and lock-key HUD. Starting with v3.0, it is renamed **CandyKit** (sharing its icon and color language with CandyTick).
+> - **UI rebuild:** Replaces the legacy Win32 popup with a Rust + `cpui` 7-page main window, slide-over editor drawers, and a custom tray menu. Closing to tray releases UI memory after 30 seconds while staying a ~4 MiB single EXE.
+> - **Upgrading from IdleTrigger:** Whether upgrading from `v2.8.0` or earlier EXE-adjacent configs, replace the binary and launch—your data folder (`%LOCALAPPDATA%\IdleTrigger` → `%LOCALAPPDATA%\CandyKit`), sign-in autostart entry, and Explorer context-menu keys migrate automatically.
 
 ## ✨ At a Glance
 
