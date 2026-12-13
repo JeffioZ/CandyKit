@@ -15,18 +15,24 @@
 <p>Prevent automatic sleep while you work, run power actions after real input inactivity,<br>schedule Windows day/night themes, automate tasks by process or battery, and enhance Explorer's context menu.</p>
 
 <p>
-  <a href="https://github.com/JeffioZ/CandyKit/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/JeffioZ/CandyKit?display_name=tag&amp;sort=semver&amp;style=flat&amp;color=2558D4"></a>
+  <a href="https://github.com/JeffioZ/CandyKit/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/JeffioZ/CandyKit?display_name=tag&amp;sort=semver&amp;style=flat&amp;color=295EE0"></a>
   <a href="https://github.com/JeffioZ/CandyKit/actions/workflows/ci.yml"><img alt="Lint status" src="https://img.shields.io/github/actions/workflow/status/JeffioZ/CandyKit/ci.yml?branch=master&amp;style=flat&amp;logo=github&amp;label=Lint"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/JeffioZ/CandyKit?style=flat&amp;color=7C3AED"></a>
   <a href="https://github.com/JeffioZ/CandyKit/releases"><img alt="Total downloads" src="https://img.shields.io/github/downloads/JeffioZ/CandyKit/total?style=flat&amp;label=downloads&amp;color=0F9D7A"></a>
 </p>
 
 <p>
-  <a href="https://github.com/JeffioZ/CandyKit/releases/latest/download/CandyKit-x64.exe"><img alt="Download x64 for 64-bit Windows" src="https://img.shields.io/badge/Download-x64-2558D4?style=flat&amp;logo=windows11&amp;logoColor=white"></a>
+  <a href="https://github.com/JeffioZ/CandyKit/releases/latest/download/CandyKit-x64.exe"><img alt="Download x64 for 64-bit Windows" src="https://img.shields.io/badge/Download-x64-295EE0?style=flat&amp;logo=windows11&amp;logoColor=white"></a>
   <a href="https://github.com/JeffioZ/CandyKit/releases/latest/download/CandyKit-x86.exe"><img alt="Download x86 for 32-bit Windows" src="https://img.shields.io/badge/Download-x86-64748B?style=flat&amp;logo=windows11&amp;logoColor=white"></a>
 </p>
 
 <p><a href="README.zh-CN.md">简体中文</a></p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-en-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/home-en-light.png">
+  <img alt="CandyKit overview" src="docs/images/home-en-light.png" width="700">
+</picture>
 
 </div>
 
