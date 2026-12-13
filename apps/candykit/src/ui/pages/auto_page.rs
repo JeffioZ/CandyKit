@@ -1188,7 +1188,12 @@ fn render_auto_form(
         .gap(8.0)
         .pt(10.0)
         .body(|ui| {
-            if ui.button(t_pub("common_cancel")).small().clicked() {
+            if ui
+                .button(t_pub("common_cancel"))
+                .outline()
+                .small()
+                .clicked()
+            {
                 *close_now = true;
             }
             if ui.button(t_pub("common_save")).primary().small().clicked() {
@@ -1415,7 +1420,12 @@ fn render_inline_process_picker(
                 }
             });
             ui.row().items_center().gap(8.0).body(|ui| {
-                if ui.button(t_pub("common_cancel")).small().clicked() {
+                if ui
+                    .button(t_pub("common_cancel"))
+                    .outline()
+                    .small()
+                    .clicked()
+                {
                     drawer.draft.processes = drawer.picker_backup.clone();
                     drawer.picker_open = false;
                     drawer.picker_flip = !drawer.picker_flip;

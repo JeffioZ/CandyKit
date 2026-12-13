@@ -1125,29 +1125,37 @@ pub fn sheet_canvas_theme(ui: &Ui<'_>, p: &CandyPalette) -> cpui::Theme {
     t
 }
 
-/// Scoped `cpui::Theme` for `Segmented` controls so dark mode maintains clear
-/// separation between the recessed track (`#1B1F28`, legible on both `L0` and
-/// `L1` surfaces) and the elevated active thumb (`#30384A`) without muddy shadow.
+/// Scoped `cpui::Theme` for `Segmented` controls so both light and dark modes
+/// maintain clear separation between the recessed track (`#E2E8F1` light /
+/// `#1B1F28` dark, legible on both `L0` and `L1` surfaces) and the elevated
+/// active thumb (`#FFFFFF` light / `#30384A` dark) without muddy shadow.
 pub fn segmented_theme(ui: &Ui<'_>, p: &CandyPalette) -> cpui::Theme {
     let mut t = ui.theme();
+    if crate::theme::contrast::active() {
+        return t;
+    }
     if p.dark {
         t.muted = Color::hex(0x1B1F28);
         t.surface = Color::hex(0x30384A);
         t.shadow = Color::hex(0x000000).alpha(0.24);
     } else {
-        t.muted = p.l2;
+        t.muted = Color::hex(0xE2E8F1);
         t.surface = p.l3;
         t.shadow = Color::hex(0x0B0F19).alpha(0.08);
     }
     t
 }
 
-/// Restores true `L3` `surface`, `Outline` `border`, and `shadow_l3` inside a
-/// right-side `Sheet` body so inner `Select`, `DropdownMenu`, `DatePicker`,
-/// and inputs render with crisp floating elevation.
+/// Restores the base interactive `surface` (`#1D212A` dark / `L3` light so
+/// `surface < muted < secondary` keeps crisp Outline/Select hover progression),
+/// `Outline` `border`, and `shadow_l3` inside a right-side `Sheet` body.
 pub fn sheet_inner_theme(ui: &Ui<'_>, p: &CandyPalette) -> cpui::Theme {
     let mut t = ui.theme();
-    t.surface = p.l3;
+    t.surface = if p.dark && !crate::theme::contrast::active() {
+        Color::hex(0x1D212A)
+    } else {
+        p.l3
+    };
     t.border = p.outline;
     t.shadow = p.shadow_l3;
     t

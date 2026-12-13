@@ -59,6 +59,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     };
                     if ui
                         .button(repair_lbl)
+                        .outline()
                         .small()
                         .disabled(repairing)
                         .tooltip(t_pub("tip_theme_repair"))

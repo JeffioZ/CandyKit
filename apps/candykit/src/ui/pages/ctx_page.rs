@@ -67,6 +67,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     CtxSubTab::Rules => {
                         if ui
                             .button(t_pub("ctx_add_separator"))
+                            .outline()
                             .small()
                             .tooltip(t_pub("tip_ctx_add_separator"))
                             .clicked()
@@ -114,6 +115,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     CtxSubTab::Options => {
                         if ui
                             .button(t_pub("ctx_repair_action"))
+                            .outline()
                             .small()
                             .tooltip(t_pub("tip_ctx_repair"))
                             .clicked()
@@ -982,7 +984,12 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .gap(8.0)
                             .pt(10.0)
                             .body(|ui| {
-                                if ui.button(t_pub("common_cancel")).small().clicked() {
+                                if ui
+                                    .button(t_pub("common_cancel"))
+                                    .outline()
+                                    .small()
+                                    .clicked()
+                                {
                                     request_close = true;
                                 }
                                 if ui.button(t_pub("common_save")).primary().small().clicked() {
