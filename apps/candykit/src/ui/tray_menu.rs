@@ -9,9 +9,12 @@
 
 use cpui::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use cpui::{IconName, Key, Options, Sizing, Ui, Window};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Dwm::DwmSetWindowAttribute;
-use windows::Win32::UI::WindowsAndMessaging::{GCLP_HBRBACKGROUND, SetForegroundWindow};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GCLP_HBRBACKGROUND, GetWindowRect, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow,
+    SetWindowPos, ShowWindow,
+};
 
 use crate::ui::state::{TrayMenuPlacement, TrayMenuState};
 use crate::ui::tokens::{
@@ -21,23 +24,16 @@ use crate::ui::widgets::ContainerDynExt;
 use crate::{cfg_map, t_pub};
 
 pub const MENU_W: f32 = 188.0;
-/// Exact height (Win11 borderless):
-/// 4 (top) + 8×28 (224) + 3×5 (15) + 10×2 (20) + 4 (bottom) = 267px.
-/// Every outer edge AND both sides of every separator equal exactly 4px!
-pub const MENU_H_COLLAPSED: f32 = 267.0;
-/// Expanded adds recessed L0 sub-group (2 gap + 2 border + 6 pad + 4×25 + 3×2 = +116px).
-pub const MENU_H_EXPANDED: f32 = 383.0;
+/// Exact fixed height (Win11 borderless):
+/// 4 (top) + 7×28 (196) + 58 (timed strip) + 3×5 (15) + 10×2 (20) + 4 (bottom) = 297px.
+/// Fixed height prevents any runtime `WM_SIZE` / swapchain recreation flicker.
+pub const MENU_H: f32 = 297.0;
 
-fn menu_height(expanded: bool) -> f32 {
-    let base = if expanded {
-        MENU_H_EXPANDED
-    } else {
-        MENU_H_COLLAPSED
-    };
+fn menu_height() -> f32 {
     if crate::system::is_windows_11() {
-        base
+        MENU_H
     } else {
-        base + 2.0
+        MENU_H + 2.0
     }
 }
 
@@ -45,40 +41,41 @@ pub fn tray_window_key() -> Window {
     Window::named("candykit_tray_menu")
 }
 
-/// Computes logical window position anchored above the cursor inside the
-/// target monitor's work area at its per-monitor DPI.
+/// Computes exact physical pixel placement anchored above the cursor inside the
+/// target monitor's work area at its per-monitor DPI, plus a logical hint for
+/// initial window creation.
 pub fn compute_placement(
     cursor_px: (i32, i32),
     work_px: (i32, i32, i32, i32),
     dpi: u32,
 ) -> TrayMenuPlacement {
-    let scale = (dpi.max(96) as f32) / 96.0;
-    let cx = cursor_px.0 as f32 / scale;
-    let cy = cursor_px.1 as f32 / scale;
-    let wl = work_px.0 as f32 / scale;
-    let wt = work_px.1 as f32 / scale;
-    let wr = work_px.2 as f32 / scale;
-    let wb = work_px.3 as f32 / scale;
+    let dpi = dpi.max(96);
+    let scale = (dpi as f32) / 96.0;
+    let w_px = (MENU_W * scale).round() as i32;
+    let h_px = (menu_height() * scale).round() as i32;
+    let margin_px = (6.0 * scale).round() as i32;
+    let offset_x_px = (16.0 * scale).round() as i32;
 
-    let h0 = menu_height(false);
-    let win_x = (cx - MENU_W + 16.0).clamp(wl + 6.0, (wr - MENU_W - 6.0).max(wl + 6.0));
-    let bottom_y = (cy - 6.0).clamp(wt + h0 + 6.0, wb - 6.0);
-    let win_y = (bottom_y - h0).max(wt + 6.0);
+    let min_x = work_px.0 + margin_px;
+    let max_x = (work_px.2 - w_px - margin_px).max(min_x);
+    let x_px = (cursor_px.0 - w_px + offset_x_px).clamp(min_x, max_x);
+
+    let work_top_px = work_px.1 + margin_px;
+    let min_bottom = work_top_px + h_px;
+    let max_bottom = (work_px.3 - margin_px).max(min_bottom);
+    let bottom_px = (cursor_px.1 - margin_px).clamp(min_bottom, max_bottom);
+    let y_px = (bottom_px - h_px).max(work_top_px);
 
     TrayMenuPlacement {
-        win_x,
-        win_y,
-        anchor_bottom: win_y + h0,
-        work_top: wt + 6.0,
+        win_x: x_px as f32 / scale,
+        win_y: y_px as f32 / scale,
+        x_px,
+        y_px,
+        dpi,
     }
 }
 
-pub fn window_options(
-    placement: TrayMenuPlacement,
-    dark: bool,
-    _reduced_motion: bool,
-    chinese: bool,
-) -> Options {
+pub fn window_options(placement: TrayMenuPlacement, dark: bool, chinese: bool) -> Options {
     // Crisp zero-trail hover matching native OS context menus (prevents
     // adjacent rows from fusing during fast pointer sweeps).
     let mut light_t = build_cpui_theme(false, true);
@@ -87,7 +84,7 @@ pub fn window_options(
     dark_t.background = DARK.l3;
 
     Options::new("CandyKit Tray Menu")
-        .size(MENU_W, menu_height(false))
+        .size(MENU_W, menu_height())
         .position(placement.win_x, placement.win_y)
         .decorations(false)
         .transparent(false)
@@ -109,9 +106,8 @@ pub fn window_options(
 enum TrayAction {
     OpenPanel,
     ToggleNoSleep,
-    ToggleTimedExpand,
-    TimedPreset(u64),
     TimedCancel,
+    TimedPreset(u64),
     ToggleIdle,
     SwitchTheme,
     OpenSettings,
@@ -119,9 +115,22 @@ enum TrayAction {
     Exit,
 }
 
-struct RowSpec {
-    action: TrayAction,
-    disabled: bool,
+fn format_remaining_compact(secs: u64) -> String {
+    if secs < 60 {
+        return "<1m".to_string();
+    }
+    let mins = secs.div_ceil(60);
+    if mins < 60 {
+        format!("{mins}m")
+    } else {
+        let h = mins / 60;
+        let m = mins % 60;
+        if m == 0 {
+            format!("{h}h")
+        } else {
+            format!("{h}h {m}m")
+        }
+    }
 }
 
 /// Renders the opaque rounded `cpui` tray menu. Returns `true` to close.
@@ -129,7 +138,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
     if menu.chrome_dark != Some(dark) {
         let first_frame = menu.chrome_dark.is_none();
         menu.chrome_dark = Some(dark);
-        apply_tray_window_chrome(ui, dark, first_frame);
+        apply_tray_window_chrome(ui, dark, first_frame, menu.placement);
     }
 
     let focused = ui.window_focused();
@@ -141,269 +150,241 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
     }
 
     let (nosleep_on, idle_on) = cfg_map(|c| (c.nosleep_enabled, c.idle_enabled));
-    let timed_active = crate::timed_nosleep_state().is_some();
+    let timed = crate::timed_nosleep_state();
+    let timed_active = timed.is_some();
+    let timed_label = timed.map(|(rem, _)| format_remaining_compact(rem.as_secs()));
     let armed = crate::timed_armed_minutes();
 
-    // Build flat action table so keyboard ↑/↓/Enter and pointer hover share ONE
-    // authoritative active index (at most ONE row highlighted at any instant).
-    let mut rows = vec![
-        RowSpec {
-            action: TrayAction::OpenPanel,
-            disabled: false,
-        },
-        RowSpec {
-            action: TrayAction::ToggleNoSleep,
-            disabled: false,
-        },
-        RowSpec {
-            action: TrayAction::ToggleTimedExpand,
-            disabled: false,
-        },
-    ];
-    if menu.timed_expanded {
-        rows.push(RowSpec {
-            action: TrayAction::TimedPreset(30),
-            disabled: false,
-        });
-        rows.push(RowSpec {
-            action: TrayAction::TimedPreset(60),
-            disabled: false,
-        });
-        rows.push(RowSpec {
-            action: TrayAction::TimedPreset(120),
-            disabled: false,
-        });
-        rows.push(RowSpec {
-            action: TrayAction::TimedCancel,
-            disabled: !timed_active,
-        });
+    // Build flat action table so keyboard ↑/↓/←/→/Enter and pointer hover share
+    // ONE authoritative active index (at most ONE item highlighted at any instant).
+    let mut actions = vec![TrayAction::OpenPanel, TrayAction::ToggleNoSleep];
+    if timed_active {
+        actions.push(TrayAction::TimedCancel);
     }
-    rows.extend([
-        RowSpec {
-            action: TrayAction::ToggleIdle,
-            disabled: false,
-        },
-        RowSpec {
-            action: TrayAction::SwitchTheme,
-            disabled: false,
-        },
-        RowSpec {
-            action: TrayAction::OpenSettings,
-            disabled: false,
-        },
-        RowSpec {
-            action: TrayAction::CheckUpdates,
-            disabled: false,
-        },
-        RowSpec {
-            action: TrayAction::Exit,
-            disabled: false,
-        },
+    actions.extend([
+        TrayAction::TimedPreset(30),
+        TrayAction::TimedPreset(60),
+        TrayAction::TimedPreset(120),
+        TrayAction::ToggleIdle,
+        TrayAction::SwitchTheme,
+        TrayAction::OpenSettings,
+        TrayAction::CheckUpdates,
+        TrayAction::Exit,
     ]);
 
     if let Some(idx) = menu.active_idx
-        && idx >= rows.len()
+        && idx >= actions.len()
     {
         menu.active_idx = None;
     }
     if ui.key_pressed(Key::Down) {
-        menu.active_idx = step_active(&rows, menu.active_idx, 1);
+        menu.active_idx = step_active(actions.len(), menu.active_idx, 1);
         menu.keyboard_nav = true;
     } else if ui.key_pressed(Key::Up) {
-        menu.active_idx = step_active(&rows, menu.active_idx, -1);
+        menu.active_idx = step_active(actions.len(), menu.active_idx, -1);
+        menu.keyboard_nav = true;
+    } else if (ui.key_pressed(Key::Right) || ui.key_pressed(Key::Left))
+        && let Some(idx) = menu.active_idx
+        && matches!(
+            actions.get(idx),
+            Some(TrayAction::TimedPreset(_) | TrayAction::TimedCancel)
+        )
+    {
+        let delta = if ui.key_pressed(Key::Right) { 1 } else { -1 };
+        menu.active_idx = step_active(actions.len(), menu.active_idx, delta);
         menu.keyboard_nav = true;
     }
 
     let mut triggered: Option<TrayAction> = None;
     if (ui.key_pressed(Key::Enter) || ui.key_pressed(Key::Space))
         && let Some(idx) = menu.active_idx
-        && let Some(spec) = rows.get(idx)
-        && !spec.disabled
+        && let Some(&action) = actions.get(idx)
     {
-        triggered = Some(spec.action);
-    } else if ui.key_pressed(Key::Right)
-        && !menu.timed_expanded
-        && let Some(idx) = menu.active_idx
-        && matches!(
-            rows.get(idx).map(|r| r.action),
-            Some(TrayAction::ToggleTimedExpand)
-        )
-    {
-        triggered = Some(TrayAction::ToggleTimedExpand);
-    } else if ui.key_pressed(Key::Left)
-        && menu.timed_expanded
-        && let Some(idx) = menu.active_idx
-        && matches!(
-            rows.get(idx).map(|r| r.action),
-            Some(
-                TrayAction::ToggleTimedExpand
-                    | TrayAction::TimedPreset(_)
-                    | TrayAction::TimedCancel
-            )
-        )
-    {
-        menu.active_idx = Some(2);
-        triggered = Some(TrayAction::ToggleTimedExpand);
+        triggered = Some(action);
     }
 
-    let mut hovered_any: Option<usize> = None;
-    let active_idx = menu.active_idx;
+    let prev_active = menu.active_idx;
+    let mut loop_ctx = RowLoop {
+        cursor: 0,
+        active_idx: menu.active_idx,
+        hovered_any: None,
+        triggered,
+    };
 
     let mut root = ui.column().fill().p(4.0).gap(2.0).bg(p.l3);
     if !crate::system::is_windows_11() {
         root = root.border(1.0, p.outline);
     }
     root.body(|ui| {
-        let mut cursor = 0usize;
-
         // 0. Open CandyKit
-        let (clk, hov) = menu_row(
+        loop_ctx.row(
             ui,
             p,
-            &t_pub("menu_open_panel"),
-            true,
-            false,
-            None,
-            false,
-            false,
-            false,
-            active_idx == Some(cursor),
+            MenuRow::new(&t_pub("menu_open_panel"), TrayAction::OpenPanel).bold(),
         );
-        if hov {
-            hovered_any = Some(cursor);
-        }
-        if clk {
-            triggered = Some(TrayAction::OpenPanel);
-        }
-        cursor += 1;
 
         menu_sep(ui);
 
         // 1. Stay Awake
-        let (clk, hov) = menu_row(
+        loop_ctx.row(
             ui,
             p,
-            &t_pub("power_nosleep"),
-            false,
-            nosleep_on,
-            None,
-            false,
-            false,
-            false,
-            active_idx == Some(cursor),
+            MenuRow::new(&t_pub("power_nosleep"), TrayAction::ToggleNoSleep).checked(nosleep_on),
         );
-        if hov {
-            hovered_any = Some(cursor);
-        }
-        if clk {
-            triggered = Some(TrayAction::ToggleNoSleep);
-        }
-        cursor += 1;
 
-        // 2. Timed Stay Awake (inline expand)
-        let chev = if menu.timed_expanded {
-            IconName::ChevronDown
+        // 2. Fixed-height Timed Stay Awake block (58px: 4pt + 20h + 5gap + 24h + 5pb)
+        let timed_title = t_pub(if timed_active {
+            "tray_timed_active"
         } else {
-            IconName::ChevronRight
-        };
-        let (clk, hov) = menu_row(
-            ui,
-            p,
-            &t_pub("tray_timed_submenu"),
-            false,
-            timed_active,
-            Some(chev),
-            false,
-            false,
-            false,
-            active_idx == Some(cursor),
-        );
-        if hov {
-            hovered_any = Some(cursor);
-        }
-        if clk {
-            triggered = Some(TrayAction::ToggleTimedExpand);
-        }
-        cursor += 1;
+            "tray_timed_submenu"
+        });
+        ui.column()
+            .w_fill()
+            .px(8.0)
+            .pt(4.0)
+            .pb(5.0)
+            .gap(5.0)
+            .body(|ui| {
+                // Header row: [check 14px] + label | [remaining + × cancel]
+                ui.row()
+                    .w_fill()
+                    .h(20.0)
+                    .items_center()
+                    .justify_between()
+                    .gap(6.0)
+                    .body(|ui| {
+                        ui.row().w(Sizing::FILL).items_center().gap(6.0).body(|ui| {
+                            ui.row()
+                                .w(14.0)
+                                .h(14.0)
+                                .items_center()
+                                .justify_center()
+                                .body(|ui| {
+                                    if timed_active {
+                                        ui.icon(IconName::Check).size(12.0).text_color(p.primary);
+                                    }
+                                });
+                            ui.text(&timed_title)
+                                .text_size(FS_SUB)
+                                .font_normal()
+                                .text_color(if timed_active { p.text1 } else { p.text2 })
+                                .truncate();
+                        });
 
-        // Recessed L0 group for inline timed presets (5px inner + 3px pad = 8px exact concentricity)
-        if menu.timed_expanded {
-            ui.column()
-                .w_fill()
-                .bg(p.l0)
-                .border(1.0, p.divider)
-                .rounded(8.0)
-                .p(3.0)
-                .gap(2.0)
-                .body(|ui| {
+                        if let Some(ref rem) = timed_label {
+                            ui.row().items_center().gap(3.0).body(|ui| {
+                                ui.text(rem)
+                                    .text_size(11.5)
+                                    .font_semibold()
+                                    .tabular_nums(true)
+                                    .text_color(p.primary);
+
+                                let cancel_idx = loop_ctx.cursor;
+                                let highlighted = loop_ctx.active_idx == Some(cancel_idx);
+                                let mut btn = ui
+                                    .row()
+                                    .w(18.0)
+                                    .h(18.0)
+                                    .rounded(4.0)
+                                    .items_center()
+                                    .justify_center()
+                                    .active({
+                                        let active_bg = p.error_bg.mix(p.error, 0.16);
+                                        move |s| s.bg(active_bg)
+                                    });
+                                if highlighted {
+                                    btn = btn.bg(p.error_bg);
+                                }
+                                let resp = btn.body_with_response(|ui| {
+                                    ui.icon(IconName::Close)
+                                        .size(10.0)
+                                        .text_color(if highlighted { p.error } else { p.text3 });
+                                });
+                                if resp.hovered() {
+                                    loop_ctx.hovered_any = Some(cancel_idx);
+                                }
+                                if resp.clicked() {
+                                    loop_ctx.triggered = Some(TrayAction::TimedCancel);
+                                }
+                                loop_ctx.cursor += 1;
+                            });
+                        }
+                    });
+
+                // Always-visible 1-click preset pills aligned with label text (pl 20px = 14 + 6)
+                ui.row().w_fill().h(24.0).pl(20.0).gap(4.0).body(|ui| {
+                    let idle_border = if dark { p.outline } else { p.divider };
                     for (mins, key) in [
-                        (30u64, "chip_30m_short"),
-                        (60, "chip_1h_short"),
-                        (120, "chip_2h_short"),
+                        (30u64, "tray_chip_30m"),
+                        (60, "tray_chip_1h"),
+                        (120, "tray_chip_2h"),
                     ] {
-                        let is_on = timed_active && armed == Some(mins);
-                        let (clk, hov) = menu_row(
-                            ui,
-                            p,
-                            &t_pub(key),
-                            false,
-                            is_on,
-                            None,
-                            false,
-                            false,
-                            true,
-                            active_idx == Some(cursor),
-                        );
-                        if hov {
-                            hovered_any = Some(cursor);
+                        let pill_idx = loop_ctx.cursor;
+                        let selected = timed_active && armed == Some(mins);
+                        let highlighted = loop_ctx.active_idx == Some(pill_idx);
+                        let bg = if selected {
+                            if highlighted {
+                                p.primary_container.mix(p.primary, 0.10)
+                            } else {
+                                p.primary_container
+                            }
+                        } else if highlighted {
+                            p.menu_hover
+                        } else {
+                            p.l0
+                        };
+                        let active_bg = if selected {
+                            p.primary_container.mix(p.primary, 0.18)
+                        } else {
+                            p.menu_active
+                        };
+                        let border = if selected { p.primary } else { idle_border };
+                        let fg = if selected {
+                            p.on_primary_container
+                        } else if highlighted {
+                            p.text1
+                        } else {
+                            p.text2
+                        };
+                        let resp = ui
+                            .row()
+                            .w(Sizing::FILL)
+                            .h(24.0)
+                            .rounded(R_SM)
+                            .bg(bg)
+                            .border(1.0, border)
+                            .items_center()
+                            .justify_center()
+                            .active(move |s| s.bg(active_bg))
+                            .body_with_response(|ui| {
+                                let txt = ui
+                                    .text(t_pub(key))
+                                    .text_size(11.5)
+                                    .text_color(fg)
+                                    .truncate();
+                                if selected {
+                                    txt.font_semibold();
+                                } else {
+                                    txt.font_normal();
+                                }
+                            });
+                        if resp.hovered() {
+                            loop_ctx.hovered_any = Some(pill_idx);
                         }
-                        if clk {
-                            triggered = Some(TrayAction::TimedPreset(mins));
+                        if resp.clicked() {
+                            loop_ctx.triggered = Some(TrayAction::TimedPreset(mins));
                         }
-                        cursor += 1;
+                        loop_ctx.cursor += 1;
                     }
-                    let (clk, hov) = menu_row(
-                        ui,
-                        p,
-                        &t_pub("menu_nosleep_timed_cancel"),
-                        false,
-                        false,
-                        None,
-                        false,
-                        !timed_active,
-                        true,
-                        active_idx == Some(cursor),
-                    );
-                    if hov {
-                        hovered_any = Some(cursor);
-                    }
-                    if clk {
-                        triggered = Some(TrayAction::TimedCancel);
-                    }
-                    cursor += 1;
                 });
-        }
+            });
 
         // Idle Monitoring
-        let (clk, hov) = menu_row(
+        loop_ctx.row(
             ui,
             p,
-            &t_pub("power_idle"),
-            false,
-            idle_on,
-            None,
-            false,
-            false,
-            false,
-            active_idx == Some(cursor),
+            MenuRow::new(&t_pub("power_idle"), TrayAction::ToggleIdle).checked(idle_on),
         );
-        if hov {
-            hovered_any = Some(cursor);
-        }
-        if clk {
-            triggered = Some(TrayAction::ToggleIdle);
-        }
-        cursor += 1;
 
         // Switch to Dark / Light (grouped with quick toggles)
         let theme_lbl = t_pub(if dark {
@@ -411,103 +392,47 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
         } else {
             "tray_switch_dark"
         });
-        let (clk, hov) = menu_row(
-            ui,
-            p,
-            &theme_lbl,
-            false,
-            false,
-            None,
-            false,
-            false,
-            false,
-            active_idx == Some(cursor),
-        );
-        if hov {
-            hovered_any = Some(cursor);
-        }
-        if clk {
-            triggered = Some(TrayAction::SwitchTheme);
-        }
-        cursor += 1;
+        loop_ctx.row(ui, p, MenuRow::new(&theme_lbl, TrayAction::SwitchTheme));
 
         menu_sep(ui);
 
         // App Settings (opens main window directly to Settings page)
-        let (clk, hov) = menu_row(
+        loop_ctx.row(
             ui,
             p,
-            &t_pub("page_settings"),
-            false,
-            false,
-            None,
-            false,
-            false,
-            false,
-            active_idx == Some(cursor),
+            MenuRow::new(&t_pub("page_settings"), TrayAction::OpenSettings),
         );
-        if hov {
-            hovered_any = Some(cursor);
-        }
-        if clk {
-            triggered = Some(TrayAction::OpenSettings);
-        }
-        cursor += 1;
 
         // Check for Updates
-        let (clk, hov) = menu_row(
+        loop_ctx.row(
             ui,
             p,
-            &t_pub("menu_check_updates"),
-            false,
-            false,
-            None,
-            false,
-            false,
-            false,
-            active_idx == Some(cursor),
+            MenuRow::new(&t_pub("menu_check_updates"), TrayAction::CheckUpdates),
         );
-        if hov {
-            hovered_any = Some(cursor);
-        }
-        if clk {
-            triggered = Some(TrayAction::CheckUpdates);
-        }
-        cursor += 1;
 
         menu_sep(ui);
 
         // Exit (semantic error red)
-        let (clk, hov) = menu_row(
+        loop_ctx.row(
             ui,
             p,
-            &t_pub("menu_exit"),
-            false,
-            false,
-            None,
-            true,
-            false,
-            false,
-            active_idx == Some(cursor),
+            MenuRow::new(&t_pub("menu_exit"), TrayAction::Exit).danger(),
         );
-        if hov {
-            hovered_any = Some(cursor);
-        }
-        if clk {
-            triggered = Some(TrayAction::Exit);
-        }
     });
 
-    if let Some(h) = hovered_any {
+    if let Some(h) = loop_ctx.hovered_any {
         menu.active_idx = Some(h);
         menu.keyboard_nav = false;
     } else if !menu.keyboard_nav {
         // Clear pointer hover immediately when cursor leaves the menu window
         menu.active_idx = None;
     }
+    if menu.active_idx != prev_active {
+        ui.request_repaint();
+    }
 
     let mut close_now = false;
-    if let Some(action) = triggered {
+    if let Some(action) = loop_ctx.triggered {
         match action {
             TrayAction::OpenPanel => {
                 crate::show_panel();
@@ -517,24 +442,22 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
                 crate::toggle_nosleep_from_outside();
                 close_now = true;
             }
-            TrayAction::ToggleTimedExpand => {
-                menu.timed_expanded = !menu.timed_expanded;
-                let next_h = menu_height(menu.timed_expanded);
-                let next_y = (menu.placement.anchor_bottom - next_h).max(menu.placement.work_top);
-                ui.set_window_position(menu.placement.win_x, next_y);
-                ui.set_window_size(MENU_W, next_h);
-            }
             TrayAction::TimedPreset(mins) => {
                 if timed_active && armed == Some(mins) {
                     crate::clear_timed_nosleep();
+                    menu.active_idx = menu.active_idx.map(|i| i.saturating_sub(1));
                 } else {
                     crate::set_timed_nosleep_preset(mins);
+                    if !timed_active {
+                        menu.active_idx = menu.active_idx.map(|i| i + 1);
+                    }
                 }
-                close_now = true;
+                ui.request_repaint();
             }
             TrayAction::TimedCancel => {
                 crate::clear_timed_nosleep();
-                close_now = true;
+                menu.active_idx = if menu.keyboard_nav { Some(2) } else { None };
+                ui.request_repaint();
             }
             TrayAction::ToggleIdle => {
                 crate::toggle_idle_from_outside();
@@ -562,33 +485,80 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
     close_now
 }
 
-fn step_active(rows: &[RowSpec], current: Option<usize>, delta: isize) -> Option<usize> {
-    let n = rows.len();
+fn step_active(n: usize, current: Option<usize>, delta: isize) -> Option<usize> {
     if n == 0 {
         return None;
     }
-    let mut idx = match current {
+    Some(match current {
         Some(c) => (c as isize + delta).rem_euclid(n as isize) as usize,
         None if delta > 0 => 0,
         None => n - 1,
-    };
-    for _ in 0..n {
-        if !rows[idx].disabled {
-            return Some(idx);
-        }
-        idx = (idx as isize + delta).rem_euclid(n as isize) as usize;
-    }
-    None
+    })
 }
 
-fn apply_tray_window_chrome(ui: &Ui<'_>, dark: bool, take_foreground: bool) {
-    let Ok(handle) = ui.window_handle() else {
-        return;
-    };
+fn tray_hwnd(ui: &Ui<'_>) -> Option<HWND> {
+    let handle = ui.window_handle().ok()?;
     let RawWindowHandle::Win32(win32) = handle.as_raw() else {
+        return None;
+    };
+    Some(HWND(win32.hwnd.get() as *mut core::ffi::c_void))
+}
+
+/// Immediately hides the tray menu HWND before `ui.close_window()` destroys it,
+/// preventing a 1-frame empty/refreshed flash when `notify_refresh()` ticks
+/// during teardown.
+pub fn hide_window(ui: &Ui<'_>) {
+    if let Some(hwnd) = tray_hwnd(ui) {
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_HIDE);
+        }
+    }
+}
+
+/// Applies exact physical-pixel position and size in a single atomic Win32
+/// `SetWindowPos` call (handles mixed-DPI multi-monitor setups; no-op when the
+/// initial `winit` placement already matches exact pixels).
+fn apply_menu_bounds(ui: &mut Ui<'_>, placement: TrayMenuPlacement) {
+    let scale = (placement.dpi.max(96) as f32) / 96.0;
+    let w_px = (MENU_W * scale).round() as i32;
+    let h_logical = menu_height();
+    let h_px = (h_logical * scale).round() as i32;
+    if let Some(hwnd) = tray_hwnd(ui) {
+        unsafe {
+            let mut wr = RECT::default();
+            if GetWindowRect(hwnd, &mut wr).is_ok()
+                && wr.left == placement.x_px
+                && wr.top == placement.y_px
+                && (wr.right - wr.left) == w_px
+                && (wr.bottom - wr.top) == h_px
+            {
+                return;
+            }
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                placement.x_px,
+                placement.y_px,
+                w_px,
+                h_px,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    } else {
+        ui.set_window_position(placement.win_x, placement.win_y);
+        ui.set_window_size(MENU_W, h_logical);
+    }
+}
+
+fn apply_tray_window_chrome(
+    ui: &mut Ui<'_>,
+    dark: bool,
+    first_frame: bool,
+    placement: TrayMenuPlacement,
+) {
+    let Some(hwnd) = tray_hwnd(ui) else {
         return;
     };
-    let hwnd = HWND(win32.hwnd.get() as *mut core::ffi::c_void);
     unsafe {
         #[cfg(target_pointer_width = "64")]
         use windows::Win32::UI::WindowsAndMessaging::SetClassLongPtrW;
@@ -634,7 +604,8 @@ fn apply_tray_window_chrome(ui: &Ui<'_>, dark: bool, take_foreground: bool) {
             &border as *const u32 as *const core::ffi::c_void,
             std::mem::size_of::<u32>() as u32,
         );
-        if take_foreground {
+        if first_frame {
+            apply_menu_bounds(ui, placement);
             let _ = SetForegroundWindow(hwnd);
         }
     }
@@ -647,78 +618,112 @@ fn menu_sep(ui: &mut Ui<'_>) {
     });
 }
 
-#[allow(clippy::too_many_arguments)]
+struct MenuRow<'a> {
+    label: &'a str,
+    action: TrayAction,
+    bold: bool,
+    checked: bool,
+    danger: bool,
+}
+
+impl<'a> MenuRow<'a> {
+    fn new(label: &'a str, action: TrayAction) -> Self {
+        Self {
+            label,
+            action,
+            bold: false,
+            checked: false,
+            danger: false,
+        }
+    }
+
+    fn bold(mut self) -> Self {
+        self.bold = true;
+        self
+    }
+
+    fn checked(mut self, checked: bool) -> Self {
+        self.checked = checked;
+        self
+    }
+
+    fn danger(mut self) -> Self {
+        self.danger = true;
+        self
+    }
+}
+
+struct RowLoop {
+    cursor: usize,
+    active_idx: Option<usize>,
+    hovered_any: Option<usize>,
+    triggered: Option<TrayAction>,
+}
+
+impl RowLoop {
+    fn row(&mut self, ui: &mut Ui<'_>, p: &CandyPalette, item: MenuRow<'_>) {
+        let highlighted = self.active_idx == Some(self.cursor);
+        let (clk, hov) = menu_row(ui, p, &item, highlighted);
+        if hov {
+            self.hovered_any = Some(self.cursor);
+        }
+        if clk {
+            self.triggered = Some(item.action);
+        }
+        self.cursor += 1;
+    }
+}
+
 fn menu_row(
     ui: &mut Ui<'_>,
     p: &CandyPalette,
-    label: &str,
-    bold: bool,
-    checked: bool,
-    trail_icon: Option<IconName>,
-    danger: bool,
-    disabled: bool,
-    indented: bool,
+    item: &MenuRow<'_>,
     highlighted: bool,
 ) -> (bool, bool) {
-    let fg = if danger {
-        p.error
-    } else if indented {
-        p.text2
+    let fg = if item.danger { p.error } else { p.text1 };
+    let hover_bg = if item.danger {
+        p.error_bg
     } else {
-        p.text1
+        p.menu_hover
     };
-    let hover_bg = if danger { p.error_bg } else { p.menu_hover };
-    let active_bg = if danger {
+    let active_bg = if item.danger {
         p.error_bg.mix(p.error, 0.16)
     } else {
         p.menu_active
     };
-    let row_h = if indented { 25.0 } else { 28.0 };
-    let left_pad = if indented { 12.0 } else { 8.0 };
     let mut row = ui
         .row()
         .w_fill()
-        .h(row_h)
-        .pl(left_pad)
-        .pr(8.0)
-        .rounded(if indented { 5.0 } else { R_SM })
+        .h(28.0)
+        .px(8.0)
+        .rounded(R_SM)
         .items_center()
-        .justify_between()
-        .gap(8.0);
-    if disabled {
-        row = row.disabled(true).opacity(0.44);
-    } else {
-        if highlighted {
-            row = row.bg(hover_bg);
-        }
-        row = row.active(move |s| s.bg(active_bg));
+        .gap(6.0);
+    if highlighted {
+        row = row.bg(hover_bg);
     }
+    row = row.active(move |s| s.bg(active_bg));
     let resp = row.body_with_response(|ui| {
-        ui.row().w(Sizing::FILL).items_center().gap(6.0).body(|ui| {
-            ui.row()
-                .w(14.0)
-                .h(14.0)
-                .items_center()
-                .justify_center()
-                .body(|ui| {
-                    if checked {
-                        ui.icon(IconName::Check).size(12.0).text_color(p.primary);
-                    }
-                });
-            let txt = ui
-                .text(label)
-                .text_size(if indented { FS_SUB } else { FS_CTRL })
-                .text_color(fg)
-                .truncate();
-            if bold {
-                txt.font_semibold();
-            } else {
-                txt.font_medium();
-            }
-        });
-        if let Some(ico) = trail_icon {
-            ui.icon(ico).size(12.0).text_color(p.text3);
+        ui.row()
+            .w(14.0)
+            .h(14.0)
+            .items_center()
+            .justify_center()
+            .body(|ui| {
+                if item.checked {
+                    ui.icon(IconName::Check).size(12.0).text_color(p.primary);
+                }
+            });
+        let txt = ui
+            .text(item.label)
+            .text_size(FS_CTRL)
+            .text_color(fg)
+            .truncate();
+        if item.bold {
+            txt.font_bold();
+        } else {
+            txt.font_normal();
         }
     });
-    (!disabled && resp.clicked(), !disabled && resp.hovered())
+    (resp.clicked(), resp.hovered())
 }

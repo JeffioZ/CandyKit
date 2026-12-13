@@ -350,16 +350,11 @@ impl App for CandyKitApp {
                         placement,
                         had_focus: false,
                         chrome_dark: None,
-                        timed_expanded: false,
                         active_idx: None,
                         keyboard_nav: false,
                     });
-                    let opts = tray_menu::window_options(
-                        placement,
-                        self.state.dark,
-                        self.state.reduced_motion,
-                        self.state.chinese,
-                    );
+                    let opts =
+                        tray_menu::window_options(placement, self.state.dark, self.state.chinese);
                     app.open_window(tray_win, opts);
                 }
                 UiCmd::OpenCountdown(kind) => {
@@ -489,7 +484,7 @@ impl App for CandyKitApp {
                 true
             };
             if should_close {
-                self.state.tray_menu = None;
+                tray_menu::hide_window(ui);
                 ui.close_window();
             }
             return;

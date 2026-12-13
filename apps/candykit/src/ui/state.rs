@@ -176,18 +176,20 @@ impl CtxDrawer {
 
 #[derive(Clone, Copy)]
 pub struct TrayMenuPlacement {
+    /// Initial logical hint for `Options::position` (single-DPI fast path).
     pub win_x: f32,
     pub win_y: f32,
-    pub anchor_bottom: f32,
-    pub work_top: f32,
+    /// Exact physical pixel coordinates on the target monitor (mixed-DPI safe).
+    pub x_px: i32,
+    pub y_px: i32,
+    pub dpi: u32,
 }
 
 pub struct TrayMenuState {
     pub placement: TrayMenuPlacement,
     pub had_focus: bool,
     pub chrome_dark: Option<bool>,
-    pub timed_expanded: bool,
-    /// Currently active (hovered or keyboard-selected) menu row index.
+    /// Currently active (hovered or keyboard-selected) menu item index.
     pub active_idx: Option<usize>,
     /// True when `active_idx` was set via keyboard arrows (so pointer-out
     /// does not clear keyboard focus; pointer hover resets this to false).
