@@ -371,18 +371,28 @@ fn blend_text_mask(
 /// analytical subpixel SDF geometry + tightly cropped GDI+ antialiased glyph
 /// masks so Latin and CJK text optically dead-center with the status dot and
 /// full-capsule badge (matching `hud_page.rs` preview 1:1).
-fn render_surface(dpi: u32, dark: bool, on: bool, name: &str, badge: &str) -> Option<Surface> {
+fn render_surface(
+    dpi: u32,
+    dark: bool,
+    on: bool,
+    name: &str,
+    badge_on: &str,
+    badge_off: &str,
+) -> Option<Surface> {
     let eff_dpi = (dpi * crate::dpi::text_percent() + 50) / 100;
     let scale_f = eff_dpi as f64 / 96.0;
     let scale = |v: i32| -> i32 { ((v as i64 * eff_dpi as i64 + 48) / 96) as i32 };
     let p = crate::theme::palette();
 
+    let active_badge = if on { badge_on } else { badge_off };
+    let other_badge = if on { badge_off } else { badge_on };
+    let badge_is_ascii = badge_on.is_ascii() && badge_off.is_ascii();
     let name_face = "Segoe UI Semibold";
     let badge_face = system_ui_face();
     // Aligned to DESIGN.md's 6-step scale: FS_CARD (13.5px) for key title,
     // FS_META (11.0px) for CJK status badges (optical match to Latin FS_SUB 11.5px).
     let name_size = (13.5 * scale_f) as f32;
-    let badge_size = (if badge.is_ascii() { 11.5 } else { 11.0 } * scale_f) as f32;
+    let badge_size = (if badge_is_ascii { 11.5 } else { 11.0 } * scale_f) as f32;
 
     unsafe {
         let dc = CreateCompatibleDC(None);
@@ -394,10 +404,37 @@ fn render_surface(dpi: u32, dark: bool, on: bool, name: &str, badge: &str) -> Op
         // span in the same scratch coordinates so descenders (like `'p'` in
         // `"Caps Lock"`) never push the title upward off the card centerline.
         let name_cap_ref = crate::paint::rasterize_aa_text(dc, name_face, name_size, 600, "CL");
-        let badge_mask = crate::paint::rasterize_aa_text(dc, &badge_face, badge_size, 400, badge);
+        let badge_mask =
+            crate::paint::rasterize_aa_text(dc, &badge_face, badge_size, 400, active_badge);
+        // Measure both On and Off labels and lock the badge box to their max
+        // ink bounds so toggling state never jitters the pill width across
+        // languages, fonts, or DPI grid-fitting.
+        let other_badge_mask =
+            crate::paint::rasterize_aa_text(dc, &badge_face, badge_size, 400, other_badge);
+        // Symmetric optical-body reference (`"国"` for CJK, `"CL"` for Latin) so
+        // top-accent dots (`启` / `关`) don't push the badge text downward off the
+        // pill centerline, especially noticeable at 200% DPI.
+        let badge_ref = crate::paint::rasterize_aa_text(
+            dc,
+            &badge_face,
+            badge_size,
+            400,
+            if badge_is_ascii { "CL" } else { "国" },
+        );
         let name_w = name_mask.as_ref().map_or(scale(48), |m| m.w);
-        let badge_tw = badge_mask.as_ref().map_or(scale(24), |m| m.w);
-        let badge_th = badge_mask.as_ref().map_or(scale(12), |m| m.h);
+        let (badge_min_x, badge_min_y, badge_tw, badge_th) =
+            match (&badge_mask, &other_badge_mask) {
+                (Some(a), Some(b)) => {
+                    let min_x = a.origin_x.min(b.origin_x);
+                    let max_x = (a.origin_x + a.w).max(b.origin_x + b.w);
+                    let min_y = a.origin_y.min(b.origin_y);
+                    let max_y = (a.origin_y + a.h).max(b.origin_y + b.h);
+                    (min_x, min_y, max_x - min_x, max_y - min_y)
+                }
+                (Some(a), None) => (a.origin_x, a.origin_y, a.w, a.h),
+                (None, Some(b)) => (b.origin_x, b.origin_y, b.w, b.h),
+                (None, None) => (0, 0, scale(24), scale(12)),
+            };
 
         let pad = scale(SHADOW_INSET);
         let dot_d = scale(8);
@@ -519,12 +556,22 @@ fn render_surface(dpi: u32, dark: bool, on: bool, name: &str, badge: &str) -> Op
             } else {
                 mask.h as f64 * 0.5
             };
-            let ny = pad + (height as f64 * 0.5 - cap_center_in_mask).round() as i32;
+            let ny = (pad as f64 + height as f64 * 0.5 - cap_center_in_mask).floor() as i32;
             blend_text_mask(slice, sw, sh, mask, name_x, ny, p.text, dark);
         }
         if let Some(mask) = &badge_mask {
-            let bx = (badge_cx - mask.w as f64 * 0.5).round() as i32;
-            let by = (badge_cy - mask.h as f64 * 0.5).round() as i32;
+            let same_len = badge_on.chars().count() == badge_off.chars().count();
+            let bx = if same_len {
+                (badge_cx - badge_tw as f64 * 0.5).round() as i32 + (mask.origin_x - badge_min_x)
+            } else {
+                (badge_cx - mask.w as f64 * 0.5).round() as i32
+            };
+            let badge_center_in_mask = if let Some(ref_mask) = &badge_ref {
+                (ref_mask.origin_y - mask.origin_y) as f64 + ref_mask.h as f64 * 0.5
+            } else {
+                (badge_min_y - mask.origin_y) as f64 + badge_th as f64 * 0.5
+            };
+            let by = (badge_cy - badge_center_in_mask).floor() as i32;
             blend_text_mask(slice, sw, sh, mask, bx, by, badge_fg, dark);
         }
 
@@ -775,7 +822,8 @@ pub fn show(vk: i32, on: bool) {
             return;
         }
         let name = lock_key_name(vk);
-        let badge = crate::t_pub(if on { "lock_keys_on" } else { "lock_keys_off" });
+        let badge_on = crate::t_pub("lock_keys_on");
+        let badge_off = crate::t_pub("lock_keys_off");
         let foreground = GetForegroundWindow();
         let monitor = if !foreground.is_invalid() {
             MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST)
@@ -809,7 +857,14 @@ pub fn show(vk: i32, on: bool) {
         let dpi = GetDpiForWindow(hwnd).max(96);
         let eff_dpi = (dpi * crate::dpi::text_percent() + 50) / 100;
         let scale = |v: i32| ((v as i64 * eff_dpi as i64 + 48) / 96) as i32;
-        let Some(surface) = render_surface(dpi, crate::theme::is_dark(), on, name, &badge) else {
+        let Some(surface) = render_surface(
+            dpi,
+            crate::theme::is_dark(),
+            on,
+            name,
+            &badge_on,
+            &badge_off,
+        ) else {
             hide_notice();
             return;
         };

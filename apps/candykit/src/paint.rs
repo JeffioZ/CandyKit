@@ -57,6 +57,7 @@ fn make_logfont(face: &str, size_px: f32, weight: i32) -> windows::Win32::Graphi
 pub struct TextMask {
     pub w: i32,
     pub h: i32,
+    pub origin_x: i32,
     pub origin_y: i32,
     pub alpha: Vec<u8>,
 }
@@ -244,6 +245,7 @@ pub fn rasterize_aa_text(
         Some(TextMask {
             w,
             h,
+            origin_x: min_x,
             origin_y: min_y,
             alpha,
         })

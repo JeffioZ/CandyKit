@@ -159,17 +159,21 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         } else {
                             FS_META
                         };
-                        ui.row()
+                        let mut badge_row = ui
+                            .row()
                             .ml(12.0)
                             .h(22.0)
                             .px(8.0)
                             .rounded(99.0)
                             .bg(badge_bg)
                             .items_center()
-                            .justify_center()
-                            .body(|ui| {
-                                ui.text(&badge_lbl).text_size(badge_fs).text_color(badge_fg);
-                            });
+                            .justify_center();
+                        if badge_lbl.is_ascii() {
+                            badge_row = badge_row.w(38.0);
+                        }
+                        badge_row.body(|ui| {
+                            ui.text(&badge_lbl).text_size(badge_fs).text_color(badge_fg);
+                        });
                     }
                 });
             });
