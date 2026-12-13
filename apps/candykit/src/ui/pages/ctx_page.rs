@@ -14,7 +14,7 @@ use crate::ui::tokens::{
 use crate::ui::widgets::{
     ContainerDynExt, SheetDynExt, TagTone, UiDynExt, animated_paused_banner, ghost_icon_btn,
     l1_card, page_header, pill_tag, row_divider, section_label, section_label_first,
-    segmented_theme, setting_row, sheet_canvas_theme, sheet_card, sheet_inner_theme,
+    segmented_theme, select_index, setting_row, sheet_canvas_theme, sheet_card, sheet_inner_theme,
     vertical_row_divider,
 };
 use crate::{cfg_map, t_args, t_pub};
@@ -484,33 +484,49 @@ fn render_options_tab(
 
         let sub_disabled = master_disabled || !cfg.ctx_copy_enabled;
         row_divider(ui, p);
-        let quote_opts = [
-            ("auto".to_string(), t_pub("ctx_quote_auto")),
-            ("always".to_string(), t_pub("ctx_quote_always")),
-            ("none".to_string(), t_pub("ctx_quote_none")),
+        const QUOTE_KEYS: [&str; 3] = ["auto", "always", "none"];
+        let quote_labels = [
+            t_pub("ctx_quote_auto"),
+            t_pub("ctx_quote_always"),
+            t_pub("ctx_quote_none"),
         ];
-        let mut quote = cfg.ctx_copy_quote.clone();
+        let quote_refs = [
+            quote_labels[0].as_str(),
+            quote_labels[1].as_str(),
+            quote_labels[2].as_str(),
+        ];
+        let quote_idx = QUOTE_KEYS
+            .iter()
+            .position(|k| *k == cfg.ctx_copy_quote)
+            .unwrap_or(0);
         setting_row(ui, p, &t_pub("ctx_quote_label"), None, sub_disabled, |ui| {
-            if ui
-                .select(&mut quote, &quote_opts)
-                .small()
-                .w(176.0)
-                .changed()
-                && let Err(err) = crate::edit_config(|c| c.ctx_copy_quote = quote.clone())
+            if let Some(next) = select_index(
+                ui,
+                quote_idx,
+                &quote_refs,
+                Sizing::Fixed(176.0),
+                false,
+                None,
+            ) && let Err(err) =
+                crate::edit_config(|c| c.ctx_copy_quote = QUOTE_KEYS[next].to_string())
             {
                 state.toast(ToastKind::Error, err);
             }
         });
 
         row_divider(ui, p);
-        let sep_opts = [
-            ("newline".to_string(), t_pub("ctx_sep_newline")),
-            ("space".to_string(), t_pub("ctx_sep_space")),
-        ];
-        let mut sep = cfg.ctx_copy_separator.clone();
+        const SEP_KEYS: [&str; 2] = ["newline", "space"];
+        let sep_labels = [t_pub("ctx_sep_newline"), t_pub("ctx_sep_space")];
+        let sep_refs = [sep_labels[0].as_str(), sep_labels[1].as_str()];
+        let sep_idx = SEP_KEYS
+            .iter()
+            .position(|k| *k == cfg.ctx_copy_separator)
+            .unwrap_or(0);
         setting_row(ui, p, &t_pub("ctx_sep_label"), None, sub_disabled, |ui| {
-            if ui.select(&mut sep, &sep_opts).small().w(176.0).changed()
-                && let Err(err) = crate::edit_config(|c| c.ctx_copy_separator = sep.clone())
+            if let Some(next) =
+                select_index(ui, sep_idx, &sep_refs, Sizing::Fixed(176.0), false, None)
+                && let Err(err) =
+                    crate::edit_config(|c| c.ctx_copy_separator = SEP_KEYS[next].to_string())
             {
                 state.toast(ToastKind::Error, err);
             }
@@ -606,20 +622,24 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
                         ui.separator();
 
-                        let scope_opts: Vec<(String, String)> = SCOPES
-                            .iter()
-                            .map(|(k, lk)| ((*k).to_string(), t_pub(lk)))
-                            .collect();
-                        let sel_opts = [
-                            (
-                                core_ctx::SelectionMode::Single,
-                                t_pub("ctx_selection_single"),
-                            ),
-                            (core_ctx::SelectionMode::Each, t_pub("ctx_selection_each")),
-                            (
-                                core_ctx::SelectionMode::Together,
-                                t_pub("ctx_selection_together"),
-                            ),
+                        let scope_labels: Vec<String> =
+                            SCOPES.iter().map(|(_, lk)| t_pub(lk)).collect();
+                        let scope_refs: Vec<&str> =
+                            scope_labels.iter().map(String::as_str).collect();
+                        const SEL_MODES: [core_ctx::SelectionMode; 3] = [
+                            core_ctx::SelectionMode::Single,
+                            core_ctx::SelectionMode::Each,
+                            core_ctx::SelectionMode::Together,
+                        ];
+                        let sel_labels = [
+                            t_pub("ctx_selection_single"),
+                            t_pub("ctx_selection_each"),
+                            t_pub("ctx_selection_together"),
+                        ];
+                        let sel_refs = [
+                            sel_labels[0].as_str(),
+                            sel_labels[1].as_str(),
+                            sel_labels[2].as_str(),
                         ];
 
                         ui.scroll()
@@ -704,9 +724,20 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                 .text_size(FS_SUB)
                                                 .font_medium()
                                                 .text_color(p.text2);
-                                            ui.select(&mut drawer.draft.scope, &scope_opts)
-                                                .small()
-                                                .w_fill();
+                                            let scope_idx = SCOPES
+                                                .iter()
+                                                .position(|(k, _)| *k == drawer.draft.scope)
+                                                .unwrap_or(0);
+                                            if let Some(next) = select_index(
+                                                ui,
+                                                scope_idx,
+                                                &scope_refs,
+                                                Sizing::FILL,
+                                                false,
+                                                None,
+                                            ) {
+                                                drawer.draft.scope = SCOPES[next].0.to_string();
+                                            }
                                         });
                                     });
                                 });
@@ -771,13 +802,23 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                         .text_size(FS_SUB)
                                                         .font_medium()
                                                         .text_color(p.text2);
-                                                    ui.select(
-                                                        &mut drawer.draft.selection_mode,
-                                                        &sel_opts,
-                                                    )
-                                                    .small()
-                                                    .w_fill()
-                                                    .tooltip(t_pub("tip_ctx_selection"));
+                                                    let sel_idx = SEL_MODES
+                                                        .iter()
+                                                        .position(|m| {
+                                                            *m == drawer.draft.selection_mode
+                                                        })
+                                                        .unwrap_or(0);
+                                                    if let Some(next) = select_index(
+                                                        ui,
+                                                        sel_idx,
+                                                        &sel_refs,
+                                                        Sizing::FILL,
+                                                        false,
+                                                        Some(&t_pub("tip_ctx_selection")),
+                                                    ) {
+                                                        drawer.draft.selection_mode =
+                                                            SEL_MODES[next];
+                                                    }
                                                 });
                                             });
 

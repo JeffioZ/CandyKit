@@ -118,6 +118,10 @@ impl Clock {
         }
     }
 
+    pub fn is_warning(&self) -> bool {
+        self.warning
+    }
+
     pub fn countdown(&self, now: Instant) -> Option<(u32, String)> {
         if !self.warning {
             return None;

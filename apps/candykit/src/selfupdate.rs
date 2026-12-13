@@ -17,7 +17,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
-use serde_json::Value as Json;
+use candykit_core::json::{self, Value as Json};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
@@ -785,7 +785,7 @@ fn fetch_api_meta(version: &str, channel: &Channel) -> Result<ReleaseMeta, Strin
     // Share the string reader with IPC/state/IP lookup instead of linking
     // another monomorphized JSON parser. Invalid UTF-8 is still rejected.
     let text = std::str::from_utf8(&response.body).map_err(|_| crate::t_pub("update_err_read"))?;
-    let json: Json = serde_json::from_str(text).map_err(|_| crate::t_pub("update_err_read"))?;
+    let json = json::parse(text).map_err(|_| crate::t_pub("update_err_read"))?;
     let (asset_url, sha256) = parse_api_asset(&json, version, channel)?;
     Ok(ReleaseMeta {
         url: asset_url,
@@ -817,11 +817,7 @@ fn parse_api_asset(
     {
         return Err(crate::t_pub("update_err_version_mismatch"));
     }
-    let assets = json
-        .get("assets")
-        .and_then(Json::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
+    let assets = json.get("assets").and_then(Json::as_array).unwrap_or(&[]);
     let mut matched: Option<(&str, &Json)> = None;
     for &expected_name in candidate_assets(channel) {
         let matching: Vec<&Json> = assets
@@ -1097,7 +1093,7 @@ fn part_path() -> PathBuf {
 /// and keeps release-notes links pointed at the right repository).
 fn ready_state() -> Option<(String, String, &'static Channel)> {
     let text = std::fs::read_to_string(update_dir().join(READY_FILE)).ok()?;
-    let value: Json = serde_json::from_str(&text).ok()?;
+    let value = json::parse(&text).ok()?;
     let channel = match value.get("repo").and_then(Json::as_str) {
         Some(repo) if repo == PRIMARY.repo => &PRIMARY,
         _ => &LEGACY,
@@ -1110,18 +1106,18 @@ fn ready_state() -> Option<(String, String, &'static Channel)> {
 }
 
 fn write_ready(version: &str, sha256: &str, channel: &Channel) -> Result<(), String> {
-    let document = serde_json::json!({
-        "version": version,
-        "sha256": sha256,
-        "repo": channel.repo,
-    });
+    let mut map = std::collections::BTreeMap::new();
+    map.insert("version".to_string(), Json::String(version.to_string()));
+    map.insert("sha256".to_string(), Json::String(sha256.to_string()));
+    map.insert("repo".to_string(), Json::String(channel.repo.to_string()));
+    let document = Json::Object(map);
     std::fs::create_dir_all(update_dir()).map_err(|_| crate::t_pub("update_err_dir"))?;
     // Write-then-rename: a crash mid-write must not leave a truncated
     // ready.json — that would strand the verified staged file as an orphan
     // reporting "no update pending" until the next successful round.
     let target = update_dir().join(READY_FILE);
     let temp = update_dir().join(format!("{READY_FILE}.new"));
-    std::fs::write(&temp, serde_json::to_string(&document).unwrap_or_default())
+    std::fs::write(&temp, json::to_string(&document))
         .map_err(|error| crate::t_args("update_err_write", &[&error.to_string()]))?;
     if let Err(error) = std::fs::rename(&temp, &target) {
         let _ = std::fs::remove_file(&temp);
@@ -1806,20 +1802,19 @@ mod tests {
     }
 
     fn api_asset_json(digest: Option<String>, url: &str, channel: &Channel) -> Json {
-        let mut asset = serde_json::json!({
-            "name": channel.asset,
-            "state": "uploaded",
-            "browser_download_url": url,
-        });
+        let mut asset = std::collections::BTreeMap::new();
+        asset.insert("name".into(), Json::String(channel.asset.into()));
+        asset.insert("state".into(), Json::String("uploaded".into()));
+        asset.insert("browser_download_url".into(), Json::String(url.into()));
         if let Some(digest) = digest {
-            asset["digest"] = serde_json::json!(digest);
+            asset.insert("digest".into(), Json::String(digest));
         }
-        serde_json::json!({
-            "tag_name": "v0.2.0",
-            "draft": false,
-            "prerelease": false,
-            "assets": [asset],
-        })
+        let mut root = std::collections::BTreeMap::new();
+        root.insert("tag_name".into(), Json::String("v0.2.0".into()));
+        root.insert("draft".into(), Json::Bool(false));
+        root.insert("prerelease".into(), Json::Bool(false));
+        root.insert("assets".into(), Json::Array(vec![Json::Object(asset)]));
+        Json::Object(root)
     }
 
     fn channel_asset_url(channel: &Channel) -> String {
@@ -1852,7 +1847,10 @@ mod tests {
             .is_err()
         );
         let mut draft = api_asset_json(Some(digest.clone()), &url, &LEGACY);
-        draft["draft"] = serde_json::json!(true);
+        draft
+            .as_object_mut()
+            .unwrap()
+            .insert("draft".into(), Json::Bool(true));
         assert!(parse_api_asset(&draft, "0.2.0", &LEGACY).is_err());
         // Unexpected host/path/query: rejected.
         assert!(
@@ -1924,8 +1922,15 @@ mod tests {
     fn api_asset_rejects_duplicate_windows_assets() {
         let url = channel_asset_url(&LEGACY);
         let mut json = api_asset_json(Some(format!("sha256:{}", "ab".repeat(32))), &url, &LEGACY);
-        let asset = json["assets"][0].clone();
-        json["assets"].as_array_mut().unwrap().push(asset);
+        let assets = json
+            .as_object_mut()
+            .unwrap()
+            .get_mut("assets")
+            .unwrap()
+            .as_array_mut()
+            .unwrap();
+        let asset = assets[0].clone();
+        assets.push(asset);
         assert!(parse_api_asset(&json, "0.2.0", &LEGACY).is_err());
     }
 
@@ -2081,20 +2086,23 @@ mod tests {
     fn api_asset_allows_prerelease_only_for_prerelease_target() {
         let digest = "a".repeat(64);
         let payload = |tag: &str, pre: bool| -> Json {
-            serde_json::json!({
-                "tag_name": format!("v{tag}"),
-                "draft": false,
-                "prerelease": pre,
-                "assets": [{
-                    "name": PRIMARY.asset,
-                    "state": "uploaded",
-                    "browser_download_url": format!(
-                        "https://github.com/{}/releases/download/v{tag}/{}",
-                        PRIMARY.repo, PRIMARY.asset
-                    ),
-                    "digest": format!("sha256:{digest}"),
-                }]
-            })
+            let mut asset = std::collections::BTreeMap::new();
+            asset.insert("name".into(), Json::String(PRIMARY.asset.into()));
+            asset.insert("state".into(), Json::String("uploaded".into()));
+            asset.insert(
+                "browser_download_url".into(),
+                Json::String(format!(
+                    "https://github.com/{}/releases/download/v{tag}/{}",
+                    PRIMARY.repo, PRIMARY.asset
+                )),
+            );
+            asset.insert("digest".into(), Json::String(format!("sha256:{digest}")));
+            let mut root = std::collections::BTreeMap::new();
+            root.insert("tag_name".into(), Json::String(format!("v{tag}")));
+            root.insert("draft".into(), Json::Bool(false));
+            root.insert("prerelease".into(), Json::Bool(pre));
+            root.insert("assets".into(), Json::Array(vec![Json::Object(asset)]));
+            Json::Object(root)
         };
         assert!(
             parse_api_asset(

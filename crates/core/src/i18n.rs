@@ -21,6 +21,27 @@ fn text() -> &'static str {
     TEXT.get_or_init(|| crate::lz4::decompress_utf8(LOCALES_LZ4, LOCALES_LEN))
 }
 
+pub const LANG_EN: usize = 1;
+pub const LANG_ZH_CN: usize = 2;
+
+/// Lock-free, zero-allocation lookup against the compiled locale table.
+/// Missing keys return `key` itself.
+pub fn lookup(language: usize, key: &str) -> &str {
+    let text = text();
+    let lang = if language == LANG_ZH_CN {
+        LANG_ZH_CN
+    } else {
+        LANG_EN
+    };
+    ENTRIES
+        .binary_search_by(|entry| text[entry[0] as usize..entry[1] as usize].cmp(key))
+        .map(|index| {
+            let entry = ENTRIES[index];
+            &text[entry[lang] as usize..entry[lang + 1] as usize]
+        })
+        .unwrap_or(key)
+}
+
 pub struct I18n {
     language: usize,
 }
@@ -29,26 +50,19 @@ impl I18n {
     /// `lang` must already be resolved to `"en"` or `"zh-CN"`.
     pub fn load(lang: &str) -> I18n {
         I18n {
-            language: if lang == "zh-CN" { 2 } else { 1 },
+            language: if lang == "zh-CN" { LANG_ZH_CN } else { LANG_EN },
         }
     }
 
     /// Looks up a key; missing keys return the key itself.
     pub fn t<'a>(&'a self, key: &'a str) -> &'a str {
-        let text = text();
-        ENTRIES
-            .binary_search_by(|entry| text[entry[0] as usize..entry[1] as usize].cmp(key))
-            .map(|index| {
-                let entry = ENTRIES[index];
-                &text[entry[self.language] as usize..entry[self.language + 1] as usize]
-            })
-            .unwrap_or(key)
+        lookup(self.language, key)
     }
 }
 
 #[cfg(test)]
 fn parse_flat(text: &str) -> Option<(HashMap<String, String>, usize)> {
-    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    let value = crate::json::parse(text).ok()?;
     let object = value.as_object()?;
     let mut map = HashMap::with_capacity(object.len());
     let mut non_strings = 0usize;

@@ -15,12 +15,13 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{
-    AtomicBool, AtomicI32, AtomicI64, AtomicIsize, AtomicU8, AtomicU32, AtomicU64, Ordering,
+    AtomicBool, AtomicI32, AtomicI64, AtomicIsize, AtomicU8, AtomicU32, AtomicU64, AtomicUsize,
+    Ordering,
 };
 use std::time::Duration;
 
 use candykit_core::config;
-use candykit_core::i18n::I18n;
+use candykit_core::i18n;
 use runtime::*;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
@@ -150,7 +151,6 @@ static LOCK_POLL_ACTIVE: AtomicBool = AtomicBool::new(false);
 const NOSLEEP_TIMED_TIMER: usize = 5;
 pub(crate) const IDLE_WARN_TIMER: usize = 6;
 pub(crate) const ACTION_WARN_TIMER: usize = 7;
-const BATTERY_POLL_TICKS: u32 = 120; // 250ms * 120 = 30s
 
 #[cfg(debug_assertions)]
 const SHOW_PANEL_MSG_NAME: &str = "CandyKitShowPanelDebug";
@@ -162,7 +162,7 @@ const LEGACY_SHOW_PANEL_MSG_NAME: &str = "IdleTriggerShowPanelDebug";
 #[cfg(not(debug_assertions))]
 const LEGACY_SHOW_PANEL_MSG_NAME: &str = "IdleTriggerShowPanel";
 
-static I18N: std::sync::RwLock<Option<I18n>> = std::sync::RwLock::new(None);
+static I18N_LANG: AtomicUsize = AtomicUsize::new(0);
 static REGISTERED_SHOW_PANEL: AtomicU32 = AtomicU32::new(0);
 static REGISTERED_LEGACY_SHOW_PANEL: AtomicU32 = AtomicU32::new(0);
 
@@ -193,18 +193,27 @@ static NOSLEEP_TIMED: Mutex<Option<TimedNosleep>> = Mutex::new(None);
 pub(crate) const NOSLEEP_TIMED_MAX_SECS: u64 = 24 * 60 * 60;
 
 pub(crate) fn i18n_is_chinese() -> bool {
-    match cfg_map(|c| c.language.clone()).as_str() {
+    let lang = I18N_LANG.load(Ordering::Relaxed);
+    if lang != 0 {
+        return lang == i18n::LANG_ZH_CN;
+    }
+    cfg_map(|c| match c.language.as_str() {
         "en" => false,
         "zh-CN" => true,
         _ => unsafe { GetUserDefaultUILanguage() == 0x0804 },
+    })
+}
+
+pub(crate) fn t_str(key: &str) -> &str {
+    let lang = I18N_LANG.load(Ordering::Relaxed);
+    if lang == 0 {
+        return key;
     }
+    i18n::lookup(lang, key)
 }
 
 fn t(key: &str) -> String {
-    I18N.read()
-        .ok()
-        .and_then(|guard| guard.as_ref().map(|i| i.t(key).to_string()))
-        .unwrap_or_else(|| key.to_string())
+    t_str(key).to_string()
 }
 
 pub(crate) fn auto_language() -> &'static str {
@@ -214,13 +223,17 @@ pub(crate) fn auto_language() -> &'static str {
 
 pub(crate) fn apply_language(lang: &str) {
     let resolved = match lang {
-        "en" => "en".to_string(),
-        "zh-CN" => "zh-CN".to_string(),
-        _ => auto_language().to_string(),
+        "en" => i18n::LANG_EN,
+        "zh-CN" => i18n::LANG_ZH_CN,
+        _ => {
+            if auto_language() == "zh-CN" {
+                i18n::LANG_ZH_CN
+            } else {
+                i18n::LANG_EN
+            }
+        }
     };
-    if let Ok(mut guard) = I18N.write() {
-        *guard = Some(I18n::load(&resolved));
-    }
+    I18N_LANG.store(resolved, Ordering::Relaxed);
 }
 
 pub(crate) fn hwnd(slot: &AtomicIsize) -> HWND {
@@ -310,8 +323,6 @@ fn main() {
         .and_then(|p| p.parent().map(|p| p.to_path_buf()))
         .unwrap_or_else(|| PathBuf::from("."));
 
-    apply_language(&config::load(&paths::read_config_path()).config.language);
-
     let _instance_guard = match single_instance::acquire() {
         Ok(Some(guard)) => guard,
         Ok(None) => {
@@ -320,6 +331,7 @@ fn main() {
             return;
         }
         Err(err) => {
+            apply_language(&config::load(&paths::read_config_path()).config.language);
             warn_dialog("", &crate::t_args("error_single_instance", &[&err]));
             return;
         }
@@ -446,6 +458,7 @@ fn main() {
 
     // Graceful shutdown after cpui exits
     EXITING.store(true, Ordering::SeqCst);
+    automation::wake();
     display_recovery::changed();
     theme::engine::wake();
     system::unregister_all();
@@ -630,15 +643,22 @@ unsafe extern "system" fn hidden_proc(
             WM_TIMER if wparam.0 == STATUS_TIMER => {
                 static LAST_MIN: AtomicI32 = AtomicI32::new(-1);
                 sync_lock_poll_timer();
-                refresh_status();
-                let st = windows::Win32::System::SystemInformation::GetLocalTime();
-                let cur_min = st.wHour as i32 * 60 + st.wMinute as i32;
-                let minute_flipped = LAST_MIN.swap(cur_min, Ordering::SeqCst) != cur_min;
-                if (timed_nosleep_state().is_some()
-                    && (ui::is_main_visible() || ui::is_tray_menu_open()))
-                    || (minute_flipped && ui::is_main_visible())
-                {
-                    ui::notify_refresh();
+                let has_timed = timed_nosleep_state().is_some();
+                let timed_just_expired =
+                    TIMED_ARMED_MINS.load(Ordering::Relaxed) != 0 && !has_timed;
+                let snooze_expired = SNOOZE_ARMED_KIND.load(Ordering::Relaxed) != 0
+                    && theme::engine::snooze_deadline().is_none();
+                if has_timed || timed_just_expired || snooze_expired {
+                    refresh_status();
+                }
+                let ui_open = ui::is_main_visible() || ui::is_tray_menu_open();
+                if ui_open {
+                    let st = windows::Win32::System::SystemInformation::GetLocalTime();
+                    let cur_min = st.wHour as i32 * 60 + st.wMinute as i32;
+                    let minute_flipped = LAST_MIN.swap(cur_min, Ordering::SeqCst) != cur_min;
+                    if has_timed || (minute_flipped && ui::is_main_visible()) {
+                        ui::notify_refresh();
+                    }
                 }
                 if ui::take_idle_reclaim_due() {
                     ui::request_reclaim_idle();
@@ -1171,13 +1191,25 @@ fn spawn_config_watcher() {
         .name("config-watch".into())
         .spawn(move || {
             let mut observed = runtime::config_source();
+            let mut last_stamp: Option<(u64, Option<std::time::SystemTime>)> =
+                std::fs::metadata(&path)
+                    .ok()
+                    .map(|m| (m.len(), m.modified().ok()));
             while !EXITING.load(Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_secs(3));
                 runtime::catch_and_log("config-watch", || {
+                    let stamp = std::fs::metadata(&path)
+                        .ok()
+                        .map(|m| (m.len(), m.modified().ok()));
+                    if stamp == last_stamp && !runtime::has_reload_error() {
+                        return;
+                    }
                     let Ok(text) = std::fs::read_to_string(&path) else {
+                        last_stamp = stamp;
                         return;
                     };
                     if observed.as_ref() == Some(&text) {
+                        last_stamp = stamp;
                         return;
                     }
                     if runtime::config_source().as_ref() != Some(&text)
@@ -1195,6 +1227,7 @@ fn spawn_config_watcher() {
                             return;
                         }
                     }
+                    last_stamp = stamp;
                     observed = Some(text);
                 });
             }
@@ -1224,28 +1257,46 @@ impl EffectivePowerState {
 
 pub(crate) fn effective_power_state() -> EffectivePowerState {
     let overrides = automation::overrides();
-    let config = cfg_map(Clone::clone);
+    let (
+        nosleep_enabled,
+        nosleep_on_battery,
+        nosleep_battery_threshold,
+        nosleep_pause_on_lock,
+        keep_screen_on,
+        idle_enabled,
+        idle_timeout_minutes,
+    ) = cfg_map(|c| {
+        (
+            c.nosleep_enabled,
+            c.nosleep_on_battery,
+            c.nosleep_battery_threshold,
+            c.nosleep_pause_on_lock,
+            c.keep_screen_on,
+            c.idle_enabled,
+            c.idle_timeout_minutes,
+        )
+    });
     let timed = timed_nosleep_state();
-    let requested = config.nosleep_enabled || overrides.stay_awake || timed.is_some();
+    let requested = nosleep_enabled || overrides.stay_awake || timed.is_some();
     let battery_allowed = ON_AC.load(Ordering::SeqCst)
-        || (config.nosleep_on_battery
-            && BATTERY_PERCENT.load(Ordering::SeqCst) >= config.nosleep_battery_threshold);
-    let lock_paused = config.nosleep_pause_on_lock && SESSION_LOCKED.load(Ordering::SeqCst);
+        || (nosleep_on_battery
+            && BATTERY_PERCENT.load(Ordering::SeqCst) >= nosleep_battery_threshold);
+    let lock_paused = nosleep_pause_on_lock && SESSION_LOCKED.load(Ordering::SeqCst);
     EffectivePowerState {
         requested,
         paused: overrides.pause_stay_awake,
         lock_paused,
         battery_allowed,
         awake: requested && !overrides.pause_stay_awake && !lock_paused && battery_allowed,
-        keep_screen: (config.nosleep_enabled && config.keep_screen_on)
+        keep_screen: (nosleep_enabled && keep_screen_on)
             || (overrides.stay_awake && overrides.keep_screen_on)
             || timed.is_some_and(|(_, keep_screen)| keep_screen),
-        idle_requested: config.idle_enabled || overrides.enable_idle,
+        idle_requested: idle_enabled || overrides.enable_idle,
         idle_paused: overrides.pause_idle,
         idle_minutes: if overrides.enable_idle {
             overrides.idle_minutes
         } else {
-            config.idle_timeout_minutes
+            idle_timeout_minutes
         },
     }
 }
@@ -1300,16 +1351,18 @@ fn tray_update_tooltip(lines: &[(u8, String)]) {
                 .max();
         }
     }
-    let mut wide: Vec<u16> = text.encode_utf16().collect();
-    if wide.len() > 118 {
+    let text = if utf16_len(&text) > 118 {
+        let mut wide: Vec<u16> = text.encode_utf16().collect();
         let mut cut = 118;
         if (0xD800..0xDC00).contains(&wide[cut - 1]) {
             cut -= 1;
         }
         wide.truncate(cut);
-        wide.extend_from_slice("…".encode_utf16().collect::<Vec<u16>>().as_slice());
-    }
-    let text = String::from_utf16_lossy(&wide);
+        wide.push('…' as u16);
+        String::from_utf16_lossy(&wide)
+    } else {
+        text
+    };
     let mut last = runtime::lock(&LAST);
     if last.as_deref() == Some(text.as_str()) {
         return;
@@ -1517,6 +1570,15 @@ pub(crate) fn apply_stay_awake() {
 
 fn idle_settings() -> idle_monitor::Settings {
     let power = effective_power_state();
+    if !power.idle_running() {
+        return idle_monitor::Settings {
+            enabled: false,
+            threshold: Duration::from_secs(power.idle_minutes as u64 * 60),
+            warning: Duration::ZERO,
+            action: String::new(),
+            enhanced: false,
+        };
+    }
     let (warning, action, enhanced, pause_fullscreen) = cfg_map(|c| {
         (
             c.idle_warning_seconds,
@@ -1538,10 +1600,9 @@ fn idle_settings() -> idle_monitor::Settings {
         .max(min_warning)
         .as_secs() as i32;
     let warning = warning.min(warn_ceiling);
-    let fullscreen_paused =
-        power.idle_running() && pause_fullscreen && display::foreground_is_fullscreen();
+    let fullscreen_paused = pause_fullscreen && display::foreground_is_fullscreen();
     idle_monitor::Settings {
-        enabled: power.idle_running() && !fullscreen_paused,
+        enabled: !fullscreen_paused,
         threshold,
         warning: Duration::from_secs(warning as u64),
         action,
@@ -1580,8 +1641,9 @@ fn spawn_idle_thread() {
     std::thread::Builder::new()
         .name("idle-monitor".into())
         .spawn(|| {
-            let mut tick: u32 = 0;
+            let mut last_battery = std::time::Instant::now();
             while !EXITING.load(Ordering::SeqCst) {
+                let mut sleep_ms = 2000u64;
                 runtime::catch_and_log("idle-monitor", || {
                     let update = sample_idle_clock();
                     unsafe {
@@ -1600,12 +1662,25 @@ fn spawn_idle_thread() {
                             runtime::lock(&IDLE_CLOCK).restart(std::time::Instant::now());
                         }
                     }
-                    tick = tick.wrapping_add(1);
-                    if tick.is_multiple_of(BATTERY_POLL_TICKS) {
+                    if last_battery.elapsed() >= Duration::from_secs(30) {
+                        last_battery = std::time::Instant::now();
                         refresh_battery();
                     }
+                    // Adaptive cadence: 250ms while warning countdown is active
+                    // (or in devtools fast-test mode), 1000ms while idle
+                    // monitoring is armed, and 2000ms when monitoring is off.
+                    let in_warning = runtime::lock(&IDLE_CLOCK).is_warning();
+                    #[cfg(feature = "devtools")]
+                    let fast_test = devtools::IDLE_MONITOR_TEST.load(Ordering::SeqCst);
+                    #[cfg(not(feature = "devtools"))]
+                    let fast_test = false;
+                    if in_warning || fast_test {
+                        sleep_ms = 250;
+                    } else if effective_power_state().idle_running() {
+                        sleep_ms = 1000;
+                    }
                 });
-                std::thread::sleep(Duration::from_millis(250));
+                std::thread::sleep(Duration::from_millis(sleep_ms));
             }
         })
         .expect("spawn idle monitor");
@@ -1705,7 +1780,7 @@ fn try_system_action(action: &str) -> Result<(), String> {
                         "cli_error_sleep_unavailable"
                     }));
                 }
-                if SetSuspendState(u8::from(action == "hibernate"), 0, 0) != 0 {
+                if SetSuspendState(action == "hibernate", false, false) {
                     Ok(())
                 } else {
                     let error = windows::core::Error::from_thread();
@@ -1780,7 +1855,7 @@ pub fn t_pub(key: &str) -> String {
 }
 
 pub fn t_args(key: &str, arguments: &[&str]) -> String {
-    candykit_core::i18n::format(&t(key), arguments)
+    candykit_core::i18n::format(t_str(key), arguments)
 }
 
 #[cfg(all(test, panic = "unwind"))]

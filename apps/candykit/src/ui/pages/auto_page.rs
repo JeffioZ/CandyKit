@@ -16,8 +16,8 @@ use crate::ui::tokens::{
 use crate::ui::widgets::{
     ContainerDynExt, MenuChoice, SheetDynExt, TagTone, UiDynExt, animated_paused_banner, day_chip,
     format_cpui_date, ghost_icon_btn, int_input, l1_card, menu_select, page_header,
-    parse_cpui_date, pill_tag, row_divider, sheet_canvas_theme, sheet_card, sheet_inner_theme,
-    time_hhmm_input, vertical_row_divider,
+    parse_cpui_date, pill_tag, row_divider, select_index, sheet_canvas_theme, sheet_card,
+    sheet_inner_theme, time_hhmm_input, vertical_row_divider,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -860,13 +860,18 @@ fn render_auto_form(
                     }
 
                     if is_proc_trig {
-                        let logic_opts: Vec<(String, String)> = rules::logic_keys()
-                            .iter()
-                            .map(|k| ((*k).to_string(), rules::logic_label(k)))
-                            .collect();
+                        let logic_keys = rules::logic_keys();
+                        let logic_labels: Vec<String> =
+                            logic_keys.iter().map(|k| rules::logic_label(k)).collect();
+                        let logic_refs: Vec<&str> =
+                            logic_labels.iter().map(String::as_str).collect();
                         if d.process_logic.is_empty() {
                             d.process_logic = auto::LOGIC_ANY.into();
                         }
+                        let logic_idx = logic_keys
+                            .iter()
+                            .position(|k| *k == d.process_logic)
+                            .unwrap_or(0);
                         ui.row()
                             .w_fill()
                             .justify_between()
@@ -876,10 +881,16 @@ fn render_auto_form(
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
-                                ui.select(&mut d.process_logic, &logic_opts)
-                                    .small()
-                                    .w(140.0)
-                                    .tooltip(t_pub("tip_process_logic"));
+                                if let Some(next) = select_index(
+                                    ui,
+                                    logic_idx,
+                                    &logic_refs,
+                                    Sizing::Fixed(140.0),
+                                    false,
+                                    Some(&t_pub("tip_process_logic")),
+                                ) {
+                                    d.process_logic = logic_keys[next].into();
+                                }
                             });
                         if d.processes.is_empty() {
                             ui.row()
@@ -1031,13 +1042,18 @@ fn render_auto_form(
                                     });
                                 if !d.processes.is_empty() {
                                     render_selected_process_chips(ui, &mut d.processes, true);
-                                    let logic_opts: Vec<(String, String)> = rules::logic_keys()
-                                        .iter()
-                                        .map(|k| ((*k).to_string(), rules::logic_label(k)))
-                                        .collect();
+                                    let logic_keys = rules::logic_keys();
+                                    let logic_labels: Vec<String> =
+                                        logic_keys.iter().map(|k| rules::logic_label(k)).collect();
+                                    let logic_refs: Vec<&str> =
+                                        logic_labels.iter().map(String::as_str).collect();
                                     if d.process_logic.is_empty() {
                                         d.process_logic = auto::LOGIC_ANY.into();
                                     }
+                                    let logic_idx = logic_keys
+                                        .iter()
+                                        .position(|k| *k == d.process_logic)
+                                        .unwrap_or(0);
                                     ui.row()
                                         .w_fill()
                                         .justify_between()
@@ -1047,10 +1063,16 @@ fn render_auto_form(
                                                 .text_size(FS_CTRL)
                                                 .font_medium()
                                                 .text_color(p.text1);
-                                            ui.select(&mut d.process_logic, &logic_opts)
-                                                .small()
-                                                .w(140.0)
-                                                .tooltip(t_pub("tip_process_logic"));
+                                            if let Some(next) = select_index(
+                                                ui,
+                                                logic_idx,
+                                                &logic_refs,
+                                                Sizing::Fixed(140.0),
+                                                false,
+                                                Some(&t_pub("tip_process_logic")),
+                                            ) {
+                                                d.process_logic = logic_keys[next].into();
+                                            }
                                         });
                                 }
                             });
@@ -1059,10 +1081,17 @@ fn render_auto_form(
                         if d.blocked_policy.is_empty() {
                             d.blocked_policy = auto::BLOCKED_SKIP.into();
                         }
-                        let blocked_opts: Vec<(String, String)> = rules::blocked_keys()
+                        let blocked_keys = rules::blocked_keys();
+                        let blocked_labels: Vec<String> = blocked_keys
                             .iter()
-                            .map(|k| ((*k).to_string(), rules::blocked_label(k)))
+                            .map(|k| rules::blocked_label(k))
                             .collect();
+                        let blocked_refs: Vec<&str> =
+                            blocked_labels.iter().map(String::as_str).collect();
+                        let blocked_idx = blocked_keys
+                            .iter()
+                            .position(|k| *k == d.blocked_policy)
+                            .unwrap_or(0);
                         let has_proc_guard = !is_proc_trig && !d.processes.is_empty();
                         let reduced = ui.theme().motion == 0.0;
                         let blocked_op = ui.animate_with(
@@ -1081,11 +1110,16 @@ fn render_auto_form(
                                         .font_medium()
                                         .text_color(p.text1);
                                 });
-                                ui.select(&mut d.blocked_policy, &blocked_opts)
-                                    .small()
-                                    .w(140.0)
-                                    .disabled(!has_proc_guard)
-                                    .tooltip(t_pub("tip_blocked_policy"));
+                                if let Some(next) = select_index(
+                                    ui,
+                                    blocked_idx,
+                                    &blocked_refs,
+                                    Sizing::Fixed(140.0),
+                                    !has_proc_guard,
+                                    Some(&t_pub("tip_blocked_policy")),
+                                ) {
+                                    d.blocked_policy = blocked_keys[next].into();
+                                }
                             });
 
                         let wait_disabled =

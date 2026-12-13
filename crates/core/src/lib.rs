@@ -9,6 +9,7 @@ pub mod config;
 pub mod ctx_menu;
 pub mod encoding;
 pub mod i18n;
+pub mod json;
 mod lz4;
 pub mod rule_document;
 mod toml_rules;

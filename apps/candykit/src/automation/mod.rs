@@ -411,6 +411,13 @@ pub fn reload_rules() {
         let _pending = crate::runtime::lock(&INCOMING_EVENTS.0);
         RULES_VERSION.fetch_add(1, Ordering::SeqCst);
     }
+    wake();
+}
+
+pub fn wake() {
+    // Synchronize with `wait_while` / `wait_timeout_while` on `INCOMING_EVENTS.0`
+    // so an update to `RULES_VERSION` or `EXITING` can never suffer a lost wakeup.
+    let _guard = crate::runtime::lock(&INCOMING_EVENTS.0);
     INCOMING_EVENTS.1.notify_one();
 }
 
@@ -456,13 +463,31 @@ pub fn spawn(state_path: PathBuf) {
                     }
                 });
                 first_tick = false;
+                let automation_on = crate::cfg_map(|c| c.automation_enabled);
                 let pending = crate::runtime::lock(&INCOMING_EVENTS.0);
-                let _ = INCOMING_EVENTS
-                    .1
-                    .wait_timeout_while(pending, SCAN_INTERVAL, |pending| {
-                        pending.is_empty() && rules_version() == seen_version
-                    })
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                if automation_on {
+                    let _ = INCOMING_EVENTS
+                        .1
+                        .wait_timeout_while(pending, SCAN_INTERVAL, |pending| {
+                            !crate::EXITING.load(Ordering::SeqCst)
+                                && pending.is_empty()
+                                && rules_version() == seen_version
+                        })
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                } else {
+                    // Sleep with 0 Hz wakeups while automation is disabled;
+                    // `reload_rules()` / `wake()` wakes immediately on change or exit.
+                    drop(
+                        INCOMING_EVENTS
+                            .1
+                            .wait_while(pending, |pending| {
+                                !crate::EXITING.load(Ordering::SeqCst)
+                                    && pending.is_empty()
+                                    && rules_version() == seen_version
+                            })
+                            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+                    );
+                }
             }
         })
         .expect("spawn automation thread");
@@ -470,8 +495,13 @@ pub fn spawn(state_path: PathBuf) {
 
 fn tick(first_tick: bool) -> Result<(), String> {
     let observed_at = std::time::Instant::now();
-    // Skip enumerating all OS processes every 5s while automation is off.
-    let snapshot = if crate::cfg_map(|c| c.automation_enabled) {
+    // Skip enumerating all OS processes every 5s when automation is off or
+    // when no enabled rule references any process condition.
+    let need_processes = crate::cfg_map(|c| c.automation_enabled)
+        && crate::runtime::lock(&RULES)
+            .iter()
+            .any(|r| r.enabled && !r.processes.is_empty());
+    let snapshot = if need_processes {
         Snapshot::take()
     } else {
         None

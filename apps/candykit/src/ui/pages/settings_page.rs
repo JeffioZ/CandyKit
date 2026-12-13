@@ -9,8 +9,8 @@ use crate::ui::state::{ConfirmModal, ToastKind, UiState};
 use crate::ui::tokens::{CandyPalette, FS_BODY, FS_META, FS_MODAL, FS_SUB, R_ROW};
 use crate::ui::widgets::{
     ContainerDynExt, SheetDynExt, TagTone, UiDynExt, draw_brand_logo, ghost_icon_btn, l1_card,
-    page_header, pill_tag, row_divider, section_label, section_label_first, setting_row,
-    sheet_canvas_theme, sheet_inner_theme,
+    page_header, pill_tag, row_divider, section_label, section_label_first, select_index,
+    setting_row, sheet_canvas_theme, sheet_inner_theme,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -49,20 +49,6 @@ const CORE_DEPS: &[OpenSourceDep] = &[
         url: "https://github.com/harfbuzz/harfrust",
     },
     OpenSourceDep {
-        name: "serde",
-        version: "1.0.230",
-        license: "MIT / Apache-2.0",
-        desc_key: "lic_desc_serde",
-        url: "https://github.com/serde-rs/serde",
-    },
-    OpenSourceDep {
-        name: "serde_json",
-        version: "1.0.157",
-        license: "MIT / Apache-2.0",
-        desc_key: "lic_desc_serde_json",
-        url: "https://github.com/serde-rs/json",
-    },
-    OpenSourceDep {
         name: "skrifa",
         version: "0.50.0",
         license: "MIT / Apache-2.0",
@@ -85,7 +71,7 @@ const CORE_DEPS: &[OpenSourceDep] = &[
     },
     OpenSourceDep {
         name: "windows-rs",
-        version: "0.101.0",
+        version: "0.62.2",
         license: "MIT / Apache-2.0",
         desc_key: "lic_desc_windows",
         url: "https://github.com/microsoft/windows-rs",
@@ -110,14 +96,26 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     section_label_first(ui, p, &t_pub("settings_app_general_group"));
     l1_card(ui, p, |ui| {
         // Interface language
-        let lang_opts = [
-            ("auto".to_string(), t_pub("menu_lang_auto")),
-            ("zh-CN".to_string(), t_pub("menu_lang_zh")),
-            ("en".to_string(), t_pub("menu_lang_en")),
+        const LANG_KEYS: [&str; 3] = ["auto", "zh-CN", "en"];
+        let lang_labels = [
+            t_pub("menu_lang_auto"),
+            t_pub("menu_lang_zh"),
+            t_pub("menu_lang_en"),
         ];
-        let mut lang = cfg.language.clone();
+        let lang_refs = [
+            lang_labels[0].as_str(),
+            lang_labels[1].as_str(),
+            lang_labels[2].as_str(),
+        ];
+        let lang_idx = LANG_KEYS
+            .iter()
+            .position(|k| *k == cfg.language)
+            .unwrap_or(0);
         setting_row(ui, p, &t_pub("settings_language"), None, false, |ui| {
-            if ui.select(&mut lang, &lang_opts).small().w(142.0).changed() {
+            if let Some(next) =
+                select_index(ui, lang_idx, &lang_refs, Sizing::Fixed(142.0), false, None)
+            {
+                let lang = LANG_KEYS[next].to_string();
                 if let Err(err) = crate::edit_config(|c| c.language = lang.clone()) {
                     state.toast(ToastKind::Error, err);
                 } else {

@@ -5,8 +5,10 @@
 //! pure translations the registry sync consumes: pattern lists to
 //! `AppliesTo` filters, scopes to verb roots, and copy-path formatting.
 
+use std::collections::BTreeMap;
+
+use crate::json::{self, Value};
 use crate::toml_rules::{self, Entry, Output};
-use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use toml_edit::ArrayOfTables;
 use toml_edit::{DocumentMut, Item, Table};
@@ -28,8 +30,7 @@ pub const SCOPE_BACKGROUND: &str = "background";
 pub const SCOPE_ALL: &str = "all";
 
 /// Missing fields keep the historical one-invocation-per-item behavior.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SelectionMode {
     Single,
     #[default]
@@ -56,38 +57,145 @@ pub const COPY_FORMAT_EXT: &str = "ext";
 pub const COPY_FORMAT_TARGET: &str = "target";
 
 /// One custom "open with" menu rule.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CtxRule {
     pub id: String,
     pub title: String,
-    #[serde(default = "default_true")]
     pub enabled: bool,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub scope: String,
     /// Extension patterns such as `*.exe`; empty = every item.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub patterns: Vec<String>,
     pub command: String,
     /// Argument template; `%1`/`%L`/`%V` substitute the selected path.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub args: String,
     /// Custom icon file; empty = derive from the target program.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub icon: String,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden_console: bool,
     /// Separator row (only renders inside the rules submenu; top-level
     /// static verbs cannot draw separator lines).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub separator: bool,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub working_dir: String,
-    #[serde(default)]
     pub selection_mode: SelectionMode,
 }
 
-fn default_true() -> bool {
-    true
+impl CtxRule {
+    pub fn to_json(&self) -> String {
+        let mut obj = BTreeMap::new();
+        obj.insert("id".to_string(), Value::String(self.id.clone()));
+        obj.insert("title".to_string(), Value::String(self.title.clone()));
+        obj.insert("enabled".to_string(), Value::Bool(self.enabled));
+        if !self.scope.is_empty() {
+            obj.insert("scope".to_string(), Value::String(self.scope.clone()));
+        }
+        if !self.patterns.is_empty() {
+            obj.insert(
+                "patterns".to_string(),
+                Value::Array(
+                    self.patterns
+                        .iter()
+                        .map(|p| Value::String(p.clone()))
+                        .collect(),
+                ),
+            );
+        }
+        obj.insert("command".to_string(), Value::String(self.command.clone()));
+        if !self.args.is_empty() {
+            obj.insert("args".to_string(), Value::String(self.args.clone()));
+        }
+        if !self.icon.is_empty() {
+            obj.insert("icon".to_string(), Value::String(self.icon.clone()));
+        }
+        if self.hidden_console {
+            obj.insert("hidden_console".to_string(), Value::Bool(true));
+        }
+        if self.separator {
+            obj.insert("separator".to_string(), Value::Bool(true));
+        }
+        if !self.working_dir.is_empty() {
+            obj.insert(
+                "working_dir".to_string(),
+                Value::String(self.working_dir.clone()),
+            );
+        }
+        let mode = match self.selection_mode {
+            SelectionMode::Single => "single",
+            SelectionMode::Each => "each",
+            SelectionMode::Together => "together",
+        };
+        obj.insert(
+            "selection_mode".to_string(),
+            Value::String(mode.to_string()),
+        );
+        json::to_string(&Value::Object(obj))
+    }
+
+    pub fn from_json(text: &str) -> Result<Self, String> {
+        let value = json::parse(text)?;
+        let obj = value
+            .as_object()
+            .ok_or_else(|| "expected JSON object".to_string())?;
+        let req_str = |key: &str| -> Result<String, String> {
+            obj.get(key)
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .ok_or_else(|| format!("missing or invalid string field '{key}'"))
+        };
+        let opt_str = |key: &str| -> Result<String, String> {
+            match obj.get(key) {
+                None => Ok(String::new()),
+                Some(v) => v
+                    .as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| format!("field '{key}' must be a string")),
+            }
+        };
+        let opt_bool = |key: &str, default: bool| -> Result<bool, String> {
+            match obj.get(key) {
+                None => Ok(default),
+                Some(v) => v
+                    .as_bool()
+                    .ok_or_else(|| format!("field '{key}' must be a bool")),
+            }
+        };
+        let patterns = match obj.get("patterns") {
+            None => Vec::new(),
+            Some(v) => {
+                let arr = v
+                    .as_array()
+                    .ok_or_else(|| "field 'patterns' must be an array".to_string())?;
+                arr.iter()
+                    .map(|item| {
+                        item.as_str()
+                            .map(str::to_string)
+                            .ok_or_else(|| "pattern entry must be a string".to_string())
+                    })
+                    .collect::<Result<Vec<_>, _>>()?
+            }
+        };
+        let selection_mode = match obj.get("selection_mode") {
+            None => SelectionMode::Each,
+            Some(v) => match v.as_str() {
+                Some("single") => SelectionMode::Single,
+                Some("each") => SelectionMode::Each,
+                Some("together") => SelectionMode::Together,
+                _ => return Err("invalid selection_mode".to_string()),
+            },
+        };
+        Ok(Self {
+            id: req_str("id")?,
+            title: req_str("title")?,
+            enabled: opt_bool("enabled", true)?,
+            scope: opt_str("scope")?,
+            patterns,
+            command: req_str("command")?,
+            args: opt_str("args")?,
+            icon: opt_str("icon")?,
+            hidden_console: opt_bool("hidden_console", false)?,
+            separator: opt_bool("separator", false)?,
+            working_dir: opt_str("working_dir")?,
+            selection_mode,
+        })
+    }
 }
 
 impl Default for CtxRule {

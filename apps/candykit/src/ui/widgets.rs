@@ -981,6 +981,32 @@ pub fn format_cpui_date(d: Date) -> String {
     format!("{:04}-{:02}-{:02}", d.year(), d.month(), d.day())
 }
 
+/// Single non-generic `cpui::Select<usize, &str>` wrapper so every dropdown
+/// across pages shares one monomorphization (avoids per-value-type code bloat
+/// and eliminates per-frame key `String` allocations).
+#[inline(never)]
+pub fn select_index(
+    ui: &mut Ui<'_>,
+    current: usize,
+    labels: &[&str],
+    width: Sizing,
+    disabled: bool,
+    tip: Option<&str>,
+) -> Option<usize> {
+    let mut idx = current.min(labels.len().saturating_sub(1));
+    let opts: Vec<(usize, &str)> = labels.iter().copied().enumerate().collect();
+    let mut el = ui.select(&mut idx, &opts).small().w(width);
+    if disabled {
+        el = el.disabled(true);
+    }
+    if let Some(t) = tip
+        && !t.is_empty()
+    {
+        el = el.tooltip(t);
+    }
+    (el.changed() && idx != current).then_some(idx)
+}
+
 /// Native `cpui::DropdownMenu`-backed select supporting grouped separators and
 /// action entries (used where `cpui::Select`'s flat list cannot express groups).
 pub enum MenuChoice<V> {

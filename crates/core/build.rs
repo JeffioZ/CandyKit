@@ -4,11 +4,27 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::PathBuf;
 
+#[path = "src/json.rs"]
+#[allow(dead_code)]
+mod json;
+
 fn locale(name: &str) -> BTreeMap<String, String> {
     let path = format!("locales/{name}.json");
     println!("cargo:rerun-if-changed={path}");
-    serde_json::from_slice(&std::fs::read(&path).expect("read locale"))
-        .unwrap_or_else(|error| panic!("invalid string map in {path}: {error}"))
+    let text = std::fs::read_to_string(&path).expect("read locale");
+    let value =
+        json::parse(&text).unwrap_or_else(|error| panic!("invalid string map in {path}: {error}"));
+    let obj = value
+        .as_object()
+        .unwrap_or_else(|| panic!("invalid string map in {path}: expected JSON object"));
+    let mut map = BTreeMap::new();
+    for (key, val) in obj {
+        let s = val
+            .as_str()
+            .unwrap_or_else(|| panic!("invalid string map in {path}: non-string value for {key}"));
+        map.insert(key.clone(), s.to_string());
+    }
+    map
 }
 
 /// High-compression LZ4 block encoder (build-time only, ~64 KiB window).

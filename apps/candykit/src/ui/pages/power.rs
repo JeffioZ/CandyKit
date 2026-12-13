@@ -1,6 +1,6 @@
 //! Page 2: Power Management — Stay Awake settings & Idle Monitoring settings.
 
-use cpui::Ui;
+use cpui::{Sizing, Ui};
 
 use crate::settings::model::IDLE_ACTIONS;
 use crate::ui::pages::home::{toggle_idle, toggle_nosleep};
@@ -8,7 +8,7 @@ use crate::ui::state::{ToastKind, UiState};
 use crate::ui::tokens::CandyPalette;
 use crate::ui::widgets::{
     TagTone, int_input, l1_card, page_header, pill_tag, row_divider, section_label,
-    section_label_first, setting_row,
+    section_label_first, select_index, setting_row,
 };
 use crate::{cfg_map, t_pub};
 
@@ -243,11 +243,15 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         }
 
         row_divider(ui, p);
-        let action_options: Vec<(String, String)> = IDLE_ACTIONS
+        let action_labels: Vec<String> = IDLE_ACTIONS
             .iter()
-            .map(|key| ((*key).to_string(), t_pub(&format!("menu_action_{key}"))))
+            .map(|key| t_pub(&format!("menu_action_{key}")))
             .collect();
-        let mut selected_action = cfg.idle_action.clone();
+        let action_refs: Vec<&str> = action_labels.iter().map(String::as_str).collect();
+        let action_idx = IDLE_ACTIONS
+            .iter()
+            .position(|key| *key == cfg.idle_action)
+            .unwrap_or(0);
         setting_row(
             ui,
             p,
@@ -255,14 +259,16 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             None,
             idle_disabled,
             |ui| {
-                if ui
-                    .select(&mut selected_action, &action_options)
-                    .small()
-                    .w(120.0)
-                    .changed()
-                {
+                if let Some(next) = select_index(
+                    ui,
+                    action_idx,
+                    &action_refs,
+                    Sizing::Fixed(120.0),
+                    false,
+                    None,
+                ) {
                     if let Err(err) =
-                        crate::edit_config(|c| c.idle_action = selected_action.clone())
+                        crate::edit_config(|c| c.idle_action = IDLE_ACTIONS[next].to_string())
                     {
                         state.toast(ToastKind::Error, err);
                     } else {

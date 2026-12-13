@@ -4,7 +4,7 @@
 //! `IdleTrigger.toml` rule lists. Runtime-state loading also supports
 //! earlier `IdleTrigger.state.json` occurrence formats.
 
-use serde::{Deserialize, Serialize};
+use crate::json::{self, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -463,7 +463,7 @@ fn validate_prepared_rule(raw: &Rule, normalized: &Rule) -> Result<(), String> {
         // State actions may disable the warning entirely (0); only event
         // actions carry the 10-second minimum, so the message matches the
         // domain of the action that failed. An omitted field also reads as
-        // 0 (serde default): for event actions that means "use the
+        // 0 (default): for event actions that means "use the
         // default", which normalize_rules fills in afterwards — a hand
         // written rule that omits warning_seconds must not be rejected
         // (and disabled) wholesale.
@@ -629,20 +629,72 @@ pub fn weekday_key(day_of_week_sunday_zero: usize) -> &'static str {
 }
 
 /// Scheduler bookkeeping kept outside `IdleTrigger.toml`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default)]
 pub struct RuntimeState {
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub last_occurrences: BTreeMap<String, String>,
     /// True while CandyKit cleared Windows' `ColorPrevalence` taskbar accent
     /// for light mode and should restore it on the next switch back to dark.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub restore_taskbar_accent: bool,
     /// Remembered always-on-top pin toggle for the main window (`state.json`).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub window_pinned: bool,
 }
 
 impl RuntimeState {
+    pub fn from_json(text: &str) -> Result<Self, String> {
+        let value = json::parse(text)?;
+        let obj = value
+            .as_object()
+            .ok_or_else(|| "expected JSON object".to_string())?;
+        let mut last_occurrences = BTreeMap::new();
+        if let Some(entries) = obj.get("last_occurrences") {
+            let map = entries
+                .as_object()
+                .ok_or_else(|| "last_occurrences must be an object".to_string())?;
+            for (k, v) in map {
+                let s = v
+                    .as_str()
+                    .ok_or_else(|| format!("last_occurrences.{k} must be a string"))?;
+                last_occurrences.insert(k.clone(), s.to_string());
+            }
+        }
+        let restore_taskbar_accent = match obj.get("restore_taskbar_accent") {
+            Some(v) => v
+                .as_bool()
+                .ok_or_else(|| "restore_taskbar_accent must be a bool".to_string())?,
+            None => false,
+        };
+        let window_pinned = match obj.get("window_pinned") {
+            Some(v) => v
+                .as_bool()
+                .ok_or_else(|| "window_pinned must be a bool".to_string())?,
+            None => false,
+        };
+        Ok(Self {
+            last_occurrences,
+            restore_taskbar_accent,
+            window_pinned,
+        })
+    }
+
+    pub fn to_json_pretty(&self) -> String {
+        let mut obj = BTreeMap::new();
+        if !self.last_occurrences.is_empty() {
+            let map = self
+                .last_occurrences
+                .iter()
+                .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+                .collect();
+            obj.insert("last_occurrences".to_string(), Value::Object(map));
+        }
+        if self.restore_taskbar_accent {
+            obj.insert("restore_taskbar_accent".to_string(), Value::Bool(true));
+        }
+        if self.window_pinned {
+            obj.insert("window_pinned".to_string(), Value::Bool(true));
+        }
+        json::to_string_pretty(&Value::Object(obj))
+    }
+
     /// Go stores rule ID -> YYYY-MM-DDTHH:MM. Early Rust builds instead
     /// stored rule ID:date -> date, losing the scheduled minute.
     pub fn has_scheduled_occurrence(&self, rule_id: &str, occurrence: &str) -> bool {
@@ -675,7 +727,7 @@ impl RuntimeState {
 
 pub fn load_runtime_state(path: &Path) -> (RuntimeState, Option<String>) {
     match std::fs::read_to_string(path) {
-        Ok(text) => match serde_json::from_str(&text) {
+        Ok(text) => match RuntimeState::from_json(&text) {
             Ok(state) => (state, None),
             Err(err) => (
                 RuntimeState::default(),
@@ -691,7 +743,7 @@ pub fn load_runtime_state(path: &Path) -> (RuntimeState, Option<String>) {
 }
 
 pub fn save_runtime_state(path: &Path, state: &RuntimeState) -> std::io::Result<()> {
-    let mut data = serde_json::to_string_pretty(state).map_err(std::io::Error::other)?;
+    let mut data = state.to_json_pretty();
     data.push('\n');
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let tmp = parent.join(format!(".CandyKit-state-{}.json.tmp", std::process::id()));
@@ -729,7 +781,7 @@ mod tests {
 
     #[test]
     fn occurrence_checkpoints_accept_both_formats_and_remain_bounded() {
-        let mut state: RuntimeState = serde_json::from_str(
+        let mut state = RuntimeState::from_json(
             r#"{"last_occurrences":{
             "go":"2026-09-13T12:00", "rust:2026-09-13":"2026-09-13",
             "other:2026-09-13":"2026-09-13"
@@ -821,7 +873,7 @@ mod tests {
 
     #[test]
     fn omitted_warning_on_event_actions_takes_the_default() {
-        // serde reads an omitted warning_seconds as 0; for event actions
+        // An omitted warning_seconds reads as 0; for event actions
         // that must mean "use the default", not a validation failure that
         // disables the whole rule — hand-written configs omit the field
         // legitimately.

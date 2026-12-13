@@ -9,7 +9,8 @@ use crate::ui::state::{ConfirmModal, ThemeSubTab, ToastKind, UiState};
 use crate::ui::tokens::{CandyPalette, FS_CARD, FS_SUB, decel};
 use crate::ui::widgets::{
     ContainerDynExt, MenuChoice, UiDynExt, chip_button, draw_solar_timeline, l1_card, menu_select,
-    page_header, row_divider, section_label, segmented_theme, setting_row, time_hhmm_input,
+    page_header, row_divider, section_label, segmented_theme, select_index, setting_row,
+    time_hhmm_input,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -302,11 +303,12 @@ fn render_schedule(
 
         row_divider(ui, p);
         if is_sunrise {
-            let loc_options = [
-                (false, t_pub("settings_location_auto")),
-                (true, t_pub("settings_location_ip")),
+            let loc_labels = [
+                t_pub("settings_location_auto"),
+                t_pub("settings_location_ip"),
             ];
-            let mut ip_on = cfg.theme_ip_location_enabled;
+            let loc_refs = [loc_labels[0].as_str(), loc_labels[1].as_str()];
+            let loc_idx = usize::from(cfg.theme_ip_location_enabled);
             setting_row(
                 ui,
                 p,
@@ -314,13 +316,15 @@ fn render_schedule(
                 Some(&t_pub("settings_theme_hint")),
                 disabled,
                 |ui| {
-                    if ui
-                        .select(&mut ip_on, &loc_options)
-                        .small()
-                        .w(140.0)
-                        .tooltip(t_pub("tip_theme_location_source"))
-                        .changed()
-                    {
+                    if let Some(next) = select_index(
+                        ui,
+                        loc_idx,
+                        &loc_refs,
+                        Sizing::Fixed(140.0),
+                        false,
+                        Some(&t_pub("tip_theme_location_source")),
+                    ) {
+                        let ip_on = next == 1;
                         if let Err(err) =
                             crate::edit_config(|c| c.theme_ip_location_enabled = ip_on)
                         {

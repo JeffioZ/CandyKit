@@ -20,7 +20,7 @@ use crate::ui::state::{TrayMenuPlacement, TrayMenuState};
 use crate::ui::tokens::{
     CandyPalette, DARK, FS_CTRL, FS_SUB, LIGHT, R_SM, build_cpui_theme, candy_fonts, candy_locale,
 };
-use crate::ui::widgets::ContainerDynExt;
+use crate::ui::widgets::{ContainerDynExt, UiDynExt};
 use crate::{cfg_map, t_pub};
 
 pub const MENU_W: f32 = 188.0;
@@ -82,6 +82,10 @@ pub fn window_options(placement: TrayMenuPlacement, dark: bool, chinese: bool) -
     let mut dark_t = build_cpui_theme(true, true);
     light_t.background = LIGHT.l3;
     dark_t.background = DARK.l3;
+    // Tray menu sits on elevated L3 (#252A34) in dark mode; lift `border`
+    // (used by `ui.separator()`) from L1's #2D3340 to #3E4657 so dividers
+    // match the main window's L1 card separator contrast (~1.45:1 on L3).
+    dark_t.border = cpui::Color::hex(0x3E4657);
 
     Options::new("CandyKit Tray Menu")
         .size(MENU_W, menu_height())
@@ -234,7 +238,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
             MenuRow::new(&t_pub("menu_open_panel"), TrayAction::OpenPanel).bold(),
         );
 
-        menu_sep(ui);
+        menu_sep(ui, dark);
 
         // 1. Stay Awake
         loop_ctx.row(
@@ -405,7 +409,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
         });
         loop_ctx.row(ui, p, MenuRow::new(&theme_lbl, TrayAction::SwitchTheme));
 
-        menu_sep(ui);
+        menu_sep(ui, dark);
 
         // App Settings (opens main window directly to Settings page)
         loop_ctx.row(
@@ -421,7 +425,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
             MenuRow::new(&t_pub("menu_check_updates"), TrayAction::CheckUpdates),
         );
 
-        menu_sep(ui);
+        menu_sep(ui, dark);
 
         // Exit (semantic error red)
         loop_ctx.row(
@@ -622,10 +626,18 @@ fn apply_tray_window_chrome(
     }
 }
 
-fn menu_sep(ui: &mut Ui<'_>) {
+fn menu_sep(ui: &mut Ui<'_>, dark: bool) {
     // 2px vertical pad + 2px column gap above & below = exact 4px symmetry with outer p(4).
-    ui.row().w_fill().px(6.0).py(2.0).body(|ui| {
-        ui.separator();
+    // Scope `border` explicitly in dark mode so `ui.set_themes` on theme flips never resets
+    // the elevated L3 menu divider back to L1's darker #2D3340.
+    ui.row().w_fill().px(8.0).py(2.0).body(|ui| {
+        if dark {
+            let mut th = ui.theme();
+            th.border = cpui::Color::hex(0x3E4657);
+            ui.with_theme_body(th, |ui| ui.separator());
+        } else {
+            ui.separator();
+        }
     });
 }
 

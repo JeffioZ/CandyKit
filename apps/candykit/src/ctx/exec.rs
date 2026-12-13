@@ -390,7 +390,7 @@ fn rule_revision(json: &str) -> String {
 
 /// Keep each reply within the pipe's 4 KiB message bound, without splitting UTF-8.
 fn rule_chunk(rule: &core_ctx::CtxRule, offset: usize) -> Option<String> {
-    let json = serde_json::to_string(rule).ok()?;
+    let json = rule.to_json();
     if json.len() > MAX_RULE_REPLY || offset >= json.len() || !json.is_char_boundary(offset) {
         return None;
     }
@@ -440,7 +440,7 @@ fn read_rule_chunks(
             if rule_revision(&json) != revision {
                 return None;
             }
-            return serde_json::from_str::<core_ctx::CtxRule>(&json)
+            return core_ctx::CtxRule::from_json(&json)
                 .ok()
                 .filter(|rule| rule.id == id);
         }

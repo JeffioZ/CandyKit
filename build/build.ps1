@@ -35,18 +35,25 @@ try {
         @('build', '--locked', '--release')
     }
     if (-not $Fast) {
-        # Trim local workspace and Cargo registry prefixes from panic/assert
-        # file paths in `.rdata` (saves ~35-50 KiB and avoids leaking host paths).
-        # Cargo merges `--config` array entries onto `.cargo/config.toml` rustflags.
+        # Trim local workspace, Cargo registry, and rustc stdlib prefixes from
+        # panic/assert file paths in `.rdata` (saves ~45-60 KiB and avoids
+        # leaking host paths). rustc matches `--remap-path-prefix` from last to
+        # first, so more specific prefixes MUST come after broader ones.
         $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
-        $remapFlags = @("--remap-path-prefix=$repoRoot=.")
+        $remapFlags = @(
+            "--remap-path-prefix=$repoRoot=.",
+            "--remap-path-prefix=$cargoHome=c"
+        )
         $regSrc = Join-Path $cargoHome 'registry\src'
         if (Test-Path -LiteralPath $regSrc) {
             foreach ($dir in Get-ChildItem -LiteralPath $regSrc -Directory -ErrorAction SilentlyContinue) {
                 $remapFlags += "--remap-path-prefix=$($dir.FullName)=c"
             }
         }
-        $remapFlags += "--remap-path-prefix=$cargoHome=c"
+        $rustcHash = (& rustc -vV 2>$null | Select-String '^commit-hash:\s*(\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+        if ($rustcHash) {
+            $remapFlags += "--remap-path-prefix=/rustc/$rustcHash/library=r"
+        }
         $tomlFlags = ($remapFlags | ForEach-Object { '"' + ($_ -replace '\\', '\\' -replace '"', '\"') + '"' }) -join ', '
         $cargoArgs += @('--config', "target.'cfg(all(windows, target_env = `"msvc`"))'.rustflags=[$tomlFlags]")
     }

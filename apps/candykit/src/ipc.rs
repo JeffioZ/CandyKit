@@ -485,11 +485,11 @@ pub fn suspend_available(hibernate: bool) -> bool {
     use windows::Win32::System::Power::GetPwrCapabilities;
     unsafe {
         let mut caps = windows::Win32::System::Power::SYSTEM_POWER_CAPABILITIES::default();
-        GetPwrCapabilities(&mut caps) != 0
+        GetPwrCapabilities(&mut caps)
             && if hibernate {
-                caps.SystemS4 != 0 && caps.HiberFilePresent != 0
+                caps.SystemS4 && caps.HiberFilePresent
             } else {
-                caps.SystemS1 != 0 || caps.SystemS2 != 0 || caps.SystemS3 != 0 || caps.AoAc != 0
+                caps.SystemS1 || caps.SystemS2 || caps.SystemS3 || caps.AoAc
             }
     }
 }
