@@ -651,6 +651,15 @@ fn fetch_release_meta(version: &str, channel: &Channel) -> Result<ReleaseMeta, S
     }
 }
 
+fn candidate_assets(channel: &Channel) -> &'static [&'static str] {
+    if channel.asset == PRIMARY_ASSET {
+        &[PRIMARY_ASSET]
+    } else {
+        // Legacy repo may host CandyKit v3.0+ assets during repo rename transition.
+        &[PRIMARY_ASSET, LEGACY_ASSET]
+    }
+}
+
 fn fetch_sums_meta(version: &str, channel: &Channel) -> Result<ReleaseMeta, String> {
     let base = format!(
         "https://github.com/{}/releases/download/v{version}",
@@ -662,10 +671,12 @@ fn fetch_sums_meta(version: &str, channel: &Channel) -> Result<ReleaseMeta, Stri
         return Err(t_http_error(response.status));
     }
     let text = String::from_utf8_lossy(&response.body).into_owned();
-    let sha256 = parse_sha256sums(&text, channel.asset)
+    let (asset_name, sha256) = candidate_assets(channel)
+        .iter()
+        .find_map(|&name| parse_sha256sums(&text, name).map(|digest| (name, digest)))
         .ok_or_else(|| crate::t_pub("update_err_digest_mismatch"))?;
     Ok(ReleaseMeta {
-        url: format!("{base}/{}", channel.asset),
+        url: format!("{base}/{asset_name}"),
         sha256,
     })
 }
@@ -806,23 +817,29 @@ fn parse_api_asset(
     {
         return Err(crate::t_pub("update_err_version_mismatch"));
     }
-    let matching: Vec<&Json> = json
+    let assets = json
         .get("assets")
         .and_then(Json::as_array)
-        .map(|assets| {
-            assets
-                .iter()
-                .filter(|asset| {
-                    asset.get("name").and_then(Json::as_str) == Some(channel.asset)
-                        && asset.get("state").and_then(Json::as_str) == Some("uploaded")
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    if matching.len() != 1 {
-        return Err(crate::t_pub("update_err_asset_missing"));
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let mut matched: Option<(&str, &Json)> = None;
+    for &expected_name in candidate_assets(channel) {
+        let matching: Vec<&Json> = assets
+            .iter()
+            .filter(|asset| {
+                asset.get("name").and_then(Json::as_str) == Some(expected_name)
+                    && asset.get("state").and_then(Json::as_str) == Some("uploaded")
+            })
+            .collect();
+        if matching.len() > 1 {
+            return Err(crate::t_pub("update_err_asset_missing"));
+        }
+        if matching.len() == 1 {
+            matched = Some((expected_name, matching[0]));
+            break;
+        }
     }
-    let asset = matching[0];
+    let (asset_name, asset) = matched.ok_or_else(|| crate::t_pub("update_err_asset_missing"))?;
     let asset_url = asset
         .get("browser_download_url")
         .and_then(Json::as_str)
@@ -830,8 +847,8 @@ fn parse_api_asset(
     // Stripping the scheme+host also removes the leading path slash, so the
     // expected tail starts at the repository segment.
     let expected_path = format!(
-        "{}/releases/download/{expected_tag}/{}",
-        channel.repo, channel.asset
+        "{}/releases/download/{expected_tag}/{asset_name}",
+        channel.repo
     );
     let valid_url = asset_url
         .strip_prefix("https://github.com/")

@@ -358,6 +358,7 @@ pub(crate) fn reset_settings() -> Result<(), String> {
     crate::automation::reload_rules();
     crate::ctx::exec::reload_rules();
     drop(writer);
+    crate::clear_timed_nosleep();
     crate::theme::engine::wake();
     sync_logging();
     log_line("settings reset to defaults");

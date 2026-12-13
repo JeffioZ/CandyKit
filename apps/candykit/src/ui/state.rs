@@ -80,6 +80,7 @@ pub struct UpdateModal {
     pub version: String,
     pub prerelease: bool,
     pub offer: Option<UpdateOffer>,
+    pub closing: bool,
 }
 
 /// Pending confirmation dialog payload.
@@ -108,6 +109,8 @@ pub struct AutoDrawer {
     pub picker_loading: bool,
     pub picker_rx: Option<mpsc::Receiver<Result<Vec<PickItem>, String>>>,
     pub picker_error: Option<String>,
+    pub picker_flip: bool,
+    pub closing: bool,
 }
 
 impl AutoDrawer {
@@ -127,6 +130,8 @@ impl AutoDrawer {
             picker_loading: false,
             picker_rx: None,
             picker_error: None,
+            picker_flip: false,
+            closing: false,
         }
     }
 
@@ -144,6 +149,7 @@ pub struct CtxDrawer {
     pub initial_match_text: String,
     pub advanced_open: bool,
     pub error: Option<String>,
+    pub closing: bool,
 }
 
 impl CtxDrawer {
@@ -159,6 +165,7 @@ impl CtxDrawer {
             initial_match_text,
             advanced_open: false,
             error: None,
+            closing: false,
         }
     }
 
@@ -261,16 +268,13 @@ pub struct UiState {
     pub file_dialog_saw_blur: bool,
     /// Which wallpaper side (`false` = light, `true` = dark) initiated Browse.
     pub browse_wallpaper_dark: bool,
-    /// Tracks timed Stay Awake total seconds so the Bento progress track fills accurately.
-    pub timed_total_secs: u64,
     /// Whether we need to re-sync cpui theme / locale on next frame.
     pub theme_dirty: bool,
     pub locale_dirty: bool,
     /// Animated light→dark blend progress (`0.0 = Light`, `1.0 = Dark`) for this frame.
     pub theme_t: f32,
-    /// Directional page entrance animation state (`115ms Decelerate`).
+    /// Page entrance cross-fade flip toggle (`115ms Decelerate`).
     pub page_flip: bool,
-    pub page_dir: f32,
     /// Sub-tab cross-fade flip toggles for Theme and Context Menu pages.
     pub theme_tab_flip: bool,
     pub ctx_tab_flip: bool,
@@ -326,12 +330,10 @@ impl UiState {
             file_dialog_open: false,
             file_dialog_saw_blur: false,
             browse_wallpaper_dark: false,
-            timed_total_secs: 0,
             theme_dirty: false,
             locale_dirty: false,
             theme_t: if dark { 1.0 } else { 0.0 },
             page_flip: false,
-            page_dir: 1.0,
             theme_tab_flip: false,
             ctx_tab_flip: false,
             reset_scroll: false,
@@ -361,17 +363,12 @@ impl UiState {
         }
     }
 
-    /// Switches active page with directional entrance slide, rail-indicator glide,
+    /// Switches active page with cross-fade entrance, rail-indicator glide,
     /// scroll reset, and automatic drawer dismissal.
     pub fn navigate_to(&mut self, next: Page, window_h: f32) {
         if self.page == next {
             return;
         }
-        self.page_dir = if next.order() >= self.page.order() {
-            1.0
-        } else {
-            -1.0
-        };
         self.page = next;
         self.page_flip = !self.page_flip;
         self.reset_scroll = true;
@@ -379,10 +376,16 @@ impl UiState {
         self.rail_from_y = self.rail_shown_y;
         self.rail_to_y = Self::rail_y_for(next, window_h);
         self.rail_flip = !self.rail_flip;
-        if self.auto_drawer.take().is_some() {
+        if let Some(d) = self.auto_drawer.as_mut()
+            && !d.closing
+        {
+            d.closing = true;
             self.close_dialog_queue.push("auto_drawer");
         }
-        if self.ctx_drawer.take().is_some() {
+        if let Some(d) = self.ctx_drawer.as_mut()
+            && !d.closing
+        {
+            d.closing = true;
             self.close_dialog_queue.push("ctx_drawer");
         }
         if self.licenses_open {

@@ -26,9 +26,9 @@ CandyKit 使用 Rust 1.95+（见 workspace `rust-version`），主窗口、托�
 | `.github/workflows/`, `.github/scripts/` | Lint/test CI, artifact verification, and draft releases / CI 检查、产物校验与发布草稿 |
 | `DESIGN.md` | CandyKit v3.0 Mineral Cobalt design system and component guidelines / 矿钴设计规范与组件约定 |
 
-Config writes are serialized and published only after successful saving. Workers post messages to the UI thread rather than mutating UI state directly. Runtime task state, window size/pin persistence, and occurrence bookkeeping stay in `state.json`, separate from user settings in `config.toml`. Lock-key polling (`GetKeyState`) runs strictly on the message-pumping hidden Win32 window thread (50ms timer).
+Config writes are serialized and published only after successful saving. Workers post messages to the UI thread rather than mutating UI state directly. Runtime task state, window pin persistence, and occurrence bookkeeping stay in `state.json`, separate from user settings in `config.toml`. Lock-key polling (`GetKeyState`) runs strictly on the message-pumping hidden Win32 window thread (50ms timer).
 
-配置写入串行执行，保存成功后才发布。后台线程通过消息通知 UI，不直接修改界面状态。任务运行态、窗口尺寸与置顶状态、触发记录独立保存在 `state.json`，与用户配置 `config.toml` 分离。锁定键采样（`GetKeyState`）严格保留在泵消息的隐藏 Win32 窗口线程（50ms 定时器）中执行。
+配置写入串行执行，保存成功后才发布。后台线程通过消息通知 UI，不直接修改界面状态。任务运行态、窗口置顶状态、触发记录独立保存在 `state.json`，与用户配置 `config.toml` 分离。锁定键采样（`GetKeyState`）严格保留在泵消息的隐藏 Win32 窗口线程（50ms 定时器）中执行。
 
 Debug builds (`#[cfg(debug_assertions)]`) run in **coexistence mode**: they use separate `-Debug` single-instance mutex/event, named pipe, and wakeup message names, and skip autostart repair so developers can test a Debug EXE alongside an installed Release instance without conflicts.
 

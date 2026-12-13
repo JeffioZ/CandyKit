@@ -8,7 +8,9 @@ use candykit_core::ctx_menu as core_ctx;
 use cpui::{Align, FileDialog, IconName, Side, Sizing, Ui};
 
 use crate::ui::state::{ConfirmModal, CtxDrawer, CtxSubTab, ToastKind, UiState, UndoPayload};
-use crate::ui::tokens::{CandyPalette, FS_BODY, FS_CTRL, FS_SUB, R_SHEET_CARD, decel};
+use crate::ui::tokens::{
+    CandyPalette, FS_BODY, FS_CTRL, FS_MODAL, FS_SUB, R_ROW, R_SHEET_CARD, decel,
+};
 use crate::ui::widgets::{
     ContainerDynExt, SheetDynExt, TagTone, UiDynExt, animated_paused_banner, ghost_icon_btn,
     l1_card, page_header, pill_tag, row_divider, section_label, section_label_first,
@@ -169,14 +171,14 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let raw_tab = ui.animate_with(
         "ctx_subtab_fade",
         if state.ctx_tab_flip { 1.0 } else { 0.0 },
-        decel(0.11, state.reduced_motion),
+        decel(0.14, state.reduced_motion),
     );
     let tab_t = if state.ctx_tab_flip {
         raw_tab
     } else {
         1.0 - raw_tab
     };
-    let tab_opacity = (0.72 + 0.28 * tab_t).clamp(0.0, 1.0);
+    let tab_opacity = (0.40 + 0.60 * tab_t).clamp(0.0, 1.0);
     ui.column()
         .w_fill()
         .opacity(tab_opacity)
@@ -250,7 +252,7 @@ fn render_rules_list(
                         ui.row().w(Sizing::FILL).body(|ui| {
                             ui.separator();
                         });
-                        ui.badge(t_pub("ctx_sep_badge"));
+                        pill_tag(ui, p, &t_pub("ctx_sep_badge"), TagTone::Neutral);
                         ui.row().w(Sizing::FILL).body(|ui| {
                             ui.separator();
                         });
@@ -304,7 +306,7 @@ fn render_rules_list(
                             .gap(2.0)
                             .px(9.0)
                             .py(7.0)
-                            .rounded(9.0)
+                            .rounded(R_ROW)
                             .hover(move |s| s.bg(p.row_hover))
                             .active(move |s| s.bg(p.row_active))
                             .opacity(text_op)
@@ -451,22 +453,15 @@ fn render_options_tab(
             } else {
                 t_pub("ctx_win11_sub")
             };
-            setting_row(
-                ui,
-                p,
-                &t_pub("ctx_win11_switch"),
-                Some(&sub),
-                master_disabled || busy,
-                |ui| {
-                    if ui
-                        .switch(&mut classic_on, "")
-                        .tooltip(t_pub("tip_ctx_win11"))
-                        .changed()
-                    {
-                        state.open_confirm(ConfirmModal::Win11ClassicToggle(classic_on));
-                    }
-                },
-            );
+            setting_row(ui, p, &t_pub("ctx_win11_switch"), Some(&sub), busy, |ui| {
+                if ui
+                    .switch(&mut classic_on, "")
+                    .tooltip(t_pub("tip_ctx_win11"))
+                    .changed()
+                {
+                    state.open_confirm(ConfirmModal::Win11ClassicToggle(classic_on));
+                }
+            });
         }
     });
 
@@ -553,13 +548,12 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         drawer.draft.working_dir = path.to_string_lossy().to_string();
     }
 
-    if ui.dialog_dismissed("ctx_drawer") {
+    if ui.dialog_dismissed("ctx_drawer") && state.ctx_drawer.as_ref().is_some_and(|d| !d.closing) {
         if state.ctx_drawer.as_ref().is_some_and(CtxDrawer::is_dirty) {
             ui.open_dialog("ctx_drawer");
             state.open_confirm(ConfirmModal::DiscardCtxDrawer);
-        } else {
-            state.ctx_drawer = None;
-            return;
+        } else if let Some(d) = state.ctx_drawer.as_mut() {
+            d.closing = true;
         }
     }
     if state.ctx_drawer.is_none() {
@@ -570,6 +564,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let mut force_close = false;
     let mut save_now = false;
     let mut pending_dialog: Option<u8> = None;
+    let mut drawn = false;
 
     let sheet_th = sheet_canvas_theme(ui, p);
     let inner_th = sheet_inner_theme(ui, p);
@@ -578,6 +573,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             .side(Side::Right)
             .size(404.0)
             .body(|ui| {
+                drawn = true;
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
                         let Some(drawer) = state.ctx_drawer.as_mut() else {
@@ -597,7 +593,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     t_pub("ctx_form_new_title")
                                 };
                                 ui.text(title)
-                                    .text_size(14.0)
+                                    .text_size(FS_MODAL)
                                     .font_semibold()
                                     .text_color(p.text1);
                                 if ghost_icon_btn(
@@ -673,13 +669,14 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                             {
                                                 drawer.error = None;
                                             }
+                                            let browse_prog_tip = t_pub("ctx_browse_title");
                                             if ui
-                                                .button("")
+                                                .button(&browse_prog_tip)
                                                 .outline()
                                                 .small()
                                                 .icon(IconName::Folder)
                                                 .icon_only()
-                                                .tooltip(t_pub("ctx_browse_title"))
+                                                .tooltip(&browse_prog_tip)
                                                 .clicked()
                                             {
                                                 pending_dialog = Some(1);
@@ -803,13 +800,15 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                             .placeholder(t_pub(
                                                                 "ctx_icon_placeholder",
                                                             ));
+                                                        let browse_icon_tip =
+                                                            t_pub("ctx_browse_icon_title");
                                                         if ui
-                                                            .button("")
+                                                            .button(&browse_icon_tip)
                                                             .outline()
                                                             .small()
                                                             .icon(IconName::Folder)
                                                             .icon_only()
-                                                            .tooltip(t_pub("ctx_browse_icon_title"))
+                                                            .tooltip(&browse_icon_tip)
                                                             .clicked()
                                                         {
                                                             pending_dialog = Some(2);
@@ -835,13 +834,15 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                         .placeholder(t_pub(
                                                             "ctx_workdir_placeholder",
                                                         ));
+                                                        let browse_work_tip =
+                                                            t_pub("ctx_browse_work_title");
                                                         if ui
-                                                            .button("")
+                                                            .button(&browse_work_tip)
                                                             .outline()
                                                             .small()
                                                             .icon(IconName::Folder)
                                                             .icon_only()
-                                                            .tooltip(t_pub("ctx_browse_work_title"))
+                                                            .tooltip(&browse_work_tip)
                                                             .clicked()
                                                         {
                                                             pending_dialog = Some(3);
@@ -905,13 +906,16 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             1 => {
                 let dlg = FileDialog::open_file()
                     .title(t_pub("ctx_browse_title"))
-                    .filter("Programs", &["exe", "bat", "cmd", "py", "pyw"]);
+                    .filter(
+                        t_pub("ctx_filter_programs"),
+                        &["exe", "bat", "cmd", "py", "pyw"],
+                    );
                 ui.show_file_dialog("ctx_browse_program", dlg);
             }
             2 => {
                 let dlg = FileDialog::open_file()
                     .title(t_pub("ctx_browse_icon_title"))
-                    .filter("Icons", &["ico", "exe", "dll"]);
+                    .filter(t_pub("ctx_filter_icons"), &["ico", "exe", "dll"]);
                 ui.show_file_dialog("ctx_browse_icon", dlg);
             }
             _ => {
@@ -982,14 +986,20 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     }
 
     if force_close {
-        state.ctx_drawer = None;
+        if let Some(d) = state.ctx_drawer.as_mut() {
+            d.closing = true;
+        }
         ui.close_dialog("ctx_drawer");
     } else if request_close {
         if state.ctx_drawer.as_ref().is_some_and(CtxDrawer::is_dirty) {
             state.open_confirm(ConfirmModal::DiscardCtxDrawer);
         } else {
-            state.ctx_drawer = None;
+            if let Some(d) = state.ctx_drawer.as_mut() {
+                d.closing = true;
+            }
             ui.close_dialog("ctx_drawer");
         }
+    } else if state.ctx_drawer.as_ref().is_some_and(|d| d.closing) && !drawn {
+        state.ctx_drawer = None;
     }
 }

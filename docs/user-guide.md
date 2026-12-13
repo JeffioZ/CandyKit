@@ -23,7 +23,7 @@
 
 - **Compact window & pin**: the main window uses a fixed compact size (`700 × 540`) and includes a topbar **Pin** toggle to keep it on top (remembered in `state.json`). Clicking the topbar **×** button hides CandyKit to the tray.
 - Only one GUI instance runs per Windows session, even if launched from another copy of the EXE (including legacy IdleTrigger copies).
-- Enable **Start with Windows** in **Settings** if needed. If you later move the EXE, running it from the new location automatically repairs its startup path.
+- Enable **Start at sign-in** in **Settings** if needed. If you later move the EXE, running it from the new location automatically repairs its startup path.
 - Startup flags: `--minimized` starts hidden in the tray; `--delay=N` delays initialization by up to 60 seconds.
 - **Left navigation rail**: switch directly between **Home**, **Power**, **Day/Night**, **Tasks**, **Context Menu+**, **Screen HUD**, and **Settings**.
 
@@ -35,7 +35,7 @@
   - Battery restrictions pause the effective state without changing your saved switch.
   - Optional **Pause while the screen is locked** suspends Stay Awake during screen lock and resumes it on unlock.
 - **Timed Stay Awake** chips on **Home** (and in the tray right-click menu) arm a temporary overlay for **30 minutes**, **1 hour**, or **2 hours** without touching your saved switch.
-  - It expires automatically, clears on restart, and ends early when you click the armed chip again, click **Cancel**, or turn Stay Awake off.
+  - It expires automatically, clears on restart, and ends early when you click the armed chip again, click **End timer**, or turn Stay Awake off.
   - The topbar status pill and tray tooltip show the active state and remaining countdown.
 - **Idle Monitoring** tracks real Windows keyboard and mouse inactivity and starts a fresh countdown when enabled.
   - Any input, cancellation, or action change cancels an active countdown. Countdowns run for at least 10 seconds and can always be canceled.
@@ -57,7 +57,7 @@ Templates open in a slide-over right drawer and only take effect after you save.
 
 - **State tasks** temporarily request Stay Awake or Idle Monitoring.
 - **Event tasks** trigger built-in Windows actions (lock, sleep, hibernate, shutdown, restart, turn off display, log off) on schedules, process events, lock/unlock, resume from sleep, or battery thresholds, always with a cancellable countdown of at least 10 seconds.
-- **Inline Process Picker**: list entries match all instances by executable name; **Browse EXE** matches an exact path. The picker reads only names, counts, and file descriptions—it never launches files, saves PIDs, or inspects process memory.
+- **Inline Process Picker**: list entries match all instances by executable name; **Browse…** matches an exact path. The picker reads only names, counts, and file descriptions—it never launches files, saves PIDs, or inspects process memory.
 - Deleting a task shows a brief **Undo** toast so accidental removals can be reversed with one click.
 
 <details>
@@ -139,7 +139,7 @@ Use `"%1"` (equivalent to `%L` / `%V`) for one path, or `%*` for all paths with 
 
 ### Screen HUD (Lock-Key Notices)
 
-- Open the **Screen HUD** page to toggle translucent desktop pill notices for **Caps Lock**, **Num Lock**, and **Scroll Lock** independently, plus **Hide during fullscreen**.
+- Open the **Screen HUD** page to toggle translucent desktop pill notices for **Caps Lock**, **Num Lock**, and **Scroll Lock** independently, plus **Hide during fullscreen or presentations**.
 - Click the live preview card at the top of the page to trigger the real desktop floating HUD and test both On and Off states immediately.
 
 <details>
@@ -179,7 +179,7 @@ All user data lives in **`%LOCALAPPDATA%\CandyKit`** (first launch automatically
 | File | Purpose |
 | --- | --- |
 | `config.toml` | Settings and rules |
-| `state.json` | Runtime task checkpoints, window size, and pin state |
+| `state.json` | Runtime task checkpoints and window pin state |
 | `app.log`, `app.log.1` | Optional rotating diagnostic logs (only when logging is enabled) |
 | `update/` *(beside the EXE)* | Self-update staging, cleaned up automatically after upgrade |
 

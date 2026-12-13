@@ -84,7 +84,6 @@ pub static STATE_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 pub static RUNTIME_STATE: Mutex<auto::RuntimeState> = Mutex::new(auto::RuntimeState {
     last_occurrences: BTreeMap::new(),
     restore_taskbar_accent: false,
-    window_size: None,
     window_pinned: false,
 });
 

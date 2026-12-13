@@ -637,10 +637,6 @@ pub struct RuntimeState {
     /// for light mode and should restore it on the next switch back to dark.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub restore_taskbar_accent: bool,
-    /// Remembered main window logical size `(width, height)`, persisted in
-    /// `state.json` so resizing never rewrites `config.toml`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub window_size: Option<(u32, u32)>,
     /// Remembered always-on-top pin toggle for the main window (`state.json`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub window_pinned: bool,

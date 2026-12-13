@@ -8,7 +8,7 @@
 use cpui::{Color, Style, Ui};
 
 use crate::ui::state::{ToastKind, UiState};
-use crate::ui::tokens::{CandyPalette, FS_CARD, FS_META, FS_SUB, R_CARD, decel};
+use crate::ui::tokens::{CandyPalette, FS_CARD, FS_META, FS_SUB, LIGHT, R_CARD, decel};
 use crate::ui::widgets::{
     ContainerDynExt, chip_button, l1_card, page_header, row_divider, setting_row,
 };
@@ -100,12 +100,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             .items_center()
             .body(|ui| {
                 // Miniature 1:1 desktop L3 floating capsule (fixed 38px height,
-                // 4px-grid 8/12 spacing, concentric 19px/11px pill radii, synced colors)
-                let rim = if p.dark {
-                    Color::hex(0x363E4F)
-                } else {
-                    p.outline
-                };
+                // 4px-grid 8/12 spacing, concentric 19px/11px pill radii, synced colors
+                // smoothly interpolated via `state.theme_t` during light/dark transitions)
+                let t = state.theme_t.clamp(0.0, 1.0);
+                let rim = LIGHT.outline.mix(Color::hex(0x363E4F), t);
                 let mut pill = ui
                     .row()
                     .h(38.0)
@@ -120,11 +118,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 }
                 pill.body(|ui| {
                     let dot_color = if stage_interactive && state.hud_preview_on {
-                        if p.dark {
-                            Color::hex(0x5CE0AA)
-                        } else {
-                            p.success
-                        }
+                        LIGHT.success.mix(Color::hex(0x5CE0AA), t)
                     } else {
                         p.text3
                     };
@@ -149,15 +143,15 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             "lock_keys_off"
                         });
                         let (badge_bg, badge_fg) = if state.hud_preview_on {
-                            if p.dark {
-                                (Color::hex(0x244A40), Color::hex(0x62E3AE))
-                            } else {
-                                (Color::hex(0xDCF2E8), Color::hex(0x117350))
-                            }
-                        } else if p.dark {
-                            (Color::hex(0x2F3644), Color::hex(0xB2BCCB))
+                            (
+                                Color::hex(0xDCF2E8).mix(Color::hex(0x244A40), t),
+                                Color::hex(0x117350).mix(Color::hex(0x62E3AE), t),
+                            )
                         } else {
-                            (p.l2, p.text2)
+                            (
+                                LIGHT.l2.mix(Color::hex(0x2F3644), t),
+                                LIGHT.text2.mix(Color::hex(0xB2BCCB), t),
+                            )
                         };
                         let badge_fs = if badge_lbl.is_ascii() {
                             FS_SUB

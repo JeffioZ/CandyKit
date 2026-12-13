@@ -17,13 +17,13 @@ nosleep_pause_on_lock = false
 # -- 自动任务 / Automatic Tasks --
 # 自动任务仅在 CandyKit 运行时生效；状态操作只临时覆盖运行状态，且只能执行内置操作，不会启动命令或脚本 / Automatic tasks work only while CandyKit is running; state actions are temporary runtime overrides, and only built-in actions are available—commands and scripts are never launched
 automation_enabled = true
-# 任务建议通过任务管理器创建；列表按进程名匹配全部同名实例，也可浏览选择指定 EXE，PID 与文件描述不会写入规则 / Create tasks from the task manager; list choices match all same-name instances, or Browse can select a specific EXE; PIDs and file descriptions are never stored in rules
+# 任务建议通过“自动任务”页创建；列表按进程名匹配全部同名实例，也可浏览选择指定 EXE，PID 与文件描述不会写入规则 / Create tasks from the Tasks page; list choices match all same-name instances, or Browse can select a specific EXE; PIDs and file descriptions are never stored in rules
 # 进程启动任务只在所选进程由无到有时触发；退出任务需所有同名实例退出并经过 5 秒宽限 / Process-start tasks fire only when selected processes change from none to any; exit tasks wait for all same-name instances plus a 5-second grace period
 # 计划在指定分钟及下一分钟内仍可触发，超过此窗口不补执行；短于 5 秒扫描周期的进程可能漏检 / Schedules remain due during the specified minute and the next minute; later occurrences are skipped, and processes shorter than the 5-second scan interval may be missed
 # 自动系统操作始终显示至少 10 秒的可取消倒计时 / Automatic system actions always show a cancellable countdown of at least 10 seconds
 #
-# 规则手工写法（通常由任务管理器维护，无需手写）。一条完整示例：
-# Manual rule layout (normally maintained by the task manager). One full example:
+# 规则手工写法（通常由“自动任务”页维护，无需手写）。一条完整示例：
+# Manual rule layout (normally maintained on the Tasks page). One full example:
 #
 # [[automation_rules]]
 # id = "rule-evening-lock"            # 唯一标识，改写规则时保持不变 / unique id, keep stable across edits
@@ -84,7 +84,7 @@ theme_skip_fullscreen = true
 # 路径含反斜杠时用单引号字面量字符串，如 theme_light_wallpaper = 'C:\walls\day.jpg' / With backslashes use single-quoted literal strings
 # theme_light_wallpaper = ""
 # theme_dark_wallpaper = ""
-# 壁纸方案库（设置界面“外观联动”页添加；浅色/深色从库中选择）/ Wallpaper library (added on the Settings Appearance page; the light/dark rows pick from it)
+# 壁纸方案库（“昼夜主题 → 外观联动”页添加；浅色/深色从库中选择）/ Wallpaper library (added on the Day/Night → Appearance tab; the light/dark rows pick from it)
 # theme_wallpapers = []
 # 随昼夜切换应用的已安装指针方案名（控制面板 → 鼠标 → 指针中的方案）；留空表示不更改 / Installed cursor-scheme name applied with the light/dark switch; empty keeps it unchanged
 # theme_light_cursor_scheme = ""
@@ -109,8 +109,8 @@ ctx_menu_grouped = true
 # 关闭统一菜单时，将规则另收进子菜单；有分隔线时自动启用 / When ungrouped, put rules in their own cascade; separators force this
 ctx_rules_submenu = false
 #
-# 自定义打开规则（通常由规则管理器维护）。一条完整示例：
-# Custom open-with rules (normally maintained by the rule manager). One full example:
+# 自定义打开规则（通常由“右键增强”页维护）。一条完整示例：
+# Custom open-with rules (normally maintained on the Context Menu+ page). One full example:
 #
 # 分隔线条目（仅子菜单模式下显示为分隔线） / A separator entry (renders as a line in submenu mode only):
 # [[ctx_rules]]
@@ -135,7 +135,7 @@ ctx_rules_submenu = false
 #
 
 # -- 设置 / Settings --
-# 显示控制面板时在后台检查 GitHub Releases 的新版本（已是最新缓存 12 小时，失败 10 分钟后重试；托盘菜单与设置中的手动检查不受此开关限制）；确认后自动下载、校验并重启更新 / Check GitHub Releases in the background when the control panel is shown (up-to-date results cache for 12 hours and failures retry after 10 minutes; manual checks from the tray menu or settings ignore this switch); after one confirmation the update downloads, verifies, and restarts automatically
+# 显示主窗口时在后台检查 GitHub Releases 的新版本（已是最新缓存 12 小时，失败 10 分钟后重试；托盘菜单与设置中的手动检查不受此开关限制）；确认后自动下载、校验并重启更新 / Check GitHub Releases in the background when the main window is shown (up-to-date results cache for 12 hours and failures retry after 10 minutes; manual checks from the tray menu or settings ignore this switch); after one confirmation the update downloads, verifies, and restarts automatically
 update_check_enabled = true
 # 启用全局热键：Ctrl+Win+Shift+S 睡眠，Win+Shift+L 锁定，Win+Shift+N 切换保持唤醒，Win+Shift+D 切换昼夜 / Enable global hotkeys: Ctrl+Win+Shift+S sleep, Win+Shift+L lock, Win+Shift+N toggle Stay Awake, Win+Shift+D switch day/night
 hotkeys_enabled = false

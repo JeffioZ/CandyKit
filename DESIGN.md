@@ -16,7 +16,7 @@
    - **唯一固定尺寸主窗口（`700 × 540`，置顶状态记忆存入 `state.json`）：** 由 `cpui::run_in_background` 托管，无系统标题栏（`decorations(false).transparent(false).resizable(false)`），通过 `DwmSetWindowAttribute(DWMWCP_ROUND)` + `DWMWA_BORDER_COLOR`（Win10 回退 1px `DwmExtendFrameIntoClientArea`）实现原生抗锯齿圆角、真阴影与流畅高刷拖动；顶栏提供无底框原生置顶图钉开关（未置顶中性灰、已置顶低饱和矿钴蓝，含完整 hover/press 反馈）与 hover 浅红关闭按钮。
    - **系统托盘图标（`tray.rs`）与自绘 `cpui` 右键菜单（`ui/tray_menu.rs`）：** 托盘图标保留纯 Win32 `Shell_NotifyIconW`（随 `SystemUsesLightTheme` 热切换资源 ID 3/4）；左键/双击开关唯一主窗；右键弹出 `cpui` 独立无边框非透明圆角浮窗（`Window::named("candykit_tray_menu")`，`DWMWCP_ROUND` + `DWMWA_BORDER_COLOR` + 预同步 `L3` 类背景刷），行间 `2px` 呼吸间距 + `motion = 0` 脆切高亮 + 键盘 `↑/↓/Enter/Esc` 单焦同步，内联展开「限时保持唤醒」采用 `L0` 内凹分组容器，失焦/Esc/点击后立即销毁释放内存。
    - **两级托盘闲置资源回收策略：**
-     1. **一级即时回收（0–2s）：** 托盘菜单关闭时立即 `close_window` 销毁其透明 `Layered` DIB 与视图（不驻留隐藏）；主窗隐藏至托盘后即停止绘制并进入 30s 热启动宽限期，2s 后 `cpui` 自动释放 `softbuffer` 帧缓冲。
+     1. **一级即时回收（0–2s）：** 托盘菜单关闭时立即 `close_window` 销毁其窗口缓冲与视图（不驻留隐藏）；主窗隐藏至托盘后即停止绘制并进入 30s 热启动宽限期，2s 后 `cpui` 自动释放 `softbuffer` 帧缓冲。
      2. **二级深度回收（隐藏 30s 后 / 无活跃窗口时）：** 销毁 `Window::MAIN` 释放 `winit::Window`、`AccessKit`、`Touchpad`、`FrameClock` 与共享 `FontSystem`/字形图集，清理 UI 临时缓存，并调用 `SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX)` 通知 Windows 回收空闲工作集页；若仅通过右键托盘菜单操作且主窗未打开，菜单关闭后立即触发工作集回收。
    - **桌面非激活浮卡（`popups.rs` / `warning.rs`）：** 保留 Win32 `UpdateLayeredWindow` 锁定键胶囊 HUD 与非激活倒计时预警卡，锁定键 50ms `GetKeyState` 采样严格留在主线程消息泵中执行。
 3. **`cpui` 优先原则：**
@@ -43,13 +43,13 @@
 | | `Text2` | `#4E586B` | `#A4AEBF` | 副文案、表单标签、未选中导轨/页签（≥ 6.5:1） |
 | | `Text3` | `#616D82` | `#8993A6` | 分组小标题、占位符、刻度标签（≥ 4.5:1） |
 | **描边遮罩** | `Outline` | `#DCE2EC` | `#2D3340` | 卡片、输入框、按钮、弹窗 `1px` 细描边及 Win11 窗口外框 |
-| | `OutlineHover` | `#C0CADB` | `#424B5F` | 交互控件悬停描边 |
+| | `OutlineHover` | `#B2BFD4` | `#424B5F` | 交互控件悬停描边 |
 | | `Divider` | `#E6EBF2` | `#252B36` | 卡片行分割线、导轨竖线、抽屉顶/底分割线 |
 | | `WindowDim` | `rgba(11,15,25,0.28)` | `rgba(5,7,11,0.56)` | 抽屉与覆盖式弹窗遮罩 |
 | **语义色** | `Success` / `Bg` | `#137A55` / `#E5F5EE` | `#4DD19D` / `#172B26` | 启用态标签、成功 Toast、锁定键开启徽章 |
 | | `Warning` / `Bg` | `#965405` / `#FDF3E3` | `#F0B44C` / `#2D2518` | 互斥自动停用提醒、测试版（Pre-release）标签、冲突提示 |
-| | `Error` / `Bg` | `#C42B37` / `#FCEBEC` | `#F57680` / `#331D22` | 危险确认按钮、关机倒计时、校验错误 |
-| **太阳时间轴** | `Night / Dawn / Day` | `#D9E1EE` / `#B9CCF5` / `#F2D6A2` | `#232938` / `#324675` / `#8A6E3D` | 24h 只读昼夜进度轨渐变色 |
+| | `Error` / `Bg` | `#C42B37` / `#FCEBEC` | `#F57680` / `#4E2028` | 危险确认按钮、关机倒计时、校验错误 |
+| **太阳时间轴** | `Night / Dawn / Day` | `#D8E0EE` / `#EBDCC9` / `#F8E2B4` | `#252C3B` / `#6A5A4D` / `#B59150` | 24h 只读昼夜进度轨渐变色 |
 
 ---
 
@@ -86,6 +86,6 @@
 
 ## 5. 动效、反馈与双态更新弹窗
 
-- **无回弹 `Decelerate` 曲线**：映射 `Theme::motion = 0.125s`（全应用深浅色 `2 * motion = 250ms` 同步插值过渡），监听 Windows `SPI_GETCLIENTAREAANIMATION` 在「减弱动画」开启时将 `Theme::motion` 降为 `0.0s`。
+- **无回弹 `Decelerate` 曲线**：映射 `Theme::motion = 0.12s`（内置悬停/开关 `120ms`，抽屉/弹窗/分段器展开 `200ms`，主窗深浅色 `170ms` 同步插值过渡），监听 Windows `SPI_GETCLIENTAREAANIMATION` 在「减弱动画」开启时将 `Theme::motion` 降为 `0.0s`。
 - **克制语义 Toast（`ToastPosition::BottomRight` + `set_toast_insets(left: 68, top: 40)`）**：采用 `cpui` 原生固定宽度卡片式 Toast（支持叠放与悬停展开），仅用于互斥自动停用提醒（`Warning`）、可撤销删除（`Info` + `撤销` 按钮，停留 `4.5s`）、异步结果（定位/更新/修复/恢复）与校验/保存错误（`Error`）。普通开关、下拉选择、限时胶囊、添加分隔线不弹 Toast。
 - **正式版 / 测试版统一骨架更新弹窗**：共享 4 段骨架（标题+版本徽章 / 副文案 / 说明与进度卡片 / 查看发布说明+稍后再说+主按钮），仅保留 3 处克制差异（蓝/琥珀徽章、测试版稳定性提示、主按钮文案），测试版关闭后绝不污染顶栏常驻更新胶囊。

@@ -708,7 +708,8 @@ fn menu_row(
             let txt = ui
                 .text(label)
                 .text_size(if indented { FS_SUB } else { FS_CTRL })
-                .text_color(fg);
+                .text_color(fg)
+                .truncate();
             if bold {
                 txt.font_semibold();
             } else {

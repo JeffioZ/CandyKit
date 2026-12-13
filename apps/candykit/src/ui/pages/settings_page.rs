@@ -6,7 +6,7 @@ use cpui::{IconName, Side, Sizing, Ui};
 
 use crate::selfupdate::Phase;
 use crate::ui::state::{ConfirmModal, ToastKind, UiState};
-use crate::ui::tokens::{CandyPalette, FS_BODY, FS_META, FS_SUB};
+use crate::ui::tokens::{CandyPalette, FS_BODY, FS_META, FS_MODAL, FS_SUB, R_ROW};
 use crate::ui::widgets::{
     ContainerDynExt, SheetDynExt, TagTone, UiDynExt, draw_brand_logo, ghost_icon_btn, l1_card,
     page_header, pill_tag, row_divider, section_label, section_label_first, setting_row,
@@ -15,7 +15,7 @@ use crate::ui::widgets::{
 use crate::{cfg_map, t_args, t_pub};
 
 const REPO_URL: &str = "https://github.com/JeffioZ/CandyKit";
-const LICENSE_URL: &str = "https://github.com/JeffioZ/CandyKit/blob/main/LICENSE";
+const LICENSE_URL: &str = "https://github.com/JeffioZ/CandyKit/blob/master/LICENSE";
 
 struct OpenSourceDep {
     name: &'static str,
@@ -351,13 +351,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 }
 
 /// Renders the Open-Source Licenses right-side `cpui::Sheet`.
+/// Always declares the sheet so `cpui` plays its full native slide-out & scrim
+/// fade-out animation on close (zero closure cost while `shown <= 0.0`).
 pub fn render_licenses_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     if ui.dialog_dismissed("licenses_drawer") {
         state.licenses_open = false;
-        return;
-    }
-    if !state.licenses_open {
-        return;
     }
 
     let mut close_now = false;
@@ -379,7 +377,7 @@ pub fn render_licenses_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                             .pb(10.0)
                             .body(|ui| {
                                 ui.text(t_pub("licenses_title"))
-                                    .text_size(14.0)
+                                    .text_size(FS_MODAL)
                                     .font_semibold()
                                     .text_color(p.text1);
                                 if ghost_icon_btn(
@@ -414,7 +412,7 @@ pub fn render_licenses_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                             .gap(11.0)
                                             .px(9.0)
                                             .py(7.0)
-                                            .rounded(9.0)
+                                            .rounded(R_ROW)
                                             .hover(move |s| s.bg(p.row_hover))
                                             .active(move |s| s.bg(p.row_active))
                                             .body_with_response(|ui| {
@@ -462,7 +460,7 @@ pub fn render_licenses_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                                     .gap(2.0)
                                                     .px(9.0)
                                                     .py(6.0)
-                                                    .rounded(9.0)
+                                                    .rounded(R_ROW)
                                                     .hover(move |s| s.bg(p.row_hover))
                                                     .active(move |s| s.bg(p.row_active))
                                                     .body_with_response(|ui| {
@@ -543,7 +541,7 @@ fn settings_nav_row(
             .gap(12.0)
             .px(9.0)
             .py(7.0)
-            .rounded(9.0)
+            .rounded(R_ROW)
             .hover(move |s| s.bg(p.row_hover))
             .active(move |s| s.bg(p.row_active))
             .body_with_response(|ui| {

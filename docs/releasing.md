@@ -1,14 +1,14 @@
 # Releases / 发布
 
 1. Run the development checks, build both architectures, and inspect PE imports with `.github/scripts/verify-windows-artifact.ps1`.
-2. Verify startup, second-instance activation, window resize/pin persistence, task editing, inline process selection, context-menu rules, lock-key HUD preview, both themes/languages, and keyboard navigation. Record the actual Windows/display environments tested.
+2. Verify startup, second-instance activation, window pin persistence, task editing, inline process selection, context-menu rules, lock-key HUD preview, both themes/languages, and keyboard navigation. Record the actual Windows/display environments tested.
 3. Confirm diagnostic previews and forced themes are unavailable in the release build. Use a disposable test environment for real system actions, theme repair, and upgrade migration (`v2.8.0` IdleTrigger → `v3.0.0` CandyKit).
 4. Review changes and version before tagging. Tags follow `vMAJOR.MINOR.PATCH` with optional SemVer prerelease/build metadata. The three core components must each fit 0..65535; the fixed Windows version is `MAJOR.MINOR.PATCH.0`. ProductVersion retains the complete version, including labels and metadata.
 5. The workflow validates, builds and inspects x64/x86 artifacts, calculates checksums, and creates a **draft** release. A prerelease label also sets GitHub's prerelease flag; build metadata alone does not. Review artifacts and write concise English and Chinese notes before publishing.
 6. After the draft is created, the workflow runs the **Verify updater metadata** gate: every `SHA256SUMS.txt` line is cross-checked against the asset digests GitHub computed on upload, and a mismatch fails the release. The in-app self-updater (Settings → About & Updates → Check for Updates) treats `SHA256SUMS.txt` as its primary digest source; this gate is its integrity anchor. Do not skip or bypass a failed gate.
 
 1. 执行开发检查、双架构构建，并使用 `.github/scripts/verify-windows-artifact.ps1` 检查 PE 导入表与产物完整性。
-2. 验证启动、第二实例激活、窗口尺寸与置顶记忆、任务编辑、进程选择、右键规则、锁定键浮层预览、双主题与双语及键盘导航，并记录实际测试环境。
+2. 验证启动、第二实例激活、窗口置顶记忆、任务编辑、进程选择、右键规则、锁定键浮层预览、双主题与双语及键盘导航，并记录实际测试环境。
 3. 确认发布版不启用诊断预览与强制主题；真实系统操作、主题修复及升级迁移（`v2.8.0` IdleTrigger → `v3.0.0` CandyKit）使用独立测试环境验证。
 4. 审查差异和版本后再打 tag。格式为 `vMAJOR.MINOR.PATCH`，可附 SemVer 预发布/构建信息；三个主版本分量各在 0..65535 内，Windows 固定版本为 `MAJOR.MINOR.PATCH.0`，ProductVersion 保留完整版本及附加信息。
 5. 工作流完成验证、双架构构建、产物检查和校验和计算后创建**发布草稿**。有预发布标签时同时标记为 GitHub 预发布，只有构建信息时不标记。检查产物，填写简洁双语说明后发布。

@@ -36,7 +36,6 @@ use windows::Win32::System::StationsAndDesktops::{
     BSF_POSTMESSAGE, BSM_APPLICATIONS, BroadcastSystemMessageW,
 };
 use windows::Win32::System::SystemInformation::GetTickCount;
-use windows::Win32::UI::HiDpi::GetDpiForSystem;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, IDC_ARROW, KillTimer, LoadCursorW, LoadIconW, PostMessageW,
@@ -165,10 +164,8 @@ const LEGACY_SHOW_PANEL_MSG_NAME: &str = "IdleTriggerShowPanel";
 static I18N: std::sync::RwLock<Option<I18n>> = std::sync::RwLock::new(None);
 static REGISTERED_SHOW_PANEL: AtomicU32 = AtomicU32::new(0);
 static REGISTERED_LEGACY_SHOW_PANEL: AtomicU32 = AtomicU32::new(0);
-static DPI_SCALE: AtomicI32 = AtomicI32::new(96);
 
 static HIDDEN: AtomicIsize = AtomicIsize::new(0);
-pub static LOCK_NOTIFY_HWND: AtomicIsize = AtomicIsize::new(0);
 
 static IDLE_MS: AtomicI64 = AtomicI64::new(0);
 static IDLE_CLOCK: std::sync::LazyLock<Mutex<idle_monitor::Clock>> =
@@ -188,6 +185,7 @@ static SNOOZE_ARMED_KIND: AtomicU8 = AtomicU8::new(0);
 
 struct TimedNosleep {
     until: std::time::Instant,
+    total_secs: u64,
     keep_screen: bool,
 }
 static NOSLEEP_TIMED: Mutex<Option<TimedNosleep>> = Mutex::new(None);
@@ -380,9 +378,6 @@ fn main() {
         std::thread::sleep(Duration::from_secs(startup_delay));
     }
 
-    unsafe {
-        DPI_SCALE.store(GetDpiForSystem() as i32, Ordering::SeqCst);
-    }
     theme::refresh_from_registry();
     #[cfg(feature = "devtools")]
     devtools::apply_theme_override();
@@ -621,6 +616,8 @@ unsafe extern "system" fn hidden_proc(
                 if theme::refresh_from_registry() {
                     log_line("system theme changed");
                 }
+                #[cfg(feature = "devtools")]
+                devtools::apply_theme_override();
                 theme::apply_to_all();
                 refresh_status();
                 if THEME_REFRESH.finish() {
@@ -662,7 +659,6 @@ unsafe extern "system" fn hidden_proc(
             WM_TIMER if wparam.0 == LOCK_POLL_TIMER => {
                 drain_classic_restart_result();
                 popups::poll();
-                popups::poll_escape();
                 LRESULT(0)
             }
             WM_TIMER if wparam.0 == IDLE_WARN_TIMER => {
@@ -1403,11 +1399,20 @@ pub(crate) fn timed_nosleep_state() -> Option<(Duration, bool)> {
     (now < timed.until).then(|| (timed.until - now, timed.keep_screen))
 }
 
+pub(crate) fn timed_nosleep_total_secs() -> u64 {
+    let guard = runtime::lock(&NOSLEEP_TIMED);
+    guard
+        .as_ref()
+        .filter(|timed| std::time::Instant::now() < timed.until)
+        .map_or(0, |timed| timed.total_secs)
+}
+
 pub(crate) fn set_timed_nosleep(seconds: u64, keep_screen: bool) {
     let seconds = seconds.clamp(1, NOSLEEP_TIMED_MAX_SECS);
     TIMED_ARMED_MINS.store(0, Ordering::SeqCst);
     *runtime::lock(&NOSLEEP_TIMED) = Some(TimedNosleep {
         until: std::time::Instant::now() + Duration::from_secs(seconds),
+        total_secs: seconds,
         keep_screen,
     });
     unsafe {

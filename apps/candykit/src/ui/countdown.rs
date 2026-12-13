@@ -20,7 +20,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::ui::tokens::{
-    CandyPalette, DARK, FS_CTRL, FS_SUB, LIGHT, build_cpui_theme, candy_fonts, candy_locale,
+    CandyPalette, DARK, FS_CTRL, FS_MODAL, FS_SUB, LIGHT, R_ROW, build_cpui_theme, candy_fonts,
+    candy_locale,
 };
 use crate::ui::widgets::{ContainerDynExt, UiDynExt, ghost_icon_btn};
 
@@ -160,7 +161,7 @@ pub fn render(
                 ui.row()
                     .w(34.0)
                     .h(34.0)
-                    .rounded(9.0)
+                    .rounded(R_ROW)
                     .bg(tone_bg)
                     .items_center()
                     .justify_center()
@@ -176,9 +177,10 @@ pub fn render(
                         .gap(8.0)
                         .body(|ui| {
                             ui.text(&snap.title)
-                                .text_size(14.5)
+                                .text_size(FS_MODAL)
                                 .font_semibold()
-                                .text_color(p.text1);
+                                .text_color(p.text1)
+                                .truncate();
 
                             ui.row().items_center().gap(6.0).body(|ui| {
                                 // Tabular countdown pill

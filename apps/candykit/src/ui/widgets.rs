@@ -571,20 +571,27 @@ pub fn vertical_row_divider(ui: &mut Ui<'_>, p: &CandyPalette) {
 }
 
 /// Native `cpui::Badge` mapped to CandyKit semantic tones.
-pub fn pill_tag(ui: &mut Ui<'_>, _p: &CandyPalette, text: &str, tone: TagTone) {
-    let badge = ui.badge(text);
+/// `Neutral` uses a subtle translucent ink tint (`text1 @ 7.5% light / 10% dark`)
+/// matching `cpui`'s colored badge tinting so pills stay clearly separated even
+/// when their parent row transitions to `row_hover` or `row_active`.
+pub fn pill_tag(ui: &mut Ui<'_>, p: &CandyPalette, text: &str, tone: TagTone) {
     match tone {
         TagTone::Neutral => {
-            drop(badge);
+            let mut th = ui.theme();
+            th.muted = p.text1.alpha(if p.dark { 0.10 } else { 0.075 });
+            th.foreground = p.text2;
+            ui.with_theme_body(th, |ui| {
+                ui.badge(text);
+            });
         }
         TagTone::Primary => {
-            drop(badge.primary());
+            ui.badge(text).primary();
         }
         TagTone::Success => {
-            drop(badge.success());
+            ui.badge(text).success();
         }
         TagTone::Warning => {
-            drop(badge.warning());
+            ui.badge(text).warning();
         }
     }
 }
@@ -1077,7 +1084,7 @@ pub fn ghost_icon_btn(
         let mut clicked = false;
         ui.with_theme_body(th, |ui| {
             clicked = ui
-                .button("")
+                .button(tip)
                 .ghost()
                 .small()
                 .icon(icon)
@@ -1087,7 +1094,7 @@ pub fn ghost_icon_btn(
         });
         clicked
     } else {
-        ui.button("")
+        ui.button(tip)
             .ghost()
             .small()
             .icon(icon)

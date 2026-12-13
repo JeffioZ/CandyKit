@@ -125,14 +125,14 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let raw_tab = ui.animate_with(
         "theme_subtab_fade",
         if state.theme_tab_flip { 1.0 } else { 0.0 },
-        decel(0.11, state.reduced_motion),
+        decel(0.14, state.reduced_motion),
     );
     let tab_t = if state.theme_tab_flip {
         raw_tab
     } else {
         1.0 - raw_tab
     };
-    let tab_opacity = (0.72 + 0.28 * tab_t).clamp(0.0, 1.0);
+    let tab_opacity = (0.40 + 0.60 * tab_t).clamp(0.0, 1.0);
     ui.column()
         .w_fill()
         .opacity(tab_opacity)
@@ -189,13 +189,17 @@ fn render_schedule(
                 .w_fill()
                 .justify_between()
                 .items_center()
+                .gap(8.0)
                 .body(|ui| {
                     ui.text(&headline)
                         .text_size(FS_CARD)
                         .font_semibold()
                         .tabular_nums(true)
                         .text_color(p.text1);
-                    ui.text(&loc_status).text_size(FS_SUB).text_color(p.text2);
+                    ui.text(&loc_status)
+                        .text_size(FS_SUB)
+                        .text_color(p.text2)
+                        .truncate();
                 });
 
             let solar_op = ui.animate_with(

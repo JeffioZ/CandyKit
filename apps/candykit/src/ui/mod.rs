@@ -31,8 +31,8 @@ use crate::ui::state::{
     ConfirmModal, Page, ToastKind, TrayMenuState, UiCmd, UiState, UndoPayload, UpdateModal,
 };
 use crate::ui::tokens::{
-    CandyPalette, DARK, FS_BODY, FS_CTRL, FS_META, LIGHT, R_MENU, build_cpui_theme, candy_fonts,
-    candy_locale, decel,
+    CandyPalette, DARK, FS_BODY, FS_CTRL, FS_META, FS_MODAL, LIGHT, R_MENU, build_cpui_theme,
+    candy_fonts, candy_locale, decel,
 };
 use crate::ui::widgets::{ContainerDynExt, TagTone, UiDynExt, draw_brand_logo, pill_tag};
 use crate::{t_args, t_pub};
@@ -430,6 +430,7 @@ impl App for CandyKitApp {
                         version: offer.version.clone(),
                         prerelease: offer.prerelease,
                         offer: Some(offer),
+                        closing: false,
                     });
                 }
                 UiCmd::Toast { kind, message } => {
@@ -561,24 +562,21 @@ impl App for CandyKitApp {
         self.state.theme_t = theme_t;
         let p = CandyPalette::lerp(&LIGHT, &DARK, theme_t);
 
-        // Crisp Operate-mode directional page entrance (115ms Decelerate, no dark flash)
+        // Operate-mode page cross-fade synced 1:1 with the 165ms left-rail glide:
+        // pure opacity (0.32 -> 1.0 body, 0.50 -> 1.0 header) gives a crisp,
+        // perceptible arrival without dark-mode flash or subpixel baseline beat.
         let raw_enter = ui.animate_with(
             "candy_page_enter",
             if self.state.page_flip { 1.0 } else { 0.0 },
-            decel(0.115, self.state.reduced_motion),
+            decel(0.165, self.state.reduced_motion),
         );
         let page_enter_t = if self.state.page_flip {
             raw_enter
         } else {
             1.0 - raw_enter
         };
-        let header_opacity = (0.78 + 0.22 * page_enter_t).clamp(0.0, 1.0);
-        let page_opacity = (0.68 + 0.32 * page_enter_t).clamp(0.0, 1.0);
-        let page_slide_y = if self.state.reduced_motion {
-            0.0
-        } else {
-            (1.0 - page_enter_t) * 3.0 * self.state.page_dir
-        };
+        let header_opacity = (0.50 + 0.50 * page_enter_t).clamp(0.0, 1.0);
+        let page_opacity = (0.32 + 0.68 * page_enter_t).clamp(0.0, 1.0);
 
         // ---- Root Layout: Full-Height 68px Left Rail + Main Column ---------
         let mut root = ui.row().fill().bg(p.l0);
@@ -638,11 +636,8 @@ impl App for CandyKitApp {
                     .pt(2.0)
                     .pb(16.0)
                     .body_with_response(|ui| {
-                        ui.column()
-                            .w_fill()
-                            .opacity(page_opacity)
-                            .offset(0.0, page_slide_y)
-                            .body(|ui| match self.state.page {
+                        ui.column().w_fill().opacity(page_opacity).body(|ui| {
+                            match self.state.page {
                                 Page::Home => pages::home::render(ui, &p, &mut self.state, lh),
                                 Page::Power => pages::power::render(ui, &p, &mut self.state),
                                 Page::Theme => pages::theme_page::render(ui, &p, &mut self.state),
@@ -652,7 +647,8 @@ impl App for CandyKitApp {
                                 Page::Settings => {
                                     pages::settings_page::render(ui, &p, &mut self.state)
                                 }
-                            });
+                            }
+                        });
                     });
                 if self.state.reset_scroll {
                     self.state.reset_scroll = false;
@@ -869,6 +865,7 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             version: ver.clone(),
                             prerelease: false,
                             offer: None,
+                            closing: false,
                         });
                     }
                 }
@@ -971,7 +968,6 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
     }
     let confirmed = dlg.confirmed();
     if confirmed {
-        state.confirm_modal = None;
         match kind {
             ConfirmModal::RestoreDefaultAppearance => {
                 if crate::theme::engine::restore_appearance(true, 2) {
@@ -981,7 +977,6 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
             ConfirmModal::ResetSettings => match crate::runtime::reset_settings() {
                 Ok(()) => {
                     crate::clear_timed_nosleep();
-                    state.timed_total_secs = 0;
                     crate::clear_theme_snooze();
                     crate::warning::cancel_warning("settings reset");
                     crate::popups::cancel_action();
@@ -1019,27 +1014,30 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                 }
             }
             ConfirmModal::DiscardAutoDrawer => {
-                state.auto_drawer = None;
+                if let Some(d) = state.auto_drawer.as_mut() {
+                    d.closing = true;
+                }
                 ui.close_dialog("auto_drawer");
             }
             ConfirmModal::DiscardCtxDrawer => {
-                state.ctx_drawer = None;
+                if let Some(d) = state.ctx_drawer.as_mut() {
+                    d.closing = true;
+                }
                 ui.close_dialog("ctx_drawer");
             }
         }
-    } else if ui.dialog_dismissed("confirm_modal") {
-        state.confirm_modal = None;
     }
 }
 
 fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    if ui.dialog_dismissed("update_modal") {
-        if let Some(m) = state.update_modal.take()
-            && !m.prerelease
-        {
+    if ui.dialog_dismissed("update_modal")
+        && let Some(m) = state.update_modal.as_mut()
+        && !m.closing
+    {
+        if !m.prerelease && !matches!(crate::selfupdate::phase(), Phase::Downloading { .. }) {
             state.show_stable_update_pill = true;
         }
-        return;
+        m.closing = true;
     }
     let Some(modal) = state.update_modal.clone() else {
         return;
@@ -1047,6 +1045,7 @@ fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
     let mut dismiss = false;
     let mut start_update = false;
+    let mut drawn = false;
     let phase = crate::selfupdate::phase();
     let downloading_pct = match phase {
         Phase::Downloading { percent, .. } => Some(percent),
@@ -1054,6 +1053,7 @@ fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     };
 
     ui.dialog("update_modal").children(|ui| {
+        drawn = true;
         ui.column().w_fill().gap(14.0).body(|ui| {
             ui.row()
                 .w_fill()
@@ -1062,7 +1062,7 @@ fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 .gap(8.0)
                 .body(|ui| {
                     ui.text(t_pub("update_dialog_title"))
-                        .text_size(15.0)
+                        .text_size(FS_MODAL)
                         .font_semibold()
                         .text_color(p.text1);
                     let badge_text = if modal.prerelease {
@@ -1166,7 +1166,7 @@ fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         });
     });
 
-    if start_update {
+    if !modal.closing && start_update {
         let ver = modal.version.clone();
         if let Some(offer) = modal.offer {
             crate::selfupdate::begin_update_offer(offer);
@@ -1175,12 +1175,16 @@ fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         }
         state.show_stable_update_pill = false;
         state.toast(ToastKind::Info, t_args("toast_downloading_update", &[&ver]));
-    } else if dismiss {
+    } else if !modal.closing && dismiss {
         if !modal.prerelease && downloading_pct.is_none() {
             state.show_stable_update_pill = true;
         }
-        state.update_modal = None;
+        if let Some(m) = state.update_modal.as_mut() {
+            m.closing = true;
+        }
         ui.close_dialog("update_modal");
+    } else if modal.closing && !drawn {
+        state.update_modal = None;
     }
 }
 

@@ -10,7 +10,7 @@ use cpui::{IconName, Sizing, Ui};
 
 use crate::ui::state::{Page, ToastKind, UiState};
 use crate::ui::tokens::{
-    CandyPalette, FS_BODY, FS_CARD, FS_CTRL, FS_META, FS_PAGE, FS_SUB, R_CARD, decel,
+    CandyPalette, FS_BODY, FS_CARD, FS_CTRL, FS_META, FS_PAGE, FS_SUB, R_CARD, R_ROW, decel,
 };
 use crate::ui::widgets::{
     ContainerDynExt, TagTone, animated_icon_badge, chip_button, draw_solar_micro_bar, l1_card,
@@ -203,10 +203,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                         ) {
                             if active {
                                 crate::clear_timed_nosleep();
-                                state.timed_total_secs = 0;
                             } else {
-                                let secs = mins * 60;
-                                state.timed_total_secs = secs;
                                 crate::set_timed_nosleep_preset(mins);
                             }
                         }
@@ -219,7 +216,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 // In-place bottom micro-strip: timed countdown progress when active,
                 // otherwise compact power policy summary (zero height jump on toggle).
                 if timed_secs > 0 {
-                    let total = state.timed_total_secs.max(timed_secs).max(1);
+                    let total = crate::timed_nosleep_total_secs().max(timed_secs).max(1);
                     let frac = (timed_secs as f64 / total as f64).clamp(0.0, 1.0);
                     ui.column().w_fill().gap(5.0).body(|ui| {
                         ui.row()
@@ -239,7 +236,6 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                                     .clicked()
                                 {
                                     crate::clear_timed_nosleep();
-                                    state.timed_total_secs = 0;
                                 }
                             });
                         ui.progress(frac).w_fill();
@@ -570,7 +566,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
         let (auto_tag, auto_tone) = if cfg.automation_enabled {
             (
                 t_args("status_automation_count", &[&auto_enabled.to_string()]),
-                TagTone::Success,
+                TagTone::Primary,
             )
         } else {
             (t_pub("home_auto_paused"), TagTone::Neutral)
@@ -680,7 +676,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             IconName::Keyboard,
             &t_pub("page_hud"),
             &lock_tag,
-            TagTone::Neutral,
+            if cfg.lock_keys_enabled {
+                TagTone::Primary
+            } else {
+                TagTone::Neutral
+            },
             &lock_sub,
             "",
             cfg.lock_keys_enabled,
@@ -730,7 +730,7 @@ fn home_feature_row(
                 .gap(11.0)
                 .px(9.0)
                 .py(7.5)
-                .rounded(9.0)
+                .rounded(R_ROW)
                 .hover(move |s| s.bg(p.row_hover))
                 .active(move |s| s.bg(p.row_active))
                 .body_with_response(|ui| {
@@ -812,9 +812,6 @@ pub fn toggle_nosleep(state: &mut UiState, next: bool) {
     if next && was_idle {
         state.toast(ToastKind::Warning, t_pub("toast_nosleep_paused_idle"));
     }
-    if !next {
-        state.timed_total_secs = 0;
-    }
     crate::apply_stay_awake();
     crate::refresh_status();
 }
@@ -833,7 +830,6 @@ pub fn toggle_idle(state: &mut UiState, next: bool) {
     }
     if next {
         crate::clear_timed_nosleep();
-        state.timed_total_secs = 0;
         if was_awake {
             state.toast(ToastKind::Warning, t_pub("toast_idle_paused_nosleep"));
         }

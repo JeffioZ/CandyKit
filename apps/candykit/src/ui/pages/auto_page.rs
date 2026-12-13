@@ -10,7 +10,9 @@ use cpui::{Align, FileDialog, IconName, Side, Sizing, Ui};
 use crate::automation::processes;
 use crate::automation::rules;
 use crate::ui::state::{AutoDrawer, ConfirmModal, ToastKind, UiState, UndoPayload};
-use crate::ui::tokens::{CandyPalette, FS_BODY, FS_CTRL, FS_SUB, R_SHEET_CARD, decel};
+use crate::ui::tokens::{
+    CandyPalette, FS_BODY, FS_CTRL, FS_MODAL, FS_SUB, R_ROW, R_SHEET_CARD, decel,
+};
 use crate::ui::widgets::{
     ContainerDynExt, MenuChoice, SheetDynExt, TagTone, UiDynExt, animated_paused_banner, day_chip,
     format_cpui_date, ghost_icon_btn, int_input, l1_card, menu_select, page_header,
@@ -189,7 +191,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .gap(2.0)
                             .px(9.0)
                             .py(7.0)
-                            .rounded(9.0)
+                            .rounded(R_ROW)
                             .hover(move |s| s.bg(p.row_hover))
                             .active(move |s| s.bg(p.row_active))
                             .opacity(text_op)
@@ -367,22 +369,23 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
     // Intercept Escape/scrim dismissal: if inside inline Process Picker, pop
     // back to the edit form first; if form has unsaved edits, confirm discard!
-    if ui.dialog_dismissed("auto_drawer") {
+    if ui.dialog_dismissed("auto_drawer") && state.auto_drawer.as_ref().is_some_and(|d| !d.closing)
+    {
         let picker_open = state.auto_drawer.as_ref().is_some_and(|d| d.picker_open);
         let dirty = state.auto_drawer.as_ref().is_some_and(AutoDrawer::is_dirty);
         if picker_open {
             if let Some(d) = state.auto_drawer.as_mut() {
                 d.draft.processes = d.picker_backup.clone();
                 d.picker_open = false;
+                d.picker_flip = !d.picker_flip;
                 d.picker_rx = None;
             }
             ui.open_dialog("auto_drawer");
         } else if dirty {
             ui.open_dialog("auto_drawer");
             state.open_confirm(ConfirmModal::DiscardAutoDrawer);
-        } else {
-            state.auto_drawer = None;
-            return;
+        } else if let Some(d) = state.auto_drawer.as_mut() {
+            d.closing = true;
         }
     }
 
@@ -394,6 +397,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let mut force_close = false;
     let mut save_now = false;
     let mut want_browse_exe = false;
+    let mut drawn = false;
 
     let sheet_th = sheet_canvas_theme(ui, p);
     let inner_th = sheet_inner_theme(ui, p);
@@ -402,6 +406,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             .side(Side::Right)
             .size(404.0)
             .body(|ui| {
+                drawn = true;
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
                         let Some(drawer) = state.auto_drawer.as_mut() else {
@@ -417,21 +422,23 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .body(|ui| {
                                 ui.row().items_center().gap(6.0).body(|ui| {
                                     if drawer.picker_open {
+                                        let back_tip = t_pub("btn_back_edit");
                                         if ui
-                                            .button("")
+                                            .button(&back_tip)
                                             .ghost()
                                             .small()
                                             .icon(IconName::ChevronLeft)
                                             .icon_only()
-                                            .tooltip(t_pub("btn_back_edit"))
+                                            .tooltip(&back_tip)
                                             .clicked()
                                         {
                                             drawer.draft.processes = drawer.picker_backup.clone();
                                             drawer.picker_open = false;
+                                            drawer.picker_flip = !drawer.picker_flip;
                                             drawer.picker_rx = None;
                                         }
                                         ui.text(t_pub("process_picker_heading"))
-                                            .text_size(14.0)
+                                            .text_size(FS_MODAL)
                                             .font_semibold()
                                             .text_color(p.text1);
                                     } else {
@@ -441,7 +448,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                             t_pub("automation_new_title")
                                         };
                                         ui.text(title)
-                                            .text_size(14.0)
+                                            .text_size(FS_MODAL)
                                             .font_semibold()
                                             .text_color(p.text1);
                                     }
@@ -463,11 +470,39 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
                         ui.separator();
 
-                        if drawer.picker_open {
-                            render_inline_process_picker(ui, p, drawer, &mut want_browse_exe);
+                        let raw_sub = ui.animate_with(
+                            "auto_picker_subview",
+                            if drawer.picker_flip { 1.0 } else { 0.0 },
+                            decel(0.14, state.reduced_motion),
+                        );
+                        let sub_t = if drawer.picker_flip {
+                            raw_sub
                         } else {
-                            render_auto_form(ui, p, drawer, &mut request_close, &mut save_now);
-                        }
+                            1.0 - raw_sub
+                        };
+                        let sub_opacity = (0.40 + 0.60 * sub_t).clamp(0.0, 1.0);
+                        ui.column()
+                            .w_fill()
+                            .h(Sizing::FILL)
+                            .opacity(sub_opacity)
+                            .body(|ui| {
+                                if drawer.picker_open {
+                                    render_inline_process_picker(
+                                        ui,
+                                        p,
+                                        drawer,
+                                        &mut want_browse_exe,
+                                    );
+                                } else {
+                                    render_auto_form(
+                                        ui,
+                                        p,
+                                        drawer,
+                                        &mut request_close,
+                                        &mut save_now,
+                                    );
+                                }
+                            });
                     });
                 });
             });
@@ -510,15 +545,21 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     }
 
     if force_close {
-        state.auto_drawer = None;
+        if let Some(d) = state.auto_drawer.as_mut() {
+            d.closing = true;
+        }
         ui.close_dialog("auto_drawer");
     } else if request_close {
         if state.auto_drawer.as_ref().is_some_and(AutoDrawer::is_dirty) {
             state.open_confirm(ConfirmModal::DiscardAutoDrawer);
         } else {
-            state.auto_drawer = None;
+            if let Some(d) = state.auto_drawer.as_mut() {
+                d.closing = true;
+            }
             ui.close_dialog("auto_drawer");
         }
+    } else if state.auto_drawer.as_ref().is_some_and(|d| d.closing) && !drawn {
+        state.auto_drawer = None;
     }
 }
 
@@ -777,7 +818,7 @@ fn render_auto_form(
                                         }
                                     });
                                 });
-                            ui.row().gap(5.0).body(|ui| {
+                            ui.flow().w_fill().gap(4.0).body(|ui| {
                                 let reduced = ui.theme().motion == 0.0;
                                 for (day_key, lbl_key) in WEEKDAYS {
                                     let on = d.days.iter().any(|x| x == day_key);
@@ -1152,6 +1193,7 @@ fn open_inline_picker(drawer: &mut AutoDrawer) {
     drawer.picker_backup = drawer.draft.processes.clone();
     drawer.picker_query.clear();
     drawer.picker_open = true;
+    drawer.picker_flip = !drawer.picker_flip;
     drawer.picker_error = None;
     spawn_process_refresh(drawer);
 }
@@ -1201,13 +1243,14 @@ fn render_inline_process_picker(
                 .icon(IconName::Search)
                 .clearable()
                 .placeholder(t_pub("process_picker_search_hint"));
+            let refresh_tip = t_pub("tip_process_refresh");
             if ui
-                .button("")
+                .button(&refresh_tip)
                 .outline()
                 .small()
                 .icon(IconName::Refresh)
                 .icon_only()
-                .tooltip(t_pub("tip_process_refresh"))
+                .tooltip(&refresh_tip)
                 .clicked()
             {
                 spawn_process_refresh(drawer);
@@ -1271,6 +1314,7 @@ fn render_inline_process_picker(
                     let key = item.target.key();
                     let mut checked = drawer.draft.processes.iter().any(|t| t.key() == key);
                     let mut row_clicked = false;
+                    let mut cb_changed = false;
                     ui.row().w_fill().px(3.0).py(3.0).body(|ui| {
                         row_clicked =
                             ui.row()
@@ -1280,7 +1324,7 @@ fn render_inline_process_picker(
                                 .items_center()
                                 .gap(8.0)
                                 .px(8.0)
-                                .rounded(9.0)
+                                .rounded(R_ROW)
                                 .hover(move |s| s.bg(p.row_hover))
                                 .active(move |s| s.bg(p.row_active))
                                 .body_with_response(|ui| {
@@ -1313,14 +1357,14 @@ fn render_inline_process_picker(
                                             }
                                         },
                                     );
-                                    let cb_changed = ui.checkbox(&mut checked, "").changed();
+                                    cb_changed = ui.checkbox(&mut checked, "").changed();
                                     if cb_changed {
                                         toggle_draft_proc(drawer, &item.target, checked);
                                     }
                                 })
                                 .clicked();
                     });
-                    if row_clicked {
+                    if row_clicked && !cb_changed {
                         let next = !drawer.draft.processes.iter().any(|t| t.key() == key);
                         toggle_draft_proc(drawer, &item.target, next);
                     }
@@ -1361,6 +1405,7 @@ fn render_inline_process_picker(
                 {
                     drawer.draft.processes = drawer.picker_backup.clone();
                     drawer.picker_open = false;
+                    drawer.picker_flip = !drawer.picker_flip;
                     drawer.picker_rx = None;
                 }
                 let confirm_lbl = if sel_count > 0 {
@@ -1370,6 +1415,7 @@ fn render_inline_process_picker(
                 };
                 if ui.button(confirm_lbl).primary().small().clicked() {
                     drawer.picker_open = false;
+                    drawer.picker_flip = !drawer.picker_flip;
                     drawer.picker_rx = None;
                 }
             });

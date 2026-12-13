@@ -3,18 +3,21 @@
 
 use cpui::{Color, FontSet, Locale, Motion, Theme};
 
-// ---- 6-Step Typography Scale (Spec §2.2) -----------------------------------
+// ---- Typography Scale (Spec §2.2) ------------------------------------------
 pub const FS_PAGE: f32 = 18.0;
+pub const FS_MODAL: f32 = 14.5;
 pub const FS_CARD: f32 = 13.5;
 pub const FS_BODY: f32 = 13.0;
 pub const FS_CTRL: f32 = 12.0;
 pub const FS_SUB: f32 = 11.5;
 pub const FS_META: f32 = 11.0;
 
-// ---- 6-Step Concentric Radius Tokens (Spec §2.3) ---------------------------
+// ---- Concentric Radius Tokens (Spec §2.3) ----------------------------------
 pub const R_CARD: f32 = 14.0;
 pub const R_SHEET_CARD: f32 = 12.0;
 pub const R_MENU: f32 = 10.0;
+/// Concentric inset row radius inside an `L1` card (`R_CARD 14 - 2 pad - 3 inset = 9`).
+pub const R_ROW: f32 = 9.0;
 pub const R_CTRL: f32 = 8.0;
 pub const R_SM: f32 = 6.0;
 

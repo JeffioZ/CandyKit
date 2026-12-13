@@ -17,14 +17,12 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetFocus, GetKeyState, VK_ESCAPE,
-};
+use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId,
-    HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, NONCLIENTMETRICSW, PostMessageW,
-    RegisterClassW, SPI_GETCLIENTAREAANIMATION, SPI_GETNONCLIENTMETRICS, SW_HIDE, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetTimer, SetWindowPos, ShowWindow,
+    CreateWindowExW, DefWindowProcW, GetCursorPos, GetForegroundWindow, HWND_TOPMOST, IDC_ARROW,
+    KillTimer, LoadCursorW, NONCLIENTMETRICSW, PostMessageW, RegisterClassW,
+    SPI_GETCLIENTAREAANIMATION, SPI_GETNONCLIENTMETRICS, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetTimer, SetWindowPos, ShowWindow,
     SystemParametersInfoW, UpdateLayeredWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_DESTROY,
     WM_MOUSEACTIVATE, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
@@ -141,33 +139,6 @@ pub fn restart_after_resume() {
     let current = crate::runtime::lock(&CURRENT).clone();
     if let Some(current) = current {
         restart(current);
-    }
-}
-
-pub fn poll_escape() {
-    let action_active = is_action_active();
-    let idle_active = crate::warning::is_active();
-    if !action_active && !idle_active {
-        return;
-    }
-    unsafe {
-        if !GetFocus().is_invalid() {
-            return;
-        }
-        let foreground = GetForegroundWindow();
-        let mut foreground_pid = 0u32;
-        GetWindowThreadProcessId(foreground, Some(&mut foreground_pid));
-        if foreground.is_invalid() || foreground_pid != std::process::id() {
-            return;
-        }
-        let state = GetAsyncKeyState(i32::from(VK_ESCAPE.0));
-        if state as u32 & 0x8000 != 0 {
-            if action_active {
-                cancel_action();
-            } else {
-                crate::warning::cancel_warning("escape");
-            }
-        }
     }
 }
 
@@ -305,7 +276,6 @@ pub fn lock_create() {
         )
         .expect("lock notify window");
         LN_WINDOW.store(hwnd.0 as isize, Ordering::SeqCst);
-        crate::LOCK_NOTIFY_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
     }
 }
 
@@ -720,6 +690,7 @@ fn hide_notice() {
         let _ = ShowWindow(hwnd, SW_HIDE);
     }
     if let Some(state) = notice().as_mut() {
+        state.surface = None;
         state.shown = None;
         state.alpha = 0;
         state.last_rendered = None;

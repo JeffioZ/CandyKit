@@ -52,7 +52,7 @@
 
 1. Download **CandyKit-x64.exe** for 64-bit Windows, or **CandyKit-x86.exe** for 32-bit Windows.
 2. Put the EXE in a writable folder you intend to keep (for in-place self-updates), then run it.
-3. **Left-click** the tray icon to open the main window (resizable, optional always-on-top pin), or **right-click** for quick toggles.
+3. **Left-click** the tray icon to open the main window (fixed `700×540` window, optional always-on-top pin), or **right-click** for quick toggles.
 
 ## 📚 Documentation
 
