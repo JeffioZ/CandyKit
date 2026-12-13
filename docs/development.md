@@ -21,7 +21,7 @@ CandyKit 使用 Rust 1.95+（见 workspace `rust-version`），主窗口、托�
 | `system.rs`, `single_instance.rs`, `ipc.rs` | System actions, autostart migration (`IdleTrigger` → `CandyKit`), dual-lock single-instance guard, CLI and named-pipe IPC / 系统操作、开机自启迁移、双持单实例锁、CLI 与命名管道 |
 | `selfupdate.rs` | Dual-channel GitHub-Releases self-update (`JeffioZ/CandyKit` primary + `JeffioZ/IdleTrigger` legacy fallback) / 双通道 GitHub Releases 自更新 |
 | `devtools.rs` | Feature-gated developer diagnostics (`--features devtools`) / 特性门控开发者诊断开关 |
-| `crates/core/` (`candykit-core`) | Config, rules, TOML document edits, and build-time packed bilingual locales (`locales/{en,zh-CN}.json`) / 配置、规则、TOML 编辑与构建期打包双语文案 |
+| `crates/core/` (`candykit-core`) | Config, rules, TOML document edits, zero-dependency RFC 8259 JSON (`json.rs`), and build-time packed bilingual locales (`locales/{en,zh-CN}.json`) / 配置、规则、TOML 编辑、内置零依赖 RFC 8259 JSON（`json.rs`）与构建期打包双语文案 |
 | `build/` | Build/devtools scripts (`build.ps1`, `run-devtools.ps1`) and Windows manifest/icons (`windows/`, resource IDs 1/3/4/5) / 构建与诊断脚本及 Windows 清单与图标 |
 | `.github/workflows/`, `.github/scripts/` | Lint/test CI, artifact verification, and draft releases / CI 检查、产物校验与发布草稿 |
 | `DESIGN.md` | CandyKit v3.0 Mineral Cobalt design system and component guidelines / 矿钴设计规范与组件约定 |

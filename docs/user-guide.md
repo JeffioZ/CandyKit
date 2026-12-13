@@ -19,7 +19,7 @@
 
 1. Place `CandyKit-x64.exe` (or `CandyKit-x86.exe`) in a writable folder you intend to keep (required for in-place self-updates) and run it.
 2. **Left-click** the tray icon to open or hide the main window.
-3. **Right-click** the tray icon for quick controls: **Open CandyKit**, **Stay Awake**, one-click **Timed Stay Awake** preset pills (`30m` / `1h` / `2h`), **Idle Monitoring**, **Switch to dark/light**, **Settings**, **Check for Updates**, and **Exit** (supports `↑` / `↓` / `←` / `→` / `Enter` / `Space` / `Esc` keyboard navigation).
+3. **Right-click** the tray icon for quick controls: **Open CandyKit**, **Stay Awake**, one-click **Timed Stay Awake** preset pills (`30m` / `1h` / `2h`), **Idle Monitoring**, **Switch dark/light**, **Settings**, **Check for Updates**, and **Exit** (supports `↑` / `↓` / `←` / `→` / `Enter` / `Space` / `Esc` keyboard navigation).
 
 - **Compact window & pin**: the main window uses a fixed compact size (`700 × 540`) and includes a topbar **Pin** toggle to keep it on top (remembered in `state.json`). Clicking the topbar **×** button hides CandyKit to the tray.
 - Only one GUI instance runs per Windows session, even if launched from another copy of the EXE (including legacy IdleTrigger copies).
@@ -123,7 +123,7 @@ Use `"%1"` (equivalent to `%L` / `%V`) for one path, or `%*` for all paths with 
 
 ### Theme Scheduling
 
-- Switch between **Schedule** and **Appearance** sub-tabs on the **Day/Night** page; the top sub-toolbar provides one-click **Theme Repair** and **Switch to Dark/Light** actions.
+- Switch between **Schedule** and **Appearance** sub-tabs on the **Day/Night** page; the top sub-toolbar provides one-click **Theme Repair** and **Switch dark/light** actions.
 - Supports **Sunrise / Sunset** and **Fixed time** modes with a read-only 24-hour solar timeline showing the current time needle.
 - Optional IP location (off by default) queries `ipwho.is`, caching coordinates in memory for 24 hours and retrying failures after 30 minutes. Fallbacks: Windows timezone → UTC offset → built-in default location. Polar day/night falls back to your fixed times.
 - **Pauses & overrides**:
