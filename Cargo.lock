@@ -463,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "candykit"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "candykit-core",
  "cpui",
@@ -475,7 +475,7 @@ dependencies = [
 
 [[package]]
 name = "candykit-core"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "toml_edit",
 ]
