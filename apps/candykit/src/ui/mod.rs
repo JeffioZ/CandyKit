@@ -599,29 +599,12 @@ impl App for CandyKitApp {
             ui.column().w(Sizing::FILL).h_fill().bg(p.l0).body(|ui| {
                 render_topbar(ui, &p, &mut self.state);
 
-                // Compute page cross-fade AFTER `render_left_rail` so clicking a
-                // nav item immediately starts the new page at 0.32 opacity on the
-                // very first frame instead of flashing one frame at 1.0.
-                let raw_enter = ui.animate_with(
-                    "candy_page_enter",
-                    if self.state.page_flip { 1.0 } else { 0.0 },
-                    decel(0.165, self.state.reduced_motion),
-                );
-                let page_enter_t = if self.state.page_flip {
-                    raw_enter
-                } else {
-                    1.0 - raw_enter
-                };
-                let header_opacity = (0.50 + 0.50 * page_enter_t).clamp(0.0, 1.0);
-                let page_opacity = (0.32 + 0.68 * page_enter_t).clamp(0.0, 1.0);
-
                 // Sticky page header stays anchored while body scrolls
                 ui.column()
                     .w_fill()
                     .px(20.0)
                     .pt(6.0)
                     .pb(8.0)
-                    .opacity(header_opacity)
                     .body(|ui| match self.state.page {
                         Page::Home => pages::home::render_header(ui, &p, &mut self.state, lh),
                         Page::Power => pages::power::render_header(ui, &p),
@@ -653,18 +636,14 @@ impl App for CandyKitApp {
                     .pt(2.0)
                     .pb(16.0)
                     .body_with_response(|ui| {
-                        ui.column().w_fill().opacity(page_opacity).body(|ui| {
-                            match self.state.page {
-                                Page::Home => pages::home::render(ui, &p, &mut self.state, lh),
-                                Page::Power => pages::power::render(ui, &p, &mut self.state),
-                                Page::Theme => pages::theme_page::render(ui, &p, &mut self.state),
-                                Page::Auto => pages::auto_page::render(ui, &p, &mut self.state),
-                                Page::Ctx => pages::ctx_page::render(ui, &p, &mut self.state),
-                                Page::Hud => pages::hud_page::render(ui, &p, &mut self.state),
-                                Page::Settings => {
-                                    pages::settings_page::render(ui, &p, &mut self.state)
-                                }
-                            }
+                        ui.column().w_fill().body(|ui| match self.state.page {
+                            Page::Home => pages::home::render(ui, &p, &mut self.state, lh),
+                            Page::Power => pages::power::render(ui, &p, &mut self.state),
+                            Page::Theme => pages::theme_page::render(ui, &p, &mut self.state),
+                            Page::Auto => pages::auto_page::render(ui, &p, &mut self.state),
+                            Page::Ctx => pages::ctx_page::render(ui, &p, &mut self.state),
+                            Page::Hud => pages::hud_page::render(ui, &p, &mut self.state),
+                            Page::Settings => pages::settings_page::render(ui, &p, &mut self.state),
                         });
                     });
                 if self.state.reset_scroll {

@@ -166,7 +166,7 @@ pub fn render(
                     .items_center()
                     .justify_center()
                     .body(|ui| {
-                        ui.icon(icon).size(17.0).text_color(tone_fg);
+                        ui.icon(icon).size(16.0).text_color(tone_fg);
                     });
 
                 ui.column().w(Sizing::FILL).gap(4.0).body(|ui| {

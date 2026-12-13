@@ -8,9 +8,7 @@ use candykit_core::ctx_menu as core_ctx;
 use cpui::{Align, FileDialog, IconName, Side, Sizing, Ui};
 
 use crate::ui::state::{ConfirmModal, CtxDrawer, CtxSubTab, ToastKind, UiState, UndoPayload};
-use crate::ui::tokens::{
-    CandyPalette, FS_BODY, FS_CTRL, FS_MODAL, FS_SUB, R_ROW, R_SHEET_CARD, decel,
-};
+use crate::ui::tokens::{CandyPalette, FS_BODY, FS_CTRL, FS_MODAL, FS_SUB, R_ROW, R_SHEET_CARD};
 use crate::ui::widgets::{
     ContainerDynExt, SheetDynExt, TagTone, UiDynExt, animated_paused_banner, ghost_icon_btn,
     l1_card, page_header, pill_tag, row_divider, section_label, section_label_first,
@@ -58,7 +56,6 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         g.item(CtxSubTab::Options, t_pub("ctx_tab_options"));
                     }) {
                         state.reset_scroll = true;
-                        state.ctx_tab_flip = !state.ctx_tab_flip;
                     }
                 });
 
@@ -163,32 +160,18 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
     let master_disabled = !cfg.ctx_menu_enabled;
 
-    let raw_tab = ui.animate_with(
-        "ctx_subtab_fade",
-        if state.ctx_tab_flip { 1.0 } else { 0.0 },
-        decel(0.14, state.reduced_motion),
-    );
-    let tab_t = if state.ctx_tab_flip {
-        raw_tab
-    } else {
-        1.0 - raw_tab
-    };
-    let tab_opacity = (0.40 + 0.60 * tab_t).clamp(0.0, 1.0);
-    ui.column()
-        .w_fill()
-        .opacity(tab_opacity)
-        .body(|ui| match state.ctx_tab {
-            CtxSubTab::Rules => {
-                let mut wrap = ui.column().w_fill();
-                if master_disabled {
-                    wrap = wrap.disabled(true);
-                }
-                wrap.body(|ui| {
-                    render_rules_list(ui, p, state, master_disabled);
-                });
+    ui.column().w_fill().body(|ui| match state.ctx_tab {
+        CtxSubTab::Rules => {
+            let mut wrap = ui.column().w_fill();
+            if master_disabled {
+                wrap = wrap.disabled(true);
             }
-            CtxSubTab::Options => render_options_tab(ui, p, state, &cfg, master_disabled),
-        });
+            wrap.body(|ui| {
+                render_rules_list(ui, p, state, master_disabled);
+            });
+        }
+        CtxSubTab::Options => render_options_tab(ui, p, state, &cfg, master_disabled),
+    });
 }
 
 fn scope_label(scope: &str) -> String {

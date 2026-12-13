@@ -49,7 +49,6 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         g.item(ThemeSubTab::Appearance, t_pub("theme_tab_appearance"));
                     }) {
                         state.reset_scroll = true;
-                        state.theme_tab_flip = !state.theme_tab_flip;
                     }
                 });
                 ui.row().items_center().gap(6.0).body(|ui| {
@@ -123,24 +122,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         state.cursor_schemes_loaded = false;
     }
 
-    let raw_tab = ui.animate_with(
-        "theme_subtab_fade",
-        if state.theme_tab_flip { 1.0 } else { 0.0 },
-        decel(0.14, state.reduced_motion),
-    );
-    let tab_t = if state.theme_tab_flip {
-        raw_tab
-    } else {
-        1.0 - raw_tab
-    };
-    let tab_opacity = (0.40 + 0.60 * tab_t).clamp(0.0, 1.0);
-    ui.column()
-        .w_fill()
-        .opacity(tab_opacity)
-        .body(|ui| match state.theme_tab {
-            ThemeSubTab::Schedule => render_schedule(ui, p, state, &cfg),
-            ThemeSubTab::Appearance => render_appearance(ui, p, state, &cfg),
-        });
+    ui.column().w_fill().body(|ui| match state.theme_tab {
+        ThemeSubTab::Schedule => render_schedule(ui, p, state, &cfg),
+        ThemeSubTab::Appearance => render_appearance(ui, p, state, &cfg),
+    });
 }
 
 fn render_schedule(

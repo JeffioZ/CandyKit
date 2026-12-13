@@ -289,11 +289,6 @@ pub struct UiState {
     pub pending_language: Option<String>,
     /// Animated light→dark blend progress (`0.0 = Light`, `1.0 = Dark`) for this frame.
     pub theme_t: f32,
-    /// Page entrance cross-fade flip toggle (`115ms Decelerate`).
-    pub page_flip: bool,
-    /// Sub-tab cross-fade flip toggles for Theme and Context Menu pages.
-    pub theme_tab_flip: bool,
-    pub ctx_tab_flip: bool,
     /// Latched on `navigate_to` so the page canvas resets scroll offset to 0.
     pub reset_scroll: bool,
     /// True when the active page's scroll container is scrolled past the top,
@@ -350,9 +345,6 @@ impl UiState {
             locale_dirty: false,
             pending_language: None,
             theme_t: if dark { 1.0 } else { 0.0 },
-            page_flip: false,
-            theme_tab_flip: false,
-            ctx_tab_flip: false,
             reset_scroll: false,
             page_scrolled: false,
             rail_from_y: initial_rail_y,
@@ -380,14 +372,13 @@ impl UiState {
         }
     }
 
-    /// Switches active page with cross-fade entrance, rail-indicator glide,
-    /// scroll reset, and automatic drawer dismissal.
+    /// Switches active page with rail-indicator glide, scroll reset, and
+    /// automatic drawer dismissal.
     pub fn navigate_to(&mut self, next: Page, window_h: f32) {
         if self.page == next {
             return;
         }
         self.page = next;
-        self.page_flip = !self.page_flip;
         self.reset_scroll = true;
         self.page_scrolled = false;
         self.rail_from_y = self.rail_shown_y;

@@ -422,19 +422,19 @@ fn render_surface(
             if badge_is_ascii { "CL" } else { "国" },
         );
         let name_w = name_mask.as_ref().map_or(scale(48), |m| m.w);
-        let (badge_min_x, badge_min_y, badge_tw, badge_th) =
-            match (&badge_mask, &other_badge_mask) {
-                (Some(a), Some(b)) => {
-                    let min_x = a.origin_x.min(b.origin_x);
-                    let max_x = (a.origin_x + a.w).max(b.origin_x + b.w);
-                    let min_y = a.origin_y.min(b.origin_y);
-                    let max_y = (a.origin_y + a.h).max(b.origin_y + b.h);
-                    (min_x, min_y, max_x - min_x, max_y - min_y)
-                }
-                (Some(a), None) => (a.origin_x, a.origin_y, a.w, a.h),
-                (None, Some(b)) => (b.origin_x, b.origin_y, b.w, b.h),
-                (None, None) => (0, 0, scale(24), scale(12)),
-            };
+        let (badge_min_x, badge_min_y, badge_tw, badge_th) = match (&badge_mask, &other_badge_mask)
+        {
+            (Some(a), Some(b)) => {
+                let min_x = a.origin_x.min(b.origin_x);
+                let max_x = (a.origin_x + a.w).max(b.origin_x + b.w);
+                let min_y = a.origin_y.min(b.origin_y);
+                let max_y = (a.origin_y + a.h).max(b.origin_y + b.h);
+                (min_x, min_y, max_x - min_x, max_y - min_y)
+            }
+            (Some(a), None) => (a.origin_x, a.origin_y, a.w, a.h),
+            (None, Some(b)) => (b.origin_x, b.origin_y, b.w, b.h),
+            (None, None) => (0, 0, scale(24), scale(12)),
+        };
 
         let pad = scale(SHADOW_INSET);
         let dot_d = scale(8);
