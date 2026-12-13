@@ -67,7 +67,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, win
                     .bg(p.l1)
                     .border(1.0, p.outline)
                     .hover(move |s| s.bg(p.row_hover).border(1.0, p.outline_hover))
-                    .active(move |s| s.bg(p.row_active))
+                    .active(move |s| s.bg(p.row_active).border(1.0, p.outline_hover))
                     .body_with_response(|ui| {
                         ui.container(
                             cpui::Style::default()

@@ -180,30 +180,33 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     .pr(12.0)
                     .py(3.0)
                     .body(|ui| {
-                        let info_resp = ui
+                        let mut info_col = ui
                             .column()
                             .w(Sizing::FILL)
                             .gap(2.0)
                             .px(9.0)
                             .py(7.0)
-                            .rounded(R_ROW)
-                            .hover(move |s| s.bg(p.row_hover))
-                            .active(move |s| s.bg(p.row_active))
-                            .body_with_response(|ui| {
-                                ui.row().items_center().gap(7.0).body(|ui| {
-                                    ui.text(&title)
-                                        .text_size(FS_BODY)
-                                        .font_medium()
-                                        .text_color(p.text1)
-                                        .truncate();
-                                    pill_tag(ui, p, &tag_lbl, tag_tone);
-                                });
-                                ui.text(&summary)
-                                    .text_size(FS_SUB)
-                                    .text_color(p.text2)
+                            .rounded(R_ROW);
+                        if master_on {
+                            info_col = info_col
+                                .hover(move |s| s.bg(p.row_hover))
+                                .active(move |s| s.bg(p.row_active));
+                        }
+                        let info_resp = info_col.body_with_response(|ui| {
+                            ui.row().items_center().gap(7.0).body(|ui| {
+                                ui.text(&title)
+                                    .text_size(FS_BODY)
+                                    .font_medium()
+                                    .text_color(p.text1)
                                     .truncate();
+                                pill_tag(ui, p, &tag_lbl, tag_tone);
                             });
-                        if info_resp.clicked() {
+                            ui.text(&summary)
+                                .text_size(FS_SUB)
+                                .text_color(p.text2)
+                                .truncate();
+                        });
+                        if master_on && info_resp.clicked() {
                             to_edit = Some(rule.clone());
                         }
 

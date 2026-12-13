@@ -184,7 +184,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     wrap = wrap.disabled(true);
                 }
                 wrap.body(|ui| {
-                    render_rules_list(ui, p, state);
+                    render_rules_list(ui, p, state, master_disabled);
                 });
             }
             CtxSubTab::Options => render_options_tab(ui, p, state, &cfg, master_disabled),
@@ -199,7 +199,12 @@ fn scope_label(scope: &str) -> String {
         .unwrap_or_else(|| scope.to_string())
 }
 
-fn render_rules_list(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
+fn render_rules_list(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    state: &mut UiState,
+    master_disabled: bool,
+) {
     let rules = crate::runtime::lock(&crate::ctx::exec::CTX_RULES).clone();
     l1_card(ui, p, |ui| {
         if rules.is_empty() {
@@ -289,31 +294,34 @@ fn render_rules_list(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     .pr(12.0)
                     .py(3.0)
                     .body(|ui| {
-                        let info_resp = ui
+                        let mut info_col = ui
                             .column()
                             .w(Sizing::FILL)
                             .gap(2.0)
                             .px(9.0)
                             .py(7.0)
-                            .rounded(R_ROW)
-                            .hover(move |s| s.bg(p.row_hover))
-                            .active(move |s| s.bg(p.row_active))
-                            .body_with_response(|ui| {
-                                ui.row().items_center().gap(7.0).body(|ui| {
-                                    ui.text(&rule.title)
-                                        .text_size(FS_BODY)
-                                        .font_medium()
-                                        .text_color(p.text1)
-                                        .truncate();
-                                    pill_tag(ui, p, &scope_label(&rule.scope), TagTone::Neutral);
-                                });
-                                ui.text(cmd_line.trim())
-                                    .mono()
-                                    .text_size(FS_SUB)
-                                    .text_color(p.text2)
+                            .rounded(R_ROW);
+                        if !master_disabled {
+                            info_col = info_col
+                                .hover(move |s| s.bg(p.row_hover))
+                                .active(move |s| s.bg(p.row_active));
+                        }
+                        let info_resp = info_col.body_with_response(|ui| {
+                            ui.row().items_center().gap(7.0).body(|ui| {
+                                ui.text(&rule.title)
+                                    .text_size(FS_BODY)
+                                    .font_medium()
+                                    .text_color(p.text1)
                                     .truncate();
+                                pill_tag(ui, p, &scope_label(&rule.scope), TagTone::Neutral);
                             });
-                        if info_resp.clicked() {
+                            ui.text(cmd_line.trim())
+                                .mono()
+                                .text_size(FS_SUB)
+                                .text_color(p.text2)
+                                .truncate();
+                        });
+                        if !master_disabled && info_resp.clicked() {
                             to_edit = Some(rule.clone());
                         }
 
