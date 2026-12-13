@@ -16,9 +16,9 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette) {
     let power = crate::effective_power_state();
     // Only show a pause-reason warning pill here (running states already live
     // in the global topbar badge — avoiding duplicate identical pills).
-    let pause_pill = if !power.awake && power.paused {
+    let pause_pill = if !power.awake && power.requested && power.paused {
         Some(t_pub("status_paused_by_automation"))
-    } else if !power.awake && power.lock_paused {
+    } else if !power.awake && power.requested && power.lock_paused {
         Some(t_pub("status_paused_by_lock"))
     } else if !power.awake && power.requested && !power.battery_allowed {
         Some(t_pub("status_paused"))

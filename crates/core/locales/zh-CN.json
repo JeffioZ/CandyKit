@@ -520,7 +520,7 @@
   "tip_unpin_window": "取消置顶",
   "tip_clear_processes": "清除进程条件",
   "settings_logging_sub": "写入运行日志便于排查，平时建议关闭",
-  "settings_open_dir_short": "打开",
+  "settings_open_dir_short": "打开目录",
   "settings_about_updates_group": "关于与更新",
   "settings_version_updates": "版本与更新",
   "settings_version_current": "当前 v%s",

@@ -273,6 +273,9 @@ pub struct UiState {
     /// Whether we need to re-sync cpui theme / locale on next frame.
     pub theme_dirty: bool,
     pub locale_dirty: bool,
+    /// Deferred language change applied atomically at the start of the next
+    /// frame so the entire window switches together without a half-translated tear.
+    pub pending_language: Option<String>,
     /// Animated light→dark blend progress (`0.0 = Light`, `1.0 = Dark`) for this frame.
     pub theme_t: f32,
     /// Page entrance cross-fade flip toggle (`115ms Decelerate`).
@@ -334,6 +337,7 @@ impl UiState {
             browse_wallpaper_dark: false,
             theme_dirty: false,
             locale_dirty: false,
+            pending_language: None,
             theme_t: if dark { 1.0 } else { 0.0 },
             page_flip: false,
             theme_tab_flip: false,

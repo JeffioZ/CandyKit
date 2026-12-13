@@ -470,6 +470,13 @@ impl App for CandyKitApp {
                 Appearance::Light
             });
         }
+        if let Some(lang) = self.state.pending_language.take() {
+            crate::apply_language(&lang);
+            self.state.chinese = crate::i18n_is_chinese();
+            self.state.locale_dirty = true;
+            crate::ctx::menu::sync("language");
+            crate::refresh_status();
+        }
         if self.state.locale_dirty {
             self.state.locale_dirty = false;
             ui.set_locale(candy_locale(self.state.chinese));

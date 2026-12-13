@@ -208,14 +208,14 @@ pub fn build_cpui_theme(dark: bool, reduced_motion: bool) -> Theme {
         border_strong: p.outline_hover,
         accent: p.primary,
         accent_hover: if dark {
-            Color::hex(0x7DA3FF)
+            Color::hex(0x9EBEFF)
         } else {
-            Color::hex(0x1F4EC4)
+            Color::hex(0x13338F)
         },
         accent_active: if dark {
-            Color::hex(0x5B88F6)
+            Color::hex(0x5280F5)
         } else {
-            Color::hex(0x193FA3)
+            Color::hex(0x0E2770)
         },
         accent_foreground: p.on_primary,
         secondary: if dark {

@@ -121,11 +121,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 if let Err(err) = crate::edit_config(|c| c.language = lang.clone()) {
                     state.toast(ToastKind::Error, err);
                 } else {
-                    crate::apply_language(&lang);
-                    state.chinese = crate::i18n_is_chinese();
-                    state.locale_dirty = true;
-                    crate::ctx::menu::sync("language");
-                    crate::refresh_status();
+                    state.pending_language = Some(lang);
+                    ui.request_repaint();
                 }
             }
         });
@@ -214,19 +211,26 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         );
 
         row_divider(ui, p);
-        // Data directory (full clickable row)
-        if settings_nav_row(
+        // Data directory (matches Reset row's outline button rhythm)
+        setting_row(
             ui,
             p,
             &t_pub("section_data_dir"),
-            &t_pub("data_dir_sub"),
-            Some(&t_pub("settings_open_dir_short")),
-            IconName::ArrowUpRight,
-        ) && let Some(dir) =
-            crate::runtime::config_path().and_then(|path| path.parent().map(|d| d.to_path_buf()))
-        {
-            open_shell_target(&dir.to_string_lossy());
-        }
+            Some(&t_pub("data_dir_sub")),
+            false,
+            |ui| {
+                if ui
+                    .button(t_pub("settings_open_dir_short"))
+                    .outline()
+                    .small()
+                    .clicked()
+                    && let Some(dir) = crate::runtime::config_path()
+                        .and_then(|path| path.parent().map(|d| d.to_path_buf()))
+                {
+                    open_shell_target(&dir.to_string_lossy());
+                }
+            },
+        );
 
         row_divider(ui, p);
         // Reset preferences to defaults (preserves automation & custom ctx rules)

@@ -1059,6 +1059,11 @@ pub(crate) fn timed_armed_minutes() -> Option<u64> {
 }
 
 pub(crate) fn set_timed_nosleep_preset(mins: u64) {
+    // If permanent Stay Awake is currently ON, transition cleanly into timed
+    // mode so Stay Awake actually stops when the countdown expires.
+    if cfg_map(|c| c.nosleep_enabled) {
+        let _ = edit_config(|c| c.nosleep_enabled = false);
+    }
     set_timed_nosleep(mins * 60, false);
     TIMED_ARMED_MINS.store(mins, Ordering::SeqCst);
 }

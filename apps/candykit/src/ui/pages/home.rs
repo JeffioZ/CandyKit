@@ -146,9 +146,9 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                                         .text_color(p.text1);
                                     let sub = if timed_secs > 0 {
                                         t_args("home_awake_timed", &[&fmt_mm_ss(timed_secs)])
-                                    } else if power.paused {
+                                    } else if power.requested && power.paused {
                                         t_pub("status_paused_by_automation")
-                                    } else if power.lock_paused {
+                                    } else if power.requested && power.lock_paused {
                                         t_pub("status_paused_by_lock")
                                     } else if power.requested && !power.battery_allowed {
                                         t_pub("status_paused")
@@ -213,76 +213,98 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 ui.spacer();
                 ui.separator();
 
-                // In-place bottom micro-strip: timed countdown progress when active,
-                // otherwise compact power policy summary (zero height jump on toggle).
-                if timed_secs > 0 {
-                    let total = crate::timed_nosleep_total_secs().max(timed_secs).max(1);
-                    let frac = (timed_secs as f64 / total as f64).clamp(0.0, 1.0);
-                    ui.column().w_fill().gap(5.0).body(|ui| {
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .body(|ui| {
-                                ui.text(t_args("home_timed_left", &[&fmt_mm_ss(timed_secs)]))
-                                    .text_size(FS_META)
-                                    .font_medium()
-                                    .tabular_nums(true)
-                                    .text_color(p.primary_variant);
-                                if ui
-                                    .button(t_pub("menu_nosleep_timed_cancel"))
-                                    .link()
-                                    .small()
-                                    .clicked()
-                                {
-                                    crate::clear_timed_nosleep();
-                                }
-                            });
-                        ui.progress(frac).w_fill();
-                    });
+                // In-place bottom micro-strip: fixed 40px height locks both
+                // Bento dividers onto one horizontal axis and eliminates height
+                // jumps when toggling timed countdown.
+                let awake_strip_raw = ui.animate_with(
+                    "home_awake_strip",
+                    if timed_secs > 0 { 1.0 } else { 0.0 },
+                    decel(0.14, reduced),
+                );
+                let awake_strip_t = if timed_secs > 0 {
+                    awake_strip_raw
                 } else {
-                    let policy_val = t_pub(if cfg.keep_screen_on {
-                        "home_policy_screen_on"
-                    } else {
-                        "home_policy_system_only"
-                    });
-                    let battery_val = if cfg.nosleep_on_battery {
-                        t_args(
-                            "home_battery_threshold",
-                            &[&cfg.nosleep_battery_threshold.to_string()],
-                        )
-                    } else {
-                        t_pub("home_battery_ac_only")
-                    };
-                    ui.column().w_fill().gap(3.0).body(|ui| {
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .body(|ui| {
-                                ui.text(t_pub("home_policy_label"))
-                                    .text_size(FS_META)
-                                    .text_color(p.text3);
-                                ui.text(&policy_val)
-                                    .text_size(FS_META)
-                                    .font_medium()
-                                    .text_color(p.text2);
+                    1.0 - awake_strip_raw
+                };
+                let awake_strip_op = 0.35 + 0.65 * awake_strip_t;
+                ui.column()
+                    .w_fill()
+                    .h(40.0)
+                    .justify_center()
+                    .opacity(awake_strip_op)
+                    .body(|ui| {
+                        if timed_secs > 0 {
+                            let total = crate::timed_nosleep_total_secs().max(timed_secs).max(1);
+                            let frac = (timed_secs as f64 / total as f64).clamp(0.0, 1.0);
+                            ui.column().w_fill().gap(5.0).body(|ui| {
+                                ui.row()
+                                    .w_fill()
+                                    .justify_between()
+                                    .items_center()
+                                    .body(|ui| {
+                                        ui.text(t_args(
+                                            "home_timed_left",
+                                            &[&fmt_mm_ss(timed_secs)],
+                                        ))
+                                        .text_size(FS_META)
+                                        .font_medium()
+                                        .tabular_nums(true)
+                                        .text_color(p.primary_variant);
+                                        if ui
+                                            .button(t_pub("menu_nosleep_timed_cancel"))
+                                            .link()
+                                            .small()
+                                            .clicked()
+                                        {
+                                            crate::clear_timed_nosleep();
+                                        }
+                                    });
+                                ui.progress(frac).w_fill();
                             });
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .body(|ui| {
-                                ui.text(t_pub("home_battery_label"))
-                                    .text_size(FS_META)
-                                    .text_color(p.text3);
-                                ui.text(&battery_val)
-                                    .text_size(FS_META)
-                                    .tabular_nums(true)
-                                    .text_color(p.text2);
+                        } else {
+                            let policy_val = t_pub(if cfg.keep_screen_on {
+                                "home_policy_screen_on"
+                            } else {
+                                "home_policy_system_only"
                             });
+                            let battery_val = if cfg.nosleep_on_battery {
+                                t_args(
+                                    "home_battery_threshold",
+                                    &[&cfg.nosleep_battery_threshold.to_string()],
+                                )
+                            } else {
+                                t_pub("home_battery_ac_only")
+                            };
+                            ui.column().w_fill().gap(3.0).body(|ui| {
+                                ui.row()
+                                    .w_fill()
+                                    .justify_between()
+                                    .items_center()
+                                    .body(|ui| {
+                                        ui.text(t_pub("home_policy_label"))
+                                            .text_size(FS_META)
+                                            .text_color(p.text3);
+                                        ui.text(&policy_val)
+                                            .text_size(FS_META)
+                                            .font_medium()
+                                            .text_color(p.text2);
+                                    });
+                                ui.row()
+                                    .w_fill()
+                                    .justify_between()
+                                    .items_center()
+                                    .body(|ui| {
+                                        ui.text(t_pub("home_battery_label"))
+                                            .text_size(FS_META)
+                                            .text_color(p.text3);
+                                        ui.text(&battery_val)
+                                            .text_size(FS_META)
+                                            .tabular_nums(true)
+                                            .text_color(p.text2);
+                                    });
+                            });
+                        }
                     });
-                }
             });
         }
 
@@ -419,86 +441,106 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 };
                 let now_min = local_now_minutes();
 
-                // In-place bottom micro-strip: snooze status + solar bar when snoozed,
-                // otherwise 24h solar progress micro-bar + sunrise/now/sunset ticks.
-                if let Some(ref until_str) = snooze_until
-                    && cfg.theme_switch_enabled
-                {
-                    ui.column().w_fill().gap(5.0).body(|ui| {
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .body(|ui| {
-                                ui.text(t_args("home_snooze_until", &[until_str]))
-                                    .text_size(FS_META)
-                                    .font_medium()
-                                    .tabular_nums(true)
-                                    .text_color(p.primary_variant);
-                                if ui
-                                    .button(t_pub("btn_cancel_snooze"))
-                                    .link()
-                                    .small()
-                                    .clicked()
-                                {
-                                    crate::clear_theme_snooze();
-                                }
-                            });
-                        draw_solar_micro_bar(ui, p, rise_min, set_min, now_min, reduced);
-                    });
+                // In-place bottom micro-strip: fixed 40px height matches Bento 1
+                // so both separators stay aligned and toggling snooze never
+                // resizes either card.
+                let snooze_on = snooze_until.is_some() && cfg.theme_switch_enabled;
+                let theme_strip_raw = ui.animate_with(
+                    "home_theme_strip",
+                    if snooze_on { 1.0 } else { 0.0 },
+                    decel(0.14, reduced),
+                );
+                let theme_strip_t = if snooze_on {
+                    theme_strip_raw
                 } else {
-                    let solar_op = ui.animate_with(
-                        "home_solar_op",
-                        if cfg.theme_switch_enabled { 1.0 } else { 0.54 },
-                        decel(0.15, reduced),
-                    );
-                    let rise_hhmm = format!("{:02}:{:02}", rise_min / 60, rise_min % 60);
-                    let set_hhmm = format!("{:02}:{:02}", set_min / 60, set_min % 60);
-                    let now_hhmm = format!(
-                        "{:02}:{:02}",
-                        (now_min / 60).clamp(0, 23),
-                        (now_min % 60).clamp(0, 59)
-                    );
-                    let rise_lbl = format!(
-                        "{rise_hhmm} {}",
-                        t_pub(if is_sunrise {
-                            "theme_sunrise_short"
-                        } else {
-                            "theme_light_short"
-                        })
-                    );
-                    let set_lbl = format!(
-                        "{set_hhmm} {}",
-                        t_pub(if is_sunrise {
-                            "theme_sunset_short"
-                        } else {
-                            "theme_dark_short"
-                        })
-                    );
-                    let now_lbl = t_args("theme_solar_now", &[&now_hhmm]);
-                    ui.column().w_fill().gap(4.0).opacity(solar_op).body(|ui| {
-                        draw_solar_micro_bar(ui, p, rise_min, set_min, now_min, reduced);
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .body(|ui| {
-                                ui.text(&rise_lbl)
-                                    .text_size(FS_META)
-                                    .tabular_nums(true)
-                                    .text_color(p.text3);
-                                ui.text(&now_lbl)
-                                    .text_size(FS_META)
-                                    .font_medium()
-                                    .tabular_nums(true)
-                                    .text_color(p.text2);
-                                ui.text(&set_lbl)
-                                    .text_size(FS_META)
-                                    .tabular_nums(true)
-                                    .text_color(p.text3);
+                    1.0 - theme_strip_raw
+                };
+                let theme_strip_op = 0.35 + 0.65 * theme_strip_t;
+                ui.column()
+                    .w_fill()
+                    .h(40.0)
+                    .justify_center()
+                    .opacity(theme_strip_op)
+                    .body(|ui| {
+                        if let Some(ref until_str) = snooze_until
+                            && cfg.theme_switch_enabled
+                        {
+                            ui.column().w_fill().gap(5.0).body(|ui| {
+                                ui.row()
+                                    .w_fill()
+                                    .justify_between()
+                                    .items_center()
+                                    .body(|ui| {
+                                        ui.text(t_args("home_snooze_until", &[until_str]))
+                                            .text_size(FS_META)
+                                            .font_medium()
+                                            .tabular_nums(true)
+                                            .text_color(p.primary_variant);
+                                        if ui
+                                            .button(t_pub("btn_cancel_snooze"))
+                                            .link()
+                                            .small()
+                                            .clicked()
+                                        {
+                                            crate::clear_theme_snooze();
+                                        }
+                                    });
+                                draw_solar_micro_bar(ui, p, rise_min, set_min, now_min, reduced);
                             });
+                        } else {
+                            let solar_op = ui.animate_with(
+                                "home_solar_op",
+                                if cfg.theme_switch_enabled { 1.0 } else { 0.54 },
+                                decel(0.15, reduced),
+                            );
+                            let rise_hhmm = format!("{:02}:{:02}", rise_min / 60, rise_min % 60);
+                            let set_hhmm = format!("{:02}:{:02}", set_min / 60, set_min % 60);
+                            let now_hhmm = format!(
+                                "{:02}:{:02}",
+                                (now_min / 60).clamp(0, 23),
+                                (now_min % 60).clamp(0, 59)
+                            );
+                            let rise_lbl = format!(
+                                "{rise_hhmm} {}",
+                                t_pub(if is_sunrise {
+                                    "theme_sunrise_short"
+                                } else {
+                                    "theme_light_short"
+                                })
+                            );
+                            let set_lbl = format!(
+                                "{set_hhmm} {}",
+                                t_pub(if is_sunrise {
+                                    "theme_sunset_short"
+                                } else {
+                                    "theme_dark_short"
+                                })
+                            );
+                            let now_lbl = t_args("theme_solar_now", &[&now_hhmm]);
+                            ui.column().w_fill().gap(4.0).opacity(solar_op).body(|ui| {
+                                draw_solar_micro_bar(ui, p, rise_min, set_min, now_min, reduced);
+                                ui.row()
+                                    .w_fill()
+                                    .justify_between()
+                                    .items_center()
+                                    .body(|ui| {
+                                        ui.text(&rise_lbl)
+                                            .text_size(FS_META)
+                                            .tabular_nums(true)
+                                            .text_color(p.text3);
+                                        ui.text(&now_lbl)
+                                            .text_size(FS_META)
+                                            .font_medium()
+                                            .tabular_nums(true)
+                                            .text_color(p.text2);
+                                        ui.text(&set_lbl)
+                                            .text_size(FS_META)
+                                            .tabular_nums(true)
+                                            .text_color(p.text3);
+                                    });
+                            });
+                        }
                     });
-                }
             });
         }
     });
@@ -524,9 +566,9 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 ),
                 TagTone::Warning,
             )
-        } else if awake {
+        } else if power.idle_requested && awake {
             (t_pub("status_paused_by_nosleep"), TagTone::Neutral)
-        } else if cfg.idle_enabled {
+        } else if power.idle_requested {
             (t_pub("home_idle_running"), TagTone::Primary)
         } else {
             (t_pub("home_awake_off"), TagTone::Neutral)
@@ -541,6 +583,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
         let (nav, tog) = home_feature_row(
             ui,
             p,
+            "idle",
             IconName::Hourglass,
             &t_pub("power_idle"),
             &idle_tag,
@@ -548,6 +591,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             &idle_sub,
             &t_pub("tip_idle"),
             cfg.idle_enabled,
+            reduced,
         );
         if nav {
             state.navigate_to(Page::Power, window_h);
@@ -583,6 +627,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
         let (nav, tog) = home_feature_row(
             ui,
             p,
+            "auto",
             IconName::Clock,
             &t_pub("menu_automation_section"),
             &auto_tag,
@@ -590,6 +635,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             &auto_sub,
             "",
             cfg.automation_enabled,
+            reduced,
         );
         if nav {
             state.navigate_to(Page::Auto, window_h);
@@ -623,6 +669,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
         let (nav, tog) = home_feature_row(
             ui,
             p,
+            "ctx",
             IconName::Menu,
             &t_pub("ctx_manager_title"),
             &ctx_tag,
@@ -630,6 +677,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             &ctx_sub,
             "",
             cfg.ctx_menu_enabled,
+            reduced,
         );
         if nav {
             state.navigate_to(Page::Ctx, window_h);
@@ -673,6 +721,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
         let (nav, tog) = home_feature_row(
             ui,
             p,
+            "hud",
             IconName::Keyboard,
             &t_pub("page_hud"),
             &lock_tag,
@@ -684,6 +733,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             &lock_sub,
             "",
             cfg.lock_keys_enabled,
+            reduced,
         );
         if nav {
             state.navigate_to(Page::Hud, window_h);
@@ -702,6 +752,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
 fn home_feature_row(
     ui: &mut Ui<'_>,
     p: &CandyPalette,
+    id: &'static str,
     icon: IconName,
     title: &str,
     tag_text: &str,
@@ -709,9 +760,18 @@ fn home_feature_row(
     sub: &str,
     tip: &str,
     mut checked: bool,
+    reduced: bool,
 ) -> (bool, Option<bool>) {
     let mut navigated = false;
     let mut toggled = None;
+    let tag_active = !matches!(tag_tone, TagTone::Neutral);
+    let raw_pill = ui.animate_with(
+        ("home_pill", id),
+        if tag_active { 1.0 } else { 0.0 },
+        decel(0.14, reduced),
+    );
+    let pill_t = if tag_active { raw_pill } else { 1.0 - raw_pill };
+    let pill_op = 0.40 + 0.60 * pill_t;
     // Split-row pattern: navigable left zone with subtle chevron + vertical
     // divider separating the independent right-hand Switch.
     ui.row()
@@ -741,7 +801,9 @@ fn home_feature_row(
                                 .text_size(FS_BODY)
                                 .font_medium()
                                 .text_color(p.text1);
-                            pill_tag(ui, p, tag_text, tag_tone);
+                            ui.row().opacity(pill_op).body(|ui| {
+                                pill_tag(ui, p, tag_text, tag_tone);
+                            });
                         });
                         ui.text(sub)
                             .text_size(FS_SUB)
