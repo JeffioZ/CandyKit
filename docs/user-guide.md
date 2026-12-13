@@ -25,7 +25,7 @@
 - Only one GUI instance runs per Windows session, even if launched from another copy of the EXE (including legacy IdleTrigger copies).
 - Enable **Start at sign-in** in **Settings** if needed. If you later move the EXE, running it from the new location automatically repairs its startup path.
 - Startup flags: `--minimized` starts hidden in the tray; `--delay=N` delays initialization by up to 60 seconds.
-- **Left navigation rail**: switch directly between **Home**, **Power**, **Day/Night**, **Tasks**, **Context Menu+**, **Screen HUD**, and **Settings**.
+- **Left navigation rail**: switch directly between **Home**, **Power**, **Theme**, **Tasks**, **Menu+**, **HUD**, and **Settings**.
 
 ---
 

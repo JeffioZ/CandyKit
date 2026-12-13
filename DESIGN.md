@@ -1,6 +1,6 @@
 # CandyKit Desktop Design System Specification (`DESIGN.md`)
 
-> **版本状态：** CandyKit v3.0 × `cpui` 桌面端设计系统基线（`feat/cpui-v3`）  
+> **版本状态：** CandyKit v3.0 × `cpui` 桌面端设计规范  
 > **目标平台：** Windows 10 1607 / Windows Server 2016 及以上（`x86_64-pc-windows-msvc` / `i686-pc-windows-msvc`）  
 > **UI 栈：** `cpui 0.3.0`（纯 Rust CPU 渲染 + 内置 `Motion` / `cpui-icons` / `FileDialog`）+ 轻量 Win32 系统托盘与分层浮卡  
 > **家族对齐：** 视觉性格、色阶与动效语汇承接移动端兄弟产品 `CandyTick`（Mineral Cobalt + L0–L3 纯实底零玻璃）
@@ -64,7 +64,7 @@
 - `11px / 500`：左导轨标签、状态角标、元信息
 - 所有动态计时、电量百分比、时间刻度均启用 `tabular_nums(true)`。
 
-### 3.2 6 档同心圆角（$R_{\text{外}} = R_{\text{内}} + \text{padding}$）
+### 3.2 6 档同心圆角（外圆角 = 内圆角 + 内边距）
 - 主窗口：Win11 原生 `DWMWCP_ROUND`（`8px`）+ 同步 `DWMWA_BORDER_COLOR`
 - `L1` 卡片 / Bento 卡：`14px`；抽屉内次级卡 / Toast：`12px`
 - 浮层菜单 / 左导轨项 / 预览盒：`10px`
@@ -74,13 +74,14 @@
 
 ---
 
-## 4. 品牌标识（方案 A · 方圆缺口框）与 ICO 资产
+## 4. 品牌标识（V3-B · 方圆缺口框）与 ICO 资产
 
-承接 CandyTick 瓷白/炭墨底 + 亮钴清芯血统，采用 **方圆缺口框 + 居中圆角方核 + 右上亮圆触点**：
-- `build/windows/icons/app.ico`（资源 ID 1）：9 帧（`16, 20, 24, 32, 40, 48, 64, 128, 256`），固定浅色瓷白底 + `≤24px` 光学补偿 + `≥32px` 羽化微浮影。
-- `build/windows/icons/app-dark.ico`（资源 ID 5）：6 帧（`16, 20, 24, 32, 40, 48`），炭墨底 + 11% 钴蓝中心托光 + 冰钴前景，与 ID 1 随 `SystemUsesLightTheme` 通过 `WM_SETICON` 热切换。
+承接 CandyTick V3-B 海蓝宝石釉底 / 炭墨夜底 + 霜白几何血统，采用 **方圆缺口框 + 居中冰玻方核 + 右上冰蓝触点**：
+- `docs/images/logo-light.svg` 与 `docs/images/logo-dark.svg`：浅色为海蓝宝石釉渐变底（`#4585FF → #295EE0 → #1C44BA`），深色为炭墨夜渐变底（`#222836 → #151922 → #0D1017`，带 10% 白描边），前景统一使用霜白缺口框（`#FFFFFF → #DCEBFF`）、冰玻居中方核（`#FFFFFF → #E4F3FF → #9BC9FF`）、冰蓝触点（`#F7FCFF → #C9E9FF → #85C5FA`）与 S1 纯净浮影。
+- `build/windows/icons/app.ico`（资源 ID 1）：9 帧（`16, 20, 24, 32, 40, 48, 64, 128, 256`），固定浅色海蓝宝石釉底；`≤24px` 采用光学加粗去影几何以保证小尺寸清晰度，`≥32px` 保留 S1 纯净浮影。
+- `build/windows/icons/app-dark.ico`（资源 ID 5）：6 帧（`16, 20, 24, 32, 40, 48`），炭墨夜底 + 霜白/冰玻前景，与 ID 1 随 `SystemUsesLightTheme` 通过 `WM_SETICON` 热切换。
 - `build/windows/icons/tray-dark.ico`（ID 3，浅色任务栏 `#111622`）与 `tray-light.ico`（ID 4，深色任务栏 `#EEF1F6`）：各 7 帧（`16..64`），透明底单色剪影，`16×16` 严格按 `1+2+3+4+3+2+1=16px` 整像素落格。
-- 主窗左导轨 `28×28dp` Logo：通过 `cpui::Canvas` 矢量直绘并随深浅色同步更新。
+- 主窗左导轨 `28×28dp` Logo：通过 `cpui::Canvas` 矢量直绘 V3-B 海蓝宝石 / 炭墨夜徽标并随深浅色同步更新。
 
 ---
 
