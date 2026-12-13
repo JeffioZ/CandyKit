@@ -38,9 +38,9 @@
 
 > [!NOTE]
 > **v3.0 Rename & UI Rebuild (formerly IdleTrigger)**
-> - **Why the rename:** What started as an idle-trigger and stay-awake utility now covers power, day/night themes, automatic tasks, Explorer context-menu rules, and lock-key HUD. Starting with v3.0, it is renamed **CandyKit** (sharing its icon and color language with its sister mobile app CandyTick).
-> - **UI rebuild:** Replaces the legacy Win32 popup with a Rust + `cpui` 7-page main window, slide-over editor drawers, and a custom tray menu. Closing to tray releases UI memory after 30 seconds while staying a ~4 MiB single EXE.
-> - **Upgrading from IdleTrigger:** Whether upgrading from `v2.8.0` or earlier EXE-adjacent configs, replace the binary and launch—your data folder (`%LOCALAPPDATA%\IdleTrigger` → `%LOCALAPPDATA%\CandyKit`), sign-in autostart entry, and Explorer context-menu keys migrate automatically.
+> - **Why the rename:** Expanded from an idle-trigger and stay-awake utility into a desktop toolkit covering power management, day/night themes, automatic tasks, Explorer context menus, and lock-key HUD, the app is named **CandyKit** starting with v3.0 (sharing its icon and color language with its sister mobile app CandyTick).
+> - **New interface:** Replaces the legacy tray popup with a 7-page main window, slide-over editor drawers, and a custom rounded tray menu with quick timed Stay Awake presets. Hiding to the tray automatically releases UI memory while keeping the app a single EXE under 4 MiB.
+> - **Upgrading from IdleTrigger:** Whether upgrading from `v2.8.0` or an earlier version, replace the binary and launch—your settings, sign-in autostart entry, and Explorer context-menu rules migrate automatically.
 
 ## ✨ At a Glance
 
@@ -62,7 +62,7 @@
 
 1. Download **CandyKit-x64.exe** for 64-bit Windows, or **CandyKit-x86.exe** for 32-bit Windows.
 2. Put the EXE in a writable folder you intend to keep (for in-place self-updates), then run it.
-3. **Left-click** the tray icon to open the main window (fixed `700×540` window, optional always-on-top pin), or **right-click** for quick toggles.
+3. **Left-click** the tray icon to open the main window (with optional always-on-top pin), or **right-click** for quick toggles and timed Stay Awake presets.
 
 ## 📚 Documentation
 

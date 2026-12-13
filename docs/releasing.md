@@ -22,6 +22,6 @@ For context-menu changes, include actual Explorer checks in a disposable Windows
 
 右键功能变更需在独立 Windows 环境实际检查资源管理器：六种复制格式、含空格及 Unicode 路径、多选、引号及分隔方式、单选/逐项/整批规则、文件夹空白处、旧版 `IdleTrigger*` 注册表清理与 EXE 迁移。Windows 11 经典菜单确认后的重启及恢复另行验收。任务模板变更需验证打开或取消模板不会保存或执行。两份 README、使用指南及[截图](screenshots.md)应与发布界面一致。
 
-Release notes use `## 更新重点` / `## Highlights` headings, group longer lists under bold subheadings (for example 行为变更 / 修复 / 改进), and end with the standard downloads line plus a Full Changelog compare link to the previous released tag. A release with no earlier tag omits the compare link.
+Release notes use `## 更新亮点` / `## Highlights` headings, focus on user-visible results and value rather than internal implementation details, group longer lists under bold subheadings, and end with the standard downloads line plus a Full Changelog compare link to the previous released tag. A release with no earlier tag omits the compare link.
 
-发布说明使用 `## 更新重点` / `## Highlights` 标题；条目较多时用加粗小节（如行为变更 / 修复 / 改进）分组；结尾附统一下载说明行，以及指向上一个已发布 tag 的完整变更比较链接。没有更早 tag 的首发版本省略比较链接。
+发布说明使用 `## 更新亮点` / `## Highlights` 标题，聚焦用户可见的结果与价值（避免堆砌底层实现细节）；条目较多时用加粗小节分组；结尾附统一下载说明行，以及指向上一个已发布 tag 的完整变更比较链接。没有更早 tag 的首发版本省略比较链接。

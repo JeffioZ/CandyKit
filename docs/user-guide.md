@@ -21,7 +21,7 @@
 2. **Left-click** the tray icon to open or hide the main window.
 3. **Right-click** the tray icon for quick controls: **Open CandyKit**, **Stay Awake**, one-click **Timed Stay Awake** preset pills (`30m` / `1h` / `2h`), **Idle Monitoring**, **Switch dark/light**, **Settings**, **Check for Updates**, and **Exit** (supports `↑` / `↓` / `←` / `→` / `Enter` / `Space` / `Esc` keyboard navigation).
 
-- **Compact window & pin**: the main window uses a fixed compact size (`700 × 540`) and includes a topbar **Pin** toggle to keep it on top (remembered in `state.json`). Clicking the topbar **×** button hides CandyKit to the tray.
+- **Window & pin**: the main window uses a compact layout (`700 × 540`) with a topbar **Pin** button to keep it on top (remembered across restarts). Clicking **×** hides CandyKit to the tray.
 - Only one GUI instance runs per Windows session, even if launched from another copy of the EXE (including legacy IdleTrigger copies).
 - Enable **Start at sign-in** in **Settings** if needed. If you later move the EXE, running it from the new location automatically repairs its startup path.
 - Startup flags: `--minimized` starts hidden in the tray; `--delay=N` delays initialization by up to 60 seconds.

@@ -1,8 +1,8 @@
 # Screenshots / 界面截图
 
-CandyKit v3.0 features a native Windows interface built on `cpui` (Mineral Cobalt palette, left navigation rail, slide-over drawers, custom tray menu, and translucent lock-key HUD).
+Home screen preview of CandyKit v3.0 across light/dark themes and English/Chinese.
 
-CandyKit v3.0 采用基于 `cpui` 的原生 Windows 界面（矿钴色阶、左侧导航栏、右侧抽屉、自定义圆角托盘菜单与半透明锁定键桌面浮层）。
+CandyKit v3.0 主界面预览（深浅色与中英文对照）。
 
 ## English
 
