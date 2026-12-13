@@ -116,7 +116,7 @@ pub const LIGHT: CandyPalette = CandyPalette {
     row_active: Color::hex(0xDCE6F4),
     menu_hover: Color::hex(0xEAEFF5),
     menu_active: Color::hex(0xDCE4F0),
-    primary: Color::hex(0x295EE0),
+    primary: Color::hex(0x2658D6),
     on_primary: Color::hex(0xFFFFFF),
     primary_variant: Color::hex(0x1E4EC7),
     primary_container: Color::hex(0xE8F0FE),

@@ -46,7 +46,7 @@ const LIGHT_PALETTE: Palette = Palette {
     text: rgb(0x111622),          // Text1
     text2: rgb(0x4E586B),         // Text2
     muted: rgb(0x616D82),         // Text3
-    accent: rgb(0x295EE0),        // Primary
+    accent: rgb(0x2658D6),        // Primary
     danger_text: rgb(0xFFFFFF),
 };
 
