@@ -198,8 +198,9 @@ pub(crate) fn file_description(path: &str) -> Option<String> {
                 continue;
             }
             if (text as usize) < start
-                || (text as usize)
-                    .checked_add(text_len as usize * 2)
+                || (text_len as usize)
+                    .checked_mul(2)
+                    .and_then(|bytes| (text as usize).checked_add(bytes))
                     .is_none_or(|p| p > end)
             {
                 continue;

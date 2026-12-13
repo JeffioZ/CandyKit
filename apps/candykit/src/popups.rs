@@ -900,6 +900,10 @@ fn key_toggled(vk: i32) -> i16 {
     unsafe { GetKeyState(vk) & 1 }
 }
 
+pub fn reset_lock_baseline() {
+    LOCK_BASELINE_SEEDED.store(false, Ordering::SeqCst);
+}
+
 /// Polls Caps/Num/Scroll Lock on the message-pumping Win32 UI thread (`GetKeyState`
 /// toggle bit requirement). Posts `WM_LOCK_NOTIFY` on transitions.
 pub fn poll() {

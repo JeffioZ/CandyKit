@@ -51,6 +51,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             if let Err(err) = crate::edit_config(|c| c.lock_keys_enabled = enabled) {
                 state.toast(ToastKind::Error, err);
             } else {
+                crate::sync_lock_poll_timer();
                 crate::refresh_status();
             }
         }
@@ -223,7 +224,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         "Caps Lock",
                         cfg.lock_keys_caps_enabled,
                         None,
-                        sub_disabled,
+                        false,
                         state.reduced_motion,
                     ) {
                         let next = !cfg.lock_keys_caps_enabled;
@@ -241,7 +242,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         "Num Lock",
                         cfg.lock_keys_num_enabled,
                         None,
-                        sub_disabled,
+                        false,
                         state.reduced_motion,
                     ) {
                         let next = !cfg.lock_keys_num_enabled;
@@ -259,7 +260,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         "Scroll Lock",
                         cfg.lock_keys_scroll_enabled,
                         None,
-                        sub_disabled,
+                        false,
                         state.reduced_motion,
                     ) {
                         let next = !cfg.lock_keys_scroll_enabled;

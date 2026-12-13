@@ -600,7 +600,7 @@ pub fn pill_tag(ui: &mut Ui<'_>, p: &CandyPalette, text: &str, tone: TagTone) {
 /// weekdays. Uses `Outline` when inactive and `Secondary` scoped to Mineral
 /// Cobalt `primary_container` when active so BOTH active and inactive states
 /// keep full native Rest / Hover / Active (press-down) / Focus feedback
-/// (whereas `cpui 0.2.1`'s `Toggle` drops hover & press feedback once active).
+/// (whereas `cpui 0.3.0`'s `Toggle` drops hover & press feedback once active).
 #[allow(clippy::too_many_arguments)]
 pub fn chip_button(
     ui: &mut Ui<'_>,
@@ -963,7 +963,7 @@ pub fn menu_select<V: PartialEq + Clone>(
         .items_center()
         .justify_between();
     if disabled {
-        row = row.disabled(true).opacity(th.disabled_opacity);
+        row = row.disabled(true);
     } else {
         row = row
             .hover(move |s| s.bg(th.muted))
@@ -1021,7 +1021,7 @@ pub fn menu_select<V: PartialEq + Clone>(
 
 /// Scoped `cpui::Theme` for right-side `Sheet` drawer outer shell (`L0` canvas
 /// contrasting inner `L1` cards + crisp subtle border). Clears outer sheet
-/// shadow to avoid `cpui 0.2.1`'s `overflow_hidden` shadow-in-corner-tile
+/// shadow to avoid `cpui 0.3.0`'s `overflow_hidden` shadow-in-corner-tile
 /// square artifact; `sheet_inner_theme` restores `p.shadow_l3` for inner popups.
 pub fn sheet_canvas_theme(ui: &Ui<'_>, p: &CandyPalette) -> cpui::Theme {
     let mut t = ui.theme();

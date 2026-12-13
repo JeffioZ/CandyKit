@@ -931,7 +931,7 @@ pub fn toggle_enabled() {
         c.theme_switch_enabled = !c.theme_switch_enabled;
         enabled = c.theme_switch_enabled;
     }) {
-        crate::warn_dialog("", &error);
+        crate::ui::push_toast(crate::ui::state::ToastKind::Error, error);
         return;
     }
     if !enabled {

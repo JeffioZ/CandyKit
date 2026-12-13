@@ -146,6 +146,7 @@ fn post_theme_refresh() {
 const STATUS_TIMER: usize = 1;
 const POWER_STATUS_TIMER: usize = 3;
 const LOCK_POLL_TIMER: usize = 4;
+static LOCK_POLL_ACTIVE: AtomicBool = AtomicBool::new(false);
 const NOSLEEP_TIMED_TIMER: usize = 5;
 pub(crate) const IDLE_WARN_TIMER: usize = 6;
 pub(crate) const ACTION_WARN_TIMER: usize = 7;
@@ -545,8 +546,9 @@ fn create_system_windows() {
         .expect("hidden window");
         HIDDEN.store(hidden.0 as isize, Ordering::SeqCst);
 
-        // 50ms lock-key polling strictly on this message-pumping UI thread.
-        let _ = SetTimer(Some(hidden), LOCK_POLL_TIMER, 50, None);
+        // Start 50ms lock-key polling only when Lock-Key HUD is enabled (zero
+        // 20Hz wakeups in default pure-tray idle).
+        sync_lock_poll_timer();
         // 1s status ticker keeping tray tooltip & timed overlay countdown live.
         let _ = SetTimer(Some(hidden), STATUS_TIMER, 1000, None);
 
@@ -627,11 +629,15 @@ unsafe extern "system" fn hidden_proc(
             }
             WM_TIMER if wparam.0 == STATUS_TIMER => {
                 static LAST_MIN: AtomicI32 = AtomicI32::new(-1);
+                sync_lock_poll_timer();
                 refresh_status();
                 let st = windows::Win32::System::SystemInformation::GetLocalTime();
                 let cur_min = st.wHour as i32 * 60 + st.wMinute as i32;
                 let minute_flipped = LAST_MIN.swap(cur_min, Ordering::SeqCst) != cur_min;
-                if timed_nosleep_state().is_some() || (minute_flipped && ui::is_main_visible()) {
+                if (timed_nosleep_state().is_some()
+                    && (ui::is_main_visible() || ui::is_tray_menu_open()))
+                    || (minute_flipped && ui::is_main_visible())
+                {
                     ui::notify_refresh();
                 }
                 if ui::take_idle_reclaim_due() {
@@ -657,7 +663,6 @@ unsafe extern "system" fn hidden_proc(
                 LRESULT(0)
             }
             WM_TIMER if wparam.0 == LOCK_POLL_TIMER => {
-                drain_classic_restart_result();
                 popups::poll();
                 LRESULT(0)
             }
@@ -718,6 +723,7 @@ unsafe extern "system" fn hidden_proc(
                     return LRESULT(0);
                 }
                 drain_classic_restart_result();
+                sync_lock_poll_timer();
                 apply_stay_awake();
                 refresh_status();
                 if let Some(error) = selfupdate::take_error() {
@@ -1004,6 +1010,25 @@ pub fn tray_check_update() {
     selfupdate::manual_check_prompting();
 }
 
+pub(crate) fn sync_lock_poll_timer() {
+    let h = hwnd(&HIDDEN);
+    if h.is_invalid() {
+        return;
+    }
+    let enabled = cfg_map(|c| c.lock_keys_enabled);
+    unsafe {
+        if enabled {
+            if !LOCK_POLL_ACTIVE.swap(true, Ordering::SeqCst) {
+                popups::reset_lock_baseline();
+                let _ = SetTimer(Some(h), LOCK_POLL_TIMER, 50, None);
+            }
+        } else if LOCK_POLL_ACTIVE.swap(false, Ordering::SeqCst) {
+            let _ = KillTimer(Some(h), LOCK_POLL_TIMER);
+            popups::reset_lock_baseline();
+        }
+    }
+}
+
 pub fn toggle_nosleep_from_outside() {
     let was_idle = cfg_map(|c| c.idle_enabled);
     let next = !cfg_map(|c| c.nosleep_enabled);
@@ -1015,6 +1040,9 @@ pub fn toggle_nosleep_from_outside() {
     }) {
         ui::push_toast(ui::state::ToastKind::Error, err);
         return;
+    }
+    if next {
+        clear_timed_nosleep();
     }
     if next && was_idle {
         ui::push_toast(
@@ -1510,7 +1538,8 @@ fn idle_settings() -> idle_monitor::Settings {
         .max(min_warning)
         .as_secs() as i32;
     let warning = warning.min(warn_ceiling);
-    let fullscreen_paused = pause_fullscreen && display::foreground_is_fullscreen();
+    let fullscreen_paused =
+        power.idle_running() && pause_fullscreen && display::foreground_is_fullscreen();
     idle_monitor::Settings {
         enabled: power.idle_running() && !fullscreen_paused,
         threshold,
@@ -1598,7 +1627,7 @@ fn refresh_battery() {
             let old_percent = BATTERY_PERCENT.swap(percent, Ordering::SeqCst);
             let was_blocked = BATTERY_BLOCKED.load(Ordering::SeqCst);
             let blocked = status.ACLineStatus == 0
-                && cfg_map(|c| c.nosleep_enabled)
+                && cfg_map(|c| c.nosleep_enabled && c.nosleep_on_battery)
                 && percent < cfg_map(|c| c.nosleep_battery_threshold);
             if blocked != was_blocked {
                 BATTERY_BLOCKED.store(blocked, Ordering::SeqCst);

@@ -103,7 +103,7 @@
   "tooltip_automation": "Automatic tasks",
   "tip_nosleep": "Prevent the PC from sleeping while idle; idle monitoring pauses while this is on, and manual sleep and hibernate still work",
   "tip_idle": "Cannot be enabled together with Stay Awake; automatically paused while a task keeps the PC awake",
-  "tip_nosleep_timed_presets": "Keep awake temporarily without touching the saved switch; ends at expiry, click again to end early",
+  "tip_nosleep_timed_presets": "Keep awake for a set duration (switches off permanent Stay Awake if on); ends at expiry, click again to end early",
   "tip_theme_snooze_presets": "Delay the time schedule while automatic switching is on; battery dark mode still applies. Click the selected duration again to cancel",
   "settings_idle_pause_fullscreen": "Pause in fullscreen",
   "settings_appearance_none": "No change",

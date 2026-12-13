@@ -850,8 +850,8 @@ fn record_occurrence(rule: &auto::Rule, occurrence: String) -> bool {
 /// Display worker failures on the UI thread, with no scheduler locks held.
 pub fn show_save_errors() {
     let errors = std::mem::take(&mut *crate::runtime::lock(&SAVE_ERRORS));
-    if !errors.is_empty() {
-        crate::warn_dialog("", &errors.into_values().collect::<Vec<_>>().join("\n\n"));
+    for message in errors.into_values() {
+        crate::ui::push_toast(crate::ui::state::ToastKind::Error, message);
     }
 }
 

@@ -103,7 +103,7 @@
   "tooltip_automation": "自动任务",
   "tip_nosleep": "阻止电脑在空闲时自动睡眠，期间空闲监测暂停；手动睡眠或休眠不受影响",
   "tip_idle": "不能与保持唤醒同时开启；有任务保持唤醒时会自动暂停",
-  "tip_nosleep_timed_presets": "临时保持唤醒，不改已保存开关；到期自动结束，再点一次可提前结束",
+  "tip_nosleep_timed_presets": "限时保持唤醒，若常开已启用会转为限时；到期自动结束，再点一次可提前结束",
   "tip_theme_snooze_presets": "开启自动切换后可推迟时间计划；“使用电池时切换深色”仍会生效。再点一次已选时长可取消",
   "settings_idle_pause_fullscreen": "全屏时暂停",
   "settings_appearance_none": "不更改",

@@ -14,11 +14,11 @@
    - 不内嵌中文字体，直接复用 Windows 系统字体栈（`Segoe UI Variable` / `Segoe UI` / `Microsoft YaHei UI` 与 `Cascadia Mono` / `Consolas`）。
 2. **混合载体职责边界：**
    - **唯一固定尺寸主窗口（`700 × 540`，置顶状态记忆存入 `state.json`）：** 由 `cpui::run_in_background` 托管，无系统标题栏（`decorations(false).transparent(false).resizable(false)`），通过 `DwmSetWindowAttribute(DWMWCP_ROUND)` + `DWMWA_BORDER_COLOR`（Win10 回退 1px `DwmExtendFrameIntoClientArea`）实现原生抗锯齿圆角、真阴影与流畅高刷拖动；顶栏提供无底框原生置顶图钉开关（未置顶中性灰、已置顶低饱和矿钴蓝，含完整 hover/press 反馈）与 hover 浅红关闭按钮。
-   - **系统托盘图标（`tray.rs`）与自绘 `cpui` 右键菜单（`ui/tray_menu.rs`）：** 托盘图标保留纯 Win32 `Shell_NotifyIconW`（随 `SystemUsesLightTheme` 热切换资源 ID 3/4）；左键/双击开关唯一主窗；右键弹出 `cpui` 独立无边框非透明圆角浮窗（`Window::named("candykit_tray_menu")`，`DWMWCP_ROUND` + `DWMWA_BORDER_COLOR` + 预同步 `L3` 类背景刷），行间 `2px` 呼吸间距 + `motion = 0` 脆切高亮 + 键盘 `↑/↓/Enter/Esc` 单焦同步，内联展开「限时保持唤醒」采用 `L0` 内凹分组容器，失焦/Esc/点击后立即销毁释放内存。
+   - **系统托盘图标（`tray.rs`）与自绘 `cpui` 右键菜单（`ui/tray_menu.rs`）：** 托盘图标保留纯 Win32 `Shell_NotifyIconW`（随 `SystemUsesLightTheme` 热切换资源 ID 3/4）；左键/双击开关唯一主窗；右键弹出 `cpui` 独立无边框非透明圆角浮窗（`Window::named("candykit_tray_menu")`，固定 `188 × 297px` 防改高重绘闪烁，`DWMWCP_ROUND` + `DWMWA_BORDER_COLOR` + 预同步 `L3` 类背景刷），行间 `2px` 呼吸间距 + `motion = 0` 脆切高亮 + 键盘 `↑/↓/←/→/Enter/Space/Esc` 单焦同步，内嵌常驻「限时保持唤醒」三档快捷胶囊与生效倒计时/`×` 取消，关闭前同步 `SW_HIDE` 并立即销毁释放内存。
    - **两级托盘闲置资源回收策略：**
      1. **一级即时回收（0–2s）：** 托盘菜单关闭时立即 `close_window` 销毁其窗口缓冲与视图（不驻留隐藏）；主窗隐藏至托盘后即停止绘制并进入 30s 热启动宽限期，2s 后 `cpui` 自动释放 `softbuffer` 帧缓冲。
      2. **二级深度回收（隐藏 30s 后 / 无活跃窗口时）：** 销毁 `Window::MAIN` 释放 `winit::Window`、`AccessKit`、`Touchpad`、`FrameClock` 与共享 `FontSystem`/字形图集，清理 UI 临时缓存，并调用 `SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX)` 通知 Windows 回收空闲工作集页；若仅通过右键托盘菜单操作且主窗未打开，菜单关闭后立即触发工作集回收。
-   - **桌面非激活浮卡（`popups.rs` / `warning.rs`）：** 保留 Win32 `UpdateLayeredWindow` 锁定键胶囊 HUD 与非激活倒计时预警卡，锁定键 50ms `GetKeyState` 采样严格留在主线程消息泵中执行。
+   - **桌面非激活浮卡（`popups.rs` / `ui/countdown.rs`）：** 锁定键胶囊 HUD 保留轻量 Win32 `UpdateLayeredWindow`（50ms `GetKeyState` 采样仅在功能开启时于主线程消息泵运行）；空闲与动作倒计时预警卡已统一迁移为 `cpui` 非激活圆角窗（`ui/countdown.rs`）。
 3. **`cpui` 优先原则：**
    - 凡 `cpui` 原生提供的能力（`Switch`、`Checkbox`、`Select`、`Segmented`、`NumberInput`、`DatePicker`、`TimeInput`、`TextInput`、`DropdownMenu`、`Collapsible`、`Sheet`、`Dialog`、`AlertDialog`、`Toast`、`Tooltip`、`FileDialog`、`Canvas` 与 `IconName`），均直接使用原生实现并映射 CandyKit 主题 Token。
 

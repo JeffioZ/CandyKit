@@ -10,9 +10,9 @@ pub mod tray_menu;
 pub mod widgets;
 
 use std::collections::VecDeque;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use cpui::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use cpui::{
@@ -53,17 +53,20 @@ static CPUI_WAKER: Mutex<Option<Waker>> = Mutex::new(None);
 static UI_QUEUE: Mutex<VecDeque<UiCmd>> = Mutex::new(VecDeque::new());
 /// Lock-free visibility & idle-reclaim clocks queried by `main.rs`'s `STATUS_TIMER`.
 static MAIN_VISIBLE: AtomicBool = AtomicBool::new(false);
+static TRAY_MENU_OPEN: AtomicBool = AtomicBool::new(false);
 static MAIN_HIDDEN_SINCE: AtomicU64 = AtomicU64::new(0);
+static MONO_EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 
-fn unix_secs_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+fn mono_secs_now() -> u64 {
+    MONO_EPOCH.elapsed().as_secs().max(1)
 }
 
 pub fn is_main_visible() -> bool {
     MAIN_VISIBLE.load(Ordering::SeqCst)
+}
+
+pub fn is_tray_menu_open() -> bool {
+    TRAY_MENU_OPEN.load(Ordering::SeqCst)
 }
 
 /// Returns true once the hidden main window has sat idle in tray past the grace
@@ -73,7 +76,7 @@ pub fn take_idle_reclaim_due() -> bool {
     if since == 0 || MAIN_VISIBLE.load(Ordering::SeqCst) {
         return false;
     }
-    if unix_secs_now().saturating_sub(since) >= IDLE_RECLAIM_SECS {
+    if mono_secs_now().saturating_sub(since) >= IDLE_RECLAIM_SECS {
         return MAIN_HIDDEN_SINCE
             .compare_exchange(since, 0, Ordering::SeqCst, Ordering::SeqCst)
             .is_ok();
@@ -222,6 +225,7 @@ impl CandyKitApp {
         if app.windows().contains(&tray_win) {
             app.close_window(tray_win);
             self.state.tray_menu = None;
+            TRAY_MENU_OPEN.store(false, Ordering::SeqCst);
         }
         MAIN_VISIBLE.store(true, Ordering::SeqCst);
         MAIN_HIDDEN_SINCE.store(0, Ordering::SeqCst);
@@ -244,7 +248,7 @@ impl CandyKitApp {
 
     fn hide_main_to_tray(&mut self, app: &mut AppControl<'_>) {
         MAIN_VISIBLE.store(false, Ordering::SeqCst);
-        MAIN_HIDDEN_SINCE.store(unix_secs_now().max(1), Ordering::SeqCst);
+        MAIN_HIDDEN_SINCE.store(mono_secs_now(), Ordering::SeqCst);
         app.hide_window(Window::MAIN);
     }
 
@@ -256,13 +260,13 @@ impl CandyKitApp {
 impl App for CandyKitApp {
     fn close_requested(&mut self, window: Window) -> bool {
         if window == Window::MAIN {
-            MAIN_VISIBLE.store(false, Ordering::SeqCst);
-            MAIN_HIDDEN_SINCE.store(unix_secs_now().max(1), Ordering::SeqCst);
+            send_cmd(UiCmd::HideMainWindow);
             return false;
         }
         // Tray menu window always destroys cleanly on close
         if window == tray_menu::tray_window_key() {
             self.state.tray_menu = None;
+            TRAY_MENU_OPEN.store(false, Ordering::SeqCst);
             return true;
         }
         if window == countdown::window_key(countdown::CountdownKind::Idle) {
@@ -295,6 +299,7 @@ impl App for CandyKitApp {
         let mut secondary_closed = false;
         if self.state.tray_menu.is_some() && !app.windows().contains(&tray_win) {
             self.state.tray_menu = None;
+            TRAY_MENU_OPEN.store(false, Ordering::SeqCst);
             secondary_closed = true;
         }
         if self.state.idle_countdown_chrome_dark.is_some() && !app.windows().contains(&idle_win) {
@@ -318,6 +323,11 @@ impl App for CandyKitApp {
             match cmd {
                 UiCmd::ShowMainWindow => {
                     self.open_or_focus_main(app);
+                }
+                UiCmd::HideMainWindow => {
+                    if app.windows().contains(&Window::MAIN) {
+                        self.hide_main_to_tray(app);
+                    }
                 }
                 UiCmd::OpenPage(page) => {
                     self.state.navigate_to(page, WINDOW_H as f32);
@@ -353,6 +363,7 @@ impl App for CandyKitApp {
                         active_idx: None,
                         keyboard_nav: false,
                     });
+                    TRAY_MENU_OPEN.store(true, Ordering::SeqCst);
                     let opts =
                         tray_menu::window_options(placement, self.state.dark, self.state.chinese);
                     app.open_window(tray_win, opts);
@@ -434,17 +445,21 @@ impl App for CandyKitApp {
                 UiCmd::ReclaimIdleResources => {
                     // Destroy hidden main window after grace period so winit/softbuffer/
                     // AccessKit/Touchpad/FrameClock/FontSystem & glyph cache all release.
-                    if !MAIN_VISIBLE.load(Ordering::SeqCst)
-                        && !app.windows().contains(&tray_win)
-                        && app.windows().contains(&Window::MAIN)
+                    if !MAIN_VISIBLE.load(Ordering::SeqCst) && app.windows().contains(&Window::MAIN)
                     {
-                        app.close_window(Window::MAIN);
-                        self.state.hwnd_configured = false;
-                        self.state.release_transient_caches();
-                        if app.windows().is_empty() {
-                            trim_working_set();
+                        if app.windows().contains(&tray_win) {
+                            // Tray menu happened to be open at the 30s mark; re-arm
+                            // so idle reclamation runs once the menu closes.
+                            MAIN_HIDDEN_SINCE.store(mono_secs_now(), Ordering::SeqCst);
+                        } else {
+                            app.close_window(Window::MAIN);
+                            self.state.hwnd_configured = false;
+                            self.state.release_transient_caches();
+                            if app.windows().is_empty() {
+                                trim_working_set();
+                            }
+                            crate::log_line("reclaimed idle UI resources in tray mode");
                         }
-                        crate::log_line("reclaimed idle UI resources in tray mode");
                     }
                 }
                 UiCmd::Quit => {
@@ -914,7 +929,7 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     false,
                 ) {
                     MAIN_VISIBLE.store(false, Ordering::SeqCst);
-                    MAIN_HIDDEN_SINCE.store(unix_secs_now().max(1), Ordering::SeqCst);
+                    MAIN_HIDDEN_SINCE.store(mono_secs_now(), Ordering::SeqCst);
                     ui.hide_window();
                 }
             });

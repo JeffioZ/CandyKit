@@ -4,7 +4,7 @@
 //!
 //! Business redlines:
 //! - NEVER re-add the removed Lock / Turn off display / Sleep quick buttons.
-//! - Timed Stay Awake is a pure runtime overlay (never writes `config.toml`).
+//! - Timed Stay Awake is a runtime countdown (auto-clears permanent Stay Awake if currently on).
 
 use cpui::{IconName, Sizing, Ui};
 
@@ -742,6 +742,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             if let Err(err) = crate::edit_config(|c| c.lock_keys_enabled = next) {
                 state.toast(ToastKind::Error, err);
             } else {
+                crate::sync_lock_poll_timer();
                 crate::refresh_status();
             }
         }
@@ -870,6 +871,9 @@ pub fn toggle_nosleep(state: &mut UiState, next: bool) {
     }) {
         state.toast(ToastKind::Error, err);
         return;
+    }
+    if next {
+        crate::clear_timed_nosleep();
     }
     if next && was_idle {
         state.toast(ToastKind::Warning, t_pub("toast_nosleep_paused_idle"));

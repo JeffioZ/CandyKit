@@ -19,7 +19,7 @@
 
 1. Place `CandyKit-x64.exe` (or `CandyKit-x86.exe`) in a writable folder you intend to keep (required for in-place self-updates) and run it.
 2. **Left-click** the tray icon to open or hide the main window.
-3. **Right-click** the tray icon for quick controls: **Open CandyKit**, **Stay Awake**, inline **Timed Stay Awake** presets, **Idle Monitoring**, **Switch to Dark/Light**, **Check for Updates**, and **Exit** (supports `↑` / `↓` / `←` / `→` / `Enter` / `Space` / `Esc` keyboard navigation).
+3. **Right-click** the tray icon for quick controls: **Open CandyKit**, **Stay Awake**, one-click **Timed Stay Awake** preset pills (`30m` / `1h` / `2h`), **Idle Monitoring**, **Switch to dark/light**, **Settings**, **Check for Updates**, and **Exit** (supports `↑` / `↓` / `←` / `→` / `Enter` / `Space` / `Esc` keyboard navigation).
 
 - **Compact window & pin**: the main window uses a fixed compact size (`700 × 540`) and includes a topbar **Pin** toggle to keep it on top (remembered in `state.json`). Clicking the topbar **×** button hides CandyKit to the tray.
 - Only one GUI instance runs per Windows session, even if launched from another copy of the EXE (including legacy IdleTrigger copies).
@@ -34,8 +34,8 @@
 - **Stay Awake** prevents automatic system sleep. **Keep screen on** is a separate toggle.
   - Battery restrictions pause the effective state without changing your saved switch.
   - Optional **Pause while the screen is locked** suspends Stay Awake during screen lock and resumes it on unlock.
-- **Timed Stay Awake** chips on **Home** (and in the tray right-click menu) arm a temporary overlay for **30 minutes**, **1 hour**, or **2 hours** without touching your saved switch.
-  - It expires automatically, clears on restart, and ends early when you click the armed chip again, click **End timer**, or turn Stay Awake off.
+- **Timed Stay Awake** presets on **Home** (and in the tray right-click menu) keep the PC awake for **30 minutes**, **1 hour**, or **2 hours** (if permanent Stay Awake is currently on, it automatically switches to timed mode so Stay Awake stops when the countdown expires).
+  - It expires automatically, clears on restart, and ends early when you click the armed preset again, click **End timer** (`×`), or toggle Stay Awake.
   - The topbar status pill and tray tooltip show the active state and remaining countdown.
 - **Idle Monitoring** tracks real Windows keyboard and mouse inactivity and starts a fresh countdown when enabled.
   - Any input, cancellation, or action change cancels an active countdown. Countdowns run for at least 10 seconds and can always be canceled.

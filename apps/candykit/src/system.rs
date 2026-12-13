@@ -268,7 +268,10 @@ pub fn autostart_ensure_current() -> Result<(), String> {
                     }
                     if cur_cmd != expected {
                         let registered_path = extract_registered_exe(&cur_cmd);
-                        if std::path::Path::new(&registered_path).exists() {
+                        if !registered_path.is_empty()
+                            && !registered_path.eq_ignore_ascii_case(&path)
+                            && std::path::Path::new(&registered_path).exists()
+                        {
                             crate::log_line(&format!(
                                 "autostart points at another existing copy; left as registered: {registered_path}"
                             ));

@@ -162,11 +162,6 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     }
 
     let master_disabled = !cfg.ctx_menu_enabled;
-    let text_op = ui.animate_with(
-        "ctx_body_op",
-        if cfg.ctx_menu_enabled { 1.0 } else { 0.54 },
-        decel(0.15, state.reduced_motion),
-    );
 
     let raw_tab = ui.animate_with(
         "ctx_subtab_fade",
@@ -189,7 +184,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     wrap = wrap.disabled(true);
                 }
                 wrap.body(|ui| {
-                    render_rules_list(ui, p, state, text_op, master_disabled);
+                    render_rules_list(ui, p, state);
                 });
             }
             CtxSubTab::Options => render_options_tab(ui, p, state, &cfg, master_disabled),
@@ -204,13 +199,7 @@ fn scope_label(scope: &str) -> String {
         .unwrap_or_else(|| scope.to_string())
 }
 
-fn render_rules_list(
-    ui: &mut Ui<'_>,
-    p: &CandyPalette,
-    state: &mut UiState,
-    text_op: f32,
-    master_disabled: bool,
-) {
+fn render_rules_list(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let rules = crate::runtime::lock(&crate::ctx::exec::CTX_RULES).clone();
     l1_card(ui, p, |ui| {
         if rules.is_empty() {
@@ -263,7 +252,7 @@ fn render_rules_list(
                                 IconName::ChevronUp,
                                 &t_pub("ctx_up_short"),
                                 false,
-                                is_first || master_disabled,
+                                is_first,
                             ) {
                                 to_move = Some((idx, -1));
                             }
@@ -273,7 +262,7 @@ fn render_rules_list(
                                 IconName::ChevronDown,
                                 &t_pub("ctx_down_short"),
                                 false,
-                                is_last || master_disabled,
+                                is_last,
                             ) {
                                 to_move = Some((idx, 1));
                             }
@@ -283,7 +272,7 @@ fn render_rules_list(
                                 IconName::Trash,
                                 &t_pub("ctx_delete"),
                                 true,
-                                master_disabled,
+                                false,
                             ) {
                                 to_del = Some(idx);
                             }
@@ -309,7 +298,6 @@ fn render_rules_list(
                             .rounded(R_ROW)
                             .hover(move |s| s.bg(p.row_hover))
                             .active(move |s| s.bg(p.row_active))
-                            .opacity(text_op)
                             .body_with_response(|ui| {
                                 ui.row().items_center().gap(7.0).body(|ui| {
                                     ui.text(&rule.title)
@@ -336,7 +324,7 @@ fn render_rules_list(
                                 IconName::ChevronUp,
                                 &t_pub("ctx_up_short"),
                                 false,
-                                is_first || master_disabled,
+                                is_first,
                             ) {
                                 to_move = Some((idx, -1));
                             }
@@ -346,7 +334,7 @@ fn render_rules_list(
                                 IconName::ChevronDown,
                                 &t_pub("ctx_down_short"),
                                 false,
-                                is_last || master_disabled,
+                                is_last,
                             ) {
                                 to_move = Some((idx, 1));
                             }
@@ -356,7 +344,7 @@ fn render_rules_list(
                                 IconName::Trash,
                                 &t_pub("ctx_delete"),
                                 true,
-                                master_disabled,
+                                false,
                             ) {
                                 to_del = Some(idx);
                             }

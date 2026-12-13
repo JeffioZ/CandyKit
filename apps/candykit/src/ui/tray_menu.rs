@@ -190,9 +190,20 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
             Some(TrayAction::TimedPreset(_) | TrayAction::TimedCancel)
         )
     {
-        let delta = if ui.key_pressed(Key::Right) { 1 } else { -1 };
-        menu.active_idx = step_active(actions.len(), menu.active_idx, delta);
-        menu.keyboard_nav = true;
+        let next = if ui.key_pressed(Key::Right) {
+            idx.checked_add(1)
+        } else {
+            idx.checked_sub(1)
+        };
+        if let Some(n) = next
+            && matches!(
+                actions.get(n),
+                Some(TrayAction::TimedPreset(_) | TrayAction::TimedCancel)
+            )
+        {
+            menu.active_idx = Some(n);
+            menu.keyboard_nav = true;
+        }
     }
 
     let mut triggered: Option<TrayAction> = None;

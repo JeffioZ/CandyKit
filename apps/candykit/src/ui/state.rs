@@ -114,7 +114,17 @@ pub struct AutoDrawer {
 }
 
 impl AutoDrawer {
-    pub fn new(editing_id: Option<String>, draft: auto::Rule) -> Self {
+    pub fn new(editing_id: Option<String>, mut draft: auto::Rule) -> Self {
+        let trig_keys = crate::automation::rules::trigger_keys_for(&draft.action);
+        if !trig_keys.contains(&draft.trigger.as_str()) {
+            draft.trigger = trig_keys[0].to_string();
+        }
+        if draft.process_logic.is_empty() {
+            draft.process_logic = auto::LOGIC_ANY.into();
+        }
+        if draft.blocked_policy.is_empty() {
+            draft.blocked_policy = auto::BLOCKED_SKIP.into();
+        }
         let initial_draft = draft.clone();
         let previous = editing_id.as_ref().map(|_| draft.clone());
         Self {
@@ -199,6 +209,7 @@ pub struct TrayMenuState {
 /// Commands delivered from the Win32 tray/hidden-window layer to `CandyKitApp`.
 pub enum UiCmd {
     ShowMainWindow,
+    HideMainWindow,
     OpenPage(Page),
     ToggleMainWindow,
     ShowTrayMenu {

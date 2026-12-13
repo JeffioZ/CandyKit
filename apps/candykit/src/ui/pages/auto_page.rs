@@ -123,11 +123,6 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let master_on = cfg_map(|c| c.automation_enabled);
-    let text_op = ui.animate_with(
-        "auto_group_op",
-        if master_on { 1.0 } else { 0.54 },
-        decel(0.15, state.reduced_motion),
-    );
 
     animated_paused_banner(
         ui,
@@ -194,7 +189,6 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .rounded(R_ROW)
                             .hover(move |s| s.bg(p.row_hover))
                             .active(move |s| s.bg(p.row_active))
-                            .opacity(text_op)
                             .body_with_response(|ui| {
                                 ui.row().items_center().gap(7.0).body(|ui| {
                                     ui.text(&title)
@@ -220,7 +214,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 IconName::Copy,
                                 &t_pub("automation_duplicate"),
                                 false,
-                                !master_on,
+                                false,
                             ) {
                                 to_dup = Some(rule.clone());
                             }
@@ -230,7 +224,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 IconName::Trash,
                                 &t_pub("tip_automation_delete"),
                                 true,
-                                !master_on,
+                                false,
                             ) {
                                 to_del = Some(idx);
                             }
@@ -307,16 +301,26 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         && let Some(rx) = &drawer.picker_rx
     {
         let mut done = false;
-        while let Ok(res) = rx.try_recv() {
-            drawer.picker_loading = false;
-            match res {
-                Ok(items) => {
-                    drawer.picker_items = items;
-                    drawer.picker_error = None;
+        loop {
+            match rx.try_recv() {
+                Ok(res) => {
+                    drawer.picker_loading = false;
+                    match res {
+                        Ok(items) => {
+                            drawer.picker_items = items;
+                            drawer.picker_error = None;
+                        }
+                        Err(err) => {
+                            drawer.picker_error = Some(err);
+                            done = true;
+                        }
+                    }
                 }
-                Err(err) => {
-                    drawer.picker_error = Some(err);
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    drawer.picker_loading = false;
                     done = true;
+                    break;
                 }
             }
         }
@@ -589,6 +593,7 @@ fn render_auto_form(
         || !is_state_action;
 
     let mut want_open_picker = false;
+    let draft_before = drawer.error.is_some().then(|| drawer.draft.clone());
 
     // Scrollable grouped L1 cards (10px right gutter keeps cards clear of scrollbar)
     ui.scroll()
@@ -1137,6 +1142,13 @@ fn render_auto_form(
                     ui.text(preview_text).text_size(FS_SUB).text_color(p.text2);
                 });
         });
+
+    if draft_before
+        .as_ref()
+        .is_some_and(|before| *before != drawer.draft)
+    {
+        drawer.error = None;
+    }
 
     // Validation error docked ABOVE the fixed footer so it is always visible!
     if let Some(err) = &drawer.error {
