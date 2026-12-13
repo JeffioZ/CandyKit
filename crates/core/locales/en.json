@@ -84,7 +84,7 @@
   "status_line": "%s: %s",
   "status_enabled": "Enabled",
   "status_paused": "Paused",
-  "status_paused_by_nosleep": "Paused by Stay Awake",
+  "status_paused_by_nosleep": "Paused while Stay Awake is active",
   "status_short_timed": "Timed (%s left)",
   "status_monitor_warning": "%s s → %s",
   "menu_theme_switch": "Day/Night",

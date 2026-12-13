@@ -84,7 +84,7 @@
   "status_line": "%s：%s",
   "status_enabled": "已启用",
   "status_paused": "已暂停",
-  "status_paused_by_nosleep": "保持唤醒时暂停",
+  "status_paused_by_nosleep": "保持唤醒期间暂停",
   "status_short_timed": "限时（剩 %s）",
   "status_monitor_warning": "%s 秒后%s",
   "menu_theme_switch": "昼夜模式",

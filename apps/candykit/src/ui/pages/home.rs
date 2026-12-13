@@ -555,6 +555,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
         .ml(2.0);
     l1_card(ui, p, |ui| {
         // Row 1: Idle Monitoring
+        let paused_by_nosleep = power.idle_requested && awake;
         let (idle_tag, idle_tone) = if let Some(left) = crate::warning::active_seconds_left() {
             (
                 t_args(
@@ -566,20 +567,24 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 ),
                 TagTone::Warning,
             )
-        } else if power.idle_requested && awake {
-            (t_pub("status_paused_by_nosleep"), TagTone::Neutral)
+        } else if paused_by_nosleep {
+            (t_pub("status_paused"), TagTone::Neutral)
         } else if power.idle_requested {
             (t_pub("home_idle_running"), TagTone::Primary)
         } else {
             (t_pub("home_awake_off"), TagTone::Neutral)
         };
-        let idle_sub = t_args(
-            "home_idle_sub",
-            &[
-                &cfg.idle_timeout_minutes.to_string(),
-                &t_pub(&format!("menu_action_{}", cfg.idle_action)),
-            ],
-        );
+        let idle_sub = if paused_by_nosleep {
+            t_pub("status_paused_by_nosleep")
+        } else {
+            t_args(
+                "home_idle_sub",
+                &[
+                    &cfg.idle_timeout_minutes.to_string(),
+                    &t_pub(&format!("menu_action_{}", cfg.idle_action)),
+                ],
+            )
+        };
         let (nav, tog) = home_feature_row(
             ui,
             p,
