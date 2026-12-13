@@ -562,22 +562,6 @@ impl App for CandyKitApp {
         self.state.theme_t = theme_t;
         let p = CandyPalette::lerp(&LIGHT, &DARK, theme_t);
 
-        // Operate-mode page cross-fade synced 1:1 with the 165ms left-rail glide:
-        // pure opacity (0.32 -> 1.0 body, 0.50 -> 1.0 header) gives a crisp,
-        // perceptible arrival without dark-mode flash or subpixel baseline beat.
-        let raw_enter = ui.animate_with(
-            "candy_page_enter",
-            if self.state.page_flip { 1.0 } else { 0.0 },
-            decel(0.165, self.state.reduced_motion),
-        );
-        let page_enter_t = if self.state.page_flip {
-            raw_enter
-        } else {
-            1.0 - raw_enter
-        };
-        let header_opacity = (0.50 + 0.50 * page_enter_t).clamp(0.0, 1.0);
-        let page_opacity = (0.32 + 0.68 * page_enter_t).clamp(0.0, 1.0);
-
         // ---- Root Layout: Full-Height 68px Left Rail + Main Column ---------
         let mut root = ui.row().fill().bg(p.l0);
         if self.state.cloak_stage == 0 {
@@ -597,6 +581,22 @@ impl App for CandyKitApp {
             // Main column: 40px custom draggable topbar + sticky page header + scrollable body
             ui.column().w(Sizing::FILL).h_fill().bg(p.l0).body(|ui| {
                 render_topbar(ui, &p, &mut self.state);
+
+                // Compute page cross-fade AFTER `render_left_rail` so clicking a
+                // nav item immediately starts the new page at 0.32 opacity on the
+                // very first frame instead of flashing one frame at 1.0.
+                let raw_enter = ui.animate_with(
+                    "candy_page_enter",
+                    if self.state.page_flip { 1.0 } else { 0.0 },
+                    decel(0.165, self.state.reduced_motion),
+                );
+                let page_enter_t = if self.state.page_flip {
+                    raw_enter
+                } else {
+                    1.0 - raw_enter
+                };
+                let header_opacity = (0.50 + 0.50 * page_enter_t).clamp(0.0, 1.0);
+                let page_opacity = (0.32 + 0.68 * page_enter_t).clamp(0.0, 1.0);
 
                 // Sticky page header stays anchored while body scrolls
                 ui.column()

@@ -255,12 +255,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         let phase = crate::selfupdate::phase();
         let ver_arch = crate::version_with_arch();
         let upd_sub = match &phase {
-            Phase::Checking => t_pub("update_checking"),
-            Phase::Downloading { percent, .. } => {
-                t_args("panel_update_downloading", &[&percent.to_string()])
-            }
             Phase::Available(v) | Phase::Ready(v) => t_args("panel_update_caption", &[v]),
-            Phase::Idle => t_args("settings_version_current", &[&ver_arch]),
+            Phase::Idle | Phase::Checking | Phase::Downloading { .. } => {
+                t_args("settings_version_current", &[&ver_arch])
+            }
         };
         let btn_busy = matches!(phase, Phase::Checking | Phase::Downloading { .. });
         let btn_lbl = match &phase {
