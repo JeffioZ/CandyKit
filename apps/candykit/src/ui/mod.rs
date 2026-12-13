@@ -47,20 +47,18 @@ const WINDOW_W: u32 = 700;
 const WINDOW_H: u32 = 540;
 
 /// Keeps `WINDOW_H` untouched on standard displays, and clamps safely into the
-/// active monitor's logical work area only on very short high-DPI screens
-/// (e.g. 1080p at 200% scaling where logical work height is ~500px).
+/// primary monitor's logical work area (matching `cpui::Options::centered()`)
+/// only on very short high-DPI screens (e.g. 1080p at 200% scaling where
+/// logical work height is ~500px).
 fn effective_main_window_height() -> u32 {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+        GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
     };
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForSystem, MDT_EFFECTIVE_DPI};
-    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
     unsafe {
-        let mut pt = POINT::default();
-        let _ = GetCursorPos(&mut pt);
-        let monitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+        let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
         let mut info = MONITORINFO {
             cbSize: std::mem::size_of::<MONITORINFO>() as u32,
             ..Default::default()
@@ -618,8 +616,13 @@ impl App for CandyKitApp {
             execute_undo(&mut self.state, payload);
         }
 
-        // Main-window keyboard shortcuts (non-intrusive; skipped while a modal is open).
-        if self.state.confirm_modal.is_none() && self.state.update_modal.is_none() {
+        // Main-window keyboard shortcuts (non-intrusive; skipped while a modal or sheet is open).
+        let overlay_open = self.state.confirm_modal.is_some()
+            || self.state.update_modal.is_some()
+            || self.state.auto_drawer.is_some()
+            || self.state.ctx_drawer.is_some()
+            || self.state.licenses_open;
+        if !overlay_open {
             for (ch, page) in [
                 ('1', Page::Home),
                 ('2', Page::Power),
@@ -634,8 +637,7 @@ impl App for CandyKitApp {
                     break;
                 }
             }
-            let drawer_open = self.state.auto_drawer.is_some() || self.state.ctx_drawer.is_some();
-            if !drawer_open && ui.shortcut_pressed(Shortcut::command('z')) {
+            if ui.shortcut_pressed(Shortcut::command('z')) {
                 let undo_fresh = self
                     .state
                     .last_undo
