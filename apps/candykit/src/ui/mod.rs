@@ -268,6 +268,9 @@ impl CandyKitApp {
         }
         MAIN_VISIBLE.store(true, Ordering::SeqCst);
         MAIN_HIDDEN_SINCE.store(0, Ordering::SeqCst);
+        self.state.dark = crate::theme::is_dark();
+        self.state.reduced_motion = !crate::popups::client_area_animations();
+        self.state.chinese = crate::i18n_is_chinese();
         if app.windows().contains(&Window::MAIN) {
             self.state.last_applied_pinned = None;
             app.focus_window(Window::MAIN);
@@ -277,8 +280,8 @@ impl CandyKitApp {
             self.state.last_icon_sys_dark = None;
             self.state.last_border_dark = None;
             self.state.last_applied_pinned = Some(self.state.pinned);
-            self.state.theme_dirty = false;
-            self.state.locale_dirty = false;
+            self.state.main_theme_synced = None;
+            self.state.main_locale_synced = None;
             app.open_window(Window::MAIN, self.main_window_options());
         }
         crate::selfupdate::on_panel_shown();
@@ -400,6 +403,8 @@ impl App for CandyKitApp {
                     self.state.dark = crate::theme::is_dark();
                     self.state.reduced_motion = !crate::popups::client_area_animations();
                     self.state.chinese = crate::i18n_is_chinese();
+                    self.state.tray_theme_synced = None;
+                    self.state.tray_locale_synced = None;
                     self.state.tray_menu = Some(TrayMenuState {
                         placement,
                         had_focus: false,
@@ -423,9 +428,13 @@ impl App for CandyKitApp {
                     match kind {
                         countdown::CountdownKind::Idle => {
                             self.state.idle_countdown_chrome_dark = None;
+                            self.state.idle_countdown_theme_synced = None;
+                            self.state.idle_countdown_locale_synced = None;
                         }
                         countdown::CountdownKind::Action => {
                             self.state.action_countdown_chrome_dark = None;
+                            self.state.action_countdown_theme_synced = None;
+                            self.state.action_countdown_locale_synced = None;
                         }
                     }
                     let opts = countdown::window_options(
@@ -443,9 +452,13 @@ impl App for CandyKitApp {
                     match kind {
                         countdown::CountdownKind::Idle => {
                             self.state.idle_countdown_chrome_dark = None;
+                            self.state.idle_countdown_theme_synced = None;
+                            self.state.idle_countdown_locale_synced = None;
                         }
                         countdown::CountdownKind::Action => {
                             self.state.action_countdown_chrome_dark = None;
+                            self.state.action_countdown_theme_synced = None;
+                            self.state.action_countdown_locale_synced = None;
                         }
                     }
                     if app.windows().is_empty() {
@@ -453,24 +466,17 @@ impl App for CandyKitApp {
                     }
                 }
                 UiCmd::Refresh => {
-                    let now_chinese = crate::i18n_is_chinese();
-                    if now_chinese != self.state.chinese {
-                        self.state.chinese = now_chinese;
-                        self.state.locale_dirty = true;
-                    }
-                    let now_reduced = !crate::popups::client_area_animations();
-                    if now_reduced != self.state.reduced_motion {
-                        self.state.reduced_motion = now_reduced;
-                        self.state.theme_dirty = true;
-                    }
+                    self.state.chinese = crate::i18n_is_chinese();
+                    self.state.reduced_motion = !crate::popups::client_area_animations();
                     self.sync_passive_update_pill();
                 }
                 UiCmd::ThemeChanged => {
-                    let now_dark = crate::theme::is_dark();
-                    let now_reduced = !crate::popups::client_area_animations();
-                    self.state.dark = now_dark;
-                    self.state.reduced_motion = now_reduced;
-                    self.state.theme_dirty = true;
+                    self.state.dark = crate::theme::is_dark();
+                    self.state.reduced_motion = !crate::popups::client_area_animations();
+                    self.state.main_theme_synced = None;
+                    self.state.tray_theme_synced = None;
+                    self.state.idle_countdown_theme_synced = None;
+                    self.state.action_countdown_theme_synced = None;
                     self.state.last_border_dark = None;
                 }
                 UiCmd::OpenUpdateOffer(offer) => {
@@ -497,6 +503,8 @@ impl App for CandyKitApp {
                         } else {
                             app.close_window(Window::MAIN);
                             self.state.hwnd_configured = false;
+                            self.state.main_theme_synced = None;
+                            self.state.main_locale_synced = None;
                             self.state.release_transient_caches();
                             if app.windows().is_empty() {
                                 trim_working_set();
@@ -514,10 +522,48 @@ impl App for CandyKitApp {
     }
 
     fn ui(&mut self, ui: &mut Ui<'_>) {
-        // Keep shared cpui themes/appearance/locale synced even when only a
-        // secondary window (tray menu or countdown card) is currently alive.
-        if self.state.theme_dirty {
-            self.state.theme_dirty = false;
+        if let Some(lang) = self.state.pending_language.take() {
+            crate::apply_language(&lang);
+            self.state.chinese = crate::i18n_is_chinese();
+            self.state.main_locale_synced = None;
+            self.state.tray_locale_synced = None;
+            self.state.idle_countdown_locale_synced = None;
+            self.state.action_countdown_locale_synced = None;
+            crate::ctx::menu::sync("language");
+            crate::refresh_status();
+        }
+
+        // Keep cpui themes/appearance/locale synced per window so neither
+        // idle window reclamation nor secondary popups can drop a pending sync.
+        let win = ui.window();
+        let desired_theme = (
+            self.state.dark,
+            self.state.reduced_motion,
+            crate::theme::contrast::active(),
+        );
+        let (theme_synced, locale_synced) = if win == tray_menu::tray_window_key() {
+            (
+                &mut self.state.tray_theme_synced,
+                &mut self.state.tray_locale_synced,
+            )
+        } else if win == countdown::window_key(countdown::CountdownKind::Idle) {
+            (
+                &mut self.state.idle_countdown_theme_synced,
+                &mut self.state.idle_countdown_locale_synced,
+            )
+        } else if win == countdown::window_key(countdown::CountdownKind::Action) {
+            (
+                &mut self.state.action_countdown_theme_synced,
+                &mut self.state.action_countdown_locale_synced,
+            )
+        } else {
+            (
+                &mut self.state.main_theme_synced,
+                &mut self.state.main_locale_synced,
+            )
+        };
+        if *theme_synced != Some(desired_theme) {
+            *theme_synced = Some(desired_theme);
             ui.set_themes(
                 build_cpui_theme(false, self.state.reduced_motion),
                 build_cpui_theme(true, self.state.reduced_motion),
@@ -528,15 +574,8 @@ impl App for CandyKitApp {
                 Appearance::Light
             });
         }
-        if let Some(lang) = self.state.pending_language.take() {
-            crate::apply_language(&lang);
-            self.state.chinese = crate::i18n_is_chinese();
-            self.state.locale_dirty = true;
-            crate::ctx::menu::sync("language");
-            crate::refresh_status();
-        }
-        if self.state.locale_dirty {
-            self.state.locale_dirty = false;
+        if *locale_synced != Some(self.state.chinese) {
+            *locale_synced = Some(self.state.chinese);
             ui.set_locale(candy_locale(self.state.chinese));
         }
 
@@ -1110,7 +1149,10 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
 
                     crate::apply_language("auto");
                     state.chinese = crate::i18n_is_chinese();
-                    state.locale_dirty = true;
+                    state.main_locale_synced = None;
+                    state.tray_locale_synced = None;
+                    state.idle_countdown_locale_synced = None;
+                    state.action_countdown_locale_synced = None;
                     crate::system::unregister_all();
                     crate::ctx::menu::sync("reset");
                     crate::refresh_battery();

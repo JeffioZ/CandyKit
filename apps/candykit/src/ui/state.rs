@@ -320,9 +320,18 @@ pub struct UiState {
     pub file_dialog_saw_blur: bool,
     /// Which wallpaper side (`false` = light, `true` = dark) initiated Browse.
     pub browse_wallpaper_dark: bool,
-    /// Whether we need to re-sync cpui theme / locale on next frame.
-    pub theme_dirty: bool,
-    pub locale_dirty: bool,
+    /// Last `(dark, reduced_motion, high_contrast)` theme tuple and `chinese`
+    /// locale synced onto `cpui` per window, so reopening a reclaimed window or
+    /// rendering a secondary popup while `Window::MAIN` is hidden can never
+    /// lose a pending theme/locale sync.
+    pub main_theme_synced: Option<(bool, bool, bool)>,
+    pub main_locale_synced: Option<bool>,
+    pub tray_theme_synced: Option<(bool, bool, bool)>,
+    pub tray_locale_synced: Option<bool>,
+    pub idle_countdown_theme_synced: Option<(bool, bool, bool)>,
+    pub idle_countdown_locale_synced: Option<bool>,
+    pub action_countdown_theme_synced: Option<(bool, bool, bool)>,
+    pub action_countdown_locale_synced: Option<bool>,
     /// Deferred language change applied atomically at the start of the next
     /// frame so the entire window switches together without a half-translated tear.
     pub pending_language: Option<String>,
@@ -383,8 +392,14 @@ impl UiState {
             file_dialog_open: false,
             file_dialog_saw_blur: false,
             browse_wallpaper_dark: false,
-            theme_dirty: false,
-            locale_dirty: false,
+            main_theme_synced: None,
+            main_locale_synced: None,
+            tray_theme_synced: None,
+            tray_locale_synced: None,
+            idle_countdown_theme_synced: None,
+            idle_countdown_locale_synced: None,
+            action_countdown_theme_synced: None,
+            action_countdown_locale_synced: None,
             pending_language: None,
             theme_t: if dark { 1.0 } else { 0.0 },
             reset_scroll: false,
