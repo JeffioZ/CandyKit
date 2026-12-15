@@ -650,10 +650,11 @@ fn paint_frame(hwnd: HWND) {
                 return;
             }
 
-            // Center on the arrow pointer's optical visual body rather than its top-left tip.
+            // Center directly on the cursor hotspot pixel center (matching PowerToys
+            // Find My Mouse) so arrow tips, I-beams, crosshairs, and custom cursors align.
             let dpi_scale = (st.radius_px / st.base_radius.max(1.0)).clamp(1.0, 3.0);
-            let cx = (pt.x - st.mon_rect.left) as f32 + 6.0 * dpi_scale;
-            let cy = (pt.y - st.mon_rect.top) as f32 + 10.0 * dpi_scale;
+            let cx = (pt.x - st.mon_rect.left) as f32 + 0.5;
+            let cy = (pt.y - st.mon_rect.top) as f32 + 0.5;
             let r = cur_r;
             let pixels = unsafe {
                 std::slice::from_raw_parts_mut(st.bits as *mut u32, (w as usize) * (h as usize))
