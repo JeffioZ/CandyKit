@@ -669,21 +669,36 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             .iter()
             .filter(|r| !r.separator)
             .count();
+        let enh_cnt = [
+            cfg.ctx_copy_enabled,
+            cfg.ctx_enh_copy_content,
+            cfg.ctx_enh_file_hash,
+            cfg.ctx_enh_perm_delete,
+            cfg.ctx_enh_open_terminal,
+            cfg.ctx_enh_open_admin_terminal,
+            cfg.ctx_enh_take_ownership,
+            cfg.ctx_enh_toggle_hidden,
+            cfg.ctx_enh_reg_dll,
+        ]
+        .into_iter()
+        .filter(|&v| v)
+        .count();
         let (ctx_tag, ctx_tone) = if cfg.ctx_menu_enabled {
             (t_pub("status_enabled"), TagTone::Primary)
         } else {
             (t_pub("home_awake_off"), TagTone::Neutral)
         };
-        let ctx_sub = if ctx_rule_cnt == 0 {
-            t_pub(if cfg.ctx_copy_enabled {
-                "home_ctx_copy_only"
-            } else {
-                "home_ctx_empty"
-            })
-        } else if cfg.ctx_copy_enabled {
-            t_args("home_ctx_sub", &[&ctx_rule_cnt.to_string()])
-        } else {
+        let ctx_sub = if enh_cnt == 0 && ctx_rule_cnt == 0 {
+            t_pub("home_ctx_empty")
+        } else if ctx_rule_cnt == 0 {
+            t_args("home_ctx_enh_only", &[&enh_cnt.to_string()])
+        } else if enh_cnt == 0 {
             t_args("home_ctx_sub_rules_only", &[&ctx_rule_cnt.to_string()])
+        } else {
+            t_args(
+                "home_ctx_enh_and_rules",
+                &[&enh_cnt.to_string(), &ctx_rule_cnt.to_string()],
+            )
         };
         let (nav, tog) = home_feature_row(
             ui,
@@ -712,9 +727,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
 
         row_divider(ui, p);
 
-        // Row 4: Screen HUD (Lock Keys + Keystroke HUD status; switch strictly controls Lock Keys)
+        // Row 4: Screen HUD (Lock Keys + Keystroke HUD + Find My Mouse status)
         let lock_tag = if cfg.key_hud_enabled && !cfg.lock_keys_enabled {
             t_pub("home_hud_key_active")
+        } else if cfg.find_mouse_enabled && !cfg.lock_keys_enabled && !cfg.key_hud_enabled {
+            t_pub("fmm_section")
         } else if cfg.lock_keys_enabled {
             let mut parts = Vec::new();
             if cfg.lock_keys_caps_enabled {
@@ -738,6 +755,12 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             t_pub("home_hud_both_sub")
         } else if cfg.key_hud_enabled {
             t_pub("home_hud_key_only_sub")
+        } else if cfg.find_mouse_enabled && !cfg.lock_keys_enabled {
+            t_pub(match cfg.find_mouse_trigger.as_str() {
+                "shake" => "fmm_trigger_shake",
+                "both" => "fmm_trigger_both",
+                _ => "fmm_trigger_ctrl",
+            })
         } else {
             t_pub(if cfg.lock_keys_skip_fullscreen {
                 "home_hud_sub"
@@ -752,7 +775,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             IconName::Keyboard,
             &t_pub("page_hud"),
             &lock_tag,
-            if cfg.lock_keys_enabled || cfg.key_hud_enabled {
+            if cfg.lock_keys_enabled || cfg.key_hud_enabled || cfg.find_mouse_enabled {
                 TagTone::Primary
             } else {
                 TagTone::Neutral

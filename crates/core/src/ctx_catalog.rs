@@ -7,25 +7,27 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SceneFilter {
     All,
-    Modern,
     File,
     Dir,
     Background,
     Desktop,
+    AllObjects,
     Drive,
+    ThisPcRecycle,
     ShellNew,
     SendTo,
 }
 
 impl SceneFilter {
-    pub const ALL: [SceneFilter; 9] = [
+    pub const ALL: [SceneFilter; 10] = [
         SceneFilter::All,
-        SceneFilter::Modern,
         SceneFilter::File,
         SceneFilter::Dir,
         SceneFilter::Background,
         SceneFilter::Desktop,
+        SceneFilter::AllObjects,
         SceneFilter::Drive,
+        SceneFilter::ThisPcRecycle,
         SceneFilter::ShellNew,
         SceneFilter::SendTo,
     ];
@@ -33,12 +35,13 @@ impl SceneFilter {
     pub fn label_key(self) -> &'static str {
         match self {
             SceneFilter::All => "ctxm_scene_all",
-            SceneFilter::Modern => "ctxm_scene_modern",
             SceneFilter::File => "ctxm_scene_file",
             SceneFilter::Dir => "ctxm_scene_dir",
             SceneFilter::Background => "ctxm_scene_bg",
             SceneFilter::Desktop => "ctxm_scene_desktop",
+            SceneFilter::AllObjects => "ctxm_scene_all_objects",
             SceneFilter::Drive => "ctxm_scene_drive",
+            SceneFilter::ThisPcRecycle => "ctxm_scene_thispc",
             SceneFilter::ShellNew => "ctxm_scene_new",
             SceneFilter::SendTo => "ctxm_scene_sendto",
         }
@@ -260,13 +263,176 @@ pub fn is_builtin_verb(verb: &str) -> bool {
 
 /// Classic shell scene roots scanned under `HKCU\Software\Classes` and
 /// `HKLM\SOFTWARE\Classes`.
-pub const CLASSIC_SCENE_ROOTS: [(&str, SceneFilter); 5] = [
+pub const CLASSIC_SCENE_ROOTS: [(&str, SceneFilter); 8] = [
     ("*", SceneFilter::File),
     ("Directory", SceneFilter::Dir),
     ("Directory\\Background", SceneFilter::Background),
     ("DesktopBackground", SceneFilter::Desktop),
+    ("AllFilesystemObjects", SceneFilter::AllObjects),
     ("Drive", SceneFilter::Drive),
+    (
+        "CLSID\\{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
+        SceneFilter::ThisPcRecycle,
+    ),
+    (
+        "CLSID\\{645FF040-5081-101B-9F08-00AA002F954E}",
+        SceneFilter::ThisPcRecycle,
+    ),
 ];
+
+/// Friendly alias table for high-frequency Chinese & international shell
+/// extensions whose registry key names are cryptic (e.g. `YunShellExtV164`,
+/// `kdesktopshellext`, `Thunder`). Matched case-insensitively by substring on
+/// the raw key name or DLL/EXE path.
+pub struct FriendlyAlias {
+    pub needle: &'static str,
+    pub title_zh: &'static str,
+    pub title_en: &'static str,
+    pub publisher_zh: &'static str,
+    pub publisher_en: &'static str,
+}
+
+pub const COMMON_ALIASES: &[FriendlyAlias] = &[
+    FriendlyAlias {
+        needle: "yunshellext",
+        title_zh: "上传到百度网盘",
+        title_en: "Upload to Baidu Netdisk",
+        publisher_zh: "百度网盘",
+        publisher_en: "Baidu Netdisk",
+    },
+    FriendlyAlias {
+        needle: "baidunetdisk",
+        title_zh: "百度网盘",
+        title_en: "Baidu Netdisk",
+        publisher_zh: "百度网盘",
+        publisher_en: "Baidu Netdisk",
+    },
+    FriendlyAlias {
+        needle: "thunder",
+        title_zh: "上传到迅雷云盘",
+        title_en: "Thunder",
+        publisher_zh: "迅雷网络",
+        publisher_en: "Xunlei",
+    },
+    FriendlyAlias {
+        needle: "kdesktopshellext",
+        title_zh: "WPS 桌面办公",
+        title_en: "WPS Desktop",
+        publisher_zh: "金山办公 WPS Office",
+        publisher_en: "Kingsoft WPS Office",
+    },
+    FriendlyAlias {
+        needle: "wps",
+        title_zh: "WPS Office",
+        title_en: "WPS Office",
+        publisher_zh: "金山办公 WPS Office",
+        publisher_en: "Kingsoft WPS Office",
+    },
+    FriendlyAlias {
+        needle: "bandizip",
+        title_zh: "Bandizip 压缩",
+        title_en: "Bandizip",
+        publisher_zh: "Bandisoft",
+        publisher_en: "Bandisoft",
+    },
+    FriendlyAlias {
+        needle: "7-zip",
+        title_zh: "7-Zip",
+        title_en: "7-Zip",
+        publisher_zh: "7-Zip",
+        publisher_en: "7-Zip",
+    },
+    FriendlyAlias {
+        needle: "winrar",
+        title_zh: "WinRAR",
+        title_en: "WinRAR",
+        publisher_zh: "RARLAB",
+        publisher_en: "RARLAB",
+    },
+    FriendlyAlias {
+        needle: "vscode",
+        title_zh: "通过 Code 打开",
+        title_en: "Open with Code",
+        publisher_zh: "Visual Studio Code",
+        publisher_en: "Visual Studio Code",
+    },
+    FriendlyAlias {
+        needle: "notepad++",
+        title_zh: "使用 Notepad++ 编辑",
+        title_en: "Edit with Notepad++",
+        publisher_zh: "Notepad++",
+        publisher_en: "Notepad++",
+    },
+    FriendlyAlias {
+        needle: "nppShell",
+        title_zh: "使用 Notepad++ 编辑",
+        title_en: "Edit with Notepad++",
+        publisher_zh: "Notepad++",
+        publisher_en: "Notepad++",
+    },
+    FriendlyAlias {
+        needle: "everything",
+        title_zh: "搜索 Everything",
+        title_en: "Search Everything",
+        publisher_zh: "voidtools Everything",
+        publisher_en: "voidtools Everything",
+    },
+    FriendlyAlias {
+        needle: "git_shell",
+        title_zh: "Git Bash / GUI",
+        title_en: "Git Bash / GUI",
+        publisher_zh: "Git for Windows",
+        publisher_en: "Git for Windows",
+    },
+    FriendlyAlias {
+        needle: "potplayer",
+        title_zh: "使用 PotPlayer 播放",
+        title_en: "Play with PotPlayer",
+        publisher_zh: "PotPlayer",
+        publisher_en: "PotPlayer",
+    },
+    FriendlyAlias {
+        needle: "nilesoft",
+        title_zh: "Nilesoft Shell",
+        title_en: "Nilesoft Shell",
+        publisher_zh: "Nilesoft",
+        publisher_en: "Nilesoft",
+    },
+    FriendlyAlias {
+        needle: "huorong",
+        title_zh: "火绒安全扫描",
+        title_en: "Huorong Security Scan",
+        publisher_zh: "火绒安全",
+        publisher_en: "Huorong Security",
+    },
+    FriendlyAlias {
+        needle: "360",
+        title_zh: "360 安全卫士",
+        title_en: "360 Security",
+        publisher_zh: "奇虎 360",
+        publisher_en: "360 Security",
+    },
+];
+
+pub fn lookup_alias(
+    raw_key: &str,
+    target_path: &str,
+    chinese: bool,
+) -> Option<(&'static str, &'static str)> {
+    let k_low = raw_key.to_ascii_lowercase();
+    let p_low = target_path.to_ascii_lowercase();
+    for item in COMMON_ALIASES {
+        let needle = item.needle.to_ascii_lowercase();
+        if k_low.contains(&needle) || p_low.contains(&needle) {
+            return Some(if chinese {
+                (item.title_zh, item.publisher_zh)
+            } else {
+                (item.title_en, item.publisher_en)
+            });
+        }
+    }
+    None
+}
 
 /// Common extensions inspected for `ShellNew` ("New" submenu) entries.
 pub const SHELL_NEW_EXTENSIONS: [&str; 12] = [

@@ -316,6 +316,14 @@ pub fn run_ctx(args: &[OsString]) -> i32 {
     // so a root such as C:\ does not consume the closing quote. Old verbs
     // and direct CLI calls without the sentinel remain supported.
     let path = path.strip_suffix('|').unwrap_or(&path).to_string();
+    if kind == "enh" {
+        return if run_enhancement(&param, &path) {
+            0
+        } else {
+            crate::warn_dialog("", &crate::t_pub("ctx_action_failed"));
+            1
+        };
+    }
     let success =
         match crate::ipc::send(&format!("{IPC_PREFIX}{kind}:{param}:{}", pct_encode(&path))) {
             Some(reply) => reply == "ok ctx",
@@ -626,6 +634,412 @@ fn launch_rule(rule: &core_ctx::CtxRule, path: &str, args: &str) -> bool {
     ok
 }
 
+// ---- Native Rust Built-in Context Menu Enhancements ------------------------
+
+fn run_enhancement(action: &str, path: &str) -> bool {
+    match action {
+        "copy_content" => enh_copy_content(path),
+        "file_hash" => enh_file_hash(path),
+        "perm_delete" => enh_perm_delete(path),
+        "open_terminal" => enh_open_terminal(path, false),
+        "open_admin_terminal" => enh_open_terminal(path, true),
+        "take_ownership" => enh_take_ownership(path),
+        "toggle_hidden" => enh_toggle_hidden(),
+        "reg_dll" => enh_regsvr32(path, false),
+        "unreg_dll" => enh_regsvr32(path, true),
+        _ => false,
+    }
+}
+
+fn enh_copy_content(path: &str) -> bool {
+    const MAX_BYTES: u64 = 2 * 1024 * 1024;
+    let p = Path::new(path);
+    let Ok(meta) = std::fs::metadata(p) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    if meta.len() > MAX_BYTES {
+        crate::warn_dialog("", &crate::t_pub("ctx_enh_copy_too_large"));
+        return true;
+    }
+    let Ok(bytes) = std::fs::read(p) else {
+        return false;
+    };
+    let text = if bytes.starts_with(&[0xFF, 0xFE]) && bytes.len() >= 2 {
+        let u16s: Vec<u16> = bytes[2..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&u16s)
+    } else if bytes.starts_with(&[0xFE, 0xFF]) && bytes.len() >= 2 {
+        let u16s: Vec<u16> = bytes[2..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&u16s)
+    } else {
+        let probe = &bytes[..bytes.len().min(8192)];
+        if probe.contains(&0) {
+            crate::warn_dialog("", &crate::t_pub("ctx_enh_copy_binary"));
+            return true;
+        }
+        let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
+        match std::str::from_utf8(body) {
+            Ok(s) => s.to_string(),
+            Err(_) => decode_ansi(body),
+        }
+    };
+    copy_to_clipboard(&text)
+}
+
+fn decode_ansi(bytes: &[u8]) -> String {
+    use windows::Win32::Globalization::{
+        CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS, MultiByteToWideChar,
+    };
+    if bytes.is_empty() {
+        return String::new();
+    }
+    unsafe {
+        let needed = MultiByteToWideChar(CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), bytes, None);
+        if needed <= 0 {
+            return String::from_utf8_lossy(bytes).into_owned();
+        }
+        let mut out = vec![0u16; needed as usize];
+        let written = MultiByteToWideChar(
+            CP_ACP,
+            MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0),
+            bytes,
+            Some(&mut out),
+        );
+        if written <= 0 {
+            String::from_utf8_lossy(bytes).into_owned()
+        } else {
+            String::from_utf16_lossy(&out[..written as usize])
+        }
+    }
+}
+
+fn bcrypt_hash_file(path: &Path, alg: PCWSTR) -> Option<String> {
+    use std::io::Read;
+    use windows::Win32::Security::Cryptography::{
+        BCRYPT_ALG_HANDLE, BCRYPT_HASH_HANDLE, BCRYPT_HASH_LENGTH, BCRYPT_OBJECT_LENGTH,
+        BCRYPT_OPEN_ALGORITHM_PROVIDER_FLAGS, BCryptCloseAlgorithmProvider, BCryptCreateHash,
+        BCryptDestroyHash, BCryptFinishHash, BCryptGetProperty, BCryptHashData,
+        BCryptOpenAlgorithmProvider,
+    };
+
+    let mut file = std::fs::File::open(path).ok()?;
+    unsafe {
+        let mut alg_h = BCRYPT_ALG_HANDLE::default();
+        if BCryptOpenAlgorithmProvider(
+            &mut alg_h,
+            alg,
+            None,
+            BCRYPT_OPEN_ALGORITHM_PROVIDER_FLAGS(0),
+        )
+        .is_err()
+        {
+            return None;
+        }
+        let result = (|| {
+            let mut obj_len_bytes = [0u8; 4];
+            let mut cb = 0u32;
+            BCryptGetProperty(
+                alg_h.into(),
+                BCRYPT_OBJECT_LENGTH,
+                Some(&mut obj_len_bytes),
+                &mut cb,
+                0,
+            )
+            .ok()
+            .ok()?;
+            let obj_len = u32::from_le_bytes(obj_len_bytes) as usize;
+
+            let mut hash_len_bytes = [0u8; 4];
+            BCryptGetProperty(
+                alg_h.into(),
+                BCRYPT_HASH_LENGTH,
+                Some(&mut hash_len_bytes),
+                &mut cb,
+                0,
+            )
+            .ok()
+            .ok()?;
+            let hash_len = u32::from_le_bytes(hash_len_bytes) as usize;
+
+            let mut hash_obj = vec![0u8; obj_len];
+            let mut hash_h = BCRYPT_HASH_HANDLE::default();
+            BCryptCreateHash(alg_h, &mut hash_h, Some(&mut hash_obj), None, 0)
+                .ok()
+                .ok()?;
+
+            let mut buf = [0u8; 65536];
+            let mut read_ok = true;
+            loop {
+                match file.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if BCryptHashData(hash_h, &buf[..n], 0).is_err() {
+                            read_ok = false;
+                            break;
+                        }
+                    }
+                    Err(_) => {
+                        read_ok = false;
+                        break;
+                    }
+                }
+            }
+            let mut digest = vec![0u8; hash_len];
+            let ok = read_ok && BCryptFinishHash(hash_h, &mut digest, 0).is_ok();
+            let _ = BCryptDestroyHash(hash_h);
+            ok.then(|| candykit_core::encoding::hex_lower(&digest))
+        })();
+        let _ = BCryptCloseAlgorithmProvider(alg_h, 0);
+        result
+    }
+}
+
+fn enh_file_hash(path: &str) -> bool {
+    use windows::Win32::Security::Cryptography::{BCRYPT_MD5_ALGORITHM, BCRYPT_SHA256_ALGORITHM};
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MessageBoxW};
+
+    let p = Path::new(path);
+    if !p.is_file() {
+        return false;
+    }
+    let Some(sha256) = bcrypt_hash_file(p, BCRYPT_SHA256_ALGORITHM) else {
+        return false;
+    };
+    let Some(md5) = bcrypt_hash_file(p, BCRYPT_MD5_ALGORITHM) else {
+        return false;
+    };
+    let fname = p
+        .file_name()
+        .map(|f| f.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_string());
+    let clip = format!("SHA-256: {sha256}\r\nMD5: {md5}");
+    let _ = copy_to_clipboard(&clip);
+    let body = crate::t_args("ctx_enh_hash_result_body", &[&fname, &sha256, &md5]);
+    let title = crate::t_pub("ctx_enh_file_hash_title");
+    unsafe {
+        let _ = MessageBoxW(
+            None,
+            PCWSTR(wide(&body).as_ptr()),
+            PCWSTR(wide(&title).as_ptr()),
+            MB_OK | MB_ICONINFORMATION,
+        );
+    }
+    true
+}
+
+fn enh_perm_delete(path: &str) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MessageBoxW,
+    };
+    let p = Path::new(path);
+    if !p.exists() {
+        return false;
+    }
+    let body = crate::t_args("ctx_enh_perm_delete_confirm", &[path]);
+    let title = crate::t_pub("ctx_enh_perm_delete_title");
+    let choice = unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(wide(&body).as_ptr()),
+            PCWSTR(wide(&title).as_ptr()),
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
+        )
+    };
+    if choice != IDYES {
+        return true;
+    }
+    let res = if p.is_dir() {
+        std::fs::remove_dir_all(p)
+    } else {
+        std::fs::remove_file(p)
+    };
+    res.is_ok()
+}
+
+fn enh_open_terminal(path: &str, admin: bool) -> bool {
+    let p = Path::new(path);
+    let dir = if p.is_dir() {
+        path.to_string()
+    } else {
+        p.parent()
+            .map(|d| d.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.to_string())
+    };
+    let dir_clean = dir.trim_end_matches('\\');
+    let dir_arg = if dir_clean.ends_with(':') {
+        format!("{dir_clean}\\")
+    } else {
+        dir_clean.to_string()
+    };
+    // Avoid trailing backslash escaping the closing quote in Windows CRT argv parsing.
+    let wt_dir_arg = if dir_arg.ends_with('\\') {
+        format!("{dir_arg}.")
+    } else {
+        dir_arg.clone()
+    };
+    let has_wt = std::env::var_os("LOCALAPPDATA")
+        .map(|a| {
+            PathBuf::from(a)
+                .join("Microsoft\\WindowsApps\\wt.exe")
+                .exists()
+        })
+        .unwrap_or(false);
+    let (file, params) = if has_wt {
+        ("wt.exe".to_string(), format!("-d \"{wt_dir_arg}\""))
+    } else {
+        let escaped = dir_arg.replace('\'', "''");
+        (
+            "powershell.exe".to_string(),
+            format!("-NoExit -Command \"Set-Location -LiteralPath '{escaped}'\""),
+        )
+    };
+    let verb = if admin { Some(wide("runas")) } else { None };
+    let w_file = wide(&file);
+    let w_params = wide(&params);
+    let w_dir = wide(&dir_arg);
+    let res = unsafe {
+        ShellExecuteW(
+            None,
+            verb.as_ref().map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr())),
+            PCWSTR(w_file.as_ptr()),
+            PCWSTR(w_params.as_ptr()),
+            PCWSTR(w_dir.as_ptr()),
+            SW_SHOWNORMAL,
+        )
+    };
+    res.0 as usize > 32
+}
+
+fn enh_take_ownership(path: &str) -> bool {
+    let p = Path::new(path);
+    if !p.exists() {
+        return false;
+    }
+    let clean = path.trim_end_matches('\\');
+    let safe_path = if clean.ends_with(':') {
+        format!("{clean}\\.")
+    } else {
+        clean.to_string()
+    };
+    // Well-known Administrators SID (*S-1-5-32-544) works on all Windows locales.
+    let cmd = if p.is_dir() {
+        format!(
+            "/c takeown /f \"{safe_path}\" /r /d y & icacls \"{safe_path}\" /grant *S-1-5-32-544:F /t"
+        )
+    } else {
+        format!("/c takeown /f \"{safe_path}\" & icacls \"{safe_path}\" /grant *S-1-5-32-544:F")
+    };
+    let w_verb = wide("runas");
+    let w_file = wide("cmd.exe");
+    let w_params = wide(&cmd);
+    let res = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(w_verb.as_ptr()),
+            PCWSTR(w_file.as_ptr()),
+            PCWSTR(w_params.as_ptr()),
+            PCWSTR::null(),
+            SW_HIDE,
+        )
+    };
+    res.0 as usize > 32
+}
+
+fn enh_toggle_hidden() -> bool {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, KEY_WOW64_64KEY, REG_DWORD,
+        REG_OPTION_NON_VOLATILE, RegCloseKey, RegCreateKeyExW, RegSetValueExW,
+    };
+    use windows::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        HWND_BROADCAST, SendNotifyMessageW, WM_SETTINGCHANGE,
+    };
+
+    const ADV: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+    let cur = crate::reg::read_dword(HKEY_CURRENT_USER, ADV, "Hidden", true).unwrap_or(2);
+    let next: u32 = if cur == 1 { 2 } else { 1 };
+    let mut hkey = HKEY::default();
+    let created = unsafe {
+        RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(wide(ADV).as_ptr()),
+            None,
+            PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE | KEY_WOW64_64KEY,
+            None,
+            &mut hkey,
+            None,
+        )
+    };
+    if created != windows::Win32::Foundation::ERROR_SUCCESS {
+        return false;
+    }
+    let ok = unsafe {
+        RegSetValueExW(
+            hkey,
+            PCWSTR(wide("Hidden").as_ptr()),
+            None,
+            REG_DWORD,
+            Some(&next.to_le_bytes()),
+        )
+    } == windows::Win32::Foundation::ERROR_SUCCESS;
+    unsafe {
+        let _ = RegCloseKey(hkey);
+    }
+    if ok {
+        unsafe {
+            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
+            let w_shell = wide("ShellState");
+            let _ = SendNotifyMessageW(
+                HWND_BROADCAST,
+                WM_SETTINGCHANGE,
+                WPARAM(0),
+                LPARAM(w_shell.as_ptr() as isize),
+            );
+        }
+    }
+    ok
+}
+
+fn enh_regsvr32(path: &str, unregister: bool) -> bool {
+    if !Path::new(path).is_file() {
+        return false;
+    }
+    let params = if unregister {
+        format!("/u \"{path}\"")
+    } else {
+        format!("\"{path}\"")
+    };
+    let w_verb = wide("runas");
+    let w_file = wide("regsvr32.exe");
+    let w_params = wide(&params);
+    let res = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(w_verb.as_ptr()),
+            PCWSTR(w_file.as_ptr()),
+            PCWSTR(w_params.as_ptr()),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    res.0 as usize > 32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -757,5 +1171,23 @@ mod tests {
         assert_eq!(formatted("dir", "C:\\a\\b.txt"), "C:\\a");
         // Drive roots have no file_name/parent components: fall back whole.
         assert_eq!(formatted("name", "E:\\"), "E:\\");
+    }
+
+    #[test]
+    fn bcrypt_hash_matches_known_sha256_and_md5_vectors() {
+        use windows::Win32::Security::Cryptography::{
+            BCRYPT_MD5_ALGORITHM, BCRYPT_SHA256_ALGORITHM,
+        };
+        let path =
+            std::env::temp_dir().join(format!("candykit-hash-test-{}.txt", std::process::id()));
+        std::fs::write(&path, b"abc").unwrap();
+        let sha = bcrypt_hash_file(&path, BCRYPT_SHA256_ALGORITHM).unwrap();
+        let md5 = bcrypt_hash_file(&path, BCRYPT_MD5_ALGORITHM).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(
+            sha,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(md5, "900150983cd24fb0d6963f7d28e17f72");
     }
 }

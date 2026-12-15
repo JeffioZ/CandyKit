@@ -49,6 +49,19 @@ pub struct Config {
     pub hud_size: String,
     pub hud_anchor: String,
     pub hud_monitor: String,
+    // Built-in Context Menu Enhancements (native Rust, off by default except ctx_copy_enabled)
+    pub ctx_enh_copy_content: bool,
+    pub ctx_enh_file_hash: bool,
+    pub ctx_enh_perm_delete: bool,
+    pub ctx_enh_open_terminal: bool,
+    pub ctx_enh_open_admin_terminal: bool,
+    pub ctx_enh_take_ownership: bool,
+    pub ctx_enh_toggle_hidden: bool,
+    pub ctx_enh_reg_dll: bool,
+    // Find My Mouse spotlight HUD (off by default)
+    pub find_mouse_enabled: bool,
+    pub find_mouse_trigger: String,
+    pub find_mouse_size: String,
     pub theme_switch_enabled: bool,
     pub theme_mode: String,
     pub theme_light_time: String,
@@ -131,6 +144,17 @@ impl Default for Config {
             hud_size: crate::key_hud::SIZE_MD.to_string(),
             hud_anchor: crate::key_hud::ANCHOR_BC.to_string(),
             hud_monitor: crate::key_hud::MONITOR_ACTIVE.to_string(),
+            ctx_enh_copy_content: false,
+            ctx_enh_file_hash: false,
+            ctx_enh_perm_delete: false,
+            ctx_enh_open_terminal: false,
+            ctx_enh_open_admin_terminal: false,
+            ctx_enh_take_ownership: false,
+            ctx_enh_toggle_hidden: false,
+            ctx_enh_reg_dll: false,
+            find_mouse_enabled: false,
+            find_mouse_trigger: "ctrl".to_string(),
+            find_mouse_size: crate::key_hud::SIZE_MD.to_string(),
             theme_switch_enabled: false,
             theme_mode: "sunrise".to_string(),
             theme_light_time: "07:00".to_string(),
@@ -231,6 +255,12 @@ impl Config {
         }
         if !crate::key_hud::valid_monitor(&self.hud_monitor) {
             self.hud_monitor = crate::key_hud::MONITOR_ACTIVE.into();
+        }
+        if !matches!(self.find_mouse_trigger.as_str(), "ctrl" | "shake" | "both") {
+            self.find_mouse_trigger = "ctrl".into();
+        }
+        if !crate::key_hud::valid_size(&self.find_mouse_size) {
+            self.find_mouse_size = crate::key_hud::SIZE_MD.into();
         }
         self
     }
@@ -452,6 +482,30 @@ fn read_config(
         hud_monitor: as_str(document, "hud_monitor", bad_fields)
             .unwrap_or(&defaults.hud_monitor)
             .to_string(),
+        ctx_enh_copy_content: as_bool(document, "ctx_enh_copy_content", bad_fields)
+            .unwrap_or(defaults.ctx_enh_copy_content),
+        ctx_enh_file_hash: as_bool(document, "ctx_enh_file_hash", bad_fields)
+            .unwrap_or(defaults.ctx_enh_file_hash),
+        ctx_enh_perm_delete: as_bool(document, "ctx_enh_perm_delete", bad_fields)
+            .unwrap_or(defaults.ctx_enh_perm_delete),
+        ctx_enh_open_terminal: as_bool(document, "ctx_enh_open_terminal", bad_fields)
+            .unwrap_or(defaults.ctx_enh_open_terminal),
+        ctx_enh_open_admin_terminal: as_bool(document, "ctx_enh_open_admin_terminal", bad_fields)
+            .unwrap_or(defaults.ctx_enh_open_admin_terminal),
+        ctx_enh_take_ownership: as_bool(document, "ctx_enh_take_ownership", bad_fields)
+            .unwrap_or(defaults.ctx_enh_take_ownership),
+        ctx_enh_toggle_hidden: as_bool(document, "ctx_enh_toggle_hidden", bad_fields)
+            .unwrap_or(defaults.ctx_enh_toggle_hidden),
+        ctx_enh_reg_dll: as_bool(document, "ctx_enh_reg_dll", bad_fields)
+            .unwrap_or(defaults.ctx_enh_reg_dll),
+        find_mouse_enabled: as_bool(document, "find_mouse_enabled", bad_fields)
+            .unwrap_or(defaults.find_mouse_enabled),
+        find_mouse_trigger: as_str(document, "find_mouse_trigger", bad_fields)
+            .unwrap_or(&defaults.find_mouse_trigger)
+            .to_string(),
+        find_mouse_size: as_str(document, "find_mouse_size", bad_fields)
+            .unwrap_or(&defaults.find_mouse_size)
+            .to_string(),
         theme_switch_enabled: as_bool(document, "theme_switch_enabled", bad_fields)
             .unwrap_or(defaults.theme_switch_enabled),
         theme_mode: as_str(document, "theme_mode", bad_fields)
@@ -654,6 +708,37 @@ fn save_candidate(
     set_str(document, "hud_size", &config.hud_size);
     set_str(document, "hud_anchor", &config.hud_anchor);
     set_str(document, "hud_monitor", &config.hud_monitor);
+    set_bool(
+        document,
+        "ctx_enh_copy_content",
+        config.ctx_enh_copy_content,
+    );
+    set_bool(document, "ctx_enh_file_hash", config.ctx_enh_file_hash);
+    set_bool(document, "ctx_enh_perm_delete", config.ctx_enh_perm_delete);
+    set_bool(
+        document,
+        "ctx_enh_open_terminal",
+        config.ctx_enh_open_terminal,
+    );
+    set_bool(
+        document,
+        "ctx_enh_open_admin_terminal",
+        config.ctx_enh_open_admin_terminal,
+    );
+    set_bool(
+        document,
+        "ctx_enh_take_ownership",
+        config.ctx_enh_take_ownership,
+    );
+    set_bool(
+        document,
+        "ctx_enh_toggle_hidden",
+        config.ctx_enh_toggle_hidden,
+    );
+    set_bool(document, "ctx_enh_reg_dll", config.ctx_enh_reg_dll);
+    set_bool(document, "find_mouse_enabled", config.find_mouse_enabled);
+    set_str(document, "find_mouse_trigger", &config.find_mouse_trigger);
+    set_str(document, "find_mouse_size", &config.find_mouse_size);
     set_bool(
         document,
         "theme_switch_enabled",
@@ -988,6 +1073,17 @@ mod save_tests {
             hud_size: "lg".into(),
             hud_anchor: "br".into(),
             hud_monitor: "cursor".into(),
+            ctx_enh_copy_content: true,
+            ctx_enh_file_hash: true,
+            ctx_enh_perm_delete: true,
+            ctx_enh_open_terminal: true,
+            ctx_enh_open_admin_terminal: true,
+            ctx_enh_take_ownership: true,
+            ctx_enh_toggle_hidden: true,
+            ctx_enh_reg_dll: true,
+            find_mouse_enabled: true,
+            find_mouse_trigger: "both".into(),
+            find_mouse_size: "lg".into(),
             theme_switch_enabled: true,
             theme_mode: "fixed".into(),
             theme_light_time: "06:30".into(),

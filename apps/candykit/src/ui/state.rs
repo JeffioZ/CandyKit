@@ -47,6 +47,7 @@ pub enum ThemeSubTab {
 pub enum CtxSubTab {
     #[default]
     Manage,
+    Enhance,
     Rules,
     Options,
 }
@@ -56,6 +57,7 @@ pub enum CtxViewFilter {
     #[default]
     All,
     ThirdParty,
+    Modern,
     Disabled,
     Broken,
 }
@@ -63,10 +65,13 @@ pub enum CtxViewFilter {
 /// Cached state for the Windows Context Menu Manager (`菜单管理`) tab.
 pub struct CtxManagerState {
     pub loaded: bool,
+    pub scanning: bool,
+    pub scan_rx: Option<mpsc::Receiver<(Vec<crate::ctx::manager::ManagedEntry>, bool)>>,
     pub items: Vec<crate::ctx::manager::ManagedEntry>,
     pub scene: candykit_core::ctx_catalog::SceneFilter,
     pub view_filter: CtxViewFilter,
     pub query: String,
+    pub detail_mode: bool,
     /// Original `(mode, title)` before the user edited an item in this session,
     /// so `还原修改` only lights up for actual user modifications.
     pub modified_originals: BTreeMap<String, (candykit_core::ctx_catalog::DisplayMode, String)>,
@@ -83,10 +88,13 @@ impl Default for CtxManagerState {
     fn default() -> Self {
         Self {
             loaded: false,
+            scanning: false,
+            scan_rx: None,
             items: Vec::new(),
             scene: candykit_core::ctx_catalog::SceneFilter::All,
             view_filter: CtxViewFilter::All,
             query: String::new(),
+            detail_mode: false,
             modified_originals: BTreeMap::new(),
             pending_hklm: Vec::new(),
             needs_explorer_refresh: false,
@@ -97,6 +105,13 @@ impl Default for CtxManagerState {
             pending_delete_id: None,
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum HudSubTab {
+    #[default]
+    Keyboard,
+    Mouse,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -326,6 +341,7 @@ pub struct UiState {
     pub page: Page,
     pub theme_tab: ThemeSubTab,
     pub ctx_tab: CtxSubTab,
+    pub hud_tab: HudSubTab,
     pub dark: bool,
     pub reduced_motion: bool,
     pub chinese: bool,
@@ -425,6 +441,7 @@ impl UiState {
             page: Page::Home,
             theme_tab: ThemeSubTab::Schedule,
             ctx_tab: CtxSubTab::Manage,
+            hud_tab: HudSubTab::Keyboard,
             dark,
             reduced_motion: !crate::popups::client_area_animations(),
             chinese: crate::i18n_is_chinese(),
@@ -585,6 +602,8 @@ impl UiState {
             self.ctx_mgr.items.clear();
             self.ctx_mgr.items.shrink_to_fit();
             self.ctx_mgr.loaded = false;
+            self.ctx_mgr.scanning = false;
+            self.ctx_mgr.scan_rx = None;
         }
         self.licenses_open = false;
     }

@@ -78,9 +78,18 @@ fn sync_capture_inner(force: bool) {
     if hwnd.is_invalid() {
         return;
     }
-    let (enabled, mouse_combo) = crate::cfg_map(|c| (c.key_hud_enabled, c.key_hud_mouse_combo));
-    let want_kb = enabled;
-    let want_mouse = enabled && mouse_combo;
+    let (enabled, mouse_combo, fmm_enabled, fmm_trigger) = crate::cfg_map(|c| {
+        (
+            c.key_hud_enabled,
+            c.key_hud_mouse_combo,
+            c.find_mouse_enabled,
+            c.find_mouse_trigger.clone(),
+        )
+    });
+    let fmm_kb = fmm_enabled && matches!(fmm_trigger.as_str(), "ctrl" | "both");
+    let fmm_mouse = fmm_enabled && matches!(fmm_trigger.as_str(), "shake" | "both");
+    let want_kb = enabled || fmm_kb;
+    let want_mouse = (enabled && mouse_combo) || fmm_mouse;
 
     let mut devices = Vec::with_capacity(2);
     if (force && want_kb) || want_kb != KB_REGISTERED.load(Ordering::SeqCst) {
@@ -119,6 +128,9 @@ fn sync_capture_inner(force: bool) {
     if !enabled {
         clear_history();
         crate::popups::hide_key_hud();
+    }
+    if !fmm_enabled {
+        crate::find_mouse::hide();
     }
 }
 
@@ -290,7 +302,7 @@ fn process_exe_name(pid: u32) -> Option<String> {
 /// Processes a `WM_INPUT` message on the hidden window thread.
 pub fn handle_raw_input(lparam: LPARAM) {
     let cfg = crate::cfg_map(Clone::clone);
-    if !cfg.key_hud_enabled {
+    if !cfg.key_hud_enabled && !cfg.find_mouse_enabled {
         return;
     }
 
@@ -306,6 +318,13 @@ pub fn handle_raw_input(lparam: LPARAM) {
         )
     };
     if got == u32::MAX || got == 0 {
+        return;
+    }
+
+    if cfg.find_mouse_enabled {
+        crate::find_mouse::on_raw_input(&raw, &cfg);
+    }
+    if !cfg.key_hud_enabled {
         return;
     }
 

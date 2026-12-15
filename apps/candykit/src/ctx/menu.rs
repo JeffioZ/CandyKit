@@ -335,6 +335,31 @@ fn rule_icon(rule: &core_ctx::CtxRule, app_icon: &str) -> String {
     app_icon.to_string()
 }
 
+#[derive(Clone, Copy, Default)]
+struct EnhFlags {
+    copy_content: bool,
+    file_hash: bool,
+    perm_delete: bool,
+    open_terminal: bool,
+    open_admin_terminal: bool,
+    take_ownership: bool,
+    toggle_hidden: bool,
+    reg_dll: bool,
+}
+
+impl EnhFlags {
+    fn any(self) -> bool {
+        self.copy_content
+            || self.file_hash
+            || self.perm_delete
+            || self.open_terminal
+            || self.open_admin_terminal
+            || self.take_ownership
+            || self.toggle_hidden
+            || self.reg_dll
+    }
+}
+
 /// Builds the complete desired tree, including its empty container keys.
 fn desired_entries() -> Result<BTreeMap<String, ValueMap>, String> {
     if crate::runtime::CTX_SYNC_BLOCKED.load(std::sync::atomic::Ordering::SeqCst)
@@ -342,7 +367,7 @@ fn desired_entries() -> Result<BTreeMap<String, ValueMap>, String> {
     {
         return Err(crate::t_pub("ctx_config_blocked"));
     }
-    let (enabled, copy, submenu, grouped) = crate::runtime::config_snapshot()
+    let (enabled, copy, submenu, grouped, enh) = crate::runtime::config_snapshot()
         .as_ref()
         .map(|c| {
             (
@@ -350,6 +375,16 @@ fn desired_entries() -> Result<BTreeMap<String, ValueMap>, String> {
                 c.ctx_copy_enabled,
                 c.ctx_rules_submenu,
                 c.ctx_menu_grouped,
+                EnhFlags {
+                    copy_content: c.ctx_enh_copy_content,
+                    file_hash: c.ctx_enh_file_hash,
+                    perm_delete: c.ctx_enh_perm_delete,
+                    open_terminal: c.ctx_enh_open_terminal,
+                    open_admin_terminal: c.ctx_enh_open_admin_terminal,
+                    take_ownership: c.ctx_enh_take_ownership,
+                    toggle_hidden: c.ctx_enh_toggle_hidden,
+                    reg_dll: c.ctx_enh_reg_dll,
+                },
             )
         })
         .ok_or_else(|| crate::t_pub("ctx_config_blocked"))?;
@@ -370,11 +405,295 @@ fn desired_entries() -> Result<BTreeMap<String, ValueMap>, String> {
     if exe.is_empty() {
         return Err(crate::t_pub("ctx_config_blocked"));
     }
-    Ok(if grouped {
+    let mut desired = if grouped {
         build_grouped_entries(enabled, copy, &exe, &rules)
     } else {
         build_entries(enabled, copy, submenu, &exe, &rules)
-    })
+    };
+    if enabled && enh.any() {
+        append_enhancements(&mut desired, grouped, &exe, enh);
+    }
+    Ok(desired)
+}
+
+struct EnhVerbSpec<'a> {
+    root: &'a str,
+    order: usize,
+    action: &'a str,
+    title: String,
+    applies_to: Option<&'a str>,
+    uac_shield: bool,
+}
+
+fn ensure_group_root(
+    desired: &mut BTreeMap<String, ValueMap>,
+    root: &str,
+    exe: &str,
+    applies_to: Option<&str>,
+) -> String {
+    let group_verb = format!("{CLASSES}\\{root}\\shell\\{GROUP_VERB}");
+    let container = format!("{CLASSES}\\{root}\\{GROUP_MENU_KEY}");
+    let menu = format!("{container}\\shell");
+    if !desired.contains_key(&group_verb) {
+        let mut values = ValueMap::new();
+        text_value(&mut values, None, "CandyKit");
+        text_value(&mut values, Some("Icon"), format!("{exe},-1"));
+        text_value(&mut values, Some("MultiSelectModel"), "Single");
+        text_value(
+            &mut values,
+            Some("ExtendedSubCommandsKey"),
+            format!("{root}\\{GROUP_MENU_KEY}"),
+        );
+        if let Some(aqs) = applies_to {
+            text_value(&mut values, Some("AppliesTo"), format!("({aqs})"));
+        }
+        desired.insert(group_verb, values);
+        desired.insert(container, ValueMap::new());
+        desired.insert(menu.clone(), ValueMap::new());
+    } else if let Some(parent) = desired.get_mut(&group_verb) {
+        match applies_to {
+            None => {
+                parent.remove(&Some("AppliesTo".into()));
+            }
+            Some(aqs) => {
+                if let Some(RegistryValue::Text(existing)) = parent.get(&Some("AppliesTo".into())) {
+                    let combined = format!("{existing} OR ({aqs})");
+                    text_value(parent, Some("AppliesTo"), combined);
+                }
+            }
+        }
+    }
+    menu
+}
+
+fn insert_enh_verb(
+    desired: &mut BTreeMap<String, ValueMap>,
+    grouped: bool,
+    exe: &str,
+    spec: EnhVerbSpec<'_>,
+) {
+    let parent_shell = if grouped {
+        ensure_group_root(desired, spec.root, exe, spec.applies_to)
+    } else {
+        format!("{CLASSES}\\{}\\shell", spec.root)
+    };
+    let verb_key = if grouped {
+        format!(
+            "{parent_shell}\\05{:02}_CandyKitEnh_{}",
+            spec.order, spec.action
+        )
+    } else {
+        format!("{parent_shell}\\CandyKitEnh_{}", spec.action)
+    };
+    let placeholder = if spec.root == "Directory\\Background" {
+        "%V"
+    } else {
+        "%1"
+    };
+    let mut values = ValueMap::new();
+    text_value(&mut values, None, spec.title);
+    text_value(&mut values, Some("Icon"), format!("{exe},-1"));
+    text_value(&mut values, Some("MultiSelectModel"), "Single");
+    if let Some(aqs) = spec.applies_to {
+        text_value(&mut values, Some("AppliesTo"), aqs);
+    }
+    if spec.uac_shield {
+        text_value(&mut values, Some("HasLUAShield"), "");
+    }
+    desired.insert(verb_key.clone(), values);
+    let mut cmd = ValueMap::new();
+    text_value(
+        &mut cmd,
+        None,
+        format!("\"{exe}\" ctx enh {} \"{placeholder}|\"", spec.action),
+    );
+    desired.insert(format!("{verb_key}\\command"), cmd);
+}
+
+fn append_enhancements(
+    desired: &mut BTreeMap<String, ValueMap>,
+    grouped: bool,
+    exe: &str,
+    enh: EnhFlags,
+) {
+    let file_only = Some("NOT (System.ItemType:=\"Directory\")");
+    let dir_only = Some("System.ItemType:=\"Directory\"");
+    let dll_ocx = Some("System.FileExtension:=\".dll\" OR System.FileExtension:=\".ocx\"");
+
+    if enh.copy_content {
+        let (root, aqs) = if grouped {
+            ("AllFilesystemObjects", file_only)
+        } else {
+            ("*", None)
+        };
+        insert_enh_verb(
+            desired,
+            grouped,
+            exe,
+            EnhVerbSpec {
+                root,
+                order: 1,
+                action: "copy_content",
+                title: crate::t("ctx_enh_copy_content_title"),
+                applies_to: aqs,
+                uac_shield: false,
+            },
+        );
+    }
+    if enh.file_hash {
+        let (root, aqs) = if grouped {
+            ("AllFilesystemObjects", file_only)
+        } else {
+            ("*", None)
+        };
+        insert_enh_verb(
+            desired,
+            grouped,
+            exe,
+            EnhVerbSpec {
+                root,
+                order: 2,
+                action: "file_hash",
+                title: crate::t("ctx_enh_file_hash_title"),
+                applies_to: aqs,
+                uac_shield: false,
+            },
+        );
+    }
+    if enh.perm_delete {
+        insert_enh_verb(
+            desired,
+            grouped,
+            exe,
+            EnhVerbSpec {
+                root: "AllFilesystemObjects",
+                order: 3,
+                action: "perm_delete",
+                title: crate::t("ctx_enh_perm_delete_title"),
+                applies_to: None,
+                uac_shield: false,
+            },
+        );
+    }
+    if enh.open_terminal {
+        let targets: [(&str, Option<&str>); 3] = if grouped {
+            [
+                ("AllFilesystemObjects", dir_only),
+                ("Directory\\Background", None),
+                ("Drive", None),
+            ]
+        } else {
+            [
+                ("Directory", None),
+                ("Directory\\Background", None),
+                ("Drive", None),
+            ]
+        };
+        for (root, aqs) in targets {
+            insert_enh_verb(
+                desired,
+                grouped,
+                exe,
+                EnhVerbSpec {
+                    root,
+                    order: 4,
+                    action: "open_terminal",
+                    title: crate::t("ctx_enh_open_terminal_title"),
+                    applies_to: aqs,
+                    uac_shield: false,
+                },
+            );
+        }
+    }
+    if enh.open_admin_terminal {
+        let targets: [(&str, Option<&str>); 3] = if grouped {
+            [
+                ("AllFilesystemObjects", dir_only),
+                ("Directory\\Background", None),
+                ("Drive", None),
+            ]
+        } else {
+            [
+                ("Directory", None),
+                ("Directory\\Background", None),
+                ("Drive", None),
+            ]
+        };
+        for (root, aqs) in targets {
+            insert_enh_verb(
+                desired,
+                grouped,
+                exe,
+                EnhVerbSpec {
+                    root,
+                    order: 5,
+                    action: "open_admin_terminal",
+                    title: crate::t("ctx_enh_open_admin_terminal_title"),
+                    applies_to: aqs,
+                    uac_shield: true,
+                },
+            );
+        }
+    }
+    if enh.take_ownership {
+        insert_enh_verb(
+            desired,
+            grouped,
+            exe,
+            EnhVerbSpec {
+                root: "AllFilesystemObjects",
+                order: 6,
+                action: "take_ownership",
+                title: crate::t("ctx_enh_take_ownership_title"),
+                applies_to: None,
+                uac_shield: true,
+            },
+        );
+    }
+    if enh.toggle_hidden {
+        insert_enh_verb(
+            desired,
+            grouped,
+            exe,
+            EnhVerbSpec {
+                root: "Directory\\Background",
+                order: 7,
+                action: "toggle_hidden",
+                title: crate::t("ctx_enh_toggle_hidden_title"),
+                applies_to: None,
+                uac_shield: false,
+            },
+        );
+    }
+    if enh.reg_dll {
+        let root = if grouped { "AllFilesystemObjects" } else { "*" };
+        insert_enh_verb(
+            desired,
+            grouped,
+            exe,
+            EnhVerbSpec {
+                root,
+                order: 8,
+                action: "reg_dll",
+                title: crate::t("ctx_enh_reg_dll_verb"),
+                applies_to: dll_ocx,
+                uac_shield: true,
+            },
+        );
+        insert_enh_verb(
+            desired,
+            grouped,
+            exe,
+            EnhVerbSpec {
+                root,
+                order: 9,
+                action: "unreg_dll",
+                title: crate::t("ctx_enh_unreg_dll_verb"),
+                applies_to: dll_ocx,
+                uac_shield: true,
+            },
+        );
+    }
 }
 
 /// Keep files and folders on their shared root so mixed selections see one
@@ -768,6 +1087,7 @@ fn current_values(path: &str) -> ValueMap {
         Some("MultiSelectModel"),
         Some("DelegateExecute"),
         Some("ServerExecutable"),
+        Some("HasLUAShield"),
     ] {
         if let Some(value) = read_sz(path, name) {
             text_value(&mut values, name, value);
@@ -2012,5 +2332,57 @@ mod selection_tests {
             }
             CoReleaseServerProcess();
         }
+    }
+
+    #[test]
+    fn enhancements_preserve_applies_to_and_respect_grouped_mode() {
+        let mut grouped_only_dll = BTreeMap::new();
+        append_enhancements(
+            &mut grouped_only_dll,
+            true,
+            "C:\\App\\CandyKit.exe",
+            EnhFlags {
+                reg_dll: true,
+                ..Default::default()
+            },
+        );
+        let group_verb = format!("{CLASSES}\\AllFilesystemObjects\\shell\\{GROUP_VERB}");
+        let parent = grouped_only_dll.get(&group_verb).expect("group verb");
+        assert!(
+            matches!(
+                parent.get(&Some("AppliesTo".into())),
+                Some(RegistryValue::Text(aqs)) if aqs.contains(".dll") && aqs.contains(".ocx")
+            ),
+            "grouped parent must retain AppliesTo when only conditional enhancements exist"
+        );
+
+        let mut ungrouped_all = BTreeMap::new();
+        append_enhancements(
+            &mut ungrouped_all,
+            false,
+            "C:\\App\\CandyKit.exe",
+            EnhFlags {
+                copy_content: true,
+                file_hash: true,
+                perm_delete: true,
+                open_terminal: true,
+                open_admin_terminal: true,
+                take_ownership: true,
+                toggle_hidden: true,
+                reg_dll: true,
+            },
+        );
+        assert!(
+            ungrouped_all.contains_key(&format!("{CLASSES}\\*\\shell\\CandyKitEnh_copy_content"))
+        );
+        assert!(ungrouped_all.contains_key(&format!("{CLASSES}\\*\\shell\\CandyKitEnh_file_hash")));
+        assert!(ungrouped_all.contains_key(&format!(
+            "{CLASSES}\\AllFilesystemObjects\\shell\\CandyKitEnh_perm_delete"
+        )));
+        assert!(ungrouped_all.contains_key(&format!(
+            "{CLASSES}\\Directory\\Background\\shell\\CandyKitEnh_toggle_hidden"
+        )));
+        assert!(ungrouped_all.contains_key(&format!("{CLASSES}\\*\\shell\\CandyKitEnh_reg_dll")));
+        assert!(ungrouped_all.contains_key(&format!("{CLASSES}\\*\\shell\\CandyKitEnh_unreg_dll")));
     }
 }

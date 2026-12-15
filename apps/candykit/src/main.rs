@@ -56,6 +56,7 @@ mod devtools;
 mod display;
 mod display_recovery;
 mod dpi;
+mod find_mouse;
 mod gpu_activity;
 mod idle_monitor;
 mod ipc;
@@ -581,6 +582,7 @@ fn create_system_windows() {
 
         popups::lock_create();
         popups::key_hud_create();
+        find_mouse::create();
         key_hud::sync_capture();
         let _ = key_hud::sync_hotkey();
     }

@@ -175,6 +175,23 @@ hud_size = "md"
 hud_anchor = "bc"
 # "active" | "cursor" | "primary"
 hud_monitor = "active"
+
+# Built-in Context Menu Enhancements (native Rust, off by default except ctx_copy_enabled)
+ctx_enh_copy_content = false
+ctx_enh_file_hash = false
+ctx_enh_perm_delete = false
+ctx_enh_open_terminal = false
+ctx_enh_open_admin_terminal = false
+ctx_enh_take_ownership = false
+ctx_enh_toggle_hidden = false
+ctx_enh_reg_dll = false
+
+# Find My Mouse spotlight HUD (off by default)
+find_mouse_enabled = false
+# "ctrl" (double-tap Left Ctrl) | "shake" (shake mouse) | "both"
+find_mouse_trigger = "ctrl"
+# "sm" | "md" | "lg"
+find_mouse_size = "md"
 # 将调试日志写入数据目录（%LOCALAPPDATA%\CandyKit）的 app.log；每行带启动会话标识 / Write debug logs to app.log in the data folder (%LOCALAPPDATA%\CandyKit); each line includes a startup session ID
 logging_enabled = false
 # 界面语言："auto" 跟随系统，"en" 英文，"zh-CN" 简体中文 / UI language: "auto" follows OS, "en" English, "zh-CN" Simplified Chinese

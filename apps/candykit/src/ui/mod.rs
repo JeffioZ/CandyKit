@@ -1273,6 +1273,7 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                     state.action_countdown_locale_synced = None;
                     crate::system::unregister_all();
                     crate::popups::hide_key_hud();
+                    crate::find_mouse::hide();
                     crate::ctx::menu::sync("reset");
                     crate::refresh_battery();
                     crate::apply_stay_awake();

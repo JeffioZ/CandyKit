@@ -4,7 +4,7 @@
 //! Safety redline: NEVER loads third-party COM DLLs in-process; all inspection
 //! is strictly read-only registry + filesystem path checks.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -14,22 +14,30 @@ use windows::Win32::System::Registry::{
     HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE,
     KEY_WOW64_64KEY, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey, RegCreateKeyExW,
     RegDeleteTreeW, RegDeleteValueW, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryInfoKeyW,
-    RegQueryValueExW, RegSetValueExW,
+    RegQueryValueExW, RegRenameKey, RegSetValueExW,
 };
 use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
 use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::PCWSTR;
 
+use super::inspect;
 use crate::wide;
 
 const BLOCKED_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Shell Extensions\\Blocked";
+const APPMODEL_PACKAGES_KEY: &str = "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages";
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ManagedEntry {
     pub id: String,
     pub title: String,
     pub default_title: String,
+    pub raw_key: String,
+    pub file_desc: String,
+    pub pkg_family: String,
+    pub icon: Option<cpui::Bitmap>,
+    pub icon_light_glyph: bool,
+    pub icon_dark_glyph: bool,
     pub kind: EntryKind,
     pub scenes: Vec<SceneFilter>,
     pub is_hklm: bool,
@@ -41,7 +49,7 @@ pub struct ManagedEntry {
     pub reg_path: String,
     pub subkey_rel: String,
     /// Exact `(is_hklm, subkey_rel)` registry key to delete when removing this
-    /// entry (`None` for non-deletable Win11 Modern / SendTo entries).
+    /// entry (`None` for non-deletable Win11 Modern / SendTo / ShellNew entries).
     pub delete_key: Option<(bool, String)>,
     pub target_path: String,
     pub risk: RiskLevel,
@@ -56,6 +64,7 @@ pub struct PendingHklmPatch {
     pub mode: DisplayMode,
     pub title: String,
     pub default_title: String,
+    pub is_shell_new: bool,
 }
 
 // ---- Low-level Registry Helpers --------------------------------------------
@@ -294,13 +303,92 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
     let blocked = blocked_clsids();
     let mut entries = Vec::new();
     let mut seen_clsids: BTreeMap<String, usize> = BTreeMap::new();
+    let mut icon_cache: HashMap<String, Option<cpui::Bitmap>> = HashMap::new();
 
-    // 1. Known Win11 Modern Menu entries (only those present on this machine or already blocked)
+    // 1A. Dynamic Win11 Modern Menu entries via AppModel\Repository\Packages + AppxManifest.xml
+    if crate::system::is_windows_11() {
+        let mut pkg_roots = Vec::new();
+        for full_name in enum_subkeys(HKEY_CURRENT_USER, APPMODEL_PACKAGES_KEY) {
+            let p_rel = format!("{APPMODEL_PACKAGES_KEY}\\{full_name}");
+            if let Some(root_folder) =
+                crate::reg::read_sz(HKEY_CURRENT_USER, &p_rel, Some("PackageRootFolder"), true)
+                && !root_folder.is_empty()
+            {
+                pkg_roots.push((full_name, root_folder));
+            }
+        }
+        for item in inspect::scan_win11_modern_packages(&pkg_roots) {
+            let upper = item.clsid.to_ascii_uppercase();
+            if seen_clsids.contains_key(&upper) {
+                continue;
+            }
+            let is_blocked = blocked.contains(&upper);
+            let known = cat::lookup_clsid(&item.clsid);
+            let title = if let Some(k) = known {
+                if chinese { k.title_zh } else { k.title_en }.to_string()
+            } else {
+                item.title.clone()
+            };
+            let pe = inspect::read_pe_version_info(&item.target_path);
+            let icon =
+                inspect::extract_icon_from_spec(&item.target_path, &mut icon_cache).or_else(|| {
+                    item.logo_path
+                        .as_deref()
+                        .and_then(|p| inspect::load_png_icon(p, &mut icon_cache))
+                });
+            let (icon_light_glyph, icon_dark_glyph) = icon
+                .as_ref()
+                .map_or((false, false), inspect::classify_icon_luma);
+            let idx = entries.len();
+            entries.push(ManagedEntry {
+                id: format!("modern:{upper}"),
+                title: title.clone(),
+                default_title: title,
+                raw_key: item.pkg_family.clone(),
+                file_desc: pe.file_desc,
+                pkg_family: item.pkg_family,
+                icon,
+                icon_light_glyph,
+                icon_dark_glyph,
+                kind: EntryKind::Modern,
+                scenes: item.scenes,
+                is_hklm: false,
+                is_builtin: known.map_or(item.is_builtin, |k| k.is_builtin),
+                broken: !item.target_path.is_empty() && is_file_broken(&item.target_path),
+                supports_shift: false,
+                publisher: if !item.publisher.is_empty() {
+                    item.publisher
+                } else {
+                    known
+                        .map(|k| k.publisher.to_string())
+                        .unwrap_or_else(|| pe.company_name)
+                },
+                clsid: item.clsid.clone(),
+                reg_path: format!("HKCU\\{BLOCKED_KEY}"),
+                subkey_rel: item.clsid,
+                delete_key: None,
+                target_path: item.target_path,
+                risk: known.map_or(RiskLevel::Low, |k| k.risk),
+                mode: if is_blocked {
+                    DisplayMode::Disabled
+                } else {
+                    DisplayMode::Normal
+                },
+                default_mode: DisplayMode::Normal,
+            });
+            seen_clsids.insert(upper, idx);
+        }
+    }
+
+    // 1B. Known Win11 Modern Menu entries fallback (present on this machine or already blocked)
     for known in cat::KNOWN_CLSIDS {
         if !known.is_modern {
             continue;
         }
         let upper = known.clsid.to_ascii_uppercase();
+        if seen_clsids.contains_key(&upper) {
+            continue;
+        }
         let is_blocked = blocked.contains(&upper);
         if !is_blocked && !clsid_exists(known.clsid) {
             continue;
@@ -311,11 +399,22 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
             known.title_en
         };
         let dll = clsid_inproc_dll(known.clsid);
+        let pe = inspect::read_pe_version_info(&dll);
+        let icon = inspect::extract_icon_from_spec(&dll, &mut icon_cache);
+        let (icon_light_glyph, icon_dark_glyph) = icon
+            .as_ref()
+            .map_or((false, false), inspect::classify_icon_luma);
         let idx = entries.len();
         entries.push(ManagedEntry {
             id: format!("modern:{}", upper),
             title: title.to_string(),
             default_title: title.to_string(),
+            raw_key: known.publisher.to_string(),
+            file_desc: pe.file_desc,
+            pkg_family: known.publisher.to_string(),
+            icon,
+            icon_light_glyph,
+            icon_dark_glyph,
             kind: EntryKind::Modern,
             scenes: known.scenes.to_vec(),
             is_hklm: false,
@@ -343,7 +442,7 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
         seen_clsids.insert(upper, idx);
     }
 
-    // 2. Classic Static Verbs (HKCU & HKLM)
+    // 2. Classic Static Verbs (HKCU & HKLM across 8 orthogonal roots)
     for (root_key, prefix_name, base_rel, is_hklm) in [
         (HKEY_CURRENT_USER, "HKCU", "Software\\Classes", false),
         (HKEY_LOCAL_MACHINE, "HKLM", "SOFTWARE\\Classes", true),
@@ -357,14 +456,27 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                 let verb_rel = format!("{shell_rel}\\{verb}");
                 let cmd_rel = format!("{verb_rel}\\command");
                 let cmd = crate::reg::read_sz(root_key, &cmd_rel, None, true).unwrap_or_default();
-                let raw_mui = crate::reg::read_sz(root_key, &verb_rel, Some("MUIVerb"), true)
-                    .filter(|s| !s.trim().is_empty() && !s.starts_with('@'));
-                let raw_def = crate::reg::read_sz(root_key, &verb_rel, None, true)
-                    .filter(|s| !s.trim().is_empty() && !s.starts_with('@'));
-                let title = raw_mui
-                    .or(raw_def)
-                    .unwrap_or_else(|| verb.clone())
-                    .replace('&', "");
+                let icon_val = crate::reg::read_sz(root_key, &verb_rel, Some("Icon"), true)
+                    .unwrap_or_default();
+                let exe_path = extract_exe_from_command(&cmd).unwrap_or_default();
+                let pe = inspect::read_pe_version_info(&exe_path);
+
+                // 4-stage read-only display name resolution:
+                // 1) MUIVerb / default via SHLoadIndirectString
+                // 2) COMMON_ALIASES dictionary
+                // 3) PE FileDescription / ProductName
+                // 4) Raw registry key fallback
+                let mui_raw = crate::reg::read_sz(root_key, &verb_rel, Some("MUIVerb"), true)
+                    .unwrap_or_default();
+                let def_raw =
+                    crate::reg::read_sz(root_key, &verb_rel, None, true).unwrap_or_default();
+                let alias = cat::lookup_alias(&verb, &exe_path, chinese);
+                let title = inspect::resolve_indirect_string(&mui_raw)
+                    .or_else(|| inspect::resolve_indirect_string(&def_raw))
+                    .or_else(|| alias.map(|(t, _)| t.to_string()))
+                    .or_else(|| (!pe.file_desc.is_empty()).then(|| pe.file_desc.clone()))
+                    .or_else(|| (!pe.product_name.is_empty()).then(|| pe.product_name.clone()))
+                    .unwrap_or_else(|| verb.clone());
 
                 let disabled = value_exists(root_key, &verb_rel, "LegacyDisable");
                 let shift_only = !disabled && value_exists(root_key, &verb_rel, "Extended");
@@ -378,15 +490,16 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                 let broken = is_path_broken(&cmd);
                 let builtin = cat::is_builtin_verb(&verb);
 
-                let exe_name = extract_exe_from_command(&cmd)
-                    .and_then(|s| {
-                        Path::new(&s)
-                            .file_name()
-                            .map(|f| f.to_string_lossy().to_string())
-                    })
+                let exe_name = Path::new(&exe_path)
+                    .file_name()
+                    .map(|f| f.to_string_lossy().to_string())
                     .filter(|s| !s.is_empty());
                 let publisher = if builtin {
                     "Microsoft Windows".into()
+                } else if !pe.company_name.is_empty() {
+                    pe.company_name.clone()
+                } else if let Some((_, pub_name)) = alias {
+                    pub_name.into()
                 } else if let Some(exe) = exe_name {
                     exe
                 } else if chinese {
@@ -402,10 +515,27 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                     "Current user".into()
                 };
 
+                let icon = if !icon_val.is_empty() {
+                    inspect::extract_icon_from_spec(&icon_val, &mut icon_cache)
+                        .or_else(|| inspect::extract_icon_from_spec(&exe_path, &mut icon_cache))
+                } else {
+                    inspect::extract_icon_from_spec(&exe_path, &mut icon_cache)
+                };
+
+                let (icon_light_glyph, icon_dark_glyph) = icon
+                    .as_ref()
+                    .map_or((false, false), inspect::classify_icon_luma);
+
                 entries.push(ManagedEntry {
                     id: format!("classic:{prefix_name}:{scene_root}:{verb}"),
                     title: title.clone(),
                     default_title: title,
+                    raw_key: verb,
+                    file_desc: pe.file_desc,
+                    pkg_family: String::new(),
+                    icon,
+                    icon_light_glyph,
+                    icon_dark_glyph,
                     kind: EntryKind::Classic,
                     scenes: vec![scene],
                     is_hklm,
@@ -462,26 +592,49 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                 let is_blocked = blocked.contains(&upper);
                 let known = cat::lookup_clsid(&clsid);
                 let dll = clsid_inproc_dll(&clsid);
+                let pe = inspect::read_pe_version_info(&dll);
+                let alias = cat::lookup_alias(&handler, &dll, chinese);
                 let title = if let Some(k) = known {
                     if chinese { k.title_zh } else { k.title_en }.to_string()
+                } else if let Some((t, _)) = alias {
+                    t.to_string()
+                } else if !pe.file_desc.is_empty() {
+                    pe.file_desc.clone()
+                } else if !pe.product_name.is_empty() {
+                    pe.product_name.clone()
                 } else {
                     handler.clone()
                 };
-                let publisher = known.map(|k| k.publisher.to_string()).unwrap_or_else(|| {
-                    if dll.to_ascii_lowercase().contains("\\windows\\system32") {
-                        "Microsoft Windows".into()
-                    } else {
-                        "COM Shell Extension".into()
-                    }
+                let publisher = known
+                    .map(|k| k.publisher.to_string())
+                    .or_else(|| (!pe.company_name.is_empty()).then(|| pe.company_name.clone()))
+                    .or_else(|| alias.map(|(_, p)| p.to_string()))
+                    .unwrap_or_else(|| {
+                        if dll.to_ascii_lowercase().contains("\\windows\\system32") {
+                            "Microsoft Windows".into()
+                        } else {
+                            "COM Shell Extension".into()
+                        }
+                    });
+                let is_builtin = known.map(|k| k.is_builtin).unwrap_or_else(|| {
+                    publisher == "Microsoft Windows"
+                        || publisher.eq_ignore_ascii_case("Microsoft Corporation")
                 });
-                let is_builtin = known
-                    .map(|k| k.is_builtin)
-                    .unwrap_or_else(|| publisher == "Microsoft Windows");
+                let icon = inspect::extract_icon_from_spec(&dll, &mut icon_cache);
+                let (icon_light_glyph, icon_dark_glyph) = icon
+                    .as_ref()
+                    .map_or((false, false), inspect::classify_icon_luma);
                 let idx = entries.len();
                 entries.push(ManagedEntry {
                     id: format!("shellex:{upper}"),
                     title: title.clone(),
                     default_title: title,
+                    raw_key: handler.clone(),
+                    file_desc: pe.file_desc,
+                    pkg_family: String::new(),
+                    icon,
+                    icon_light_glyph,
+                    icon_dark_glyph,
                     kind: EntryKind::ShellEx,
                     scenes: vec![scene],
                     is_hklm: false, // Blocked key lives in HKCU!
@@ -529,10 +682,21 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                         .and_then(|s| s.to_str())
                         .unwrap_or(fname)
                         .to_string();
+                    let path_str = path.to_string_lossy().to_string();
+                    let icon = inspect::extract_icon_from_spec(&path_str, &mut icon_cache);
+                    let (icon_light_glyph, icon_dark_glyph) = icon
+                        .as_ref()
+                        .map_or((false, false), inspect::classify_icon_luma);
                     entries.push(ManagedEntry {
                         id: format!("sendto:{}", fname.to_ascii_lowercase()),
                         title: title.clone(),
                         default_title: title,
+                        raw_key: fname.to_string(),
+                        file_desc: String::new(),
+                        pkg_family: String::new(),
+                        icon,
+                        icon_light_glyph,
+                        icon_dark_glyph,
                         kind: EntryKind::SendTo,
                         scenes: vec![SceneFilter::SendTo],
                         is_hklm: false,
@@ -541,10 +705,10 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                         supports_shift: false,
                         publisher: "SendTo".into(),
                         clsid: String::new(),
-                        reg_path: path.to_string_lossy().to_string(),
+                        reg_path: path_str.clone(),
                         subkey_rel: fname.to_string(),
                         delete_key: None,
-                        target_path: path.to_string_lossy().to_string(),
+                        target_path: path_str,
                         risk: RiskLevel::Low,
                         mode: if disabled {
                             DisplayMode::Disabled
@@ -556,6 +720,79 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                 }
             }
         }
+    }
+
+    // 5. ShellNew ("New" submenu) common extensions under HKLM\SOFTWARE\Classes
+    for ext in cat::SHELL_NEW_EXTENSIONS {
+        let ext_rel = format!("SOFTWARE\\Classes\\{ext}");
+        let active_rel = format!("{ext_rel}\\ShellNew");
+        let disabled_rel = format!("{ext_rel}\\ShellNew_CandyKitDisabled");
+        let (found_rel, is_disabled) =
+            if let Some(h) = open_key(HKEY_LOCAL_MACHINE, &active_rel, false) {
+                unsafe {
+                    let _ = RegCloseKey(h);
+                }
+                (active_rel, false)
+            } else if let Some(h) = open_key(HKEY_LOCAL_MACHINE, &disabled_rel, false) {
+                unsafe {
+                    let _ = RegCloseKey(h);
+                }
+                (disabled_rel, true)
+            } else {
+                continue;
+            };
+        let prog_id = crate::reg::read_sz(HKEY_CLASSES_ROOT, ext, None, true).unwrap_or_default();
+        let friendly = if !prog_id.is_empty() {
+            crate::reg::read_sz(HKEY_CLASSES_ROOT, &prog_id, None, true)
+                .and_then(|s| inspect::resolve_indirect_string(&s))
+        } else {
+            None
+        };
+        let title = match friendly {
+            Some(name) => format!("{name} ({ext})"),
+            None => ext.to_string(),
+        };
+        let icon = inspect::extract_extension_icon(ext, &mut icon_cache);
+        let (icon_light_glyph, icon_dark_glyph) = icon
+            .as_ref()
+            .map_or((false, false), inspect::classify_icon_luma);
+        let is_builtin = matches!(ext, ".txt" | ".rtf" | ".bmp" | ".zip");
+        entries.push(ManagedEntry {
+            id: format!("shellnew:{ext}"),
+            title: title.clone(),
+            default_title: title,
+            raw_key: ext.to_string(),
+            file_desc: prog_id,
+            pkg_family: String::new(),
+            icon,
+            icon_light_glyph,
+            icon_dark_glyph,
+            kind: EntryKind::ShellNew,
+            scenes: vec![SceneFilter::ShellNew],
+            is_hklm: true,
+            is_builtin,
+            broken: false,
+            supports_shift: false,
+            publisher: if is_builtin {
+                "Microsoft Windows".into()
+            } else if chinese {
+                "新建菜单项".into()
+            } else {
+                "New Menu Item".into()
+            },
+            clsid: String::new(),
+            reg_path: format!("HKLM\\{found_rel}"),
+            subkey_rel: ext_rel,
+            delete_key: None,
+            target_path: String::new(),
+            risk: RiskLevel::Low,
+            mode: if is_disabled {
+                DisplayMode::Disabled
+            } else {
+                DisplayMode::Normal
+            },
+            default_mode: DisplayMode::Normal,
+        });
     }
 
     entries.sort_by(|a, b| {
@@ -670,6 +907,14 @@ pub fn apply_hklm_batch(patches: &[PendingHklmPatch]) -> Result<(), String> {
         std::env::temp_dir().join(format!("candykit-ctx-ops-{}.txt", std::process::id()));
     let mut body = String::new();
     for p in patches {
+        if p.is_shell_new {
+            body.push_str(&format!(
+                "shellnew\t{}\t{}\n",
+                p.subkey_rel,
+                mode_to_code(p.mode)
+            ));
+            continue;
+        }
         let safe_title = p.title.replace(['\t', '\r', '\n'], " ");
         let safe_def = p.default_title.replace(['\t', '\r', '\n'], " ");
         body.push_str(&format!(
@@ -733,6 +978,28 @@ pub fn run_elevated_ops(args: &[OsString]) -> i32 {
         if parts.len() == 2 && parts[0] == "delete" {
             let status =
                 unsafe { RegDeleteTreeW(HKEY_LOCAL_MACHINE, PCWSTR(wide(parts[1]).as_ptr())) };
+            if status != ERROR_SUCCESS && status != ERROR_FILE_NOT_FOUND {
+                ok = false;
+            }
+            continue;
+        }
+        if parts.len() == 3 && parts[0] == "shellnew" {
+            let Some(mode) = code_to_mode(parts[2]) else {
+                continue;
+            };
+            let (from_name, to_name) = if mode == DisplayMode::Disabled {
+                ("ShellNew", "ShellNew_CandyKitDisabled")
+            } else {
+                ("ShellNew_CandyKitDisabled", "ShellNew")
+            };
+            let from_full = format!("{}\\{from_name}", parts[1]);
+            let status = unsafe {
+                RegRenameKey(
+                    HKEY_LOCAL_MACHINE,
+                    PCWSTR(wide(&from_full).as_ptr()),
+                    PCWSTR(wide(to_name).as_ptr()),
+                )
+            };
             if status != ERROR_SUCCESS && status != ERROR_FILE_NOT_FOUND {
                 ok = false;
             }
@@ -851,4 +1118,9 @@ pub fn open_location(entry: &ManagedEntry) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+/// Opens Windows Explorer selecting the executable/DLL referenced by `entry.target_path`.
+pub fn open_file_location(entry: &ManagedEntry) -> Result<(), String> {
+    inspect::open_file_location(&entry.target_path)
 }

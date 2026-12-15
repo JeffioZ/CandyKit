@@ -6,7 +6,7 @@ use candykit_core::key_hud as core_kh;
 use cpui::{Color, IconName, Sizing, Style, Ui};
 
 use crate::key_hud::KeyChip;
-use crate::ui::state::{HudPreviewFocus, ToastKind, UiState};
+use crate::ui::state::{HudPreviewFocus, HudSubTab, ToastKind, UiState};
 use crate::ui::tokens::{
     CandyPalette, FS_CARD, FS_META, FS_SUB, HUD_BADGE_OFF_BG_DARK_RGB, HUD_BADGE_OFF_FG_DARK_RGB,
     HUD_BADGE_ON_BG_DARK_RGB, HUD_BADGE_ON_BG_LIGHT_RGB, HUD_BADGE_ON_FG_DARK_RGB,
@@ -95,30 +95,51 @@ fn fire_sample_key(cfg: &candykit_core::config::Config, keys: &[(&str, bool)]) {
 
 pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let cfg = cfg_map(Clone::clone);
-    let focus = resolve_focus(&cfg, state);
-    page_header(ui, p, &t_pub("page_hud"), |ui| {
-        let mut row = ui.row().items_center().gap(6.0);
-        if focus.is_none() {
-            row = row.disabled(true);
-        }
-        row.body(|ui| {
-            if ui
-                .button(t_pub("hud_test_desktop"))
-                .outline()
-                .small()
-                .icon(IconName::Play)
-                .clicked()
-            {
-                match focus {
-                    Some(HudPreviewFocus::Lock) => {
-                        state.hud_preview_on = !state.hud_preview_on;
-                        crate::popups::show(state.hud_preview_vk, state.hud_preview_on);
+    let can_test = match state.hud_tab {
+        HudSubTab::Keyboard => resolve_focus(&cfg, state).is_some(),
+        HudSubTab::Mouse => cfg.find_mouse_enabled,
+    };
+    ui.column().w_fill().gap(10.0).body(|ui| {
+        page_header(ui, p, &t_pub("page_hud"), |ui| {
+            let mut row = ui.row().items_center().gap(6.0);
+            if !can_test {
+                row = row.disabled(true);
+            }
+            row.body(|ui| {
+                if ui
+                    .button(t_pub("hud_test_desktop"))
+                    .outline()
+                    .small()
+                    .icon(IconName::Play)
+                    .clicked()
+                {
+                    match state.hud_tab {
+                        HudSubTab::Mouse => crate::find_mouse::show_preview(),
+                        HudSubTab::Keyboard => match resolve_focus(&cfg, state) {
+                            Some(HudPreviewFocus::Lock) => {
+                                state.hud_preview_on = !state.hud_preview_on;
+                                crate::popups::show(state.hud_preview_vk, state.hud_preview_on);
+                            }
+                            Some(HudPreviewFocus::Key) => {
+                                fire_sample_key(
+                                    &cfg,
+                                    &[("Ctrl", true), ("Alt", true), ("T", false)],
+                                );
+                            }
+                            None => {}
+                        },
                     }
-                    Some(HudPreviewFocus::Key) => {
-                        fire_sample_key(&cfg, &[("Ctrl", true), ("Alt", true), ("T", false)]);
-                    }
-                    None => {}
                 }
+            });
+        });
+
+        let seg_th = segmented_theme(ui, p);
+        ui.with_theme_body(seg_th, |ui| {
+            if ui.segmented(&mut state.hud_tab).small().children(|g| {
+                g.item(HudSubTab::Keyboard, t_pub("hud_tab_keyboard"));
+                g.item(HudSubTab::Mouse, t_pub("hud_tab_mouse"));
+            }) {
+                state.reset_scroll = true;
             }
         });
     });
@@ -126,15 +147,207 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let cfg = cfg_map(Clone::clone);
-    let any_lock_key = first_enabled_vk(&cfg);
-    if !vk_is_enabled(&cfg, state.hud_preview_vk)
+    match state.hud_tab {
+        HudSubTab::Keyboard => render_keyboard_tab(ui, p, state, &cfg),
+        HudSubTab::Mouse => render_mouse_tab(ui, p, state, &cfg),
+    }
+}
+
+fn render_mouse_tab(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    state: &mut UiState,
+    cfg: &candykit_core::config::Config,
+) {
+    let fmm_disabled = !cfg.find_mouse_enabled;
+    let stage_op = ui.animate_with(
+        "fmm_stage_op",
+        if cfg.find_mouse_enabled { 1.0 } else { 0.54 },
+        decel(0.15, state.reduced_motion),
+    );
+    let mut stage = ui
+        .column()
+        .w_fill()
+        .bg(p.l1)
+        .border(1.0, p.outline)
+        .rounded(R_CARD)
+        .mb(12.0)
+        .opacity(stage_op);
+    if !p.dark {
+        stage = stage.shadow(4.0, 1.0, p.shadow_card);
+    }
+    stage.body(|ui| {
+        ui.row()
+            .w_fill()
+            .h(100.0)
+            .px(16.0)
+            .justify_center()
+            .items_center()
+            .body(|ui| {
+                if cfg.find_mouse_enabled {
+                    render_find_mouse_specimen(ui, p, cfg);
+                } else {
+                    render_off_pill(ui, p);
+                }
+            });
+        ui.separator();
+        let radius_px = match cfg.find_mouse_size.as_str() {
+            "sm" => "84 px",
+            "lg" => "156 px",
+            _ => "116 px",
+        };
+        ui.row()
+            .w_fill()
+            .px(14.0)
+            .py(8.0)
+            .justify_between()
+            .items_center()
+            .gap(8.0)
+            .body(|ui| {
+                ui.text(t_pub("fmm_stage_hint"))
+                    .text_size(FS_META)
+                    .text_color(p.text3);
+                ui.text(radius_px)
+                    .text_size(FS_META)
+                    .tabular_nums(true)
+                    .text_color(p.text3);
+            });
+    });
+
+    section_label(ui, p, &t_pub("fmm_section"));
+    l1_card(ui, p, |ui| {
+        let mut fmm_on = cfg.find_mouse_enabled;
+        setting_row(
+            ui,
+            p,
+            &t_pub("fmm_enable"),
+            Some(&t_pub("fmm_enable_sub")),
+            false,
+            |ui| {
+                if ui.switch(&mut fmm_on, "").changed() {
+                    if let Err(err) = crate::edit_config(|c| c.find_mouse_enabled = fmm_on) {
+                        state.toast(ToastKind::Error, err);
+                    } else {
+                        if !fmm_on {
+                            crate::find_mouse::hide();
+                        }
+                        crate::request_update_refresh();
+                    }
+                }
+            },
+        );
+
+        row_divider(ui, p);
+        const TRIG_KEYS: [&str; 3] = ["ctrl", "shake", "both"];
+        let trig_labels = [
+            t_pub("fmm_trigger_ctrl"),
+            t_pub("fmm_trigger_shake"),
+            t_pub("fmm_trigger_both"),
+        ];
+        let trig_refs = [
+            trig_labels[0].as_str(),
+            trig_labels[1].as_str(),
+            trig_labels[2].as_str(),
+        ];
+        let trig_idx = TRIG_KEYS
+            .iter()
+            .position(|k| *k == cfg.find_mouse_trigger)
+            .unwrap_or(0);
+        setting_row(
+            ui,
+            p,
+            &t_pub("fmm_trigger"),
+            Some(&t_pub("fmm_trigger_sub")),
+            fmm_disabled,
+            |ui| {
+                if let Some(next) = select_index(
+                    ui,
+                    trig_idx,
+                    &trig_refs,
+                    Sizing::Fixed(W_CTRL_LG),
+                    false,
+                    None,
+                ) {
+                    if let Err(err) = crate::edit_config(|c| {
+                        c.find_mouse_trigger = TRIG_KEYS[next].to_string();
+                    }) {
+                        state.toast(ToastKind::Error, err);
+                    } else {
+                        crate::request_update_refresh();
+                    }
+                }
+            },
+        );
+
+        row_divider(ui, p);
+        setting_row(
+            ui,
+            p,
+            &t_pub("fmm_size"),
+            Some(&t_pub("fmm_size_sub")),
+            fmm_disabled,
+            |ui| {
+                ui.row().gap(5.0).body(|ui| {
+                    for (id, key, lk) in [
+                        ("fmm_sz_sm", "sm", "hud_size_sm"),
+                        ("fmm_sz_md", "md", "hud_size_md"),
+                        ("fmm_sz_lg", "lg", "hud_size_lg"),
+                    ] {
+                        if chip_button(
+                            ui,
+                            id,
+                            p,
+                            &t_pub(lk),
+                            cfg.find_mouse_size == key,
+                            None,
+                            false,
+                            state.reduced_motion,
+                        ) && let Err(err) =
+                            crate::edit_config(|c| c.find_mouse_size = key.to_string())
+                        {
+                            state.toast(ToastKind::Error, err);
+                        }
+                    }
+                });
+            },
+        );
+
+        row_divider(ui, p);
+        let mut skip_fs = cfg.lock_keys_skip_fullscreen;
+        setting_row(
+            ui,
+            p,
+            &t_pub("settings_notification_fullscreen"),
+            Some(&t_pub("hud_fullscreen_common_sub")),
+            fmm_disabled,
+            |ui| {
+                if ui.switch(&mut skip_fs, "").changed()
+                    && let Err(err) = crate::edit_config(|c| c.lock_keys_skip_fullscreen = skip_fs)
+                {
+                    state.toast(ToastKind::Error, err);
+                }
+            },
+        );
+    });
+}
+
+fn render_keyboard_tab(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    state: &mut UiState,
+    cfg: &candykit_core::config::Config,
+) {
+    let any_lock_key = first_enabled_vk(cfg);
+    if !vk_is_enabled(cfg, state.hud_preview_vk)
         && let Some(vk) = any_lock_key
     {
         state.hud_preview_vk = vk;
     }
-    let focus = resolve_focus(&cfg, state);
+    let focus = resolve_focus(cfg, state);
+    let lock_ready = cfg.lock_keys_enabled && any_lock_key.is_some();
+    let key_ready = cfg.key_hud_enabled;
     let any_on = cfg.lock_keys_enabled || cfg.key_hud_enabled;
-    let both_ready = cfg.lock_keys_enabled && any_lock_key.is_some() && cfg.key_hud_enabled;
+    let both_ready = lock_ready && key_ready;
 
     // ---- Single-Focus Compact Live Preview Stage ---------------------------
     let stage_op = ui.animate_with(
@@ -163,8 +376,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             .items_center()
             .body(|ui| match focus {
                 None => render_off_pill(ui, p),
-                Some(HudPreviewFocus::Lock) => render_lock_specimen(ui, p, state, &cfg),
-                Some(HudPreviewFocus::Key) => render_key_specimen(ui, p, &cfg),
+                Some(HudPreviewFocus::Lock) => render_lock_specimen(ui, p, state, cfg),
+                Some(HudPreviewFocus::Key) => render_key_specimen(ui, p, cfg),
             });
 
         ui.separator();
@@ -199,7 +412,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             crate::popups::show(state.hud_preview_vk, state.hud_preview_on);
                         } else if cfg.key_hud_enabled {
                             state.hud_preview_focus = HudPreviewFocus::Key;
-                            fire_sample_key(&cfg, &[("Caps Lock", false)]);
+                            fire_sample_key(cfg, &[("Caps Lock", false)]);
                         }
                     }
                     if chip_button(
@@ -213,7 +426,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         state.reduced_motion,
                     ) {
                         state.hud_preview_focus = HudPreviewFocus::Key;
-                        fire_sample_key(&cfg, &[("Ctrl", true), ("C", false)]);
+                        fire_sample_key(cfg, &[("Ctrl", true), ("C", false)]);
                     }
                     if chip_button(
                         ui,
@@ -232,7 +445,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             core_kh::MOD_BIT_SHIFT,
                             cfg.key_hud_icon_symbols,
                         );
-                        fire_sample_key(&cfg, &[(win_lbl, true), (sh_lbl, true), ("S", false)]);
+                        fire_sample_key(cfg, &[(win_lbl, true), (sh_lbl, true), ("S", false)]);
                     }
                 });
 
@@ -243,8 +456,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .segmented(&mut state.hud_preview_focus)
                             .small()
                             .children(|g| {
-                                g.item(HudPreviewFocus::Key, t_pub("hud_preview_tab_key"));
                                 g.item(HudPreviewFocus::Lock, t_pub("hud_preview_tab_lock"));
+                                g.item(HudPreviewFocus::Key, t_pub("hud_preview_tab_key"));
                             });
                     });
                 } else if focus.is_some() {
@@ -555,7 +768,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
     // ---- Card 3: Shared Appearance & General -------------------------------
     section_label(ui, p, &t_pub("hud_section_common"));
-    let common_disabled = !any_on;
+    let common_disabled = !cfg.lock_keys_enabled && !cfg.key_hud_enabled;
     l1_card(ui, p, |ui| {
         // Style
         const STYLE_KEYS: [&str; 4] = [
@@ -774,7 +987,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             },
         );
 
-        // Unified Fullscreen Hide
+        // Unified Fullscreen Hide (applies to Lock Keys, Keystroke HUD, and Find My Mouse)
         row_divider(ui, p);
         let mut skip_fs = cfg.lock_keys_skip_fullscreen;
         setting_row(
@@ -782,7 +995,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             p,
             &t_pub("settings_notification_fullscreen"),
             Some(&t_pub("hud_fullscreen_common_sub")),
-            common_disabled,
+            !any_on,
             |ui| {
                 if ui.switch(&mut skip_fs, "").changed()
                     && let Err(err) = crate::edit_config(|c| c.lock_keys_skip_fullscreen = skip_fs)
@@ -1115,4 +1328,59 @@ fn render_key_specimen(ui: &mut Ui<'_>, p: &CandyPalette, cfg: &candykit_core::c
             });
         }
     });
+}
+
+fn render_find_mouse_specimen(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    cfg: &candykit_core::config::Config,
+) {
+    let ring_d = match cfg.find_mouse_size.as_str() {
+        "sm" => 44.0,
+        "lg" => 68.0,
+        _ => 56.0,
+    };
+    let trig_txt = match cfg.find_mouse_trigger.as_str() {
+        "shake" => t_pub("fmm_trigger_shake"),
+        "both" => t_pub("fmm_trigger_both"),
+        _ => t_pub("fmm_trigger_ctrl"),
+    };
+    ui.row()
+        .w(240.0)
+        .h(78.0)
+        .rounded(12.0)
+        .bg(Color::hex(0x111318))
+        .border(1.0, p.outline)
+        .items_center()
+        .justify_center()
+        .gap(14.0)
+        .body(|ui| {
+            // Miniature optical spotlight ring (matches live translucent white rim + interior glow)
+            ui.row()
+                .w(ring_d)
+                .h(ring_d)
+                .rounded(99.0)
+                .bg(Color::hex(0x2A2F3A))
+                .border(1.5, Color::hex(0x94A3B8))
+                .items_center()
+                .justify_center()
+                .body(|ui| {
+                    ui.container(
+                        Style::default()
+                            .w(7.0)
+                            .h(7.0)
+                            .rounded(99.0)
+                            .bg(Color::hex(0xFFFFFF)),
+                    );
+                });
+            ui.column().gap(2.0).body(|ui| {
+                ui.text(t_pub("fmm_section"))
+                    .text_size(FS_SUB)
+                    .font_semibold()
+                    .text_color(Color::hex(0xF1F5F9));
+                ui.text(trig_txt)
+                    .text_size(FS_META)
+                    .text_color(Color::hex(0x94A3B8));
+            });
+        });
 }

@@ -14,9 +14,10 @@ use crate::ui::tokens::{
     CandyPalette, FS_BODY, FS_CTRL, FS_MODAL, FS_SUB, R_ROW, R_SHEET_CARD, W_CTRL_SM,
 };
 use crate::ui::widgets::{
-    ContainerDynExt, SheetDynExt, TagTone, UiDynExt, ghost_icon_btn, l1_card, page_header,
-    pill_tag, row_divider, section_label, section_label_first, segmented_theme, select_index,
-    setting_row, sheet_canvas_theme, sheet_card, sheet_inner_theme, vertical_row_divider,
+    ContainerDynExt, SheetDynExt, TagTone, UiDynExt, ghost_accent_btn, ghost_icon_btn, l1_card,
+    page_header, pill_tag, row_divider, section_label, section_label_first, segmented_theme,
+    select_index, setting_row, sheet_canvas_theme, sheet_card, sheet_inner_theme,
+    vertical_row_divider,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -28,7 +29,46 @@ const SCOPES: [(&str, &str); 5] = [
     (core_ctx::SCOPE_ALL, "ctx_scope_all"),
 ];
 
+fn start_async_scan(state: &mut UiState, show_toast: bool) {
+    if state.ctx_mgr.scanning {
+        return;
+    }
+    state.ctx_mgr.scanning = true;
+    let chinese = state.chinese;
+    let (tx, rx) = std::sync::mpsc::channel();
+    state.ctx_mgr.scan_rx = Some(rx);
+    let _ = std::thread::Builder::new()
+        .name("ctx-scan".into())
+        .spawn(move || {
+            let items = crate::ctx::manager::scan_all(chinese);
+            let _ = tx.send((items, show_toast));
+            crate::ui::notify_refresh();
+        });
+}
+
+fn poll_async_scan(state: &mut UiState) {
+    let received = state
+        .ctx_mgr
+        .scan_rx
+        .as_ref()
+        .and_then(|rx| rx.try_recv().ok());
+    if let Some((items, show_toast)) = received {
+        let count = items.len();
+        state.ctx_mgr.items = items;
+        state.ctx_mgr.loaded = true;
+        state.ctx_mgr.scanning = false;
+        state.ctx_mgr.scan_rx = None;
+        if show_toast {
+            state.toast(
+                ToastKind::Info,
+                t_args("ctxm_refreshed_toast", &[&count.to_string()]),
+            );
+        }
+    }
+}
+
 pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
+    poll_async_scan(state);
     let ctx_enabled = cfg_map(|c| c.ctx_menu_enabled);
     let master_disabled = !ctx_enabled;
 
@@ -36,7 +76,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         // ---- Top header: Title only (no global master switch conflict) -----
         page_header(ui, p, &t_pub("page_ctx"), |_| {});
 
-        // ---- Sub-toolbar: 3 Segmented tabs + contextual right actions ------
+        // ---- Sub-toolbar: 4 Segmented tabs + contextual right actions ------
         ui.row()
             .w_fill()
             .justify_between()
@@ -47,6 +87,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 ui.with_theme_body(seg_th, |ui| {
                     if ui.segmented(&mut state.ctx_tab).small().children(|g| {
                         g.item(CtxSubTab::Manage, t_pub("ctx_tab_manage"));
+                        g.item(CtxSubTab::Enhance, t_pub("ctx_tab_enhance"));
                         g.item(CtxSubTab::Rules, t_pub("ctx_tab_rules"));
                         g.item(CtxSubTab::Options, t_pub("ctx_tab_options"));
                     }) {
@@ -67,37 +108,34 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     CtxSubTab::Manage => {
                         let modified_count = count_modified_entries(state);
                         ui.row().items_center().gap(6.0).body(|ui| {
-                            if ui
+                            if modified_count > 0
+                                && ui
+                                    .button(t_args(
+                                        "ctxm_restore_all",
+                                        &[&modified_count.to_string()],
+                                    ))
+                                    .outline()
+                                    .small()
+                                    .clicked()
+                            {
+                                restore_all_managed(state);
+                            }
+                            let mut refresh_btn = ui
                                 .button(t_pub("ctxm_rescan"))
                                 .outline()
                                 .small()
                                 .icon(IconName::Refresh)
-                                .clicked()
-                            {
-                                state.ctx_mgr.items = crate::ctx::manager::scan_all(state.chinese);
-                                state.ctx_mgr.loaded = true;
-                                state.toast(
-                                    ToastKind::Info,
-                                    t_args(
-                                        "ctxm_refreshed_toast",
-                                        &[&state.ctx_mgr.items.len().to_string()],
-                                    ),
-                                );
+                                .icon_only()
+                                .tooltip(t_pub("ctxm_rescan"));
+                            if state.ctx_mgr.scanning {
+                                refresh_btn = refresh_btn.disabled(true);
                             }
-                            let restore_lbl = if modified_count > 0 {
-                                t_args("ctxm_restore_all", &[&modified_count.to_string()])
-                            } else {
-                                t_pub("ctxm_restore_all_empty")
-                            };
-                            let mut restore_btn = ui.button(restore_lbl).outline().small();
-                            if modified_count == 0 {
-                                restore_btn = restore_btn.disabled(true);
-                            }
-                            if restore_btn.clicked() && modified_count > 0 {
-                                restore_all_managed(state);
+                            if refresh_btn.clicked() && !state.ctx_mgr.scanning {
+                                start_async_scan(state, true);
                             }
                         });
                     }
+                    CtxSubTab::Enhance | CtxSubTab::Options => {}
                     CtxSubTab::Rules => {
                         let mut actions = ui.row().items_center().gap(6.0);
                         if master_disabled {
@@ -153,31 +191,53 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 });
                         });
                     }
-                    CtxSubTab::Options => {
-                        let mut actions = ui.row().items_center().gap(6.0);
-                        if master_disabled {
-                            actions = actions.disabled(true);
-                        }
-                        actions.body(|ui| {
-                            if ui
-                                .button(t_pub("ctx_repair_action"))
-                                .outline()
-                                .small()
-                                .tooltip(t_pub("tip_ctx_repair"))
-                                .clicked()
-                            {
-                                crate::ctx::menu::sync("repair");
-                                if crate::ctx::menu::registration_healthy() {
-                                    state.toast(ToastKind::Success, t_pub("toast_ctx_repaired"));
-                                } else {
-                                    state.toast(ToastKind::Error, t_pub("ctx_save_sync_failed"));
-                                }
-                            }
-                        });
-                    }
                 }
             });
     });
+}
+
+fn render_paused_banner(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
+    let hc = crate::theme::contrast::active();
+    let (bg, border, fg) = if hc {
+        (p.l0, p.primary, p.text1)
+    } else if p.dark {
+        (
+            p.l1.mix(p.warning, 0.14),
+            p.l1.mix(p.warning, 0.34),
+            p.warning,
+        )
+    } else {
+        (p.warning_bg, p.warning_bg.mix(p.warning, 0.24), p.warning)
+    };
+    ui.row()
+        .w_fill()
+        .justify_between()
+        .items_center()
+        .gap(8.0)
+        .bg(bg)
+        .border(1.0, border)
+        .rounded(R_ROW)
+        .px(12.0)
+        .py(8.0)
+        .mb(10.0)
+        .body(|ui| {
+            ui.text(t_pub("ctx_manager_disabled"))
+                .text_size(FS_SUB)
+                .text_color(fg);
+            if ui
+                .button(t_pub("ctx_quick_enable"))
+                .outline()
+                .small()
+                .clicked()
+            {
+                if let Err(err) = crate::edit_config(|c| c.ctx_menu_enabled = true) {
+                    state.toast(ToastKind::Error, err);
+                } else {
+                    crate::ctx::menu::sync("quick-enable");
+                    crate::refresh_status();
+                }
+            }
+        });
 }
 
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
@@ -186,49 +246,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
     ui.column().w_fill().body(|ui| match state.ctx_tab {
         CtxSubTab::Manage => render_manage_tab(ui, p, state),
+        CtxSubTab::Enhance => render_enhance_tab(ui, p, state, &cfg, master_disabled),
         CtxSubTab::Rules => {
             if master_disabled {
-                let hc = crate::theme::contrast::active();
-                let (bg, border, fg) = if hc {
-                    (p.l0, p.primary, p.text1)
-                } else if p.dark {
-                    (
-                        p.l1.mix(p.warning, 0.14),
-                        p.l1.mix(p.warning, 0.34),
-                        p.warning,
-                    )
-                } else {
-                    (p.warning_bg, p.warning_bg.mix(p.warning, 0.24), p.warning)
-                };
-                ui.row()
-                    .w_fill()
-                    .justify_between()
-                    .items_center()
-                    .gap(8.0)
-                    .bg(bg)
-                    .border(1.0, border)
-                    .rounded(R_ROW)
-                    .px(12.0)
-                    .py(8.0)
-                    .mb(10.0)
-                    .body(|ui| {
-                        ui.text(t_pub("ctx_manager_disabled"))
-                            .text_size(FS_SUB)
-                            .text_color(fg);
-                        if ui
-                            .button(t_pub("ctx_quick_enable"))
-                            .outline()
-                            .small()
-                            .clicked()
-                        {
-                            if let Err(err) = crate::edit_config(|c| c.ctx_menu_enabled = true) {
-                                state.toast(ToastKind::Error, err);
-                            } else {
-                                crate::ctx::menu::sync("quick-enable");
-                                crate::refresh_status();
-                            }
-                        }
-                    });
+                render_paused_banner(ui, p, state);
             }
 
             let conflict = crate::ctx::conflict_text();
@@ -488,6 +509,246 @@ fn render_rules_list(
     });
 }
 
+fn toggle_enh_flag(
+    state: &mut UiState,
+    mut update: impl FnMut(&mut candykit_core::config::Config),
+) {
+    if let Err(err) = crate::edit_config(&mut update) {
+        state.toast(ToastKind::Error, err);
+    } else {
+        crate::ctx::menu::sync("enh-toggle");
+        crate::refresh_status();
+    }
+}
+
+fn render_enhance_tab(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    state: &mut UiState,
+    cfg: &candykit_core::config::Config,
+    master_disabled: bool,
+) {
+    if master_disabled {
+        render_paused_banner(ui, p, state);
+    }
+
+    // ---- Card 1: Files & Text (4 items) ------------------------------------
+    section_label_first(ui, p, &t_pub("ctx_enh_sec_files"));
+    l1_card(ui, p, |ui| {
+        let mut copy_on = cfg.ctx_copy_enabled;
+        setting_row(
+            ui,
+            p,
+            &t_pub("settings_ctx_copy"),
+            Some(&t_pub("ctx_copy_sub")),
+            master_disabled,
+            |ui| {
+                if ui.switch(&mut copy_on, "").changed() {
+                    toggle_enh_flag(state, |c| c.ctx_copy_enabled = copy_on);
+                }
+            },
+        );
+
+        row_divider(ui, p);
+        let mut copy_content = cfg.ctx_enh_copy_content;
+        setting_row(
+            ui,
+            p,
+            &t_pub("ctx_enh_copy_content_title"),
+            Some(&t_pub("ctx_enh_copy_content_sub")),
+            master_disabled,
+            |ui| {
+                if ui.switch(&mut copy_content, "").changed() {
+                    toggle_enh_flag(state, |c| c.ctx_enh_copy_content = copy_content);
+                }
+            },
+        );
+
+        row_divider(ui, p);
+        let mut file_hash = cfg.ctx_enh_file_hash;
+        setting_row(
+            ui,
+            p,
+            &t_pub("ctx_enh_file_hash_title"),
+            Some(&t_pub("ctx_enh_file_hash_sub")),
+            master_disabled,
+            |ui| {
+                if ui.switch(&mut file_hash, "").changed() {
+                    toggle_enh_flag(state, |c| c.ctx_enh_file_hash = file_hash);
+                }
+            },
+        );
+
+        row_divider(ui, p);
+        let mut perm_delete = cfg.ctx_enh_perm_delete;
+        setting_row(
+            ui,
+            p,
+            &t_pub("ctx_enh_perm_delete_title"),
+            Some(&t_pub("ctx_enh_perm_delete_sub")),
+            master_disabled,
+            |ui| {
+                if ui.switch(&mut perm_delete, "").changed() {
+                    toggle_enh_flag(state, |c| c.ctx_enh_perm_delete = perm_delete);
+                }
+            },
+        );
+    });
+
+    // ---- Sub-card: Copy Path Format (dims when Copy Path is off) -----------
+    let copy_sub_disabled = master_disabled || !cfg.ctx_copy_enabled;
+    section_label(ui, p, &t_pub("ctx_enh_sec_copy_fmt"));
+    l1_card(ui, p, |ui| {
+        const QUOTE_KEYS: [&str; 3] = ["auto", "always", "none"];
+        let quote_labels = [
+            t_pub("ctx_quote_auto"),
+            t_pub("ctx_quote_always"),
+            t_pub("ctx_quote_none"),
+        ];
+        let quote_refs = [
+            quote_labels[0].as_str(),
+            quote_labels[1].as_str(),
+            quote_labels[2].as_str(),
+        ];
+        let quote_idx = QUOTE_KEYS
+            .iter()
+            .position(|k| *k == cfg.ctx_copy_quote)
+            .unwrap_or(0);
+        setting_row(
+            ui,
+            p,
+            &t_pub("ctx_quote_label"),
+            None,
+            copy_sub_disabled,
+            |ui| {
+                if let Some(next) = select_index(
+                    ui,
+                    quote_idx,
+                    &quote_refs,
+                    Sizing::Fixed(W_CTRL_SM),
+                    false,
+                    None,
+                ) && let Err(err) =
+                    crate::edit_config(|c| c.ctx_copy_quote = QUOTE_KEYS[next].to_string())
+                {
+                    state.toast(ToastKind::Error, err);
+                }
+            },
+        );
+
+        row_divider(ui, p);
+        const SEP_KEYS: [&str; 2] = ["newline", "space"];
+        let sep_labels = [t_pub("ctx_sep_newline"), t_pub("ctx_sep_space")];
+        let sep_refs = [sep_labels[0].as_str(), sep_labels[1].as_str()];
+        let sep_idx = SEP_KEYS
+            .iter()
+            .position(|k| *k == cfg.ctx_copy_separator)
+            .unwrap_or(0);
+        setting_row(
+            ui,
+            p,
+            &t_pub("ctx_sep_label"),
+            None,
+            copy_sub_disabled,
+            |ui| {
+                if let Some(next) = select_index(
+                    ui,
+                    sep_idx,
+                    &sep_refs,
+                    Sizing::Fixed(W_CTRL_SM),
+                    false,
+                    None,
+                ) && let Err(err) =
+                    crate::edit_config(|c| c.ctx_copy_separator = SEP_KEYS[next].to_string())
+                {
+                    state.toast(ToastKind::Error, err);
+                }
+            },
+        );
+    });
+
+    // ---- Card 2: Folders & Terminal (2 items) ------------------------------
+    section_label(ui, p, &t_pub("ctx_enh_sec_terminal"));
+    l1_card(ui, p, |ui| {
+        let mut open_term = cfg.ctx_enh_open_terminal;
+        setting_row(
+            ui,
+            p,
+            &t_pub("ctx_enh_open_terminal_title"),
+            Some(&t_pub("ctx_enh_open_terminal_sub")),
+            master_disabled,
+            |ui| {
+                if ui.switch(&mut open_term, "").changed() {
+                    toggle_enh_flag(state, |c| c.ctx_enh_open_terminal = open_term);
+                }
+            },
+        );
+
+        row_divider(ui, p);
+        let mut open_admin = cfg.ctx_enh_open_admin_terminal;
+        setting_row(
+            ui,
+            p,
+            &t_pub("ctx_enh_open_admin_terminal_title"),
+            Some(&t_pub("ctx_enh_open_admin_terminal_sub")),
+            master_disabled,
+            |ui| {
+                if ui.switch(&mut open_admin, "").changed() {
+                    toggle_enh_flag(state, |c| c.ctx_enh_open_admin_terminal = open_admin);
+                }
+            },
+        );
+    });
+
+    // ---- Card 3: System & Permissions (3 items) ----------------------------
+    section_label(ui, p, &t_pub("ctx_enh_sec_system"));
+    l1_card(ui, p, |ui| {
+        let mut take_own = cfg.ctx_enh_take_ownership;
+        setting_row(
+            ui,
+            p,
+            &t_pub("ctx_enh_take_ownership_title"),
+            Some(&t_pub("ctx_enh_take_ownership_sub")),
+            master_disabled,
+            |ui| {
+                if ui.switch(&mut take_own, "").changed() {
+                    toggle_enh_flag(state, |c| c.ctx_enh_take_ownership = take_own);
+                }
+            },
+        );
+
+        row_divider(ui, p);
+        let mut toggle_hid = cfg.ctx_enh_toggle_hidden;
+        setting_row(
+            ui,
+            p,
+            &t_pub("ctx_enh_toggle_hidden_title"),
+            Some(&t_pub("ctx_enh_toggle_hidden_sub")),
+            master_disabled,
+            |ui| {
+                if ui.switch(&mut toggle_hid, "").changed() {
+                    toggle_enh_flag(state, |c| c.ctx_enh_toggle_hidden = toggle_hid);
+                }
+            },
+        );
+
+        row_divider(ui, p);
+        let mut reg_dll = cfg.ctx_enh_reg_dll;
+        setting_row(
+            ui,
+            p,
+            &t_pub("ctx_enh_reg_dll_title"),
+            Some(&t_pub("ctx_enh_reg_dll_sub")),
+            master_disabled,
+            |ui| {
+                if ui.switch(&mut reg_dll, "").changed() {
+                    toggle_enh_flag(state, |c| c.ctx_enh_reg_dll = reg_dll);
+                }
+            },
+        );
+    });
+}
+
 fn render_options_tab(
     ui: &mut Ui<'_>,
     p: &CandyPalette,
@@ -495,7 +756,7 @@ fn render_options_tab(
     cfg: &candykit_core::config::Config,
     master_disabled: bool,
 ) {
-    // ---- Card 1: CandyKit Custom Menu --------------------------------------
+    // ---- Card 1: CandyKit Context Menu -------------------------------------
     section_label_first(ui, p, &t_pub("ctx_opt_candy_section"));
     l1_card(ui, p, |ui| {
         let mut enabled = cfg.ctx_menu_enabled;
@@ -537,78 +798,28 @@ fn render_options_tab(
         );
 
         row_divider(ui, p);
-        let mut copy_on = cfg.ctx_copy_enabled;
         setting_row(
             ui,
             p,
-            &t_pub("settings_ctx_copy"),
-            Some(&t_pub("ctx_copy_sub")),
+            &t_pub("ctx_opt_rewrite_title"),
+            Some(&t_pub("ctx_opt_rewrite_sub")),
             master_disabled,
             |ui| {
-                if ui.switch(&mut copy_on, "").changed() {
-                    if let Err(err) = crate::edit_config(|c| c.ctx_copy_enabled = copy_on) {
-                        state.toast(ToastKind::Error, err);
+                if ui
+                    .button(t_pub("ctx_opt_rewrite_btn"))
+                    .outline()
+                    .small()
+                    .clicked()
+                {
+                    crate::ctx::menu::sync("repair");
+                    if crate::ctx::menu::registration_healthy() {
+                        state.toast(ToastKind::Success, t_pub("toast_ctx_repaired"));
                     } else {
-                        crate::ctx::menu::sync("copy-toggle");
+                        state.toast(ToastKind::Error, t_pub("ctx_save_sync_failed"));
                     }
                 }
             },
         );
-
-        let sub_disabled = master_disabled || !cfg.ctx_copy_enabled;
-        row_divider(ui, p);
-        const QUOTE_KEYS: [&str; 3] = ["auto", "always", "none"];
-        let quote_labels = [
-            t_pub("ctx_quote_auto"),
-            t_pub("ctx_quote_always"),
-            t_pub("ctx_quote_none"),
-        ];
-        let quote_refs = [
-            quote_labels[0].as_str(),
-            quote_labels[1].as_str(),
-            quote_labels[2].as_str(),
-        ];
-        let quote_idx = QUOTE_KEYS
-            .iter()
-            .position(|k| *k == cfg.ctx_copy_quote)
-            .unwrap_or(0);
-        setting_row(ui, p, &t_pub("ctx_quote_label"), None, sub_disabled, |ui| {
-            if let Some(next) = select_index(
-                ui,
-                quote_idx,
-                &quote_refs,
-                Sizing::Fixed(W_CTRL_SM),
-                false,
-                None,
-            ) && let Err(err) =
-                crate::edit_config(|c| c.ctx_copy_quote = QUOTE_KEYS[next].to_string())
-            {
-                state.toast(ToastKind::Error, err);
-            }
-        });
-
-        row_divider(ui, p);
-        const SEP_KEYS: [&str; 2] = ["newline", "space"];
-        let sep_labels = [t_pub("ctx_sep_newline"), t_pub("ctx_sep_space")];
-        let sep_refs = [sep_labels[0].as_str(), sep_labels[1].as_str()];
-        let sep_idx = SEP_KEYS
-            .iter()
-            .position(|k| *k == cfg.ctx_copy_separator)
-            .unwrap_or(0);
-        setting_row(ui, p, &t_pub("ctx_sep_label"), None, sub_disabled, |ui| {
-            if let Some(next) = select_index(
-                ui,
-                sep_idx,
-                &sep_refs,
-                Sizing::Fixed(W_CTRL_SM),
-                false,
-                None,
-            ) && let Err(err) =
-                crate::edit_config(|c| c.ctx_copy_separator = SEP_KEYS[next].to_string())
-            {
-                state.toast(ToastKind::Error, err);
-            }
-        });
     });
 
     // ---- Card 2: System Context Menu Settings ------------------------------
@@ -1326,6 +1537,7 @@ fn apply_or_queue_entry(
                 mode: next_mode,
                 title: target_title,
                 default_title: entry.default_title.clone(),
+                is_shell_new: entry.kind == EntryKind::ShellNew,
             });
         }
         return;
@@ -1378,6 +1590,7 @@ fn restore_all_managed(state: &mut UiState) {
                 mode: orig_mode,
                 title: orig_title,
                 default_title: entry.default_title.clone(),
+                is_shell_new: entry.kind == EntryKind::ShellNew,
             });
         } else if let Ok(r) = crate::ctx::manager::apply_hkcu(&entry, orig_mode, &orig_title) {
             restored += 1;
@@ -1387,8 +1600,7 @@ fn restore_all_managed(state: &mut UiState) {
     if need_refresh {
         state.ctx_mgr.needs_explorer_refresh = true;
     }
-    state.ctx_mgr.items = crate::ctx::manager::scan_all(state.chinese);
-    state.ctx_mgr.loaded = true;
+    start_async_scan(state, false);
     if restored > 0 {
         state.toast(
             ToastKind::Success,
@@ -1463,10 +1675,75 @@ fn wrap_win_path(raw: &str, max_chars: usize) -> String {
     out
 }
 
+fn fallback_entry_icon(kind: EntryKind) -> IconName {
+    match kind {
+        EntryKind::Modern => IconName::Zap,
+        EntryKind::Classic => IconName::Terminal,
+        EntryKind::ShellEx => IconName::Settings,
+        EntryKind::ShellNew => IconName::Plus,
+        EntryKind::SendTo => IconName::ArrowRight,
+    }
+}
+
+fn render_entry_icon_well(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    entry: &ManagedEntry,
+    box_px: f32,
+    glyph_px: f32,
+) {
+    if let Some(bmp) = entry.icon.as_ref() {
+        // Normal icons render directly at `box_px` with no outer box/border.
+        // Only strictly monochrome white-on-light or black-on-dark glyphs receive a contrasting badge.
+        let need_dark_badge = !p.dark && entry.icon_light_glyph;
+        let need_light_badge = p.dark && entry.icon_dark_glyph;
+        if need_dark_badge || need_light_badge {
+            let bg = if need_dark_badge {
+                cpui::Color::hex(0x232B3A)
+            } else {
+                cpui::Color::hex(0xE6ECF5)
+            };
+            ui.row()
+                .w(box_px)
+                .h(box_px)
+                .items_center()
+                .justify_center()
+                .bg(bg)
+                .rounded(6.0)
+                .body(|ui| {
+                    ui.image(bmp).size(glyph_px, glyph_px);
+                });
+        } else {
+            ui.row()
+                .w(box_px)
+                .h(box_px)
+                .items_center()
+                .justify_center()
+                .body(|ui| {
+                    ui.image(bmp).size(box_px, box_px);
+                });
+        }
+    } else {
+        // Explicit surface + 1px outline keeps fallback icon well visible even on row hover.
+        ui.row()
+            .w(box_px)
+            .h(box_px)
+            .items_center()
+            .justify_center()
+            .bg(if p.dark { p.l2 } else { p.l1 })
+            .border(1.0, p.outline)
+            .rounded(6.0)
+            .body(|ui| {
+                ui.icon(fallback_entry_icon(entry.kind))
+                    .size(glyph_px * 0.78)
+                    .text_color(p.text3);
+            });
+    }
+}
+
 fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    if !state.ctx_mgr.loaded {
-        state.ctx_mgr.items = crate::ctx::manager::scan_all(state.chinese);
-        state.ctx_mgr.loaded = true;
+    if !state.ctx_mgr.loaded && !state.ctx_mgr.scanning {
+        start_async_scan(state, false);
     }
 
     // ---- Sticky HKLM Batch Queue Banner ------------------------------------
@@ -1572,25 +1849,35 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         .position(|&s| s == state.ctx_mgr.scene)
         .unwrap_or(0);
 
-    const VIEW_FILTERS: [CtxViewFilter; 4] = [
-        CtxViewFilter::All,
-        CtxViewFilter::ThirdParty,
-        CtxViewFilter::Disabled,
-        CtxViewFilter::Broken,
-    ];
-    let filter_labels = [
-        t_pub("ctxm_filter_all"),
-        t_pub("ctxm_filter_third_party"),
-        t_pub("ctxm_filter_disabled"),
-        t_pub("ctxm_filter_broken"),
-    ];
-    let filter_refs = [
-        filter_labels[0].as_str(),
-        filter_labels[1].as_str(),
-        filter_labels[2].as_str(),
-        filter_labels[3].as_str(),
-    ];
-    let filter_idx = VIEW_FILTERS
+    let is_win11 = crate::system::is_windows_11();
+    let view_filters: Vec<CtxViewFilter> = if is_win11 {
+        vec![
+            CtxViewFilter::All,
+            CtxViewFilter::ThirdParty,
+            CtxViewFilter::Modern,
+            CtxViewFilter::Disabled,
+            CtxViewFilter::Broken,
+        ]
+    } else {
+        vec![
+            CtxViewFilter::All,
+            CtxViewFilter::ThirdParty,
+            CtxViewFilter::Disabled,
+            CtxViewFilter::Broken,
+        ]
+    };
+    let filter_labels: Vec<String> = view_filters
+        .iter()
+        .map(|f| match f {
+            CtxViewFilter::All => t_pub("ctxm_filter_all"),
+            CtxViewFilter::ThirdParty => t_pub("ctxm_filter_third_party"),
+            CtxViewFilter::Modern => t_pub("ctxm_filter_modern"),
+            CtxViewFilter::Disabled => t_pub("ctxm_filter_disabled"),
+            CtxViewFilter::Broken => t_pub("ctxm_filter_broken"),
+        })
+        .collect();
+    let filter_refs: Vec<&str> = filter_labels.iter().map(String::as_str).collect();
+    let filter_idx = view_filters
         .iter()
         .position(|&f| f == state.ctx_mgr.view_filter)
         .unwrap_or(0);
@@ -1610,13 +1897,16 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             let (eff_mode, eff_title, _) = effective_entry_state(item, &state.ctx_mgr.pending_hklm);
             match state.ctx_mgr.view_filter {
                 CtxViewFilter::ThirdParty if item.is_builtin => return false,
+                CtxViewFilter::Modern if item.kind != EntryKind::Modern => return false,
                 CtxViewFilter::Disabled if eff_mode != DisplayMode::Disabled => return false,
                 CtxViewFilter::Broken if !item.broken => return false,
                 _ => {}
             }
             if !q_lower.is_empty() {
                 let hit = eff_title.to_lowercase().contains(&q_lower)
+                    || item.raw_key.to_lowercase().contains(&q_lower)
                     || item.publisher.to_lowercase().contains(&q_lower)
+                    || item.pkg_family.to_lowercase().contains(&q_lower)
                     || item.target_path.to_lowercase().contains(&q_lower)
                     || item.reg_path.to_lowercase().contains(&q_lower);
                 if !hit {
@@ -1638,7 +1928,7 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 ui,
                 scene_idx,
                 &scene_refs,
-                Sizing::Fixed(108.0),
+                Sizing::Fixed(112.0),
                 false,
                 None,
             ) {
@@ -1648,16 +1938,30 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 ui,
                 filter_idx,
                 &filter_refs,
-                Sizing::Fixed(96.0),
+                Sizing::Fixed(108.0),
                 false,
                 None,
             ) {
-                state.ctx_mgr.view_filter = VIEW_FILTERS[next];
+                state.ctx_mgr.view_filter = view_filters[next];
             }
             ui.text_input(&mut state.ctx_mgr.query)
                 .small()
                 .w(Sizing::FILL)
                 .placeholder(t_pub("ctxm_search_placeholder"));
+            let mut density_btn = ui
+                .button(t_pub("tip_ctxm_detail_mode"))
+                .small()
+                .icon(IconName::Menu)
+                .icon_only()
+                .tooltip(t_pub("tip_ctxm_detail_mode"));
+            density_btn = if state.ctx_mgr.detail_mode {
+                density_btn.primary()
+            } else {
+                density_btn.outline()
+            };
+            if density_btn.clicked() {
+                state.ctx_mgr.detail_mode = !state.ctx_mgr.detail_mode;
+            }
             ui.text(t_args("ctxm_count", &[&filtered_indices.len().to_string()]))
                 .text_size(FS_SUB)
                 .tabular_nums(true)
@@ -1669,6 +1973,20 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let mut to_toggle: Option<(String, DisplayMode)> = None;
 
     l1_card(ui, p, |ui| {
+        if state.ctx_mgr.scanning && state.ctx_mgr.items.is_empty() {
+            ui.column()
+                .w_fill()
+                .py(36.0)
+                .items_center()
+                .gap(8.0)
+                .body(|ui| {
+                    ui.icon(IconName::Refresh).size(20.0).text_color(p.text3);
+                    ui.text(t_pub("ctxm_scanning"))
+                        .text_size(FS_SUB)
+                        .text_color(p.text2);
+                });
+            return;
+        }
         if filtered_indices.is_empty() {
             let only_search = !state.ctx_mgr.query.trim().is_empty()
                 && state.ctx_mgr.scene == SceneFilter::All
@@ -1702,6 +2020,7 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             return;
         }
 
+        let detail_mode = state.ctx_mgr.detail_mode;
         for (pos, &idx) in filtered_indices.iter().enumerate() {
             if pos > 0 {
                 row_divider(ui, p);
@@ -1709,14 +2028,18 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             let item = &state.ctx_mgr.items[idx];
             let (eff_mode, eff_title, is_queued) =
                 effective_entry_state(item, &state.ctx_mgr.pending_hklm);
-            let (k_lbl, k_tone) = kind_badge(item.kind);
             let scenes_txt: String = item
                 .scenes
                 .iter()
                 .map(|&s| scene_label(s))
                 .collect::<Vec<_>>()
                 .join(" / ");
-            let sub_line = format!("{} · {}", scenes_txt, item.publisher);
+            let sub_line =
+                if !item.raw_key.is_empty() && !item.raw_key.eq_ignore_ascii_case(&eff_title) {
+                    format!("{scenes_txt} · {}", item.raw_key)
+                } else {
+                    format!("{scenes_txt} · {}", item.publisher)
+                };
 
             ui.row()
                 .w_fill()
@@ -1728,43 +2051,98 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 .py(3.0)
                 .body(|ui| {
                     let info_resp = ui
-                        .column()
+                        .row()
                         .w(Sizing::FILL)
-                        .gap(2.0)
+                        .items_center()
+                        .gap(10.0)
                         .px(9.0)
                         .py(7.0)
                         .rounded(R_ROW)
                         .hover(move |s| s.bg(p.row_hover))
                         .active(move |s| s.bg(p.row_active))
                         .body_with_response(|ui| {
-                            ui.row().items_center().gap(6.0).body(|ui| {
-                                ui.text(&eff_title)
-                                    .text_size(FS_BODY)
-                                    .font_medium()
-                                    .text_color(if eff_mode == DisplayMode::Disabled {
-                                        p.text2
-                                    } else {
-                                        p.text1
-                                    })
+                            render_entry_icon_well(ui, p, item, 26.0, 19.0);
+                            ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
+                                ui.row().items_center().gap(6.0).body(|ui| {
+                                    ui.text(&eff_title)
+                                        .text_size(FS_BODY)
+                                        .font_medium()
+                                        .text_color(if eff_mode == DisplayMode::Disabled {
+                                            p.text2
+                                        } else {
+                                            p.text1
+                                        })
+                                        .truncate();
+                                    if item.kind == EntryKind::Modern {
+                                        pill_tag(
+                                            ui,
+                                            p,
+                                            &t_pub("ctxm_kind_modern"),
+                                            TagTone::Primary,
+                                        );
+                                    }
+                                    if item.broken {
+                                        pill_tag(
+                                            ui,
+                                            p,
+                                            &t_pub("ctxm_broken_badge"),
+                                            TagTone::Warning,
+                                        );
+                                    }
+                                    if eff_mode == DisplayMode::ShiftOnly {
+                                        pill_tag(
+                                            ui,
+                                            p,
+                                            &t_pub("ctxm_shift_badge"),
+                                            TagTone::Primary,
+                                        );
+                                    }
+                                    if is_queued {
+                                        pill_tag(
+                                            ui,
+                                            p,
+                                            &t_pub("ctxm_queued_badge"),
+                                            TagTone::Warning,
+                                        );
+                                    }
+                                });
+                                ui.text(&sub_line)
+                                    .text_size(FS_SUB)
+                                    .text_color(p.text2)
                                     .truncate();
-                                pill_tag(ui, p, &k_lbl, k_tone);
-                                if item.broken {
-                                    pill_tag(ui, p, &t_pub("ctxm_broken_badge"), TagTone::Warning);
-                                }
-                                if eff_mode == DisplayMode::ShiftOnly {
-                                    pill_tag(ui, p, &t_pub("ctxm_shift_badge"), TagTone::Primary);
-                                }
-                                if item.is_hklm {
-                                    pill_tag(ui, p, &t_pub("ctxm_system_badge"), TagTone::Neutral);
-                                }
-                                if is_queued {
-                                    pill_tag(ui, p, &t_pub("ctxm_queued_badge"), TagTone::Warning);
+                                if detail_mode {
+                                    ui.text(format!(
+                                        "{}: {}",
+                                        t_pub("ctxm_detail_publisher"),
+                                        item.publisher
+                                    ))
+                                    .text_size(FS_SUB)
+                                    .text_color(p.text3)
+                                    .truncate();
+                                    if !item.pkg_family.is_empty() {
+                                        ui.text(format!(
+                                            "{}: {}",
+                                            t_pub("ctxm_detail_app_id"),
+                                            item.pkg_family
+                                        ))
+                                        .mono()
+                                        .text_size(FS_SUB)
+                                        .text_color(p.text3)
+                                        .truncate();
+                                    }
+                                    if !item.target_path.is_empty() {
+                                        ui.text(format!(
+                                            "{}: {}",
+                                            t_pub("ctxm_detail_target"),
+                                            item.target_path
+                                        ))
+                                        .mono()
+                                        .text_size(FS_SUB)
+                                        .text_color(p.text3)
+                                        .truncate();
+                                    }
                                 }
                             });
-                            ui.text(&sub_line)
-                                .text_size(FS_SUB)
-                                .text_color(p.text2)
-                                .truncate();
                         });
                     if info_resp.clicked() {
                         to_open = Some((item.id.clone(), eff_title.clone()));
@@ -1814,6 +2192,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
     let mut apply_title = false;
     let mut restore_item = false;
     let mut open_loc = false;
+    let mut open_file_loc = false;
     let mut request_delete = false;
 
     let sheet_th = sheet_canvas_theme(ui, p);
@@ -1826,23 +2205,40 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                 drawn = true;
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        // Header
+                        // Header with 38x38 real icon well
                         ui.row()
                             .w_fill()
                             .justify_between()
                             .items_center()
-                            .gap(8.0)
+                            .gap(10.0)
                             .pb(10.0)
                             .body(|ui| {
-                                ui.row().items_center().gap(8.0).w(Sizing::FILL).body(|ui| {
-                                    ui.text(&eff_title)
-                                        .text_size(FS_MODAL)
-                                        .font_semibold()
-                                        .text_color(p.text1)
-                                        .truncate();
-                                    let (k_lbl, k_tone) = kind_badge(entry.kind);
-                                    pill_tag(ui, p, &k_lbl, k_tone);
-                                });
+                                ui.row()
+                                    .items_center()
+                                    .gap(10.0)
+                                    .w(Sizing::FILL)
+                                    .body(|ui| {
+                                        render_entry_icon_well(ui, p, &entry, 34.0, 24.0);
+                                        ui.column().w(Sizing::FILL).gap(3.0).body(|ui| {
+                                            ui.text(&eff_title)
+                                                .text_size(FS_MODAL)
+                                                .font_semibold()
+                                                .text_color(p.text1)
+                                                .truncate();
+                                            ui.row().items_center().gap(5.0).body(|ui| {
+                                                let (k_lbl, k_tone) = kind_badge(entry.kind);
+                                                pill_tag(ui, p, &k_lbl, k_tone);
+                                                if entry.is_hklm {
+                                                    pill_tag(
+                                                        ui,
+                                                        p,
+                                                        &t_pub("ctxm_system_badge"),
+                                                        TagTone::Neutral,
+                                                    );
+                                                }
+                                            });
+                                        });
+                                    });
                                 if ghost_icon_btn(
                                     ui,
                                     p,
@@ -1940,8 +2336,60 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                             ui.text(&entry.publisher)
                                                 .text_size(FS_CTRL)
                                                 .font_medium()
-                                                .text_color(p.text1);
+                                                .text_color(p.text1)
+                                                .truncate();
                                         });
+                                    if !entry.pkg_family.is_empty() {
+                                        ui.row()
+                                            .w_fill()
+                                            .justify_between()
+                                            .items_center()
+                                            .gap(8.0)
+                                            .body(|ui| {
+                                                ui.text(t_pub("ctxm_detail_app_id"))
+                                                    .text_size(FS_SUB)
+                                                    .text_color(p.text2);
+                                                ui.text(&entry.pkg_family)
+                                                    .mono()
+                                                    .text_size(FS_SUB)
+                                                    .text_color(p.text2)
+                                                    .truncate();
+                                            });
+                                    } else if !entry.raw_key.is_empty()
+                                        && !entry.raw_key.eq_ignore_ascii_case(&eff_title)
+                                    {
+                                        ui.row()
+                                            .w_fill()
+                                            .justify_between()
+                                            .items_center()
+                                            .gap(8.0)
+                                            .body(|ui| {
+                                                ui.text(t_pub("ctxm_detail_raw_key"))
+                                                    .text_size(FS_SUB)
+                                                    .text_color(p.text2);
+                                                ui.text(&entry.raw_key)
+                                                    .mono()
+                                                    .text_size(FS_SUB)
+                                                    .text_color(p.text2)
+                                                    .truncate();
+                                            });
+                                    }
+                                    if !entry.file_desc.is_empty() {
+                                        ui.row()
+                                            .w_fill()
+                                            .justify_between()
+                                            .items_center()
+                                            .gap(8.0)
+                                            .body(|ui| {
+                                                ui.text(t_pub("ctxm_detail_file_desc"))
+                                                    .text_size(FS_SUB)
+                                                    .text_color(p.text2);
+                                                ui.text(&entry.file_desc)
+                                                    .text_size(FS_CTRL)
+                                                    .text_color(p.text1)
+                                                    .truncate();
+                                            });
+                                    }
                                     ui.row()
                                         .w_fill()
                                         .justify_between()
@@ -1971,18 +2419,46 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                     }
 
                                     ui.column().w_fill().gap(4.0).pt(4.0).body(|ui| {
-                                        ui.text(t_pub("ctxm_detail_path"))
-                                            .text_size(FS_SUB)
-                                            .text_color(p.text2);
+                                        let loc_lbl = if entry.kind == EntryKind::SendTo {
+                                            t_pub("ctxm_open_folder")
+                                        } else {
+                                            t_pub("ctxm_open_reg")
+                                        };
+                                        ui.row().w_fill().justify_between().items_center().body(
+                                            |ui| {
+                                                ui.text(t_pub("ctxm_detail_path"))
+                                                    .text_size(FS_SUB)
+                                                    .text_color(p.text2);
+                                                if ghost_accent_btn(ui, p, &loc_lbl, None) {
+                                                    open_loc = true;
+                                                }
+                                            },
+                                        );
                                         let wrapped_reg = wrap_win_path(&entry.reg_path, 40);
                                         render_mono_path_box(ui, p, &wrapped_reg, R_ROW);
                                     });
 
                                     if !entry.target_path.is_empty() {
                                         ui.column().w_fill().gap(4.0).pt(2.0).body(|ui| {
-                                            ui.text(t_pub("ctxm_detail_target"))
-                                                .text_size(FS_SUB)
-                                                .text_color(p.text2);
+                                            ui.row()
+                                                .w_fill()
+                                                .justify_between()
+                                                .items_center()
+                                                .body(|ui| {
+                                                    ui.text(t_pub("ctxm_detail_target"))
+                                                        .text_size(FS_SUB)
+                                                        .text_color(p.text2);
+                                                    if !entry.broken
+                                                        && ghost_accent_btn(
+                                                            ui,
+                                                            p,
+                                                            &t_pub("ctxm_open_file_loc"),
+                                                            None,
+                                                        )
+                                                    {
+                                                        open_file_loc = true;
+                                                    }
+                                                });
                                             let wrapped_target =
                                                 wrap_win_path(&entry.target_path, 40);
                                             render_mono_path_box(ui, p, &wrapped_target, R_ROW);
@@ -2036,19 +2512,9 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                     restore_item = true;
                                 }
 
-                                ui.row().items_center().gap(6.0).body(|ui| {
-                                    let loc_lbl = if entry.kind == EntryKind::SendTo {
-                                        t_pub("ctxm_open_folder")
-                                    } else {
-                                        t_pub("ctxm_open_reg")
-                                    };
-                                    if ui.button(loc_lbl).outline().small().clicked() {
-                                        open_loc = true;
-                                    }
-                                    if ui.button(t_pub("ctxm_done")).primary().small().clicked() {
-                                        request_close = true;
-                                    }
-                                });
+                                if ui.button(t_pub("ctxm_done")).primary().small().clicked() {
+                                    request_close = true;
+                                }
                             });
                     });
                 });
@@ -2074,6 +2540,9 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
         );
     }
     if open_loc && let Err(err) = crate::ctx::manager::open_location(&entry) {
+        state.toast(ToastKind::Error, err);
+    }
+    if open_file_loc && let Err(err) = crate::ctx::manager::open_file_location(&entry) {
         state.toast(ToastKind::Error, err);
     }
     if request_delete {
