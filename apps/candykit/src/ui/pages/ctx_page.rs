@@ -8,7 +8,9 @@ use candykit_core::ctx_menu as core_ctx;
 use cpui::{Align, FileDialog, IconName, Side, Sizing, Ui};
 
 use crate::ui::state::{ConfirmModal, CtxDrawer, CtxSubTab, ToastKind, UiState, UndoPayload};
-use crate::ui::tokens::{CandyPalette, FS_BODY, FS_CTRL, FS_MODAL, FS_SUB, R_ROW, R_SHEET_CARD};
+use crate::ui::tokens::{
+    CandyPalette, FS_BODY, FS_CTRL, FS_MODAL, FS_SUB, R_ROW, R_SHEET_CARD, W_CTRL_SM,
+};
 use crate::ui::widgets::{
     ContainerDynExt, SheetDynExt, TagTone, UiDynExt, animated_paused_banner, ghost_icon_btn,
     l1_card, page_header, pill_tag, row_divider, section_label, section_label_first,
@@ -195,13 +197,28 @@ fn render_rules_list(
             let mut lines = empty.lines();
             let title = lines.next().unwrap_or("");
             let sub = lines.next().unwrap_or("");
-            ui.column().w_fill().py(24.0).body(|ui| {
-                let mut e = ui.empty(title).icon(IconName::Menu);
-                if !sub.is_empty() {
-                    e = e.description(sub);
-                }
-                drop(e);
-            });
+            ui.column()
+                .w_fill()
+                .py(24.0)
+                .items_center()
+                .gap(10.0)
+                .body(|ui| {
+                    let mut e = ui.empty(title).icon(IconName::Menu);
+                    if !sub.is_empty() {
+                        e = e.description(sub);
+                    }
+                    drop(e);
+                    if !master_disabled {
+                        ui.row().items_center().gap(8.0).body(|ui| {
+                            if ui.button(t_pub("ctx_preset_open_with")).small().clicked() {
+                                state.open_ctx_drawer(None, crate::ctx::preset_rule(0));
+                            }
+                            if ui.button(t_pub("ctx_preset_terminal")).small().clicked() {
+                                state.open_ctx_drawer(None, crate::ctx::preset_rule(1));
+                            }
+                        });
+                    }
+                });
             return;
         }
 
@@ -487,7 +504,7 @@ fn render_options_tab(
                 ui,
                 quote_idx,
                 &quote_refs,
-                Sizing::Fixed(176.0),
+                Sizing::Fixed(W_CTRL_SM),
                 false,
                 None,
             ) && let Err(err) =
@@ -506,10 +523,15 @@ fn render_options_tab(
             .position(|k| *k == cfg.ctx_copy_separator)
             .unwrap_or(0);
         setting_row(ui, p, &t_pub("ctx_sep_label"), None, sub_disabled, |ui| {
-            if let Some(next) =
-                select_index(ui, sep_idx, &sep_refs, Sizing::Fixed(176.0), false, None)
-                && let Err(err) =
-                    crate::edit_config(|c| c.ctx_copy_separator = SEP_KEYS[next].to_string())
+            if let Some(next) = select_index(
+                ui,
+                sep_idx,
+                &sep_refs,
+                Sizing::Fixed(W_CTRL_SM),
+                false,
+                None,
+            ) && let Err(err) =
+                crate::edit_config(|c| c.ctx_copy_separator = SEP_KEYS[next].to_string())
             {
                 state.toast(ToastKind::Error, err);
             }

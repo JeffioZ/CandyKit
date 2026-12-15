@@ -6,7 +6,9 @@ use cpui::{IconName, Side, Sizing, Ui};
 
 use crate::selfupdate::Phase;
 use crate::ui::state::{ConfirmModal, ToastKind, UiState};
-use crate::ui::tokens::{CandyPalette, FS_BODY, FS_META, FS_MODAL, FS_SUB, R_CTRL, R_ROW};
+use crate::ui::tokens::{
+    CandyPalette, FS_BODY, FS_META, FS_MODAL, FS_SUB, R_CTRL, R_ROW, W_CTRL_SM,
+};
 use crate::ui::widgets::{
     ContainerDynExt, SheetDynExt, TagTone, UiDynExt, draw_brand_logo, ghost_icon_btn, l1_card,
     page_header, pill_tag, row_divider, section_label, section_label_first, select_index,
@@ -113,9 +115,14 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             .position(|k| *k == cfg.language)
             .unwrap_or(0);
         setting_row(ui, p, &t_pub("settings_language"), None, false, |ui| {
-            if let Some(next) =
-                select_index(ui, lang_idx, &lang_refs, Sizing::Fixed(142.0), false, None)
-            {
+            if let Some(next) = select_index(
+                ui,
+                lang_idx,
+                &lang_refs,
+                Sizing::Fixed(W_CTRL_SM),
+                false,
+                None,
+            ) {
                 let lang = LANG_KEYS[next].to_string();
                 if let Err(err) = crate::edit_config(|c| c.language = lang.clone()) {
                     state.toast(ToastKind::Error, err);

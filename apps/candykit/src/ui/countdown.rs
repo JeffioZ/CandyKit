@@ -242,7 +242,7 @@ pub fn render(
                                     p,
                                     IconName::Close,
                                     &crate::t_pub("common_cancel"),
-                                    false,
+                                    true,
                                     false,
                                 ) {
                                     did_cancel = true;
@@ -285,7 +285,7 @@ pub fn render(
             .gap(8.0)
             .body(|ui| {
                 if let Some(snooze_lbl) = &snap.snooze_label {
-                    if ui.button(snooze_lbl).clicked() {
+                    if ui.button(snooze_lbl).small().clicked() {
                         did_snooze = true;
                     }
                 } else {
@@ -294,18 +294,18 @@ pub fn render(
 
                 ui.row().items_center().gap(8.0).body(|ui| {
                     if let Some(exec_lbl) = &snap.execute_label {
-                        if ui.button(&snap.cancel_label).clicked() {
+                        if ui.button(&snap.cancel_label).small().clicked() {
                             did_cancel = true;
                         }
                         let clicked = if destructive {
-                            ui.button(exec_lbl).danger().clicked()
+                            ui.button(exec_lbl).danger().small().clicked()
                         } else {
-                            ui.button(exec_lbl).primary().clicked()
+                            ui.button(exec_lbl).primary().small().clicked()
                         };
                         if clicked {
                             did_execute = true;
                         }
-                    } else if ui.button(&snap.cancel_label).clicked() {
+                    } else if ui.button(&snap.cancel_label).small().clicked() {
                         did_cancel = true;
                     }
                 });

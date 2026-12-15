@@ -21,6 +21,13 @@ pub const R_ROW: f32 = 9.0;
 pub const R_CTRL: f32 = 8.0;
 pub const R_SM: f32 = 6.0;
 
+// ---- Unified Control Width Tokens (Spec §3.2) ------------------------------
+/// Compact standard width for numeric inputs (`56 + 4 + 28 + 4 + 28 = 120px`)
+/// and all standard single-value dropdowns so adjacent controls align cleanly.
+pub const W_CTRL_SM: f32 = 120.0;
+/// Wide selector width for long filenames and system cursor scheme names.
+pub const W_CTRL_LG: f32 = 180.0;
+
 // ---- Lock-Key HUD Semantic Colors (shared by hud_page.rs & popups.rs) ------
 pub const HUD_RIM_DARK_RGB: u32 = 0x363E4F;
 pub const HUD_DOT_ON_LIGHT_RGB: u32 = 0x137A55;

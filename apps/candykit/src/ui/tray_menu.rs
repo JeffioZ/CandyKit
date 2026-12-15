@@ -382,16 +382,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
                             .justify_center()
                             .active(move |s| s.bg(active_bg))
                             .body_with_response(|ui| {
-                                let txt = ui
-                                    .text(t_pub(key))
+                                ui.text(t_pub(key))
                                     .text_size(11.5)
+                                    .font_medium()
                                     .text_color(fg)
                                     .truncate();
-                                if selected {
-                                    txt.font_semibold();
-                                } else {
-                                    txt.font_normal();
-                                }
                             });
                         if resp.hovered() {
                             loop_ctx.hovered_any = Some(pill_idx);

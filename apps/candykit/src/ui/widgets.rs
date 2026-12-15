@@ -843,9 +843,8 @@ pub fn int_input(
 ) -> bool {
     let (lo, hi) = (min.min(max), min.max(max));
     let max_digits = hi.unsigned_abs().to_string().len().max(1);
-    // Unified compact width across all numeric fields: `56 + 4 + 28 + 4 + 28 = 120px`,
-    // matching the `120px` action Select directly below on Power Management for
-    // exact vertical edge alignment while comfortably fitting 5 digits (`10080`).
+    // Compact numeric width across all numeric fields: `56 + 4 + 28 + 4 + 28 = 120px`,
+    // comfortably fitting 5 digits (`10080`) without stretching form rows.
     let width = 56.0;
     let state_key = ("int_input", key);
     let (mut buf, mut last_synced, mut was_focused) =

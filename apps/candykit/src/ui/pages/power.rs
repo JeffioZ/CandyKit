@@ -5,7 +5,7 @@ use cpui::{Sizing, Ui};
 use crate::settings::model::IDLE_ACTIONS;
 use crate::ui::pages::home::{toggle_idle, toggle_nosleep};
 use crate::ui::state::{ToastKind, UiState};
-use crate::ui::tokens::CandyPalette;
+use crate::ui::tokens::{CandyPalette, W_CTRL_SM};
 use crate::ui::widgets::{
     MenuChoice, TagTone, int_input, l1_card, menu_select, page_header, pill_tag, row_divider,
     section_label, section_label_first, setting_row,
@@ -279,7 +279,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     &cur_action_label,
                     &cur_action,
                     &action_choices,
-                    Sizing::Fixed(160.0),
+                    Sizing::Fixed(W_CTRL_SM),
                     idle_disabled,
                     None,
                 ) {

@@ -11,7 +11,7 @@ use crate::automation::processes;
 use crate::automation::rules;
 use crate::ui::state::{AutoDrawer, ConfirmModal, ToastKind, UiState, UndoPayload};
 use crate::ui::tokens::{
-    CandyPalette, FS_BODY, FS_CTRL, FS_MODAL, FS_SUB, R_ROW, R_SHEET_CARD, decel,
+    CandyPalette, FS_BODY, FS_CTRL, FS_MODAL, FS_SUB, R_ROW, R_SHEET_CARD, W_CTRL_SM, decel,
 };
 use crate::ui::widgets::{
     ContainerDynExt, MenuChoice, SheetDynExt, TagTone, UiDynExt, animated_paused_banner, day_chip,
@@ -143,11 +143,34 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     list_wrap.body(|ui| {
         l1_card(ui, p, |ui| {
             if current_rules.is_empty() {
-                ui.column().w_fill().py(24.0).body(|ui| {
-                    ui.empty(t_pub("automation_empty_title"))
-                        .icon(IconName::Clock)
-                        .description(t_pub("automation_empty_body"));
-                });
+                ui.column()
+                    .w_fill()
+                    .py(24.0)
+                    .items_center()
+                    .gap(10.0)
+                    .body(|ui| {
+                        ui.empty(t_pub("automation_empty_title"))
+                            .icon(IconName::Clock)
+                            .description(t_pub("automation_empty_body"));
+                        if master_on {
+                            ui.row().items_center().gap(8.0).body(|ui| {
+                                if ui
+                                    .button(t_pub("automation_template_process_awake"))
+                                    .small()
+                                    .clicked()
+                                {
+                                    state.open_auto_drawer(None, rules::template_rule(0));
+                                }
+                                if ui
+                                    .button(t_pub("automation_template_night_shutdown"))
+                                    .small()
+                                    .clicked()
+                                {
+                                    state.open_auto_drawer(None, rules::template_rule(1));
+                                }
+                            });
+                        }
+                    });
                 return;
             }
 
@@ -887,7 +910,7 @@ fn render_auto_form(
                                     ui,
                                     logic_idx,
                                     &logic_refs,
-                                    Sizing::Fixed(140.0),
+                                    Sizing::Fixed(W_CTRL_SM),
                                     false,
                                     Some(&t_pub("tip_process_logic")),
                                 ) {
@@ -1066,7 +1089,7 @@ fn render_auto_form(
                                                 ui,
                                                 logic_idx,
                                                 &logic_refs,
-                                                Sizing::Fixed(140.0),
+                                                Sizing::Fixed(W_CTRL_SM),
                                                 false,
                                                 Some(&t_pub("tip_process_logic")),
                                             ) {
@@ -1106,7 +1129,7 @@ fn render_auto_form(
                                         ui,
                                         blocked_idx,
                                         &blocked_refs,
-                                        Sizing::Fixed(140.0),
+                                        Sizing::Fixed(W_CTRL_SM),
                                         false,
                                         Some(&t_pub("tip_blocked_policy")),
                                     ) {

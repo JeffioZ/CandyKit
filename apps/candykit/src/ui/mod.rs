@@ -810,7 +810,7 @@ fn render_left_rail(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, wind
     state.rail_shown_y = indicator_y;
 
     ui.stack().w(68.0).h_fill().bg(p.l0).body(|ui| {
-        // Sliding PrimaryContainer active indicator pill (200ms Decelerate)
+        // Sliding PrimaryContainer active indicator pill (165ms Decelerate)
         ui.container(
             Style::default()
                 .absolute()
@@ -964,7 +964,50 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     .text_color(p.text1);
 
                 if let Some(pill_text) = &status_pill {
-                    ui.badge(pill_text).primary();
+                    let can_jump = state.page != Page::Power;
+                    let hc = crate::theme::contrast::active();
+                    let (pill_bg, pill_bg_hover, pill_bg_active, pill_border, pill_border_hover) =
+                        if hc {
+                            (p.primary, p.primary, p.primary, p.primary, p.text1)
+                        } else {
+                            (
+                                p.l0.mix(p.primary, if p.dark { 0.16 } else { 0.10 }),
+                                p.l0.mix(p.primary, if p.dark { 0.24 } else { 0.16 }),
+                                p.l0.mix(p.primary, if p.dark { 0.30 } else { 0.22 }),
+                                p.l0.mix(p.primary, if p.dark { 0.36 } else { 0.24 }),
+                                p.l0.mix(p.primary, if p.dark { 0.52 } else { 0.40 }),
+                            )
+                        };
+                    let dot_bg = if hc { p.on_primary } else { p.primary };
+                    let mut pill = ui
+                        .row()
+                        .h(24.0)
+                        .px(9.0)
+                        .rounded(99.0)
+                        .items_center()
+                        .gap(5.0)
+                        .bg(pill_bg)
+                        .border(1.0, pill_border);
+                    if can_jump {
+                        pill = pill
+                            .hover(move |s| s.bg(pill_bg_hover).border(1.0, pill_border_hover))
+                            .active(move |s| s.bg(pill_bg_active).border(1.0, pill_border_hover));
+                    }
+                    let resp = pill.body_with_response(|ui| {
+                        ui.container(Style::default().w(6.0).h(6.0).rounded(99.0).bg(dot_bg));
+                        ui.text(pill_text)
+                            .text_size(FS_SUB)
+                            .font_medium()
+                            .tabular_nums(true)
+                            .text_color(p.on_primary_container);
+                    });
+                    if can_jump {
+                        ui.tooltip_with(&resp, t_pub("tip_home_power_supply"));
+                        if resp.clicked() {
+                            let win_h = state.last_window_h;
+                            state.navigate_to(Page::Power, win_h);
+                        }
+                    }
                 }
             });
 

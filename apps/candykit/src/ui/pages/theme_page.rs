@@ -6,7 +6,7 @@ use cpui::{FileDialog, Sizing, Ui};
 
 use crate::settings::model::AppearanceChanges;
 use crate::ui::state::{ConfirmModal, ThemeSubTab, ToastKind, UiState, UndoPayload};
-use crate::ui::tokens::{CandyPalette, FS_CARD, FS_SUB, decel};
+use crate::ui::tokens::{CandyPalette, FS_CARD, FS_SUB, W_CTRL_LG, W_CTRL_SM, decel};
 use crate::ui::widgets::{
     ContainerDynExt, MenuChoice, UiDynExt, chip_button, draw_solar_timeline, l1_card, menu_select,
     page_header, row_divider, section_label, segmented_theme, select_index, setting_row,
@@ -305,7 +305,7 @@ fn render_schedule(
                         ui,
                         loc_idx,
                         &loc_refs,
-                        Sizing::Fixed(176.0),
+                        Sizing::Fixed(W_CTRL_SM),
                         false,
                         Some(&t_pub("tip_theme_location_source")),
                     ) {
@@ -459,7 +459,7 @@ fn render_appearance(
                 &wallpaper_label(&cur_lw),
                 &cur_lw,
                 &light_wall_choices,
-                Sizing::Fixed(184.0),
+                Sizing::Fixed(W_CTRL_LG),
                 disabled,
                 None,
             ) {
@@ -490,7 +490,7 @@ fn render_appearance(
                 &wallpaper_label(&cur_dw),
                 &cur_dw,
                 &dark_wall_choices,
-                Sizing::Fixed(184.0),
+                Sizing::Fixed(W_CTRL_LG),
                 disabled,
                 None,
             ) {
@@ -521,7 +521,7 @@ fn render_appearance(
                 &cursor_label(&cur_lc),
                 &cur_lc,
                 &cursor_choices,
-                Sizing::Fixed(184.0),
+                Sizing::Fixed(W_CTRL_LG),
                 disabled,
                 None,
             ) {
@@ -549,7 +549,7 @@ fn render_appearance(
                 &cursor_label(&cur_dc),
                 &cur_dc,
                 &cursor_choices,
-                Sizing::Fixed(184.0),
+                Sizing::Fixed(W_CTRL_LG),
                 disabled,
                 None,
             ) {

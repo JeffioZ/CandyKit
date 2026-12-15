@@ -342,7 +342,7 @@ pub struct UiState {
     /// True when the active page's scroll container is scrolled past the top,
     /// driving the sticky-header divider and top fade scrim.
     pub page_scrolled: bool,
-    /// Left-rail sliding indicator state (`200ms Decelerate`).
+    /// Left-rail sliding indicator state (`165ms Decelerate`).
     pub rail_from_y: f32,
     pub rail_to_y: f32,
     pub rail_shown_y: f32,
