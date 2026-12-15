@@ -35,6 +35,20 @@ pub struct Config {
     pub lock_keys_num_enabled: bool,
     pub lock_keys_scroll_enabled: bool,
     pub lock_keys_skip_fullscreen: bool,
+    pub key_hud_enabled: bool,
+    pub key_hud_filter: String,
+    pub key_hud_mod_accent: bool,
+    pub key_hud_icon_symbols: bool,
+    pub key_hud_mouse_combo: bool,
+    pub key_hud_max_history: i32,
+    pub key_hud_duration_ms: i32,
+    pub key_hud_password_safe: bool,
+    pub key_hud_hotkey: String,
+    pub hud_style: String,
+    pub hud_animation: String,
+    pub hud_size: String,
+    pub hud_anchor: String,
+    pub hud_monitor: String,
     pub theme_switch_enabled: bool,
     pub theme_mode: String,
     pub theme_light_time: String,
@@ -103,6 +117,20 @@ impl Default for Config {
             lock_keys_num_enabled: true,
             lock_keys_scroll_enabled: true,
             lock_keys_skip_fullscreen: true,
+            key_hud_enabled: false,
+            key_hud_filter: crate::key_hud::FILTER_HOTKEY.to_string(),
+            key_hud_mod_accent: true,
+            key_hud_icon_symbols: true,
+            key_hud_mouse_combo: true,
+            key_hud_max_history: 2,
+            key_hud_duration_ms: 1600,
+            key_hud_password_safe: true,
+            key_hud_hotkey: String::new(),
+            hud_style: crate::key_hud::STYLE_CAPSULE.to_string(),
+            hud_animation: crate::key_hud::ANIM_SLIDE.to_string(),
+            hud_size: crate::key_hud::SIZE_MD.to_string(),
+            hud_anchor: crate::key_hud::ANCHOR_BC.to_string(),
+            hud_monitor: crate::key_hud::MONITOR_ACTIVE.to_string(),
             theme_switch_enabled: false,
             theme_mode: "sunrise".to_string(),
             theme_light_time: "07:00".to_string(),
@@ -172,6 +200,37 @@ impl Config {
             crate::ctx_menu::SEPARATOR_NEWLINE | crate::ctx_menu::SEPARATOR_SPACE
         ) {
             self.ctx_copy_separator = crate::ctx_menu::SEPARATOR_NEWLINE.into();
+        }
+        if !crate::key_hud::valid_filter(&self.key_hud_filter) {
+            self.key_hud_filter = crate::key_hud::FILTER_HOTKEY.into();
+        }
+        self.key_hud_max_history = self.key_hud_max_history.clamp(
+            crate::key_hud::MAX_HISTORY_MIN,
+            crate::key_hud::MAX_HISTORY_MAX,
+        );
+        self.key_hud_duration_ms = self.key_hud_duration_ms.clamp(
+            crate::key_hud::DURATION_MS_MIN,
+            crate::key_hud::DURATION_MS_MAX,
+        );
+        if !self.key_hud_hotkey.is_empty()
+            && crate::key_hud::parse_hotkey_spec(&self.key_hud_hotkey).is_none()
+        {
+            self.key_hud_hotkey.clear();
+        }
+        if !crate::key_hud::valid_style(&self.hud_style) {
+            self.hud_style = crate::key_hud::STYLE_CAPSULE.into();
+        }
+        if !crate::key_hud::valid_anim(&self.hud_animation) {
+            self.hud_animation = crate::key_hud::ANIM_SLIDE.into();
+        }
+        if !crate::key_hud::valid_size(&self.hud_size) {
+            self.hud_size = crate::key_hud::SIZE_MD.into();
+        }
+        if !crate::key_hud::valid_anchor(&self.hud_anchor) {
+            self.hud_anchor = crate::key_hud::ANCHOR_BC.into();
+        }
+        if !crate::key_hud::valid_monitor(&self.hud_monitor) {
+            self.hud_monitor = crate::key_hud::MONITOR_ACTIVE.into();
         }
         self
     }
@@ -356,6 +415,43 @@ fn read_config(
             .unwrap_or(defaults.lock_keys_scroll_enabled),
         lock_keys_skip_fullscreen: as_bool(document, "lock_keys_skip_fullscreen", bad_fields)
             .unwrap_or(defaults.lock_keys_skip_fullscreen),
+        key_hud_enabled: as_bool(document, "key_hud_enabled", bad_fields)
+            .unwrap_or(defaults.key_hud_enabled),
+        key_hud_filter: as_str(document, "key_hud_filter", bad_fields)
+            .unwrap_or(&defaults.key_hud_filter)
+            .to_string(),
+        key_hud_mod_accent: as_bool(document, "key_hud_mod_accent", bad_fields)
+            .unwrap_or(defaults.key_hud_mod_accent),
+        key_hud_icon_symbols: as_bool(document, "key_hud_icon_symbols", bad_fields)
+            .unwrap_or(defaults.key_hud_icon_symbols),
+        key_hud_mouse_combo: as_bool(document, "key_hud_mouse_combo", bad_fields)
+            .unwrap_or(defaults.key_hud_mouse_combo),
+        key_hud_max_history: as_int(document, "key_hud_max_history", bad_fields)
+            .map(|v| v as i32)
+            .unwrap_or(defaults.key_hud_max_history),
+        key_hud_duration_ms: as_int(document, "key_hud_duration_ms", bad_fields)
+            .map(|v| v as i32)
+            .unwrap_or(defaults.key_hud_duration_ms),
+        key_hud_password_safe: as_bool(document, "key_hud_password_safe", bad_fields)
+            .unwrap_or(defaults.key_hud_password_safe),
+        key_hud_hotkey: as_str(document, "key_hud_hotkey", bad_fields)
+            .unwrap_or(&defaults.key_hud_hotkey)
+            .to_string(),
+        hud_style: as_str(document, "hud_style", bad_fields)
+            .unwrap_or(&defaults.hud_style)
+            .to_string(),
+        hud_animation: as_str(document, "hud_animation", bad_fields)
+            .unwrap_or(&defaults.hud_animation)
+            .to_string(),
+        hud_size: as_str(document, "hud_size", bad_fields)
+            .unwrap_or(&defaults.hud_size)
+            .to_string(),
+        hud_anchor: as_str(document, "hud_anchor", bad_fields)
+            .unwrap_or(&defaults.hud_anchor)
+            .to_string(),
+        hud_monitor: as_str(document, "hud_monitor", bad_fields)
+            .unwrap_or(&defaults.hud_monitor)
+            .to_string(),
         theme_switch_enabled: as_bool(document, "theme_switch_enabled", bad_fields)
             .unwrap_or(defaults.theme_switch_enabled),
         theme_mode: as_str(document, "theme_mode", bad_fields)
@@ -536,6 +632,28 @@ fn save_candidate(
         "lock_keys_skip_fullscreen",
         config.lock_keys_skip_fullscreen,
     );
+    set_bool(document, "key_hud_enabled", config.key_hud_enabled);
+    set_str(document, "key_hud_filter", &config.key_hud_filter);
+    set_bool(document, "key_hud_mod_accent", config.key_hud_mod_accent);
+    set_bool(
+        document,
+        "key_hud_icon_symbols",
+        config.key_hud_icon_symbols,
+    );
+    set_bool(document, "key_hud_mouse_combo", config.key_hud_mouse_combo);
+    set_int(document, "key_hud_max_history", config.key_hud_max_history);
+    set_int(document, "key_hud_duration_ms", config.key_hud_duration_ms);
+    set_bool(
+        document,
+        "key_hud_password_safe",
+        config.key_hud_password_safe,
+    );
+    set_str(document, "key_hud_hotkey", &config.key_hud_hotkey);
+    set_str(document, "hud_style", &config.hud_style);
+    set_str(document, "hud_animation", &config.hud_animation);
+    set_str(document, "hud_size", &config.hud_size);
+    set_str(document, "hud_anchor", &config.hud_anchor);
+    set_str(document, "hud_monitor", &config.hud_monitor);
     set_bool(
         document,
         "theme_switch_enabled",
@@ -856,6 +974,20 @@ mod save_tests {
             lock_keys_num_enabled: false,
             lock_keys_scroll_enabled: false,
             lock_keys_skip_fullscreen: false,
+            key_hud_enabled: true,
+            key_hud_filter: "all".into(),
+            key_hud_mod_accent: false,
+            key_hud_icon_symbols: false,
+            key_hud_mouse_combo: false,
+            key_hud_max_history: 4,
+            key_hud_duration_ms: 2400,
+            key_hud_password_safe: false,
+            key_hud_hotkey: "Ctrl+Alt+K".into(),
+            hud_style: "mechanical".into(),
+            hud_animation: "pop".into(),
+            hud_size: "lg".into(),
+            hud_anchor: "br".into(),
+            hud_monitor: "cursor".into(),
             theme_switch_enabled: true,
             theme_mode: "fixed".into(),
             theme_light_time: "06:30".into(),

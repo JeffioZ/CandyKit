@@ -1,5 +1,6 @@
 //! Shared UI state, navigation pages, drawers, dialogs, and toast queue.
 
+use std::collections::BTreeMap;
 use std::sync::mpsc;
 use std::time::Instant;
 
@@ -45,8 +46,64 @@ pub enum ThemeSubTab {
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum CtxSubTab {
     #[default]
+    Manage,
     Rules,
     Options,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum CtxViewFilter {
+    #[default]
+    All,
+    ThirdParty,
+    Disabled,
+    Broken,
+}
+
+/// Cached state for the Windows Context Menu Manager (`菜单管理`) tab.
+pub struct CtxManagerState {
+    pub loaded: bool,
+    pub items: Vec<crate::ctx::manager::ManagedEntry>,
+    pub scene: candykit_core::ctx_catalog::SceneFilter,
+    pub view_filter: CtxViewFilter,
+    pub query: String,
+    /// Original `(mode, title)` before the user edited an item in this session,
+    /// so `还原修改` only lights up for actual user modifications.
+    pub modified_originals: BTreeMap<String, (candykit_core::ctx_catalog::DisplayMode, String)>,
+    pub pending_hklm: Vec<crate::ctx::manager::PendingHklmPatch>,
+    pub needs_explorer_refresh: bool,
+    pub selected_id: Option<String>,
+    pub edit_title_buf: String,
+    pub sheet_closing: bool,
+    pub pending_tab: Option<CtxSubTab>,
+    pub pending_delete_id: Option<String>,
+}
+
+impl Default for CtxManagerState {
+    fn default() -> Self {
+        Self {
+            loaded: false,
+            items: Vec::new(),
+            scene: candykit_core::ctx_catalog::SceneFilter::All,
+            view_filter: CtxViewFilter::All,
+            query: String::new(),
+            modified_originals: BTreeMap::new(),
+            pending_hklm: Vec::new(),
+            needs_explorer_refresh: false,
+            selected_id: None,
+            edit_title_buf: String::new(),
+            sheet_closing: false,
+            pending_tab: None,
+            pending_delete_id: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum HudPreviewFocus {
+    #[default]
+    Lock,
+    Key,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -98,6 +155,8 @@ pub enum ConfirmModal {
     Win11ClassicToggle(bool),
     DiscardAutoDrawer,
     DiscardCtxDrawer,
+    ApplyPendingHklm,
+    DeleteManagedEntry,
 }
 
 /// Automation rule editor drawer + inline process picker subview.
@@ -280,11 +339,14 @@ pub struct UiState {
     pub auto_drawer: Option<AutoDrawer>,
     /// Active context-menu drawer.
     pub ctx_drawer: Option<CtxDrawer>,
+    /// Context Menu Manager (`菜单管理`) tab state.
+    pub ctx_mgr: CtxManagerState,
     /// Open-source licenses right-side sheet.
     pub licenses_open: bool,
     /// HUD page live preview key (VK_CAPITAL / VK_NUMLOCK / VK_SCROLL) and on/off state.
     pub hud_preview_vk: i32,
     pub hud_preview_on: bool,
+    pub hud_preview_focus: HudPreviewFocus,
     /// Active unified update modal (stable or prerelease).
     pub update_modal: Option<UpdateModal>,
     /// Whether user dismissed a stable update modal ("稍后再说") and wants the
@@ -362,7 +424,7 @@ impl UiState {
         Self {
             page: Page::Home,
             theme_tab: ThemeSubTab::Schedule,
-            ctx_tab: CtxSubTab::Rules,
+            ctx_tab: CtxSubTab::Manage,
             dark,
             reduced_motion: !crate::popups::client_area_animations(),
             chinese: crate::i18n_is_chinese(),
@@ -371,9 +433,11 @@ impl UiState {
             last_window_h: 540.0,
             auto_drawer: None,
             ctx_drawer: None,
+            ctx_mgr: CtxManagerState::default(),
             licenses_open: false,
             hud_preview_vk: crate::popups::VK_CAPITAL,
             hud_preview_on: true,
+            hud_preview_focus: HudPreviewFocus::Lock,
             update_modal: None,
             show_stable_update_pill: false,
             confirm_modal: None,
@@ -493,6 +557,10 @@ impl UiState {
             d.closing = true;
             self.close_dialog_queue.push("ctx_drawer");
         }
+        if self.ctx_mgr.selected_id.is_some() && !self.ctx_mgr.sheet_closing {
+            self.ctx_mgr.sheet_closing = true;
+            self.close_dialog_queue.push("ctx_mgr_drawer");
+        }
         if self.licenses_open {
             self.licenses_open = false;
             self.close_dialog_queue.push("licenses_drawer");
@@ -511,6 +579,13 @@ impl UiState {
         self.toasts.shrink_to_fit();
         self.auto_drawer = None;
         self.ctx_drawer = None;
+        self.ctx_mgr.selected_id = None;
+        self.ctx_mgr.sheet_closing = false;
+        if self.ctx_mgr.pending_hklm.is_empty() {
+            self.ctx_mgr.items.clear();
+            self.ctx_mgr.items.shrink_to_fit();
+            self.ctx_mgr.loaded = false;
+        }
         self.licenses_open = false;
     }
 

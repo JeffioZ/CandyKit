@@ -1,22 +1,35 @@
-//! Page 6: Screen HUD — independent top-level page for Lock Key HUD notices.
-//!
-//! Features a unified header master toggle (matching Theme/Auto/Ctx) and a
-//! live WYSIWYG desktop-bottom pill preview stage that mirrors the active
-//! settings and triggers the real desktop `UpdateLayeredWindow` HUD on click
-//! (alternating On/Off states so users can test both appearances directly).
+//! Page 6: Screen HUD — unified single-page layout with a compact single-focus
+//! preview stage, independent Lock Key Notice and Keystroke HUD sections, and
+//! shared Appearance & General settings.
 
-use cpui::{Color, Style, Ui};
+use candykit_core::key_hud as core_kh;
+use cpui::{Color, IconName, Sizing, Style, Ui};
 
-use crate::ui::state::{ToastKind, UiState};
+use crate::key_hud::KeyChip;
+use crate::ui::state::{HudPreviewFocus, ToastKind, UiState};
 use crate::ui::tokens::{
     CandyPalette, FS_CARD, FS_META, FS_SUB, HUD_BADGE_OFF_BG_DARK_RGB, HUD_BADGE_OFF_FG_DARK_RGB,
     HUD_BADGE_ON_BG_DARK_RGB, HUD_BADGE_ON_BG_LIGHT_RGB, HUD_BADGE_ON_FG_DARK_RGB,
-    HUD_BADGE_ON_FG_LIGHT_RGB, HUD_DOT_ON_DARK_RGB, HUD_RIM_DARK_RGB, LIGHT, R_CARD, decel,
+    HUD_BADGE_ON_FG_LIGHT_RGB, HUD_DOT_ON_DARK_RGB, HUD_RIM_DARK_RGB, LIGHT, R_CARD, R_CTRL, R_SM,
+    W_CTRL_SM, decel,
 };
 use crate::ui::widgets::{
-    ContainerDynExt, chip_button, l1_card, page_header, row_divider, setting_row,
+    ContainerDynExt, UiDynExt, chip_button, int_input, l1_card, page_header, row_divider,
+    section_label, segmented_theme, select_index, setting_row,
 };
 use crate::{cfg_map, t_pub};
+
+const ANCHOR_LIST: [(&str, &str); 9] = [
+    (core_kh::ANCHOR_TL, "hud_anchor_tl"),
+    (core_kh::ANCHOR_TC, "hud_anchor_tc"),
+    (core_kh::ANCHOR_TR, "hud_anchor_tr"),
+    (core_kh::ANCHOR_ML, "hud_anchor_ml"),
+    (core_kh::ANCHOR_MC, "hud_anchor_mc"),
+    (core_kh::ANCHOR_MR, "hud_anchor_mr"),
+    (core_kh::ANCHOR_BL, "hud_anchor_bl"),
+    (core_kh::ANCHOR_BC, "hud_anchor_bc"),
+    (core_kh::ANCHOR_BR, "hud_anchor_br"),
+];
 
 fn first_enabled_vk(cfg: &candykit_core::config::Config) -> Option<i32> {
     if cfg.lock_keys_caps_enabled {
@@ -47,35 +60,86 @@ fn vk_label(vk: i32) -> &'static str {
     }
 }
 
+fn anchor_label(anchor: &str) -> String {
+    ANCHOR_LIST
+        .iter()
+        .find(|(k, _)| *k == anchor)
+        .map(|(_, lk)| t_pub(lk))
+        .unwrap_or_else(|| t_pub("hud_anchor_bc"))
+}
+
+fn resolve_focus(cfg: &candykit_core::config::Config, state: &UiState) -> Option<HudPreviewFocus> {
+    let lock_ready = cfg.lock_keys_enabled && first_enabled_vk(cfg).is_some();
+    let key_ready = cfg.key_hud_enabled;
+    if !lock_ready && !key_ready {
+        return None;
+    }
+    match state.hud_preview_focus {
+        HudPreviewFocus::Lock if lock_ready => Some(HudPreviewFocus::Lock),
+        HudPreviewFocus::Key if key_ready => Some(HudPreviewFocus::Key),
+        _ if key_ready => Some(HudPreviewFocus::Key),
+        _ => Some(HudPreviewFocus::Lock),
+    }
+}
+
+fn fire_sample_key(cfg: &candykit_core::config::Config, keys: &[(&str, bool)]) {
+    let chips: Vec<KeyChip> = keys
+        .iter()
+        .map(|(lbl, is_mod)| KeyChip {
+            label: (*lbl).to_string(),
+            is_mod: *is_mod,
+        })
+        .collect();
+    crate::key_hud::push_and_show(chips, cfg);
+}
+
 pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    let lock_on = cfg_map(|c| c.lock_keys_enabled);
+    let cfg = cfg_map(Clone::clone);
+    let focus = resolve_focus(&cfg, state);
     page_header(ui, p, &t_pub("page_hud"), |ui| {
-        let mut enabled = lock_on;
-        if ui.switch(&mut enabled, "").changed() {
-            if let Err(err) = crate::edit_config(|c| c.lock_keys_enabled = enabled) {
-                state.toast(ToastKind::Error, err);
-            } else {
-                crate::sync_lock_poll_timer();
-                crate::refresh_status();
-            }
+        let mut row = ui.row().items_center().gap(6.0);
+        if focus.is_none() {
+            row = row.disabled(true);
         }
+        row.body(|ui| {
+            if ui
+                .button(t_pub("hud_test_desktop"))
+                .outline()
+                .small()
+                .icon(IconName::Play)
+                .clicked()
+            {
+                match focus {
+                    Some(HudPreviewFocus::Lock) => {
+                        state.hud_preview_on = !state.hud_preview_on;
+                        crate::popups::show(state.hud_preview_vk, state.hud_preview_on);
+                    }
+                    Some(HudPreviewFocus::Key) => {
+                        fire_sample_key(&cfg, &[("Ctrl", true), ("Alt", true), ("T", false)]);
+                    }
+                    None => {}
+                }
+            }
+        });
     });
 }
 
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let cfg = cfg_map(Clone::clone);
-    let any_key = first_enabled_vk(&cfg);
+    let any_lock_key = first_enabled_vk(&cfg);
     if !vk_is_enabled(&cfg, state.hud_preview_vk)
-        && let Some(vk) = any_key
+        && let Some(vk) = any_lock_key
     {
         state.hud_preview_vk = vk;
     }
-    let stage_interactive = cfg.lock_keys_enabled && any_key.is_some();
+    let focus = resolve_focus(&cfg, state);
+    let any_on = cfg.lock_keys_enabled || cfg.key_hud_enabled;
+    let both_ready = cfg.lock_keys_enabled && any_lock_key.is_some() && cfg.key_hud_enabled;
 
-    // ---- Live WYSIWYG Desktop HUD Preview Stage ----------------------------
+    // ---- Single-Focus Compact Live Preview Stage ---------------------------
     let stage_op = ui.animate_with(
         "hud_stage_op",
-        if stage_interactive { 1.0 } else { 0.54 },
+        if focus.is_some() { 1.0 } else { 0.54 },
         decel(0.15, state.reduced_motion),
     );
     let mut stage = ui
@@ -84,217 +148,302 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         .bg(p.l1)
         .border(1.0, p.outline)
         .rounded(R_CARD)
-        .px(16.0)
         .mb(12.0)
-        .items_center()
         .opacity(stage_op);
     if !p.dark {
         stage = stage.shadow(4.0, 1.0, p.shadow_card);
     }
-    if stage_interactive {
-        stage = stage
-            .hover(move |s| s.bg(p.row_hover).border(1.0, p.outline_hover))
-            .active(move |s| s.bg(p.row_active).border(1.0, p.outline_hover));
-    }
-    let stage_resp = stage.body_with_response(|ui| {
-        // Equal 16px breathing space above and below the preview pill
+    stage.body(|ui| {
+        // Optically centered 100px specimen canvas
         ui.row()
             .w_fill()
-            .py(16.0)
+            .h(100.0)
+            .px(16.0)
             .justify_center()
             .items_center()
-            .body(|ui| {
-                // Miniature 1:1 desktop L3 floating capsule (fixed 38px height,
-                // 4px-grid 8/12 spacing, concentric 19px/11px pill radii, synced colors
-                // smoothly interpolated via `state.theme_t` during light/dark transitions)
-                let hc = crate::theme::contrast::active();
-                let t = state.theme_t.clamp(0.0, 1.0);
-                let rim = if hc {
-                    p.outline
-                } else {
-                    LIGHT.outline.mix(Color::hex(HUD_RIM_DARK_RGB), t)
-                };
-                let mut pill = ui
-                    .row()
-                    .h(38.0)
-                    .bg(p.l3)
-                    .border(1.0, rim)
-                    .rounded(99.0)
-                    .pl(15.0)
-                    .pr(if stage_interactive { 8.0 } else { 16.0 })
-                    .items_center();
-                if !p.dark && !hc {
-                    pill = pill.shadow(8.0, 2.0, p.shadow_l3);
-                }
-                pill.body(|ui| {
-                    let dot_color = if stage_interactive && state.hud_preview_on {
-                        if hc {
-                            p.primary
-                        } else {
-                            LIGHT.success.mix(Color::hex(HUD_DOT_ON_DARK_RGB), t)
-                        }
-                    } else {
-                        p.text3
-                    };
-                    let title = if !cfg.lock_keys_enabled {
-                        t_pub("hud_preview_off")
-                    } else if any_key.is_none() {
-                        t_pub("hud_preview_none")
-                    } else {
-                        vk_label(state.hud_preview_vk).to_string()
-                    };
-                    ui.row().items_center().gap(8.0).body(|ui| {
-                        ui.container(Style::default().w(8.0).h(8.0).rounded(4.0).bg(dot_color));
-                        ui.text(title)
-                            .text_size(FS_CARD)
-                            .font_semibold()
-                            .text_color(p.text1);
-                    });
-                    if stage_interactive {
-                        let badge_lbl = t_pub(if state.hud_preview_on {
-                            "lock_keys_on"
-                        } else {
-                            "lock_keys_off"
-                        });
-                        let (badge_bg, badge_fg) = if state.hud_preview_on {
-                            if hc {
-                                (p.primary, p.on_primary)
-                            } else {
-                                (
-                                    Color::hex(HUD_BADGE_ON_BG_LIGHT_RGB)
-                                        .mix(Color::hex(HUD_BADGE_ON_BG_DARK_RGB), t),
-                                    Color::hex(HUD_BADGE_ON_FG_LIGHT_RGB)
-                                        .mix(Color::hex(HUD_BADGE_ON_FG_DARK_RGB), t),
-                                )
-                            }
-                        } else if hc {
-                            (p.l2, p.text2)
-                        } else {
-                            (
-                                LIGHT.l2.mix(Color::hex(HUD_BADGE_OFF_BG_DARK_RGB), t),
-                                LIGHT.text2.mix(Color::hex(HUD_BADGE_OFF_FG_DARK_RGB), t),
-                            )
-                        };
-                        let badge_fs = if badge_lbl.is_ascii() {
-                            FS_SUB
-                        } else {
-                            FS_META
-                        };
-                        let mut badge_row = ui
-                            .row()
-                            .ml(12.0)
-                            .h(22.0)
-                            .px(8.0)
-                            .rounded(99.0)
-                            .bg(badge_bg)
-                            .items_center()
-                            .justify_center();
-                        if badge_lbl.is_ascii() {
-                            badge_row = badge_row.w(38.0);
-                        }
-                        badge_row.body(|ui| {
-                            ui.text(&badge_lbl).text_size(badge_fs).text_color(badge_fg);
-                        });
-                    }
-                });
+            .body(|ui| match focus {
+                None => render_off_pill(ui, p),
+                Some(HudPreviewFocus::Lock) => render_lock_specimen(ui, p, state, &cfg),
+                Some(HudPreviewFocus::Key) => render_key_specimen(ui, p, &cfg),
             });
 
         ui.separator();
 
+        // Compact test strip + sliding preview switcher
         ui.row()
             .w_fill()
-            .py(10.0)
+            .px(14.0)
+            .py(8.0)
             .justify_between()
             .items_center()
+            .gap(8.0)
             .body(|ui| {
-                let status_sub = if !cfg.lock_keys_enabled {
-                    t_pub("hud_preview_sub_off")
-                } else if any_key.is_none() {
-                    t_pub("hud_preview_sub_none")
-                } else if cfg.lock_keys_skip_fullscreen {
-                    t_pub("hud_preview_sub_fs")
-                } else {
-                    t_pub("hud_preview_sub_always")
-                };
-                ui.text(status_sub).text_size(FS_META).text_color(p.text3);
-                if stage_interactive {
-                    ui.text(t_pub("hud_preview_click_hint"))
+                ui.row().items_center().gap(5.0).body(|ui| {
+                    ui.text(t_pub("hud_test_prefix"))
                         .text_size(FS_META)
-                        .font_medium()
-                        .text_color(p.primary);
+                        .text_color(p.text3);
+                    if chip_button(
+                        ui,
+                        "hud_try_caps",
+                        p,
+                        "Caps Lock",
+                        false,
+                        None,
+                        !any_on,
+                        state.reduced_motion,
+                    ) {
+                        if cfg.lock_keys_enabled && cfg.lock_keys_caps_enabled {
+                            state.hud_preview_vk = crate::popups::VK_CAPITAL;
+                            state.hud_preview_on = !state.hud_preview_on;
+                            state.hud_preview_focus = HudPreviewFocus::Lock;
+                            crate::popups::show(state.hud_preview_vk, state.hud_preview_on);
+                        } else if cfg.key_hud_enabled {
+                            state.hud_preview_focus = HudPreviewFocus::Key;
+                            fire_sample_key(&cfg, &[("Caps Lock", false)]);
+                        }
+                    }
+                    if chip_button(
+                        ui,
+                        "hud_try_ctrlc",
+                        p,
+                        "Ctrl + C",
+                        false,
+                        None,
+                        !cfg.key_hud_enabled,
+                        state.reduced_motion,
+                    ) {
+                        state.hud_preview_focus = HudPreviewFocus::Key;
+                        fire_sample_key(&cfg, &[("Ctrl", true), ("C", false)]);
+                    }
+                    if chip_button(
+                        ui,
+                        "hud_try_wins",
+                        p,
+                        "Win + Shift + S",
+                        false,
+                        None,
+                        !cfg.key_hud_enabled,
+                        state.reduced_motion,
+                    ) {
+                        state.hud_preview_focus = HudPreviewFocus::Key;
+                        let win_lbl =
+                            core_kh::modifier_label(core_kh::MOD_BIT_WIN, cfg.key_hud_icon_symbols);
+                        let sh_lbl = core_kh::modifier_label(
+                            core_kh::MOD_BIT_SHIFT,
+                            cfg.key_hud_icon_symbols,
+                        );
+                        fire_sample_key(&cfg, &[(win_lbl, true), (sh_lbl, true), ("S", false)]);
+                    }
+                });
+
+                if both_ready {
+                    let seg_th = segmented_theme(ui, p);
+                    ui.with_theme_body(seg_th, |ui| {
+                        let _ = ui
+                            .segmented(&mut state.hud_preview_focus)
+                            .small()
+                            .children(|g| {
+                                g.item(HudPreviewFocus::Key, t_pub("hud_preview_tab_key"));
+                                g.item(HudPreviewFocus::Lock, t_pub("hud_preview_tab_lock"));
+                            });
+                    });
+                } else if focus.is_some() {
+                    ui.text(anchor_label(&cfg.hud_anchor))
+                        .text_size(FS_META)
+                        .text_color(p.text3);
                 }
             });
     });
 
-    if stage_interactive && stage_resp.clicked() {
-        state.hud_preview_on = !state.hud_preview_on;
-        crate::popups::show(state.hud_preview_vk, state.hud_preview_on);
-    }
-
-    // ---- Lock Key Options Card ---------------------------------------------
-    let sub_disabled = !cfg.lock_keys_enabled;
+    // ---- Card 1: Lock Key Notice (2 crisp rows) ----------------------------
+    section_label(ui, p, &t_pub("hud_section_lock"));
+    let lock_disabled = !cfg.lock_keys_enabled;
     l1_card(ui, p, |ui| {
+        let mut lock_on = cfg.lock_keys_enabled;
+        setting_row(
+            ui,
+            p,
+            &t_pub("hud_lock_enable"),
+            Some(&t_pub("hud_lock_enable_sub")),
+            false,
+            |ui| {
+                if ui.switch(&mut lock_on, "").changed() {
+                    if let Err(err) = crate::edit_config(|c| c.lock_keys_enabled = lock_on) {
+                        state.toast(ToastKind::Error, err);
+                    } else {
+                        if lock_on {
+                            state.hud_preview_focus = HudPreviewFocus::Lock;
+                        }
+                        crate::request_update_refresh();
+                    }
+                }
+            },
+        );
+
+        row_divider(ui, p);
         setting_row(
             ui,
             p,
             &t_pub("hud_keys_label"),
-            Some(&t_pub("hud_keys_sub")),
-            sub_disabled,
+            Some(&t_pub("hud_lock_keys_sub")),
+            lock_disabled,
+            |ui| {
+                ui.row().gap(5.0).body(|ui| {
+                    for (id, label, vk, active) in [
+                        (
+                            "lock_caps",
+                            "Caps Lock",
+                            crate::popups::VK_CAPITAL,
+                            cfg.lock_keys_caps_enabled,
+                        ),
+                        (
+                            "lock_num",
+                            "Num Lock",
+                            crate::popups::VK_NUMLOCK,
+                            cfg.lock_keys_num_enabled,
+                        ),
+                        (
+                            "lock_scroll",
+                            "Scroll Lock",
+                            crate::popups::VK_SCROLL,
+                            cfg.lock_keys_scroll_enabled,
+                        ),
+                    ] {
+                        if chip_button(ui, id, p, label, active, None, false, state.reduced_motion)
+                        {
+                            let next = !active;
+                            let res = crate::edit_config(|c| match vk {
+                                crate::popups::VK_CAPITAL => c.lock_keys_caps_enabled = next,
+                                crate::popups::VK_NUMLOCK => c.lock_keys_num_enabled = next,
+                                _ => c.lock_keys_scroll_enabled = next,
+                            });
+                            if let Err(err) = res {
+                                state.toast(ToastKind::Error, err);
+                            } else if next {
+                                state.hud_preview_vk = vk;
+                                state.hud_preview_on = true;
+                                state.hud_preview_focus = HudPreviewFocus::Lock;
+                            }
+                        }
+                    }
+                });
+            },
+        );
+    });
+
+    // ---- Card 2: Keystroke HUD (Toggle → Trigger → Content → Timing → Privacy → Hotkey)
+    section_label(ui, p, &t_pub("hud_section_key"));
+    let key_disabled = !cfg.key_hud_enabled;
+    l1_card(ui, p, |ui| {
+        let mut kh_on = cfg.key_hud_enabled;
+        setting_row(
+            ui,
+            p,
+            &t_pub("hud_key_enable"),
+            Some(&t_pub("hud_key_enable_sub")),
+            false,
+            |ui| {
+                if ui.switch(&mut kh_on, "").changed() {
+                    if let Err(err) = crate::edit_config(|c| c.key_hud_enabled = kh_on) {
+                        state.toast(ToastKind::Error, err);
+                    } else {
+                        if kh_on {
+                            state.hud_preview_focus = HudPreviewFocus::Key;
+                        }
+                        crate::request_update_refresh();
+                    }
+                }
+            },
+        );
+
+        row_divider(ui, p);
+        const FILTER_KEYS: [&str; 2] = [core_kh::FILTER_HOTKEY, core_kh::FILTER_ALL];
+        let filter_labels = [t_pub("hud_key_filter_hotkey"), t_pub("hud_key_filter_all")];
+        let filter_refs = [filter_labels[0].as_str(), filter_labels[1].as_str()];
+        let filter_idx = FILTER_KEYS
+            .iter()
+            .position(|k| *k == cfg.key_hud_filter)
+            .unwrap_or(0);
+        setting_row(
+            ui,
+            p,
+            &t_pub("hud_key_filter"),
+            Some(&t_pub("hud_key_filter_sub")),
+            key_disabled,
+            |ui| {
+                if let Some(next) = select_index(
+                    ui,
+                    filter_idx,
+                    &filter_refs,
+                    Sizing::Fixed(W_CTRL_SM),
+                    false,
+                    None,
+                ) && let Err(err) =
+                    crate::edit_config(|c| c.key_hud_filter = FILTER_KEYS[next].to_string())
+                {
+                    state.toast(ToastKind::Error, err);
+                }
+            },
+        );
+
+        row_divider(ui, p);
+        setting_row(
+            ui,
+            p,
+            &t_pub("hud_key_content"),
+            Some(&t_pub("hud_key_content_sub")),
+            key_disabled,
             |ui| {
                 ui.row().gap(5.0).body(|ui| {
                     if chip_button(
                         ui,
-                        "lock_caps",
+                        "kh_mod_accent",
                         p,
-                        "Caps Lock",
-                        cfg.lock_keys_caps_enabled,
+                        &t_pub("hud_chip_mod_accent"),
+                        cfg.key_hud_mod_accent,
                         None,
                         false,
                         state.reduced_motion,
                     ) {
-                        let next = !cfg.lock_keys_caps_enabled;
-                        if let Err(err) = crate::edit_config(|c| c.lock_keys_caps_enabled = next) {
+                        let next = !cfg.key_hud_mod_accent;
+                        if let Err(err) = crate::edit_config(|c| c.key_hud_mod_accent = next) {
                             state.toast(ToastKind::Error, err);
-                        } else if next {
-                            state.hud_preview_vk = crate::popups::VK_CAPITAL;
-                            state.hud_preview_on = true;
+                        } else {
+                            state.hud_preview_focus = HudPreviewFocus::Key;
                         }
                     }
                     if chip_button(
                         ui,
-                        "lock_num",
+                        "kh_icon_sym",
                         p,
-                        "Num Lock",
-                        cfg.lock_keys_num_enabled,
+                        &t_pub("hud_chip_icon_sym"),
+                        cfg.key_hud_icon_symbols,
                         None,
                         false,
                         state.reduced_motion,
                     ) {
-                        let next = !cfg.lock_keys_num_enabled;
-                        if let Err(err) = crate::edit_config(|c| c.lock_keys_num_enabled = next) {
+                        let next = !cfg.key_hud_icon_symbols;
+                        if let Err(err) = crate::edit_config(|c| c.key_hud_icon_symbols = next) {
                             state.toast(ToastKind::Error, err);
-                        } else if next {
-                            state.hud_preview_vk = crate::popups::VK_NUMLOCK;
-                            state.hud_preview_on = true;
+                        } else {
+                            state.hud_preview_focus = HudPreviewFocus::Key;
                         }
                     }
                     if chip_button(
                         ui,
-                        "lock_scroll",
+                        "kh_mouse_combo",
                         p,
-                        "Scroll Lock",
-                        cfg.lock_keys_scroll_enabled,
+                        &t_pub("hud_chip_mouse"),
+                        cfg.key_hud_mouse_combo,
                         None,
                         false,
                         state.reduced_motion,
                     ) {
-                        let next = !cfg.lock_keys_scroll_enabled;
-                        if let Err(err) = crate::edit_config(|c| c.lock_keys_scroll_enabled = next)
-                        {
+                        let next = !cfg.key_hud_mouse_combo;
+                        if let Err(err) = crate::edit_config(|c| c.key_hud_mouse_combo = next) {
                             state.toast(ToastKind::Error, err);
-                        } else if next {
-                            state.hud_preview_vk = crate::popups::VK_SCROLL;
-                            state.hud_preview_on = true;
+                        } else {
+                            crate::request_update_refresh();
                         }
                     }
                 });
@@ -302,13 +451,338 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         );
 
         row_divider(ui, p);
+        let mut max_hist = cfg.key_hud_max_history;
+        setting_row(
+            ui,
+            p,
+            &t_pub("hud_key_history"),
+            Some(&t_pub("hud_key_history_sub")),
+            key_disabled,
+            |ui| {
+                if int_input(
+                    ui,
+                    "kh_max_hist",
+                    &mut max_hist,
+                    core_kh::MAX_HISTORY_MIN,
+                    core_kh::MAX_HISTORY_MAX,
+                    None,
+                ) && let Err(err) = crate::edit_config(|c| c.key_hud_max_history = max_hist)
+                {
+                    state.toast(ToastKind::Error, err);
+                }
+            },
+        );
+
+        row_divider(ui, p);
+        let mut dur_ms = cfg.key_hud_duration_ms;
+        setting_row(
+            ui,
+            p,
+            &t_pub("hud_key_duration"),
+            Some(&t_pub("hud_key_duration_sub")),
+            key_disabled,
+            |ui| {
+                if int_input(
+                    ui,
+                    "kh_dur_ms",
+                    &mut dur_ms,
+                    core_kh::DURATION_MS_MIN,
+                    core_kh::DURATION_MS_MAX,
+                    None,
+                ) && let Err(err) = crate::edit_config(|c| c.key_hud_duration_ms = dur_ms)
+                {
+                    state.toast(ToastKind::Error, err);
+                }
+            },
+        );
+
+        row_divider(ui, p);
+        let mut pwd_safe = cfg.key_hud_password_safe;
+        setting_row(
+            ui,
+            p,
+            &t_pub("hud_key_password"),
+            Some(&t_pub("hud_key_password_sub")),
+            key_disabled,
+            |ui| {
+                if ui.switch(&mut pwd_safe, "").changed()
+                    && let Err(err) = crate::edit_config(|c| c.key_hud_password_safe = pwd_safe)
+                {
+                    state.toast(ToastKind::Error, err);
+                }
+            },
+        );
+
+        // Last row: Global toggle hotkey — always configurable even while KeyHUD is off!
+        row_divider(ui, p);
+        let none_lbl = t_pub("hud_hotkey_none");
+        let hk_labels = [
+            none_lbl.as_str(),
+            core_kh::HOTKEY_PRESETS[1],
+            core_kh::HOTKEY_PRESETS[2],
+            core_kh::HOTKEY_PRESETS[3],
+        ];
+        let hk_idx = core_kh::HOTKEY_PRESETS
+            .iter()
+            .position(|k| *k == cfg.key_hud_hotkey)
+            .unwrap_or(0);
+        setting_row(
+            ui,
+            p,
+            &t_pub("hud_key_hotkey"),
+            Some(&t_pub("hud_key_hotkey_sub")),
+            false,
+            |ui| {
+                if let Some(next) = select_index(
+                    ui,
+                    hk_idx,
+                    &hk_labels,
+                    Sizing::Fixed(W_CTRL_SM),
+                    false,
+                    None,
+                ) {
+                    if let Err(err) = crate::edit_config(|c| {
+                        c.key_hud_hotkey = core_kh::HOTKEY_PRESETS[next].to_string();
+                    }) {
+                        state.toast(ToastKind::Error, err);
+                    } else {
+                        crate::request_update_refresh();
+                    }
+                }
+            },
+        );
+    });
+
+    // ---- Card 3: Shared Appearance & General -------------------------------
+    section_label(ui, p, &t_pub("hud_section_common"));
+    let common_disabled = !any_on;
+    l1_card(ui, p, |ui| {
+        // Style
+        const STYLE_KEYS: [&str; 4] = [
+            core_kh::STYLE_CAPSULE,
+            core_kh::STYLE_ELEVATED,
+            core_kh::STYLE_FLAT,
+            core_kh::STYLE_MECHANICAL,
+        ];
+        let style_labels = [
+            t_pub("hud_style_capsule"),
+            t_pub("hud_style_elevated"),
+            t_pub("hud_style_flat"),
+            t_pub("hud_style_mechanical"),
+        ];
+        let style_refs = [
+            style_labels[0].as_str(),
+            style_labels[1].as_str(),
+            style_labels[2].as_str(),
+            style_labels[3].as_str(),
+        ];
+        let style_idx = STYLE_KEYS
+            .iter()
+            .position(|k| *k == cfg.hud_style)
+            .unwrap_or(0);
+        setting_row(
+            ui,
+            p,
+            &t_pub("hud_style"),
+            Some(&t_pub("hud_style_sub")),
+            common_disabled,
+            |ui| {
+                if let Some(next) = select_index(
+                    ui,
+                    style_idx,
+                    &style_refs,
+                    Sizing::Fixed(W_CTRL_SM),
+                    false,
+                    None,
+                ) && let Err(err) =
+                    crate::edit_config(|c| c.hud_style = STYLE_KEYS[next].to_string())
+                {
+                    state.toast(ToastKind::Error, err);
+                }
+            },
+        );
+
+        // Animation
+        row_divider(ui, p);
+        const ANIM_KEYS: [&str; 3] = [core_kh::ANIM_SLIDE, core_kh::ANIM_POP, core_kh::ANIM_FADE];
+        let anim_labels = [
+            t_pub("hud_anim_slide"),
+            t_pub("hud_anim_pop"),
+            t_pub("hud_anim_fade"),
+        ];
+        let anim_refs = [
+            anim_labels[0].as_str(),
+            anim_labels[1].as_str(),
+            anim_labels[2].as_str(),
+        ];
+        let anim_idx = ANIM_KEYS
+            .iter()
+            .position(|k| *k == cfg.hud_animation)
+            .unwrap_or(0);
+        setting_row(
+            ui,
+            p,
+            &t_pub("hud_anim"),
+            Some(&t_pub("hud_anim_sub")),
+            common_disabled,
+            |ui| {
+                if let Some(next) = select_index(
+                    ui,
+                    anim_idx,
+                    &anim_refs,
+                    Sizing::Fixed(W_CTRL_SM),
+                    false,
+                    None,
+                ) && let Err(err) =
+                    crate::edit_config(|c| c.hud_animation = ANIM_KEYS[next].to_string())
+                {
+                    state.toast(ToastKind::Error, err);
+                }
+            },
+        );
+
+        // Size
+        row_divider(ui, p);
+        setting_row(
+            ui,
+            p,
+            &t_pub("hud_size"),
+            Some(&t_pub("hud_size_sub")),
+            common_disabled,
+            |ui| {
+                ui.row().gap(5.0).body(|ui| {
+                    for (id, key, lk) in [
+                        ("hud_sz_sm", core_kh::SIZE_SM, "hud_size_sm"),
+                        ("hud_sz_md", core_kh::SIZE_MD, "hud_size_md"),
+                        ("hud_sz_lg", core_kh::SIZE_LG, "hud_size_lg"),
+                    ] {
+                        if chip_button(
+                            ui,
+                            id,
+                            p,
+                            &t_pub(lk),
+                            cfg.hud_size == key,
+                            None,
+                            false,
+                            state.reduced_motion,
+                        ) && let Err(err) = crate::edit_config(|c| c.hud_size = key.to_string())
+                        {
+                            state.toast(ToastKind::Error, err);
+                        }
+                    }
+                });
+            },
+        );
+
+        // 9-grid Screen Anchor
+        row_divider(ui, p);
+        setting_row(
+            ui,
+            p,
+            &t_pub("hud_anchor"),
+            Some(&t_pub("hud_anchor_sub")),
+            common_disabled,
+            |ui| {
+                ui.row().items_center().gap(10.0).body(|ui| {
+                    ui.text(anchor_label(&cfg.hud_anchor))
+                        .text_size(FS_SUB)
+                        .text_color(p.text2);
+                    ui.grid_cols(3)
+                        .gap(3.0)
+                        .p(4.0)
+                        .rounded(R_CTRL)
+                        .bg(p.l0)
+                        .border(1.0, p.outline)
+                        .body(|ui| {
+                            for (code, lk) in ANCHOR_LIST {
+                                let active = cfg.hud_anchor == code;
+                                let bg = if active { p.primary_container } else { p.l0 };
+                                let dot = if active { p.primary } else { p.text3 };
+                                let resp = ui
+                                    .row()
+                                    .w(16.0)
+                                    .h(16.0)
+                                    .rounded(4.0)
+                                    .bg(bg)
+                                    .items_center()
+                                    .justify_center()
+                                    .hover(move |s| {
+                                        s.bg(if active {
+                                            p.primary_container
+                                        } else {
+                                            p.row_hover
+                                        })
+                                    })
+                                    .body_with_response(|ui| {
+                                        ui.container(
+                                            Style::default().w(6.0).h(6.0).rounded(99.0).bg(dot),
+                                        );
+                                    });
+                                ui.tooltip_with(&resp, t_pub(lk));
+                                if resp.clicked()
+                                    && let Err(err) =
+                                        crate::edit_config(|c| c.hud_anchor = code.to_string())
+                                {
+                                    state.toast(ToastKind::Error, err);
+                                }
+                            }
+                        });
+                });
+            },
+        );
+
+        // Multi-monitor
+        row_divider(ui, p);
+        const MON_KEYS: [&str; 3] = [
+            core_kh::MONITOR_ACTIVE,
+            core_kh::MONITOR_CURSOR,
+            core_kh::MONITOR_PRIMARY,
+        ];
+        let mon_labels = [
+            t_pub("hud_monitor_active"),
+            t_pub("hud_monitor_cursor"),
+            t_pub("hud_monitor_primary"),
+        ];
+        let mon_refs = [
+            mon_labels[0].as_str(),
+            mon_labels[1].as_str(),
+            mon_labels[2].as_str(),
+        ];
+        let mon_idx = MON_KEYS
+            .iter()
+            .position(|k| *k == cfg.hud_monitor)
+            .unwrap_or(0);
+        setting_row(
+            ui,
+            p,
+            &t_pub("hud_monitor"),
+            Some(&t_pub("hud_monitor_sub")),
+            common_disabled,
+            |ui| {
+                if let Some(next) = select_index(
+                    ui,
+                    mon_idx,
+                    &mon_refs,
+                    Sizing::Fixed(W_CTRL_SM),
+                    false,
+                    None,
+                ) && let Err(err) =
+                    crate::edit_config(|c| c.hud_monitor = MON_KEYS[next].to_string())
+                {
+                    state.toast(ToastKind::Error, err);
+                }
+            },
+        );
+
+        // Unified Fullscreen Hide
+        row_divider(ui, p);
         let mut skip_fs = cfg.lock_keys_skip_fullscreen;
         setting_row(
             ui,
             p,
             &t_pub("settings_notification_fullscreen"),
-            Some(&t_pub("hud_fullscreen_sub")),
-            sub_disabled,
+            Some(&t_pub("hud_fullscreen_common_sub")),
+            common_disabled,
             |ui| {
                 if ui.switch(&mut skip_fs, "").changed()
                     && let Err(err) = crate::edit_config(|c| c.lock_keys_skip_fullscreen = skip_fs)
@@ -317,5 +791,203 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 }
             },
         );
+    });
+}
+
+fn render_off_pill(ui: &mut Ui<'_>, p: &CandyPalette) {
+    ui.row()
+        .h(34.0)
+        .px(14.0)
+        .rounded(99.0)
+        .bg(p.l3)
+        .border(1.0, p.outline)
+        .items_center()
+        .body(|ui| {
+            ui.text(t_pub("hud_preview_off"))
+                .text_size(FS_SUB)
+                .font_medium()
+                .text_color(p.text3);
+        });
+}
+
+fn render_lock_specimen(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    state: &UiState,
+    cfg: &candykit_core::config::Config,
+) {
+    let hc = crate::theme::contrast::active();
+    let t = state.theme_t.clamp(0.0, 1.0);
+    let rim = if hc {
+        p.outline
+    } else {
+        LIGHT.outline.mix(Color::hex(HUD_RIM_DARK_RGB), t)
+    };
+    let radius = match cfg.hud_style.as_str() {
+        core_kh::STYLE_ELEVATED => 8.0,
+        core_kh::STYLE_FLAT => R_SM,
+        core_kh::STYLE_MECHANICAL => 9.0,
+        _ => 99.0,
+    };
+    let h = match cfg.hud_size.as_str() {
+        core_kh::SIZE_SM => 32.0,
+        core_kh::SIZE_LG => 42.0,
+        _ => 38.0,
+    };
+    let dot_color = if state.hud_preview_on {
+        if hc {
+            p.primary
+        } else {
+            LIGHT.success.mix(Color::hex(HUD_DOT_ON_DARK_RGB), t)
+        }
+    } else {
+        p.text3
+    };
+    let badge_lbl = t_pub(if state.hud_preview_on {
+        "lock_keys_on"
+    } else {
+        "lock_keys_off"
+    });
+    let (badge_bg, badge_fg) = if state.hud_preview_on {
+        if hc {
+            (p.primary, p.on_primary)
+        } else {
+            (
+                Color::hex(HUD_BADGE_ON_BG_LIGHT_RGB).mix(Color::hex(HUD_BADGE_ON_BG_DARK_RGB), t),
+                Color::hex(HUD_BADGE_ON_FG_LIGHT_RGB).mix(Color::hex(HUD_BADGE_ON_FG_DARK_RGB), t),
+            )
+        }
+    } else if hc {
+        (p.l2, p.text2)
+    } else {
+        (
+            LIGHT.l2.mix(Color::hex(HUD_BADGE_OFF_BG_DARK_RGB), t),
+            LIGHT.text2.mix(Color::hex(HUD_BADGE_OFF_FG_DARK_RGB), t),
+        )
+    };
+
+    let mut pill = ui
+        .row()
+        .h(h)
+        .bg(p.l3)
+        .border(
+            if hc || cfg.hud_style == core_kh::STYLE_FLAT {
+                1.5
+            } else {
+                1.0
+            },
+            rim,
+        )
+        .rounded(radius)
+        .pl(14.0)
+        .pr(8.0)
+        .items_center()
+        .gap(12.0);
+    if !p.dark && !hc && cfg.hud_style != core_kh::STYLE_FLAT {
+        pill = pill.shadow(8.0, 2.0, p.shadow_l3);
+    }
+    pill.body(|ui| {
+        ui.row().items_center().gap(8.0).body(|ui| {
+            ui.container(Style::default().w(8.0).h(8.0).rounded(4.0).bg(dot_color));
+            ui.text(vk_label(state.hud_preview_vk))
+                .text_size(FS_CARD)
+                .font_semibold()
+                .text_color(p.text1);
+        });
+        ui.row()
+            .h(22.0)
+            .px(8.0)
+            .rounded(if cfg.hud_style == core_kh::STYLE_CAPSULE {
+                99.0
+            } else {
+                5.0
+            })
+            .bg(badge_bg)
+            .items_center()
+            .justify_center()
+            .body(|ui| {
+                ui.text(&badge_lbl)
+                    .text_size(if badge_lbl.is_ascii() {
+                        FS_SUB
+                    } else {
+                        FS_META
+                    })
+                    .text_color(badge_fg);
+            });
+    });
+}
+
+fn render_key_specimen(ui: &mut Ui<'_>, p: &CandyPalette, cfg: &candykit_core::config::Config) {
+    let shift_lbl = core_kh::modifier_label(core_kh::MOD_BIT_SHIFT, cfg.key_hud_icon_symbols);
+    let rows: [&[(&str, bool)]; 2] = [
+        &[("Ctrl", true), (shift_lbl, true), ("P", false)],
+        &[("Ctrl", true), ("S", false)],
+    ];
+    let count = (cfg.key_hud_max_history as usize).clamp(1, 2);
+    let is_capsule = cfg.hud_style == core_kh::STYLE_CAPSULE;
+    let is_elev = cfg.hud_style == core_kh::STYLE_ELEVATED;
+    let is_flat = cfg.hud_style == core_kh::STYLE_FLAT;
+    let chip_h = match cfg.hud_size.as_str() {
+        core_kh::SIZE_SM => 22.0,
+        core_kh::SIZE_LG => 30.0,
+        _ => 26.0,
+    };
+    let chip_r = if is_flat { R_SM } else { 7.0 };
+
+    ui.column().items_center().gap(6.0).body(|ui| {
+        for sample in rows.iter().take(count) {
+            let mut wrap = ui.row().items_center().gap(5.0);
+            if is_capsule {
+                wrap = wrap
+                    .px(10.0)
+                    .py(5.0)
+                    .rounded(99.0)
+                    .bg(p.l3)
+                    .border(1.0, p.outline);
+                if !p.dark {
+                    wrap = wrap.shadow(6.0, 2.0, p.shadow_l3);
+                }
+            }
+            wrap.body(|ui| {
+                for (idx, (lbl, is_mod)) in sample.iter().enumerate() {
+                    if idx > 0 {
+                        ui.text("+").text_size(FS_META).text_color(p.text3);
+                    }
+                    let (bg, fg, border) = if *is_mod && cfg.key_hud_mod_accent {
+                        if is_elev {
+                            (p.primary, p.on_primary, p.primary)
+                        } else {
+                            (
+                                p.primary_container,
+                                p.on_primary_container,
+                                if is_flat { p.primary } else { p.outline },
+                            )
+                        }
+                    } else {
+                        (if is_capsule { p.l2 } else { p.l3 }, p.text1, p.outline)
+                    };
+                    let mut cap = ui
+                        .row()
+                        .h(chip_h)
+                        .px(9.0)
+                        .rounded(chip_r)
+                        .bg(bg)
+                        .items_center()
+                        .justify_center();
+                    if !is_capsule {
+                        cap = cap.border(if is_flat { 1.5 } else { 1.0 }, border);
+                        if !p.dark && !is_flat {
+                            cap = cap.shadow(4.0, 2.0, p.shadow_l3);
+                        }
+                    }
+                    cap.body(|ui| {
+                        ui.text(*lbl)
+                            .text_size(FS_SUB)
+                            .font_semibold()
+                            .text_color(fg);
+                    });
+                }
+            });
+        }
     });
 }

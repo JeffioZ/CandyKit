@@ -13,7 +13,7 @@
 
 ## 简体中文
 
-- [使用指南](user-guide.zh-CN.md)——功能说明、自动任务、右键增强、屏幕提示、数据文件与命令行
+- [使用指南](user-guide.zh-CN.md)——功能说明、自动任务、右键菜单、屏幕提示、数据文件与命令行
 - [界面截图](screenshots.md)——CandyKit v3.0 界面预览
 - [配置参考](../CandyKit.example.toml)——带中英文注释的完整 TOML 字段参考
 - [设计规范](../DESIGN.md)——矿钴视觉色阶、布局与动效说明

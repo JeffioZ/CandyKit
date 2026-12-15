@@ -25,7 +25,7 @@
 - Only one GUI instance runs per Windows session, even if launched from another copy of the EXE (including legacy IdleTrigger copies).
 - Enable **Start at sign-in** in **Settings** if needed. If you later move the EXE, running it from the new location automatically repairs its startup path.
 - Startup flags: `--minimized` starts hidden in the tray; `--delay=N` delays initialization by up to 60 seconds.
-- **Left navigation rail**: switch directly between **Home**, **Power**, **Theme**, **Tasks**, **Menu+**, **HUD**, and **Settings**.
+- **Left navigation rail**: switch directly between **Home**, **Power**, **Theme**, **Tasks**, **Menu**, **HUD**, and **Settings**.
 
 ---
 
@@ -78,11 +78,22 @@ Templates open in a slide-over right drawer and only take effect after you save.
 
 ## Explorer Context Menu
 
-Open the **Context Menu+** page to manage both built-in copy tools and custom rules. Its master switch applies immediately.
+The **Context Menu** page is organized into three tabs: **Menu Manager**, **Custom rules**, and **Menu options**.
 
-By default, everything lives inside one **CandyKit** menu: the **Copy Path** submenu at the top, followed by custom rules applicable to the selected location. Turn off **Group in a CandyKit submenu** under **Menu options** to show them separately.
+### Menu Manager
 
-### Copy Path
+Performs a read-only static scan of Windows Explorer context-menu entries (Win11 Modern menu, classic static verbs, COM shell extensions, and SendTo) without ever loading third-party COM DLLs, automatically skipping CandyKit-owned entries:
+
+- Filter by scene, scope/state (All items / 3rd-party / Disabled / Broken), and search keywords.
+- Click any row to open the right detail drawer to switch visibility (**Normal** / **Shift+Click** / **Disabled**), customize display titles, open the registry key or folder location, or restore defaults.
+- Current-user (HKCU), COM Blocked, and SendTo changes apply immediately with zero UAC; system-level (HKLM) edits queue for a single elevated batch write. **Restore** reverts session changes in one click.
+- Non-builtin third-party classic entries, COM handler references, and SendTo shortcuts also support permanent **Delete** behind a confirmation dialog; built-in Windows items and MSIX-managed Win11 Modern items remain protected (disable only).
+
+### Custom Rules & Copy Path
+
+Controlled by **Enable CandyKit custom menu** under **Menu options** (independent of Menu Manager). By default, everything lives inside one **CandyKit** menu: the **Copy Path** submenu at the top, followed by custom rules applicable to the selected location. Turn off **Group in a CandyKit submenu** under **Menu options** to show them separately.
+
+#### Copy Path
 
 Reads the complete Explorer selection and writes once to the clipboard:
 
@@ -90,7 +101,7 @@ Reads the complete Explorer selection and writes once to the clipboard:
 - Preserves Explorer's order, joins multiple items with newlines by default (set `ctx_copy_separator = "space"` for spaces), and applies your quoting policy to each path.
 - Folder-background copying uses the current folder. Unreadable paths abort cleanly instead of silently dropping items.
 
-### Custom Rules
+#### Custom Rules
 
 Create rules from the **New Rule** preset menu with a title, target program, scope, extension filter, arguments, icon, working folder, enabled state, and multi-selection mode:
 
@@ -113,7 +124,7 @@ Use `"%1"` (equivalent to `%L` / `%V`) for one path, or `%*` for all paths with 
 - **Empty working folder** defaults to the first selected folder or the parent of the first selected file.
 - **Ordering & separators**: Up/Down buttons reorder rules; adding a separator saves immediately. Enabled separators require a submenu and appear only between rules.
 - **Limits & safety**: up to 32 rules are registered (oversized external files remain intact; invalid rules stay disabled and preserved). Same-title rules remain distinct.
-- **Moving or removing the EXE**: disable Context Menu+ before moving or deleting the EXE. If you move an enabled copy, exit the old instance and launch the new one to repair registered paths.
+- **Moving or removing the EXE**: disable CandyKit custom menu under **Menu options** before moving or deleting the EXE. If you move an enabled copy, exit the old instance and launch the new one to repair registered paths.
 
 </details>
 
@@ -137,10 +148,11 @@ Use `"%1"` (equivalent to `%L` / `%V`) for one path, or `%*` for all paths with 
 - Optional **Appearance** linkage applies a per-side wallpaper and installed cursor scheme with each theme switch. Theme switching is never blocked by an appearance failure (failures are logged).
 - **Theme repair** can be run on demand from the Day/Night toolbar; automatic switching also coalesces display/resume events and waits for a stable display configuration.
 
-### Screen HUD (Lock-Key Notices)
+### Screen HUD (Lock Keys & Keystroke HUD)
 
-- Open the **Screen HUD** page to toggle translucent desktop pill notices for **Caps Lock**, **Num Lock**, and **Scroll Lock** independently, plus **Hide during fullscreen or presentations**.
-- Click the live preview card at the top of the page to trigger the real desktop floating HUD and test both On and Off states immediately.
+- **Lock Key Notice**: toggle desktop pill notices independently for **Caps Lock**, **Num Lock**, and **Scroll Lock**.
+- **Keystroke HUD (off by default)**: uses Win32 Raw Input on demand (fully unregistered when off) with trigger scope (shortcuts only by default), modifier accent, key symbols, modifier+mouse combos, history stack size, linger duration, automatic silence in password boxes and common password managers, and an optional global toggle hotkey (unbound by default).
+- **Appearance & Shared Options**: both HUDs share 4 card styles (CandyKit Pill / Elevated Keycap / Minimal Flat / Mechanical), 3 animations, 3 sizes, 9-grid screen positioning, multi-monitor targeting, and fullscreen hiding, with automatic `8px` vertical anti-overlap stacking and an interactive preview stage at the top of the page.
 
 <details>
 <summary>Snapshot and restore details</summary>

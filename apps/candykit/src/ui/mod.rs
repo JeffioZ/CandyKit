@@ -328,6 +328,7 @@ impl App for CandyKitApp {
         if !self.waker_installed {
             *crate::runtime::lock(&CPUI_WAKER) = Some(app.waker());
             self.waker_installed = true;
+            crate::request_update_refresh();
             if self.start_visible {
                 self.open_or_focus_main(app);
             }
@@ -660,6 +661,7 @@ impl App for CandyKitApp {
             || self.state.update_modal.is_some()
             || self.state.auto_drawer.is_some()
             || self.state.ctx_drawer.is_some()
+            || self.state.ctx_mgr.selected_id.is_some()
             || self.state.licenses_open;
         if !overlay_open {
             for (ch, page) in [
@@ -782,6 +784,7 @@ impl App for CandyKitApp {
         // ---- Right-side grouped L1-card sheets & modals --------------------
         pages::auto_page::render_drawer(ui, &p, &mut self.state);
         pages::ctx_page::render_drawer(ui, &p, &mut self.state);
+        pages::ctx_page::render_manager_drawer(ui, &p, &mut self.state);
         pages::settings_page::render_licenses_drawer(ui, &p, &mut self.state);
         render_confirm_dialog(ui, &mut self.state);
         render_update_modal(ui, &p, &mut self.state);
@@ -1009,6 +1012,52 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         }
                     }
                 }
+
+                if crate::cfg_map(|c| c.key_hud_enabled) {
+                    let can_jump = state.page != Page::Hud;
+                    let hc = crate::theme::contrast::active();
+                    let (pill_bg, pill_bg_hover, pill_bg_active, pill_border, pill_border_hover) =
+                        if hc {
+                            (p.primary, p.primary, p.primary, p.primary, p.text1)
+                        } else {
+                            (
+                                p.l0.mix(p.primary, if p.dark { 0.16 } else { 0.10 }),
+                                p.l0.mix(p.primary, if p.dark { 0.24 } else { 0.16 }),
+                                p.l0.mix(p.primary, if p.dark { 0.30 } else { 0.22 }),
+                                p.l0.mix(p.primary, if p.dark { 0.36 } else { 0.24 }),
+                                p.l0.mix(p.primary, if p.dark { 0.52 } else { 0.40 }),
+                            )
+                        };
+                    let dot_bg = if hc { p.on_primary } else { p.primary };
+                    let mut pill = ui
+                        .row()
+                        .h(24.0)
+                        .px(9.0)
+                        .rounded(99.0)
+                        .items_center()
+                        .gap(5.0)
+                        .bg(pill_bg)
+                        .border(1.0, pill_border);
+                    if can_jump {
+                        pill = pill
+                            .hover(move |s| s.bg(pill_bg_hover).border(1.0, pill_border_hover))
+                            .active(move |s| s.bg(pill_bg_active).border(1.0, pill_border_hover));
+                    }
+                    let resp = pill.body_with_response(|ui| {
+                        ui.container(Style::default().w(6.0).h(6.0).rounded(99.0).bg(dot_bg));
+                        ui.text(t_pub("status_pill_key_hud"))
+                            .text_size(FS_SUB)
+                            .font_medium()
+                            .text_color(p.on_primary_container);
+                    });
+                    if can_jump {
+                        ui.tooltip_with(&resp, t_pub("tip_topbar_key_hud"));
+                        if resp.clicked() {
+                            let win_h = state.last_window_h;
+                            state.navigate_to(Page::Hud, win_h);
+                        }
+                    }
+                }
             });
 
             ui.row().items_center().gap(4.0).body(|ui| {
@@ -1156,6 +1205,32 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
             t_pub("btn_discard"),
             true,
         ),
+        ConfirmModal::ApplyPendingHklm => (
+            t_pub("ctxm_uac_title"),
+            t_args(
+                "ctxm_uac_desc",
+                &[&state.ctx_mgr.pending_hklm.len().to_string()],
+            ),
+            t_pub("common_cancel"),
+            t_pub("ctxm_uac_confirm"),
+            false,
+        ),
+        ConfirmModal::DeleteManagedEntry => {
+            let name = state
+                .ctx_mgr
+                .pending_delete_id
+                .as_ref()
+                .and_then(|id| state.ctx_mgr.items.iter().find(|e| &e.id == id))
+                .map(|e| e.title.clone())
+                .unwrap_or_default();
+            (
+                t_pub("ctxm_delete_title"),
+                t_args("ctxm_delete_desc", &[&name]),
+                t_pub("common_cancel"),
+                t_pub("ctxm_delete_confirm"),
+                true,
+            )
+        }
     };
 
     let mut dlg = ui
@@ -1197,10 +1272,12 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                     state.idle_countdown_locale_synced = None;
                     state.action_countdown_locale_synced = None;
                     crate::system::unregister_all();
+                    crate::popups::hide_key_hud();
                     crate::ctx::menu::sync("reset");
                     crate::refresh_battery();
                     crate::apply_stay_awake();
                     crate::refresh_status();
+                    crate::request_update_refresh();
                     crate::theme::apply_to_all();
 
                     if autostart_failed {
@@ -1238,10 +1315,76 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                     ui.close_dialog("ctx_drawer");
                 }
             }
+            ConfirmModal::ApplyPendingHklm => {
+                let patches = state.ctx_mgr.pending_hklm.clone();
+                let count = patches.len();
+                match crate::ctx::manager::apply_hklm_batch(&patches) {
+                    Ok(()) => {
+                        for patch in &patches {
+                            if let Some(entry) =
+                                state.ctx_mgr.items.iter().find(|e| e.id == patch.id)
+                            {
+                                let orig = state
+                                    .ctx_mgr
+                                    .modified_originals
+                                    .entry(entry.id.clone())
+                                    .or_insert_with(|| (entry.mode, entry.title.clone()))
+                                    .clone();
+                                if patch.mode == orig.0 && patch.title == orig.1 {
+                                    state.ctx_mgr.modified_originals.remove(&entry.id);
+                                }
+                            }
+                        }
+                        state.ctx_mgr.pending_hklm.clear();
+                        state.ctx_mgr.items = crate::ctx::manager::scan_all(state.chinese);
+                        state.ctx_mgr.loaded = true;
+                        state.toast(
+                            ToastKind::Success,
+                            t_args("ctxm_uac_done", &[&count.to_string()]),
+                        );
+                        if let Some(next_tab) = state.ctx_mgr.pending_tab.take() {
+                            state.ctx_tab = next_tab;
+                            state.reset_scroll = true;
+                        }
+                    }
+                    Err(err) => {
+                        state.ctx_mgr.pending_tab = None;
+                        state.toast(ToastKind::Warning, err);
+                    }
+                }
+            }
+            ConfirmModal::DeleteManagedEntry => {
+                if let Some(id) = state.ctx_mgr.pending_delete_id.take()
+                    && let Some(entry) = state.ctx_mgr.items.iter().find(|e| e.id == id).cloned()
+                {
+                    match crate::ctx::manager::delete_entry(&entry) {
+                        Ok(need_refresh) => {
+                            state.ctx_mgr.pending_hklm.retain(|p| p.id != id);
+                            state.ctx_mgr.modified_originals.remove(&id);
+                            state.ctx_mgr.sheet_closing = true;
+                            ui.close_dialog("ctx_mgr_drawer");
+                            state.ctx_mgr.items = crate::ctx::manager::scan_all(state.chinese);
+                            state.ctx_mgr.loaded = true;
+                            if need_refresh {
+                                state.ctx_mgr.needs_explorer_refresh = true;
+                            }
+                            state.toast(
+                                ToastKind::Success,
+                                t_args("ctxm_delete_done", &[&entry.title]),
+                            );
+                        }
+                        Err(err) => {
+                            state.toast(ToastKind::Warning, err);
+                        }
+                    }
+                }
+            }
         }
     } else if ui.dialog_dismissed("confirm_modal") {
         state.confirm_modal = None;
         state.pending_nav = None;
+        state.ctx_mgr.pending_tab = None;
+        state.ctx_mgr.pending_delete_id = None;
     }
 }
 
@@ -1572,6 +1715,7 @@ fn sync_native_window_chrome(ui: &Ui<'_>, state: &mut UiState) {
         state.last_border_dark = Some(state.dark);
         if first_configure {
             install_dpi_drag_subclass(hwnd);
+            crate::request_update_refresh();
         }
         apply_frameless_dwm_chrome(hwnd, state.dark, crate::theme::bg_brush());
     }

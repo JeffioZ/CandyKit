@@ -41,9 +41,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINF
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, IDC_ARROW, KillTimer, LoadCursorW, LoadIconW, PostMessageW,
     RegisterClassW, RegisterWindowMessageW, SC_MONITORPOWER, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
-    SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE, WM_DISPLAYCHANGE, WM_HOTKEY, WM_POWERBROADCAST,
-    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_SYSCOMMAND, WM_THEMECHANGED, WM_TIMECHANGE, WM_TIMER,
-    WM_WTSSESSION_CHANGE, WNDCLASSW, WS_OVERLAPPED,
+    SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE, WM_DISPLAYCHANGE, WM_HOTKEY, WM_INPUT,
+    WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_SYSCOMMAND, WM_THEMECHANGED,
+    WM_TIMECHANGE, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_OVERLAPPED,
 };
 use windows::core::{PCWSTR, w};
 
@@ -60,6 +60,7 @@ mod gpu_activity;
 mod idle_monitor;
 mod ipc;
 mod iplocate;
+mod key_hud;
 mod messages;
 mod net;
 mod paint;
@@ -304,6 +305,9 @@ fn main() {
     }
 
     let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if raw_args.first().is_some_and(|arg| arg == "--ctx-elevated") {
+        std::process::exit(ctx::manager::run_elevated_ops(&raw_args[1..]));
+    }
     if raw_args.first().is_some_and(|arg| arg == "ctx") {
         std::process::exit(ctx::exec::run_ctx(&raw_args[1..]));
     }
@@ -462,6 +466,7 @@ fn main() {
     display_recovery::changed();
     theme::engine::wake();
     system::unregister_all();
+    key_hud::unregister_hotkey();
     tray::set_tooltip(&t("status_exiting"));
     unsafe {
         let _ = SetThreadExecutionState(ES_CONTINUOUS);
@@ -575,6 +580,9 @@ fn create_system_windows() {
         }
 
         popups::lock_create();
+        popups::key_hud_create();
+        key_hud::sync_capture();
+        let _ = key_hud::sync_hotkey();
     }
 }
 
@@ -744,6 +752,8 @@ unsafe extern "system" fn hidden_proc(
                 }
                 drain_classic_restart_result();
                 sync_lock_poll_timer();
+                key_hud::reassert_capture();
+                let _ = key_hud::sync_hotkey();
                 apply_stay_awake();
                 refresh_status();
                 if let Some(error) = selfupdate::take_error() {
@@ -827,6 +837,10 @@ unsafe extern "system" fn hidden_proc(
                 request_theme_refresh();
                 LRESULT(0)
             }
+            WM_INPUT => {
+                key_hud::handle_raw_input(lparam);
+                LRESULT(0)
+            }
             WM_HOTKEY => {
                 let id = wparam.0 as u32;
                 if id == system::HOTKEY_IDS[0] {
@@ -841,6 +855,9 @@ unsafe extern "system" fn hidden_proc(
                 } else if id == system::HOTKEY_IDS[3] {
                     log_line("hotkey: manual theme switch");
                     theme::engine::manual_switch();
+                } else if id == key_hud::KEY_HUD_HOTKEY_ID {
+                    log_line("hotkey: toggle key hud");
+                    key_hud::toggle_from_hotkey();
                 }
                 LRESULT(0)
             }
@@ -1168,6 +1185,7 @@ fn hot_reload_config() -> Result<(), String> {
     theme::engine::wake();
     sync_logging();
     system::unregister_all();
+    key_hud::unregister_hotkey();
     if config.hotkeys_enabled {
         let failed = system::register_all();
         if !failed.is_empty() {

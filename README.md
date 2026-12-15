@@ -50,8 +50,8 @@
 | ⏱️&nbsp;**Idle&nbsp;Monitoring** | Lock, sleep, hibernate, shut down, restart, or turn off the display after real keyboard and mouse inactivity. |
 | 🌗&nbsp;**Day&nbsp;/&nbsp;Night&nbsp;Theme** | Switch Windows light/dark mode by schedule or sunrise/sunset with a 24-hour solar timeline, optional wallpaper/cursor linkage, snooze, fullscreen pause, and Windows 11 theme repair. |
 | 🔁&nbsp;**Automatic&nbsp;Tasks** | Automate power states or system actions by process, schedule, lock/unlock, resume, or battery level using editable templates and an inline process picker. |
-| 📂&nbsp;**Context&nbsp;Menu+** | Copy full Explorer multi-selections in six formats and run custom single, per-item, or batch rules ([context-menu guide](docs/user-guide.md#explorer-context-menu)). |
-| ⌨️&nbsp;**Screen&nbsp;HUD** | Translucent desktop pill notices for Caps Lock, Num Lock, and Scroll Lock with a live preview stage and fullscreen hide. |
+| 📂&nbsp;**Context&nbsp;Menu** | Read-only scanner and manager for Windows context menus (non-destructive disable, Shift+Click, rename, safe delete), plus Copy Path in six formats and custom open-with rules ([context-menu guide](docs/user-guide.md#explorer-context-menu)). |
+| ⌨️&nbsp;**Screen&nbsp;HUD** | Lock-key status pills and optional Keystroke HUD (off by default) sharing 4 HUD styles, 9-grid anchoring, multi-monitor targeting, and password-field silence. |
 | 🔄&nbsp;**Self-Update** | Quiet background checks with on-demand checks from the tray or Settings; confirm once to download, verify with SHA-256, and restart. |
 
 **Lightweight and self-contained:** CandyKit is a single standalone native Windows EXE built with Rust and [`cpui`](https://github.com/DEEIX-AI/cpui). It uses system fonts only and needs no installer, background service, WebView, simulated input, or extra runtime. All settings stay in a readable TOML file inside `%LOCALAPPDATA%\CandyKit`.

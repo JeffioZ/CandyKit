@@ -102,15 +102,15 @@ ctx_copy_enabled = true
 ctx_copy_quote = "auto"
 # 多选结果分隔方式：newline 换行（默认）/ space 空格 / Multi-selection separator: newline (default) or space
 ctx_copy_separator = "newline"
-# 仅记录经典菜单操作；手工改此值不修改系统。请在右键增强的菜单选项中切换并确认重启资源管理器 / Records the last classic-menu action. Editing this value does not change Windows; use Context Menu > Menu options and confirm the File Explorer restart
+# 仅记录经典菜单操作；手工改此值不修改系统。请在右键菜单的菜单选项中切换并确认重启资源管理器 / Records the last classic-menu action. Editing this value does not change Windows; use Context Menu > Menu options and confirm the File Explorer restart
 ctx_win11_classic = false
 # 默认将复制路径和自定义规则收入同一个 CandyKit 菜单 / Group copy tools and custom rules under one CandyKit menu by default
 ctx_menu_grouped = true
 # 关闭统一菜单时，将规则另收进子菜单；有分隔线时自动启用 / When ungrouped, put rules in their own cascade; separators force this
 ctx_rules_submenu = false
 #
-# 自定义打开规则（通常由“右键增强”页维护）。一条完整示例：
-# Custom open-with rules (normally maintained on the Context Menu+ page). One full example:
+# 自定义打开规则（通常由“右键菜单”页维护）。一条完整示例：
+# Custom open-with rules (normally maintained on the Context Menu page). One full example:
 #
 # 分隔线条目（仅子菜单模式下显示为分隔线） / A separator entry (renders as a line in submenu mode only):
 # [[ctx_rules]]
@@ -147,6 +147,34 @@ lock_keys_num_enabled = true
 lock_keys_scroll_enabled = true
 # 全屏或演示期间隐藏提示，结束后不补弹 / Hide during fullscreen or presentations; do not replay skipped notices
 lock_keys_skip_fullscreen = true
+
+# Keystroke HUD (off by default; independent from lock-key HUD)
+key_hud_enabled = false
+# "hotkey" (shortcuts & action keys) or "all"
+key_hud_filter = "hotkey"
+key_hud_mod_accent = true
+key_hud_icon_symbols = true
+key_hud_mouse_combo = true
+# 1..=4 recent keystroke rows
+key_hud_max_history = 2
+# 800..=4000 milliseconds
+key_hud_duration_ms = 1600
+# Auto-silence while a password field has focus
+key_hud_password_safe = true
+# Optional global toggle hotkey (empty = unbound, e.g. "Ctrl+Alt+K")
+key_hud_hotkey = ""
+
+# Shared Screen HUD appearance & placement
+# "capsule" | "elevated" | "flat" | "mechanical"
+hud_style = "capsule"
+# "slide" | "pop" | "fade"
+hud_animation = "slide"
+# "sm" | "md" | "lg"
+hud_size = "md"
+# "tl" | "tc" | "tr" | "ml" | "mc" | "mr" | "bl" | "bc" | "br"
+hud_anchor = "bc"
+# "active" | "cursor" | "primary"
+hud_monitor = "active"
 # 将调试日志写入数据目录（%LOCALAPPDATA%\CandyKit）的 app.log；每行带启动会话标识 / Write debug logs to app.log in the data folder (%LOCALAPPDATA%\CandyKit); each line includes a startup session ID
 logging_enabled = false
 # 界面语言："auto" 跟随系统，"en" 英文，"zh-CN" 简体中文 / UI language: "auto" follows OS, "en" English, "zh-CN" Simplified Chinese

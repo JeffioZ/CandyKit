@@ -1,6 +1,7 @@
 //! Explorer context-menu registration, execution host, and UI helpers.
 
 pub(crate) mod exec;
+pub(crate) mod manager;
 pub(crate) mod menu;
 
 use std::sync::Mutex;

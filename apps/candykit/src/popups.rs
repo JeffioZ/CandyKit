@@ -406,8 +406,10 @@ fn render_surface(
     badge_off: &str,
 ) -> Option<Surface> {
     let eff_dpi = (dpi * crate::dpi::text_percent() + 50) / 100;
-    let scale_f = eff_dpi as f64 / 96.0;
-    let scale = |v: i32| -> i32 { ((v as i64 * eff_dpi as i64 + 48) / 96) as i32 };
+    let size_mult = hud_size_scale(&crate::cfg_map(|c| c.hud_size.clone()));
+    let scale_f = (eff_dpi as f64 / 96.0) * size_mult;
+    let scale = |v: i32| -> i32 { (v as f64 * scale_f).round() as i32 };
+    let hud_style = crate::cfg_map(|c| c.hud_style.clone());
     let p = crate::theme::palette();
 
     let active_badge = if on { badge_on } else { badge_off };
@@ -551,17 +553,49 @@ fn render_surface(
         let badge_cy = dot_cy;
         let badge_hw = badge_w as f64 * 0.5;
         let badge_hh = badge_h as f64 * 0.5;
-        let badge_r = badge_hh;
+        let badge_r = match hud_style.as_str() {
+            candykit_core::key_hud::STYLE_CAPSULE => badge_hh,
+            candykit_core::key_hud::STYLE_ELEVATED => (5.0 * scale_f).min(badge_hh),
+            _ => (4.0 * scale_f).min(badge_hh),
+        };
 
-        // Pass 1: Fill opaque L3 base + analytical subpixel SDF dot & full-capsule badge
+        // Pass 1: Fill opaque base + analytical subpixel SDF dot & badge
         let (fb, fg, fr) = unpack_bgr(p.elevated);
         let (db, dg, dr) = unpack_bgr(dot_color);
         let (ab, ag, ar) = unpack_bgr(badge_bg);
+        let is_mech = hud_style == candykit_core::key_hud::STYLE_MECHANICAL;
+        let (mb, mg, mr) = if hc {
+            (fb, fg, fr)
+        } else if dark {
+            unpack_bgr(0x0022_1C18) // subtle darker housing for mechanical keycap
+        } else {
+            unpack_bgr(0x00EC_DFD5)
+        };
+        let (card_cx, card_cy) = (sw as f64 * 0.5, sh as f64 * 0.5);
+        let (card_hw_i, card_hh_i) = (width as f64 * 0.5, height as f64 * 0.5);
         for y in 0..sh {
             let py = y as f64 + 0.5;
             for x in 0..sw {
                 let px = x as f64 + 0.5;
-                let (mut b, mut g, mut r) = (fb, fg, fr);
+                let (mut b, mut g, mut r) = if is_mech {
+                    let dish_d = rounded_rect_sdf(
+                        px,
+                        py,
+                        card_cx,
+                        card_cy - 1.5 * scale_f,
+                        card_hw_i - 4.0 * scale_f,
+                        card_hh_i - 4.5 * scale_f,
+                        5.5 * scale_f,
+                    );
+                    let cov = (0.5 - dish_d).clamp(0.0, 1.0);
+                    (
+                        mb * (1.0 - cov) + fb * cov,
+                        mg * (1.0 - cov) + fg * cov,
+                        mr * (1.0 - cov) + fr * cov,
+                    )
+                } else {
+                    (fb, fg, fr)
+                };
 
                 let dd = (px - dot_cx).hypot(py - dot_cy) - dot_r;
                 if dd < 1.0 {
@@ -613,12 +647,20 @@ fn render_surface(
             blend_text_mask(slice, sw, sh, mask, bx, by, badge_fg, dark);
         }
 
-        // Pass 3: Compose concentric full-capsule Mineral Cobalt HUD SDF + 1px
-        // Outline rim + cool-navy (#0B0F19) dual-layer soft drop shadow (premultiplied).
+        // Pass 3: Compose unified HUD SDF (4 skins) + rim + shadow (premultiplied).
         let (cx, cy) = (sw as f64 * 0.5, sh as f64 * 0.5);
         let (card_hw, card_hh) = (width as f64 * 0.5, height as f64 * 0.5);
-        let radius = card_hh;
-        let border_w = if hc { 1.5 * scale_f } else { 1.0 * scale_f };
+        let radius = match hud_style.as_str() {
+            candykit_core::key_hud::STYLE_ELEVATED => (7.5 * scale_f).min(card_hh),
+            candykit_core::key_hud::STYLE_FLAT => (6.0 * scale_f).min(card_hh),
+            candykit_core::key_hud::STYLE_MECHANICAL => (9.0 * scale_f).min(card_hh),
+            _ => card_hh,
+        };
+        let border_w = if hc || hud_style == candykit_core::key_hud::STYLE_FLAT {
+            1.5 * scale_f
+        } else {
+            1.0 * scale_f
+        };
         let rim_color = if !hc && dark {
             crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_RIM_DARK_RGB)
         } else {
@@ -627,17 +669,26 @@ fn render_surface(
         let (bb, bg_, br_) = unpack_bgr(rim_color);
         let (sb, sg, sr) = unpack_bgr(0x0019_0F0B); // #0B0F19 cool navy shadow
 
-        let (ambient_str, contact_str) = if hc {
+        let no_shadow = hc || hud_style == candykit_core::key_hud::STYLE_FLAT;
+        let (ambient_str, contact_str) = if no_shadow {
             (0.0, 0.0)
         } else if dark {
-            (0.24, 0.12)
+            (0.24, 0.14)
         } else {
-            (0.095, 0.055)
+            (0.095, 0.065)
         };
         let ambient_sigma = 5.6 * scale_f;
-        let ambient_dy = 2.8 * scale_f;
+        let ambient_dy = if hud_style == candykit_core::key_hud::STYLE_ELEVATED {
+            4.2 * scale_f
+        } else {
+            2.8 * scale_f
+        };
         let contact_sigma = 1.8 * scale_f;
-        let contact_dy = 1.0 * scale_f;
+        let contact_dy = if hud_style == candykit_core::key_hud::STYLE_ELEVATED {
+            2.5 * scale_f
+        } else {
+            1.0 * scale_f
+        };
         let ambient_inv_2s2 = 1.0 / (2.0 * ambient_sigma * ambient_sigma);
         let contact_inv_2s2 = 1.0 / (2.0 * contact_sigma * contact_sigma);
         let ambient_cutoff = 3.5 * ambient_sigma;
@@ -887,24 +938,16 @@ pub fn show(vk: i32, on: bool) {
         let name = lock_key_name(vk);
         let badge_on = crate::t_pub("lock_keys_on");
         let badge_off = crate::t_pub("lock_keys_off");
-        let foreground = GetForegroundWindow();
-        let monitor = if !foreground.is_invalid() {
-            MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST)
-        } else {
-            let mut pt = POINT::default();
-            if GetCursorPos(&mut pt).is_ok() {
-                MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST)
-            } else {
-                MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY)
-            }
-        };
-        let mut info = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+        let (hud_anchor, hud_monitor, hud_anim) = crate::cfg_map(|c| {
+            (
+                c.hud_anchor.clone(),
+                c.hud_monitor.clone(),
+                c.hud_animation.clone(),
+            )
+        });
+        let Some((monitor, info)) = resolve_hud_monitor(&hud_monitor) else {
             return;
-        }
+        };
         if MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) != monitor {
             hide_notice();
             let _ = SetWindowPos(
@@ -932,14 +975,20 @@ pub fn show(vk: i32, on: bool) {
             return;
         };
         let (sw, sh, inset) = (surface.w, surface.h, surface.inset);
-        let mut position = (
-            info.rcWork.left + (info.rcWork.right - info.rcWork.left - sw) / 2,
-            info.rcWork.bottom - scale(48) - sh + inset,
-        );
-        let max_x = (info.rcWork.right - sw).max(info.rcWork.left);
-        let max_y = (info.rcWork.bottom - sh - scale(4)).max(info.rcWork.top);
-        position.0 = position.0.clamp(info.rcWork.left, max_x);
-        position.1 = position.1.clamp(info.rcWork.top, max_y);
+        let mut position = place_hud_rect(&info.rcWork, sw, sh, inset, &hud_anchor, scale);
+        // Anti-overlap: if Keystroke HUD is currently visible on the same anchor,
+        // offset Lock Key HUD by 8px above (or below if top-anchored).
+        if let Some(kh_h) = active_key_hud_card_height() {
+            let (row, _) = candykit_core::key_hud::anchor_grid(&hud_anchor);
+            let gap = scale(8);
+            if row == 0 {
+                position.1 += kh_h + gap;
+            } else {
+                position.1 -= kh_h + gap;
+            }
+            let max_y = (info.rcWork.bottom - sh - scale(4)).max(info.rcWork.top);
+            position.1 = position.1.clamp(info.rcWork.top, max_y);
+        }
         let animated = client_area_animations();
         {
             let mut guard = notice();
@@ -955,11 +1004,16 @@ pub fn show(vk: i32, on: bool) {
             });
             state.surface = Some(surface);
             state.initial_alpha = state.alpha;
-            state.rise = if state.alpha >= HOLD_OPACITY {
-                0
-            } else {
-                scale(6)
-            };
+            state.rise =
+                if state.alpha >= HOLD_OPACITY || hud_anim == candykit_core::key_hud::ANIM_FADE {
+                    0
+                } else {
+                    scale(if hud_anim == candykit_core::key_hud::ANIM_POP {
+                        3
+                    } else {
+                        6
+                    })
+                };
             state.animated = animated;
             state.position = position;
             state.last_rendered = None;
@@ -1070,6 +1124,857 @@ pub fn poll() {
                     WPARAM(*vk as usize),
                     LPARAM(isize::from(now != 0)),
                 );
+            }
+        }
+    }
+}
+
+// ---- Shared HUD Placement & Keystroke HUD Layered Window -------------------
+
+fn hud_size_scale(size: &str) -> f64 {
+    match size {
+        candykit_core::key_hud::SIZE_SM => 0.86,
+        candykit_core::key_hud::SIZE_LG => 1.16,
+        _ => 1.0,
+    }
+}
+
+fn resolve_hud_monitor(
+    mode: &str,
+) -> Option<(windows::Win32::Graphics::Gdi::HMONITOR, MONITORINFO)> {
+    unsafe {
+        let monitor = match mode {
+            candykit_core::key_hud::MONITOR_PRIMARY => {
+                MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY)
+            }
+            candykit_core::key_hud::MONITOR_CURSOR => {
+                let mut pt = POINT::default();
+                if GetCursorPos(&mut pt).is_ok() {
+                    MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST)
+                } else {
+                    MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY)
+                }
+            }
+            _ => {
+                let foreground = GetForegroundWindow();
+                if !foreground.is_invalid() {
+                    MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST)
+                } else {
+                    let mut pt = POINT::default();
+                    if GetCursorPos(&mut pt).is_ok() {
+                        MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST)
+                    } else {
+                        MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY)
+                    }
+                }
+            }
+        };
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        GetMonitorInfoW(monitor, &mut info)
+            .as_bool()
+            .then_some((monitor, info))
+    }
+}
+
+fn place_hud_rect<F: Fn(i32) -> i32>(
+    work: &windows::Win32::Foundation::RECT,
+    sw: i32,
+    sh: i32,
+    inset: i32,
+    anchor: &str,
+    scale: F,
+) -> (i32, i32) {
+    let (row, col) = candykit_core::key_hud::anchor_grid(anchor);
+    let margin_x = scale(24);
+    let margin_top = scale(24);
+    let margin_bottom = scale(48);
+
+    let x = match col {
+        0 => work.left + margin_x - inset,
+        2 => work.right - margin_x - sw + inset,
+        _ => work.left + (work.right - work.left - sw) / 2,
+    };
+    let y = match row {
+        0 => work.top + margin_top - inset,
+        1 => work.top + (work.bottom - work.top - sh) / 2,
+        _ => work.bottom - margin_bottom - sh + inset,
+    };
+    let max_x = (work.right - sw).max(work.left);
+    let max_y = (work.bottom - sh - scale(4)).max(work.top);
+    (x.clamp(work.left, max_x), y.clamp(work.top, max_y))
+}
+
+const KH_TIMER: usize = 3;
+static KH_WINDOW: AtomicIsize = AtomicIsize::new(0);
+
+struct KeyHudState {
+    surface: Option<Surface>,
+    card_height: i32,
+    shown: Option<std::time::Instant>,
+    hold_ms: u128,
+    alpha: u8,
+    initial_alpha: u8,
+    rise: i32,
+    animated: bool,
+    position: (i32, i32),
+    last_rendered: Option<((i32, i32), u8)>,
+}
+
+static KEY_HUD: Mutex<Option<KeyHudState>> = Mutex::new(None);
+
+fn key_hud_state() -> std::sync::MutexGuard<'static, Option<KeyHudState>> {
+    crate::runtime::lock(&KEY_HUD)
+}
+
+fn active_key_hud_card_height() -> Option<i32> {
+    let guard = key_hud_state();
+    let st = guard.as_ref()?;
+    if st.surface.is_some() && st.alpha > 0 {
+        Some(st.card_height)
+    } else {
+        None
+    }
+}
+
+pub fn key_hud_create() {
+    unsafe {
+        let instance = GetModuleHandleW(None).expect("module handle");
+        let class_name = windows::core::w!("CandyKitKeyHud");
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(key_hud_wnd_proc),
+            hInstance: instance.into(),
+            lpszClassName: class_name,
+            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            ..Default::default()
+        };
+        let atom = RegisterClassW(&wc);
+        if atom == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS {
+            panic!("RegisterClassW key hud failed");
+        }
+        let hwnd = CreateWindowExW(
+            WINDOW_EX_STYLE(
+                WS_EX_LAYERED.0
+                    | WS_EX_TRANSPARENT.0
+                    | WS_EX_NOACTIVATE.0
+                    | WS_EX_TOPMOST.0
+                    | WS_EX_TOOLWINDOW.0,
+            ),
+            class_name,
+            windows::core::w!("CandyKitKeyHud"),
+            WINDOW_STYLE(WS_POPUP.0),
+            0,
+            0,
+            1,
+            1,
+            None,
+            None,
+            Some(instance.into()),
+            None,
+        )
+        .expect("key hud window");
+        KH_WINDOW.store(hwnd.0 as isize, Ordering::SeqCst);
+    }
+}
+
+pub fn hide_key_hud() {
+    unsafe {
+        let hwnd = HWND(KH_WINDOW.load(Ordering::SeqCst) as *mut _);
+        if !hwnd.is_invalid() {
+            let _ = KillTimer(Some(hwnd), KH_TIMER);
+            let _ = ShowWindow(hwnd, SW_HIDE);
+        }
+    }
+    if let Some(st) = key_hud_state().as_mut() {
+        st.surface = None;
+        st.card_height = 0;
+        st.shown = None;
+        st.alpha = 0;
+        st.last_rendered = None;
+    }
+}
+
+fn kh_opacity_at(elapsed_ms: u128, hold_ms: u128, initial: u8, animated: bool) -> u8 {
+    let hold_end = ENTER_MS + hold_ms;
+    if elapsed_ms >= hold_end + EXIT_MS {
+        return 0;
+    }
+    if !animated {
+        return HOLD_OPACITY;
+    }
+    if elapsed_ms < ENTER_MS {
+        return initial
+            + (HOLD_OPACITY.saturating_sub(initial) as f64 * entry_progress(elapsed_ms)) as u8;
+    }
+    if elapsed_ms > hold_end {
+        let t = (elapsed_ms - hold_end) as f64 / EXIT_MS as f64;
+        return (HOLD_OPACITY as f64 * (1.0 - t * t)) as u8;
+    }
+    HOLD_OPACITY
+}
+
+fn kh_next_delay_ms(elapsed_ms: u128, hold_ms: u128, animated: bool) -> u32 {
+    let hold_end = ENTER_MS + hold_ms;
+    if !animated {
+        return (hold_end + EXIT_MS).saturating_sub(elapsed_ms).max(1) as u32;
+    }
+    if (ENTER_MS..hold_end).contains(&elapsed_ms) {
+        return (hold_end - elapsed_ms).max(1) as u32;
+    }
+    15
+}
+
+fn animate_key_hud(hwnd: HWND) {
+    let (elapsed, hold_ms, animated, rise) = {
+        let guard = key_hud_state();
+        let Some(st) = guard.as_ref() else {
+            return;
+        };
+        (
+            st.shown
+                .map(|t| t.elapsed().as_millis())
+                .unwrap_or(u128::MAX),
+            st.hold_ms,
+            st.animated,
+            st.rise,
+        )
+    };
+    if elapsed >= ENTER_MS + hold_ms + EXIT_MS {
+        hide_key_hud();
+        return;
+    }
+    let (mut position, alpha, prev_rendered) = {
+        let mut guard = key_hud_state();
+        let Some(st) = guard.as_mut() else {
+            return;
+        };
+        st.alpha = kh_opacity_at(elapsed, hold_ms, st.initial_alpha, animated);
+        (st.position, st.alpha, st.last_rendered)
+    };
+    position.1 += rise_at(elapsed, rise, animated);
+    if prev_rendered != Some((position, alpha)) {
+        let ok = key_hud_state()
+            .as_ref()
+            .and_then(|s| s.surface.as_ref())
+            .map(|surface| unsafe { surface.present(hwnd, position, alpha) })
+            .unwrap_or(false);
+        if !ok {
+            hide_key_hud();
+            return;
+        }
+        if let Some(st) = key_hud_state().as_mut() {
+            st.last_rendered = Some((position, alpha));
+        }
+    }
+    unsafe {
+        if SetTimer(
+            Some(hwnd),
+            KH_TIMER,
+            kh_next_delay_ms(elapsed, hold_ms, animated),
+            None,
+        ) == 0
+        {
+            hide_key_hud();
+        }
+    }
+}
+
+unsafe extern "system" fn key_hud_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    crate::guarded_proc("key-hud", hwnd, msg, wparam, lparam, move || unsafe {
+        match msg {
+            WM_MOUSEACTIVATE => LRESULT(3),
+            WM_TIMER if wparam.0 == KH_TIMER => {
+                animate_key_hud(hwnd);
+                LRESULT(0)
+            }
+            WM_DESTROY => {
+                *key_hud_state() = None;
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+        }
+    })
+}
+
+struct MeasuredKeyRow {
+    chips: Vec<(Option<crate::paint::TextMask>, bool, i32)>,
+    plus_mask: Option<crate::paint::TextMask>,
+    count_mask: Option<crate::paint::TextMask>,
+    row_w: i32,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fill_sdf_rect(
+    slice: &mut [u8],
+    sw: i32,
+    sh: i32,
+    cx: f64,
+    cy: f64,
+    hw: f64,
+    hh: f64,
+    r: f64,
+    border_w: f64,
+    fill_bgr: u32,
+    rim_bgr: u32,
+    shadow_strength: f64,
+    shadow_dy: f64,
+    scale_f: f64,
+) {
+    let (fb, fg, fr) = unpack_bgr(fill_bgr);
+    let (bb, bg_, br_) = unpack_bgr(rim_bgr);
+    let (sb, sg, sr) = unpack_bgr(0x0019_0F0B);
+    let sigma = 4.6 * scale_f;
+    let inv_2s2 = 1.0 / (2.0 * sigma * sigma);
+    let pad = (sigma * 3.0 + shadow_dy.abs() + 2.0).ceil() as i32;
+
+    let x0 = ((cx - hw).floor() as i32 - pad).max(0);
+    let x1 = ((cx + hw).ceil() as i32 + pad).min(sw - 1);
+    let y0 = ((cy - hh).floor() as i32 - pad).max(0);
+    let y1 = ((cy + hh).ceil() as i32 + pad).min(sh - 1);
+
+    for y in y0..=y1 {
+        let py = y as f64 + 0.5;
+        for x in x0..=x1 {
+            let px = x as f64 + 0.5;
+            let d = rounded_rect_sdf(px, py, cx, cy, hw, hh, r);
+            let cov = (0.5 - d).clamp(0.0, 1.0);
+            let inner = (0.5 - d - border_w).clamp(0.0, 1.0);
+            let rim = cov - inner;
+
+            let sh_a = if cov >= 1.0 || shadow_strength <= 0.001 {
+                0.0
+            } else {
+                let sd = rounded_rect_sdf(px, py, cx, cy + shadow_dy, hw, hh, r).max(0.0);
+                shadow_strength * (-sd * sd * inv_2s2).exp() * (1.0 - cov)
+            };
+
+            let src_a = (cov + sh_a).clamp(0.0, 1.0);
+            if src_a <= 0.001 {
+                continue;
+            }
+            let src_b = fb * inner + bb * rim + sb * sh_a;
+            let src_g = fg * inner + bg_ * rim + sg * sh_a;
+            let src_r = fr * inner + br_ * rim + sr * sh_a;
+
+            let idx = ((y * sw + x) * 4) as usize;
+            let dst_a = slice[idx + 3] as f64 / 255.0;
+            let out_a = src_a + dst_a * (1.0 - src_a);
+            if out_a <= 0.001 {
+                continue;
+            }
+            let out_b = src_b + (slice[idx] as f64) * (1.0 - src_a);
+            let out_g = src_g + (slice[idx + 1] as f64) * (1.0 - src_a);
+            let out_r = src_r + (slice[idx + 2] as f64) * (1.0 - src_a);
+            let out_a_u8 = (out_a * 255.0).round().clamp(0.0, 255.0) as u8;
+            slice[idx] = (out_b.round().clamp(0.0, 255.0) as u8).min(out_a_u8);
+            slice[idx + 1] = (out_g.round().clamp(0.0, 255.0) as u8).min(out_a_u8);
+            slice[idx + 2] = (out_r.round().clamp(0.0, 255.0) as u8).min(out_a_u8);
+            slice[idx + 3] = out_a_u8;
+        }
+    }
+}
+
+fn render_key_hud_surface(
+    dpi: u32,
+    dark: bool,
+    entries: &[crate::key_hud::KeyEntry],
+    cfg: &candykit_core::config::Config,
+) -> Option<(Surface, i32)> {
+    if entries.is_empty() {
+        return None;
+    }
+    let eff_dpi = (dpi * crate::dpi::text_percent() + 50) / 100;
+    let size_mult = hud_size_scale(&cfg.hud_size);
+    let scale_f = (eff_dpi as f64 / 96.0) * size_mult;
+    let scale = |v: i32| -> i32 { (v as f64 * scale_f).round() as i32 };
+    let p = crate::theme::palette();
+    let hc = crate::theme::contrast::active();
+    let style = cfg.hud_style.as_str();
+    let is_capsule = style == candykit_core::key_hud::STYLE_CAPSULE;
+    let is_mech = style == candykit_core::key_hud::STYLE_MECHANICAL;
+    let is_elev = style == candykit_core::key_hud::STYLE_ELEVATED;
+    let is_flat = style == candykit_core::key_hud::STYLE_FLAT;
+
+    let face = system_ui_face();
+    let key_fs = (12.0 * scale_f) as f32;
+    let plus_fs = (11.0 * scale_f) as f32;
+    let count_fs = (10.5 * scale_f) as f32;
+
+    let chip_h = scale(if is_capsule { 24 } else { 28 });
+    let chip_px = scale(9);
+    let row_pad_x = if is_capsule { scale(10) } else { 0 };
+    let row_pad_y = if is_capsule { scale(6) } else { 0 };
+    let row_h = chip_h + row_pad_y * 2;
+    let gap_chip = scale(5);
+    let gap_row = scale(8);
+    let pad = scale(18);
+
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        if dc.is_invalid() {
+            return None;
+        }
+
+        let mut rows = Vec::with_capacity(entries.len());
+        let mut max_row_w = scale(64);
+        for entry in entries {
+            let plus_mask = crate::paint::rasterize_aa_text(dc, &face, plus_fs, 500, "+");
+            let plus_w = plus_mask.as_ref().map_or(scale(8), |m| m.w);
+            let mut chips = Vec::with_capacity(entry.chips.len());
+            let is_single_capsule = is_capsule && entry.chips.len() == 1 && entry.count <= 1;
+            let mut w = if is_single_capsule {
+                scale(24)
+            } else {
+                row_pad_x * 2
+            };
+            for (idx, chip) in entry.chips.iter().enumerate() {
+                if idx > 0 {
+                    w += gap_chip + plus_w + gap_chip;
+                }
+                let mask = crate::paint::rasterize_aa_text(dc, &face, key_fs, 600, &chip.label);
+                let tw = mask.as_ref().map_or(scale(14), |m| m.w);
+                let cw = if is_single_capsule {
+                    tw.max(scale(14))
+                } else {
+                    (tw + chip_px * 2).max(scale(26))
+                };
+                w += cw;
+                chips.push((mask, chip.is_mod, cw));
+            }
+            if is_single_capsule {
+                w = w.max(scale(38));
+            }
+            let count_mask = if entry.count > 1 {
+                let text = format!("×{}", entry.count);
+                let m = crate::paint::rasterize_aa_text(dc, &face, count_fs, 600, &text);
+                let cw = m.as_ref().map_or(scale(18), |mm| mm.w) + scale(12);
+                w += gap_chip + cw;
+                m
+            } else {
+                None
+            };
+            max_row_w = max_row_w.max(w);
+            rows.push(MeasuredKeyRow {
+                chips,
+                plus_mask,
+                count_mask,
+                row_w: w,
+            });
+        }
+
+        let content_h = (rows.len() as i32) * row_h + ((rows.len() as i32) - 1).max(0) * gap_row;
+        let (sw, sh) = (max_row_w + pad * 2, content_h + pad * 2);
+
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: 40,
+                biWidth: sw,
+                biHeight: -sh,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: 0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+        let bitmap = match CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) {
+            Ok(b) => b,
+            Err(_) => {
+                let _ = DeleteDC(dc);
+                return None;
+            }
+        };
+        if bitmap.is_invalid() || bits.is_null() {
+            if !bitmap.is_invalid() {
+                let _ = DeleteObject(HGDIOBJ(bitmap.0));
+            }
+            let _ = DeleteDC(dc);
+            return None;
+        }
+        let old = SelectObject(dc, HGDIOBJ(bitmap.0));
+        let slice = std::slice::from_raw_parts_mut(bits as *mut u8, (sw * sh * 4) as usize);
+        slice.fill(0);
+
+        let rim_color = if !hc && dark {
+            crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_RIM_DARK_RGB)
+        } else {
+            p.border
+        };
+        let (mod_bg, mod_fg, mod_rim) = if cfg.key_hud_mod_accent {
+            if hc {
+                (p.accent, p.danger_text, p.accent)
+            } else if is_elev {
+                let prim = crate::ui::tokens::rgb_to_bgr(if dark { 0x6FA0FF } else { 0x2658D6 });
+                let on_p = crate::ui::tokens::rgb_to_bgr(if dark { 0x0B152E } else { 0xFFFFFF });
+                (prim, on_p, prim)
+            } else {
+                let pc = crate::ui::tokens::rgb_to_bgr(if dark { 0x1C2A4A } else { 0xE8F0FE });
+                let on_pc = crate::ui::tokens::rgb_to_bgr(if dark { 0xC7DAFF } else { 0x193E9E });
+                let pr = crate::ui::tokens::rgb_to_bgr(if dark { 0x6FA0FF } else { 0x2658D6 });
+                (pc, on_pc, if is_flat || is_mech { pr } else { pc })
+            }
+        } else {
+            (
+                if is_capsule {
+                    p.hover_surface
+                } else {
+                    p.elevated
+                },
+                p.text,
+                rim_color,
+            )
+        };
+        let key_bg = if is_capsule {
+            p.hover_surface
+        } else {
+            p.elevated
+        };
+        let shadow_str = if hc || is_flat {
+            0.0
+        } else if dark {
+            0.24
+        } else {
+            0.12
+        };
+        let shadow_dy = if is_elev {
+            3.6 * scale_f
+        } else {
+            2.4 * scale_f
+        };
+        let border_w = if hc || is_flat {
+            1.5 * scale_f
+        } else {
+            1.0 * scale_f
+        };
+
+        let (_, anchor_col) = candykit_core::key_hud::anchor_grid(&cfg.hud_anchor);
+
+        for (r_idx, row) in rows.iter().enumerate() {
+            let row_y = pad + (r_idx as i32) * (row_h + gap_row);
+            let row_x = match anchor_col {
+                0 => pad,
+                2 => sw - pad - row.row_w,
+                _ => (sw - row.row_w) / 2,
+            };
+            let row_cy = row_y as f64 + row_h as f64 * 0.5;
+
+            let is_single_capsule = is_capsule && row.chips.len() == 1 && row.count_mask.is_none();
+
+            if is_capsule {
+                let single_is_mod = is_single_capsule && row.chips[0].1;
+                let (pill_bg, pill_rim) = if single_is_mod && cfg.key_hud_mod_accent {
+                    (mod_bg, mod_rim)
+                } else {
+                    (p.elevated, rim_color)
+                };
+                fill_sdf_rect(
+                    slice,
+                    sw,
+                    sh,
+                    row_x as f64 + row.row_w as f64 * 0.5,
+                    row_cy,
+                    row.row_w as f64 * 0.5,
+                    row_h as f64 * 0.5,
+                    row_h as f64 * 0.5,
+                    border_w,
+                    pill_bg,
+                    pill_rim,
+                    shadow_str,
+                    shadow_dy,
+                    scale_f,
+                );
+            }
+
+            if is_single_capsule {
+                let (mask, is_mod, _) = &row.chips[0];
+                let fg = if *is_mod && cfg.key_hud_mod_accent {
+                    mod_fg
+                } else {
+                    p.text
+                };
+                if let Some(m) = mask {
+                    let tx = row_x + (row.row_w - m.w) / 2;
+                    let ty = (row_cy - m.h as f64 * 0.5).round() as i32;
+                    blend_text_mask(slice, sw, sh, m, tx, ty, fg, dark);
+                }
+                continue;
+            }
+
+            let mut cur_x = row_x + row_pad_x;
+            for (idx, (mask, is_mod, cw)) in row.chips.iter().enumerate() {
+                if idx > 0 {
+                    cur_x += gap_chip;
+                    if let Some(pm) = &row.plus_mask {
+                        let py = (row_cy - pm.h as f64 * 0.5).round() as i32;
+                        blend_text_mask(slice, sw, sh, pm, cur_x, py, p.text2, dark);
+                        cur_x += pm.w;
+                    } else {
+                        cur_x += scale(8);
+                    }
+                    cur_x += gap_chip;
+                }
+
+                let chip_cx = cur_x as f64 + (*cw as f64) * 0.5;
+                let (c_bg, c_fg, c_rim) = if *is_mod {
+                    (mod_bg, mod_fg, mod_rim)
+                } else {
+                    (key_bg, p.text, rim_color)
+                };
+                let chip_r = if is_mech {
+                    8.0 * scale_f
+                } else if is_capsule || is_elev {
+                    7.0 * scale_f
+                } else {
+                    6.0 * scale_f
+                };
+
+                if is_mech {
+                    let base_bgr = if hc {
+                        p.elevated
+                    } else if *is_mod && cfg.key_hud_mod_accent {
+                        crate::ui::tokens::rgb_to_bgr(if dark { 0x162440 } else { 0xB5CCF7 })
+                    } else {
+                        crate::ui::tokens::rgb_to_bgr(if dark { 0x1B202B } else { 0xD3DDEB })
+                    };
+                    fill_sdf_rect(
+                        slice,
+                        sw,
+                        sh,
+                        chip_cx,
+                        row_cy,
+                        *cw as f64 * 0.5,
+                        chip_h as f64 * 0.5,
+                        chip_r,
+                        border_w,
+                        base_bgr,
+                        c_rim,
+                        shadow_str,
+                        shadow_dy,
+                        scale_f,
+                    );
+                    fill_sdf_rect(
+                        slice,
+                        sw,
+                        sh,
+                        chip_cx,
+                        row_cy - 1.5 * scale_f,
+                        (*cw as f64 * 0.5 - 3.0 * scale_f).max(2.0),
+                        (chip_h as f64 * 0.5 - 3.5 * scale_f).max(2.0),
+                        5.0 * scale_f,
+                        0.0,
+                        c_bg,
+                        c_bg,
+                        0.0,
+                        0.0,
+                        scale_f,
+                    );
+                } else {
+                    fill_sdf_rect(
+                        slice,
+                        sw,
+                        sh,
+                        chip_cx,
+                        row_cy,
+                        *cw as f64 * 0.5,
+                        chip_h as f64 * 0.5,
+                        chip_r,
+                        if is_capsule { 0.0 } else { border_w },
+                        c_bg,
+                        c_rim,
+                        if is_capsule { 0.0 } else { shadow_str },
+                        shadow_dy,
+                        scale_f,
+                    );
+                }
+
+                if let Some(m) = mask {
+                    let tx = (chip_cx - m.w as f64 * 0.5).round() as i32;
+                    let ty = (row_cy - m.h as f64 * 0.5 - if is_mech { 1.0 * scale_f } else { 0.0 })
+                        .round() as i32;
+                    blend_text_mask(slice, sw, sh, m, tx, ty, c_fg, dark);
+                }
+                cur_x += *cw;
+            }
+
+            if let Some(cm) = &row.count_mask {
+                cur_x += gap_chip;
+                let bw = cm.w + scale(12);
+                let bh = scale(20);
+                let bcx = cur_x as f64 + bw as f64 * 0.5;
+                let pc = crate::ui::tokens::rgb_to_bgr(if dark { 0x1C2A4A } else { 0xE8F0FE });
+                let on_pc = crate::ui::tokens::rgb_to_bgr(if dark { 0xC7DAFF } else { 0x193E9E });
+                fill_sdf_rect(
+                    slice,
+                    sw,
+                    sh,
+                    bcx,
+                    row_cy,
+                    bw as f64 * 0.5,
+                    bh as f64 * 0.5,
+                    bh as f64 * 0.5,
+                    0.0,
+                    if hc { p.accent } else { pc },
+                    pc,
+                    0.0,
+                    0.0,
+                    scale_f,
+                );
+                let tx = (bcx - cm.w as f64 * 0.5).round() as i32;
+                let ty = (row_cy - cm.h as f64 * 0.5).round() as i32;
+                blend_text_mask(
+                    slice,
+                    sw,
+                    sh,
+                    cm,
+                    tx,
+                    ty,
+                    if hc { p.danger_text } else { on_pc },
+                    dark,
+                );
+            }
+        }
+
+        Some((
+            Surface {
+                dc,
+                bitmap,
+                old,
+                w: sw,
+                h: sh,
+                inset: pad,
+            },
+            content_h,
+        ))
+    }
+}
+
+pub fn show_key_hud(entries: &[crate::key_hud::KeyEntry]) {
+    unsafe {
+        let hwnd = HWND(KH_WINDOW.load(Ordering::SeqCst) as *mut _);
+        if hwnd.is_invalid() || entries.is_empty() {
+            return;
+        }
+        if is_action_active() || crate::warning::is_active() {
+            hide_key_hud();
+            return;
+        }
+        let cfg = crate::cfg_map(Clone::clone);
+        let Some((monitor, info)) = resolve_hud_monitor(&cfg.hud_monitor) else {
+            return;
+        };
+        if MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) != monitor {
+            hide_key_hud();
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                info.rcWork.left,
+                info.rcWork.top,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+        let dpi = GetDpiForWindow(hwnd).max(96);
+        let eff_dpi = (dpi * crate::dpi::text_percent() + 50) / 100;
+        let scale = |v: i32| ((v as i64 * eff_dpi as i64 + 48) / 96) as i32;
+
+        let Some((surface, card_h)) =
+            render_key_hud_surface(dpi, crate::theme::is_dark(), entries, &cfg)
+        else {
+            hide_key_hud();
+            return;
+        };
+        let (sw, sh, inset) = (surface.w, surface.h, surface.inset);
+        let position = place_hud_rect(&info.rcWork, sw, sh, inset, &cfg.hud_anchor, scale);
+        let animated = client_area_animations();
+        let hold_ms = cfg.key_hud_duration_ms.clamp(
+            candykit_core::key_hud::DURATION_MS_MIN,
+            candykit_core::key_hud::DURATION_MS_MAX,
+        ) as u128;
+        {
+            let mut guard = key_hud_state();
+            let st = guard.get_or_insert_with(|| KeyHudState {
+                surface: None,
+                card_height: 0,
+                shown: None,
+                hold_ms,
+                alpha: 0,
+                initial_alpha: 0,
+                rise: 0,
+                animated: false,
+                position: (0, 0),
+                last_rendered: None,
+            });
+            st.surface = Some(surface);
+            st.card_height = card_h;
+            st.hold_ms = hold_ms;
+            st.initial_alpha = st.alpha;
+            st.rise = if st.alpha >= HOLD_OPACITY
+                || cfg.hud_animation == candykit_core::key_hud::ANIM_FADE
+            {
+                0
+            } else {
+                scale(if cfg.hud_animation == candykit_core::key_hud::ANIM_POP {
+                    3
+                } else {
+                    6
+                })
+            };
+            st.animated = animated;
+            st.position = position;
+            st.last_rendered = None;
+            st.shown = Some(std::time::Instant::now());
+        }
+        animate_key_hud(hwnd);
+        if reveal_notice(hwnd).is_err() {
+            hide_key_hud();
+            return;
+        }
+        // Anti-overlap: if Lock Key HUD is currently visible on the same anchor,
+        // nudge it cleanly 8px above (or below if top-anchored) the Keystroke HUD.
+        let ln_hwnd = HWND(LN_WINDOW.load(Ordering::SeqCst) as *mut _);
+        if !ln_hwnd.is_invalid() {
+            let mut nudged = false;
+            {
+                let mut guard = notice();
+                if let Some(st) = guard.as_mut()
+                    && st.shown.is_some()
+                    && let Some(surf) = st.surface.as_ref()
+                {
+                    let mut ln_pos = place_hud_rect(
+                        &info.rcWork,
+                        surf.w,
+                        surf.h,
+                        surf.inset,
+                        &cfg.hud_anchor,
+                        scale,
+                    );
+                    let (row, _) = candykit_core::key_hud::anchor_grid(&cfg.hud_anchor);
+                    let gap = scale(8);
+                    if row == 0 {
+                        ln_pos.1 += card_h + gap;
+                    } else {
+                        ln_pos.1 -= card_h + gap;
+                    }
+                    let max_y = (info.rcWork.bottom - surf.h - scale(4)).max(info.rcWork.top);
+                    ln_pos.1 = ln_pos.1.clamp(info.rcWork.top, max_y);
+                    if st.position != ln_pos {
+                        st.position = ln_pos;
+                        st.last_rendered = None;
+                        nudged = true;
+                    }
+                }
+            }
+            if nudged {
+                animate_notice(ln_hwnd);
             }
         }
     }

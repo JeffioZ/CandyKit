@@ -6,10 +6,12 @@
 
 pub mod automation;
 pub mod config;
+pub mod ctx_catalog;
 pub mod ctx_menu;
 pub mod encoding;
 pub mod i18n;
 pub mod json;
+pub mod key_hud;
 mod lz4;
 pub mod rule_document;
 mod toml_rules;

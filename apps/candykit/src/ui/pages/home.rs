@@ -664,7 +664,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
 
         row_divider(ui, p);
 
-        // Row 3: Context Menu+
+        // Row 3: Context Menu
         let ctx_rule_cnt = crate::runtime::lock(&crate::ctx::exec::CTX_RULES)
             .iter()
             .filter(|r| !r.separator)
@@ -712,8 +712,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
 
         row_divider(ui, p);
 
-        // Row 4: Screen HUD (Lock Keys)
-        let lock_tag = if cfg.lock_keys_enabled {
+        // Row 4: Screen HUD (Lock Keys + Keystroke HUD status; switch strictly controls Lock Keys)
+        let lock_tag = if cfg.key_hud_enabled && !cfg.lock_keys_enabled {
+            t_pub("home_hud_key_active")
+        } else if cfg.lock_keys_enabled {
             let mut parts = Vec::new();
             if cfg.lock_keys_caps_enabled {
                 parts.push("Caps");
@@ -732,11 +734,17 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
         } else {
             t_pub("home_awake_off")
         };
-        let lock_sub = t_pub(if cfg.lock_keys_skip_fullscreen {
-            "home_hud_sub"
+        let lock_sub = if cfg.key_hud_enabled && cfg.lock_keys_enabled {
+            t_pub("home_hud_both_sub")
+        } else if cfg.key_hud_enabled {
+            t_pub("home_hud_key_only_sub")
         } else {
-            "home_hud_sub_always"
-        });
+            t_pub(if cfg.lock_keys_skip_fullscreen {
+                "home_hud_sub"
+            } else {
+                "home_hud_sub_always"
+            })
+        };
         let (nav, tog) = home_feature_row(
             ui,
             p,
@@ -744,7 +752,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             IconName::Keyboard,
             &t_pub("page_hud"),
             &lock_tag,
-            if cfg.lock_keys_enabled {
+            if cfg.lock_keys_enabled || cfg.key_hud_enabled {
                 TagTone::Primary
             } else {
                 TagTone::Neutral

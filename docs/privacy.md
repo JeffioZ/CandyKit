@@ -26,8 +26,8 @@ Those services see what any HTTPS request from your PC reveals — your IP addre
 
 - The configuration (`config.toml`), runtime task state (`state.json`), and optional `app.log` / `panic.txt` live inside the per-user data folder `%LOCALAPPDATA%\CandyKit`; `app.log` is written only while logging is enabled. The first launch automatically migrates any pre-v3.0 `%LOCALAPPDATA%\IdleTrigger` folder or legacy EXE-adjacent data files into this folder. Deleting the EXE folder plus the data folder removes the app together with its data.
 - 配置（`config.toml`）、运行态任务记录（`state.json`）以及可选的 `app.log` / `panic.txt` 均保存在用户数据目录 `%LOCALAPPDATA%\CandyKit`；其中 `app.log` 仅在启用日志时写入。首次启动会自动迁移 v3.0 之前的 `%LOCALAPPDATA%\IdleTrigger` 目录或 EXE 旁的历史数据文件。删除 EXE 目录与数据目录即可同时移除程序与数据。
-- Enabling **Start at sign-in** adds a per-user `CandyKit` Run entry to the registry, and the Explorer context-menu enhancement registers its current-user `CandyKit*` entries in the registry as well.
-- 启用 **登录后自动启动** 会在注册表写入当前用户的 `CandyKit` Run 项；资源管理器右键增强同样在当前用户注册表中写入 `CandyKit*` 条目。
+- Enabling **Start at sign-in** adds a per-user `CandyKit` Run entry to the registry, and the Explorer custom context menu registers its current-user `CandyKit*` entries in the registry as well.
+- 启用 **登录后自动启动** 会在注册表写入当前用户的 `CandyKit` Run 项；资源管理器自定义右键菜单同样在当前用户注册表中写入 `CandyKit*` 条目。
 
 Questions or concerns? [Open an issue](https://github.com/JeffioZ/CandyKit/issues).
 
