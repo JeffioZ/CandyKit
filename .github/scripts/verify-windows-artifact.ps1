@@ -50,6 +50,9 @@ $systemDlls = @(
     # bcrypt.dll: CNG hash provider (self-update SHA-256 verification);
     # inbox since Vista, part of the system-DLLs-only dependency rule.
     'bcrypt.dll',
+    # shlwapi.dll: SHLoadIndirectString for read-only MUI / ms-resource
+    # resolution in Context Menu Manager; inbox Windows system DLL.
+    'shlwapi.dll',
     'wtsapi32.dll',
     # cpui / winit / accesskit inbox Windows system DLLs (Windows 10 1607+):
     # UI Automation, Per-Monitor DPI scaling, and IME input handling.
