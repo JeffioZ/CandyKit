@@ -214,9 +214,7 @@ pub fn execute_action_now() {
 const LN_TIMER: usize = 2;
 const SHADOW_INSET: i32 = 22;
 const PILL_H: i32 = 38;
-const ENTER_MS: u128 = 120;
 const HOLD_MS: u128 = 1450;
-const EXIT_MS: u128 = 150;
 /// ~92.5% opaque hold phase: keeps an airy floating-OSD translucency while
 /// preserving crisp legibility for key names and status badges.
 const HOLD_OPACITY: u8 = 236;
@@ -227,10 +225,28 @@ pub const VK_SCROLL: i32 = 0x91;
 
 static LN_WINDOW: AtomicIsize = AtomicIsize::new(0);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HudAnimKind {
+    Slide,
+    Pop,
+    Fade,
+}
+
+impl HudAnimKind {
+    fn from_str(s: &str) -> Self {
+        match s {
+            candykit_core::key_hud::ANIM_POP => Self::Pop,
+            candykit_core::key_hud::ANIM_FADE => Self::Fade,
+            _ => Self::Slide,
+        }
+    }
+}
+
 struct Surface {
     dc: HDC,
     bitmap: HBITMAP,
     old: HGDIOBJ,
+    bits: *const u8,
     w: i32,
     h: i32,
     inset: i32,
@@ -253,10 +269,11 @@ struct NoticeState {
     shown: Option<std::time::Instant>,
     alpha: u8,
     initial_alpha: u8,
-    rise: i32,
+    anim: HudAnimKind,
+    slide_px: i32,
     animated: bool,
     position: (i32, i32),
-    last_rendered: Option<((i32, i32), u8)>,
+    last_rendered: Option<((i32, i32), u8, i32)>,
 }
 
 static NOTICE: Mutex<Option<NoticeState>> = Mutex::new(None);
@@ -564,15 +581,25 @@ fn render_surface(
         let (db, dg, dr) = unpack_bgr(dot_color);
         let (ab, ag, ar) = unpack_bgr(badge_bg);
         let is_mech = hud_style == candykit_core::key_hud::STYLE_MECHANICAL;
+        let is_elev = hud_style == candykit_core::key_hud::STYLE_ELEVATED;
+        let is_flat = hud_style == candykit_core::key_hud::STYLE_FLAT;
         let (mb, mg, mr) = if hc {
             (fb, fg, fr)
         } else if dark {
-            unpack_bgr(0x0022_1C18) // subtle darker housing for mechanical keycap
+            unpack_bgr(0x002B_201B) // #1B202B cool slate mechanical housing
         } else {
-            unpack_bgr(0x00EC_DFD5)
+            unpack_bgr(0x00EB_DDD3) // #D3DDEB cool cobalt-tinted housing
+        };
+        let (eb, eg, er) = if hc {
+            (fb, fg, fr)
+        } else if dark {
+            unpack_bgr(0x001C_1512) // #12151C 3D keycap bottom skirt
+        } else {
+            unpack_bgr(0x00E6_D8CE) // #CED8E6 3D keycap bottom skirt
         };
         let (card_cx, card_cy) = (sw as f64 * 0.5, sh as f64 * 0.5);
         let (card_hw_i, card_hh_i) = (width as f64 * 0.5, height as f64 * 0.5);
+        let elev_lip_y = card_cy + card_hh_i - 3.6 * scale_f;
         for y in 0..sh {
             let py = y as f64 + 0.5;
             for x in 0..sw {
@@ -592,6 +619,13 @@ fn render_surface(
                         mb * (1.0 - cov) + fb * cov,
                         mg * (1.0 - cov) + fg * cov,
                         mr * (1.0 - cov) + fr * cov,
+                    )
+                } else if is_elev && py > elev_lip_y {
+                    let lip = ((py - elev_lip_y) / (1.0 * scale_f)).clamp(0.0, 1.0);
+                    (
+                        fb * (1.0 - lip) + eb * lip,
+                        fg * (1.0 - lip) + eg * lip,
+                        fr * (1.0 - lip) + er * lip,
                     )
                 } else {
                     (fb, fg, fr)
@@ -661,7 +695,11 @@ fn render_surface(
         } else {
             1.0 * scale_f
         };
-        let rim_color = if !hc && dark {
+        let rim_color = if hc {
+            p.border
+        } else if is_flat {
+            crate::ui::tokens::rgb_to_bgr(if dark { 0x424B5F } else { 0xB2BFD4 })
+        } else if dark {
             crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_RIM_DARK_RGB)
         } else {
             p.border
@@ -755,6 +793,7 @@ fn render_surface(
             dc,
             bitmap,
             old,
+            bits: bits as *const u8,
             w: sw,
             h: sh,
             inset: pad,
@@ -790,6 +829,140 @@ impl Surface {
             .is_ok()
         }
     }
+
+    /// Presents the surface scaled around its visual center (used by `ANIM_POP`).
+    /// Falls back directly to zero-copy `present()` when `scale ≈ 1.0`.
+    unsafe fn present_scaled(
+        &self,
+        hwnd: HWND,
+        position: (i32, i32),
+        alpha: u8,
+        scale: f64,
+    ) -> bool {
+        if (scale - 1.0).abs() < 0.002 || self.bits.is_null() || self.w <= 0 || self.h <= 0 {
+            return unsafe { self.present(hwnd, position, alpha) };
+        }
+        unsafe {
+            let dc = CreateCompatibleDC(None);
+            if dc.is_invalid() {
+                return self.present(hwnd, position, alpha);
+            }
+            let info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: 40,
+                    biWidth: self.w,
+                    biHeight: -self.h,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: 0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut dst_ptr: *mut core::ffi::c_void = std::ptr::null_mut();
+            let Ok(bmp) = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut dst_ptr, None, 0)
+            else {
+                let _ = DeleteDC(dc);
+                return self.present(hwnd, position, alpha);
+            };
+            if bmp.is_invalid() || dst_ptr.is_null() {
+                if !bmp.is_invalid() {
+                    let _ = DeleteObject(HGDIOBJ(bmp.0));
+                }
+                let _ = DeleteDC(dc);
+                return self.present(hwnd, position, alpha);
+            }
+            let old = SelectObject(dc, HGDIOBJ(bmp.0));
+            let (w, h) = (self.w as usize, self.h as usize);
+            let src = std::slice::from_raw_parts(self.bits, w * h * 4);
+            let dst = std::slice::from_raw_parts_mut(dst_ptr as *mut u8, w * h * 4);
+            dst.fill(0);
+
+            let cx = w as f64 * 0.5;
+            let cy = h as f64 * 0.5;
+            let inv_s = 1.0 / scale;
+            let max_x = (w - 1) as isize;
+            let max_y = (h - 1) as isize;
+            for y in 0..h {
+                let sy = (y as f64 + 0.5 - cy) * inv_s + cy - 0.5;
+                let y0 = sy.floor() as isize;
+                let y1 = y0 + 1;
+                if y1 < 0 || y0 > max_y {
+                    continue;
+                }
+                let fy = sy - y0 as f64;
+                let cy0 = y0.clamp(0, max_y) as usize;
+                let cy1 = y1.clamp(0, max_y) as usize;
+                for x in 0..w {
+                    let sx = (x as f64 + 0.5 - cx) * inv_s + cx - 0.5;
+                    let x0 = sx.floor() as isize;
+                    let x1 = x0 + 1;
+                    if x1 < 0 || x0 > max_x {
+                        continue;
+                    }
+                    let fx = sx - x0 as f64;
+                    let cx0 = x0.clamp(0, max_x) as usize;
+                    let cx1 = x1.clamp(0, max_x) as usize;
+                    let i00 = (cy0 * w + cx0) * 4;
+                    let i10 = (cy0 * w + cx1) * 4;
+                    let i01 = (cy1 * w + cx0) * 4;
+                    let i11 = (cy1 * w + cx1) * 4;
+                    let w00 = (1.0 - fx) * (1.0 - fy);
+                    let w10 = fx * (1.0 - fy);
+                    let w01 = (1.0 - fx) * fy;
+                    let w11 = fx * fy;
+                    let di = (y * w + x) * 4;
+                    let a_val = (src[i00 + 3] as f64 * w00
+                        + src[i10 + 3] as f64 * w10
+                        + src[i01 + 3] as f64 * w01
+                        + src[i11 + 3] as f64 * w11)
+                        .round()
+                        .clamp(0.0, 255.0) as u8;
+                    if a_val == 0 {
+                        continue;
+                    }
+                    for c in 0..3 {
+                        let v = (src[i00 + c] as f64 * w00
+                            + src[i10 + c] as f64 * w10
+                            + src[i01 + c] as f64 * w01
+                            + src[i11 + c] as f64 * w11)
+                            .round()
+                            .clamp(0.0, 255.0) as u8;
+                        dst[di + c] = v.min(a_val);
+                    }
+                    dst[di + 3] = a_val;
+                }
+            }
+
+            let ok = UpdateLayeredWindow(
+                hwnd,
+                None,
+                Some(&POINT {
+                    x: position.0,
+                    y: position.1,
+                }),
+                Some(&SIZE {
+                    cx: self.w,
+                    cy: self.h,
+                }),
+                Some(dc),
+                Some(&POINT { x: 0, y: 0 }),
+                COLORREF(0),
+                Some(&BLENDFUNCTION {
+                    BlendOp: AC_SRC_OVER as u8,
+                    BlendFlags: 0,
+                    SourceConstantAlpha: alpha,
+                    AlphaFormat: AC_SRC_ALPHA as u8,
+                }),
+                windows::Win32::UI::WindowsAndMessaging::ULW_ALPHA,
+            )
+            .is_ok();
+            SelectObject(dc, old);
+            let _ = DeleteObject(HGDIOBJ(bmp.0));
+            let _ = DeleteDC(dc);
+            ok
+        }
+    }
 }
 
 fn lock_key_name(vk: i32) -> &'static str {
@@ -813,35 +986,79 @@ pub(crate) fn client_area_animations() -> bool {
     }
 }
 
-fn entry_progress(elapsed_ms: u128) -> f64 {
-    let t = (elapsed_ms.min(ENTER_MS) as f64) / ENTER_MS as f64;
-    1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)
-}
-
-fn opacity_at(elapsed_ms: u128, initial: u8, animated: bool) -> u8 {
-    let hold_end = ENTER_MS + HOLD_MS;
-    if elapsed_ms >= hold_end + EXIT_MS {
-        return 0;
+fn hud_frame_transform(
+    anim: HudAnimKind,
+    elapsed_ms: u128,
+    hold_ms: u128,
+    initial_alpha: u8,
+    slide_px: i32,
+    animated: bool,
+) -> (i32, f64, u8) {
+    let enter_ms: u128 = if anim == HudAnimKind::Pop { 160 } else { 150 };
+    let exit_ms: u128 = if anim == HudAnimKind::Pop { 140 } else { 160 };
+    let hold_end = enter_ms + hold_ms;
+    if elapsed_ms >= hold_end + exit_ms {
+        return (0, 1.0, 0);
     }
     if !animated {
-        return HOLD_OPACITY;
+        return (0, 1.0, HOLD_OPACITY);
     }
-    if elapsed_ms < ENTER_MS {
-        return initial
-            + (HOLD_OPACITY.saturating_sub(initial) as f64 * entry_progress(elapsed_ms)) as u8;
+    if elapsed_ms < enter_ms {
+        let t = (elapsed_ms as f64) / (enter_ms as f64);
+        let ease = 1.0 - (1.0 - t).powi(3);
+        let alpha =
+            initial_alpha + (HOLD_OPACITY.saturating_sub(initial_alpha) as f64 * ease) as u8;
+        match anim {
+            HudAnimKind::Slide => {
+                let dy = (slide_px as f64 * (1.0 - ease)).round() as i32;
+                (dy, 1.0, alpha)
+            }
+            HudAnimKind::Pop => {
+                let scale = if initial_alpha >= HOLD_OPACITY {
+                    1.0
+                } else {
+                    let c1 = 1.55;
+                    let c3 = c1 + 1.0;
+                    let back = 1.0 + c3 * (t - 1.0).powi(3) + c1 * (t - 1.0).powi(2);
+                    (0.82 + 0.18 * back).clamp(0.80, 1.04)
+                };
+                (0, scale, alpha)
+            }
+            HudAnimKind::Fade => (0, 1.0, alpha),
+        }
+    } else if elapsed_ms > hold_end {
+        let t = ((elapsed_ms - hold_end) as f64 / (exit_ms as f64)).clamp(0.0, 1.0);
+        let alpha = (HOLD_OPACITY as f64 * (1.0 - t * t)) as u8;
+        match anim {
+            HudAnimKind::Slide => {
+                let dy = (slide_px as f64 * 0.5 * t * t).round() as i32;
+                (dy, 1.0, alpha)
+            }
+            HudAnimKind::Pop => (0, 1.0 - 0.12 * t * t, alpha),
+            HudAnimKind::Fade => (0, 1.0, alpha),
+        }
+    } else {
+        (0, 1.0, HOLD_OPACITY)
     }
-    if elapsed_ms > hold_end {
-        let t = (elapsed_ms - hold_end) as f64 / EXIT_MS as f64;
-        return (HOLD_OPACITY as f64 * (1.0 - t * t)) as u8;
-    }
-    HOLD_OPACITY
 }
 
-fn rise_at(elapsed_ms: u128, rise: i32, animated: bool) -> i32 {
+fn hud_next_delay_ms(anim: HudAnimKind, elapsed_ms: u128, hold_ms: u128, animated: bool) -> u32 {
+    let enter_ms: u128 = if anim == HudAnimKind::Pop { 160 } else { 150 };
+    let exit_ms: u128 = if anim == HudAnimKind::Pop { 140 } else { 160 };
+    let hold_end = enter_ms + hold_ms;
     if !animated {
-        return 0;
+        return (hold_end + exit_ms).saturating_sub(elapsed_ms).max(1) as u32;
     }
-    (rise as f64 * (1.0 - entry_progress(elapsed_ms)) + 0.5) as i32
+    if (enter_ms..hold_end).contains(&elapsed_ms) {
+        return (hold_end - elapsed_ms).max(1) as u32;
+    }
+    15
+}
+
+fn hud_total_ms(anim: HudAnimKind, hold_ms: u128) -> u128 {
+    let enter_ms: u128 = if anim == HudAnimKind::Pop { 160 } else { 150 };
+    let exit_ms: u128 = if anim == HudAnimKind::Pop { 140 } else { 160 };
+    enter_ms + hold_ms + exit_ms
 }
 
 fn hide_notice() {
@@ -858,19 +1075,8 @@ fn hide_notice() {
     }
 }
 
-fn next_notice_delay_ms(elapsed_ms: u128, animated: bool) -> u32 {
-    let hold_end = ENTER_MS + HOLD_MS;
-    if !animated {
-        return (hold_end + EXIT_MS).saturating_sub(elapsed_ms).max(1) as u32;
-    }
-    if (ENTER_MS..hold_end).contains(&elapsed_ms) {
-        return (hold_end - elapsed_ms).max(1) as u32;
-    }
-    15
-}
-
 fn animate_notice(hwnd: HWND) {
-    let (elapsed, animated, rise) = {
+    let (elapsed, animated, anim, slide_px, initial_alpha) = {
         let guard = notice();
         let Some(state) = guard.as_ref() else {
             return;
@@ -881,41 +1087,46 @@ fn animate_notice(hwnd: HWND) {
                 .map(|t| t.elapsed().as_millis())
                 .unwrap_or(u128::MAX),
             state.animated,
-            state.rise,
+            state.anim,
+            state.slide_px,
+            state.initial_alpha,
         )
     };
-    if elapsed >= ENTER_MS + HOLD_MS + EXIT_MS {
+    if elapsed >= hud_total_ms(anim, HOLD_MS) {
         hide_notice();
         return;
     }
-    let (mut position, alpha, prev_rendered) = {
+    let (dy, scale, alpha) =
+        hud_frame_transform(anim, elapsed, HOLD_MS, initial_alpha, slide_px, animated);
+    let (mut position, prev_rendered) = {
         let mut guard = notice();
         let Some(state) = guard.as_mut() else {
             return;
         };
-        state.alpha = opacity_at(elapsed, state.initial_alpha, animated);
-        (state.position, state.alpha, state.last_rendered)
+        state.alpha = alpha;
+        (state.position, state.last_rendered)
     };
-    position.1 += rise_at(elapsed, rise, animated);
-    if prev_rendered != Some((position, alpha)) {
+    position.1 += dy;
+    let scale_key = (scale * 1000.0).round() as i32;
+    if prev_rendered != Some((position, alpha, scale_key)) {
         let ok = notice()
             .as_ref()
             .and_then(|s| s.surface.as_ref())
-            .map(|surface| unsafe { surface.present(hwnd, position, alpha) })
+            .map(|surface| unsafe { surface.present_scaled(hwnd, position, alpha, scale) })
             .unwrap_or(false);
         if !ok {
             hide_notice();
             return;
         }
         if let Some(state) = notice().as_mut() {
-            state.last_rendered = Some((position, alpha));
+            state.last_rendered = Some((position, alpha, scale_key));
         }
     }
     unsafe {
         if SetTimer(
             Some(hwnd),
             LN_TIMER,
-            next_notice_delay_ms(elapsed, animated),
+            hud_next_delay_ms(anim, elapsed, HOLD_MS, animated),
             None,
         ) == 0
         {
@@ -990,6 +1201,9 @@ pub fn show(vk: i32, on: bool) {
             position.1 = position.1.clamp(info.rcWork.top, max_y);
         }
         let animated = client_area_animations();
+        let anim_kind = HudAnimKind::from_str(&hud_anim);
+        let (anchor_row, _) = candykit_core::key_hud::anchor_grid(&hud_anchor);
+        let slide_dir = if anchor_row == 0 { -1 } else { 1 };
         {
             let mut guard = notice();
             let state = guard.get_or_insert_with(|| NoticeState {
@@ -997,23 +1211,20 @@ pub fn show(vk: i32, on: bool) {
                 shown: None,
                 alpha: 0,
                 initial_alpha: 0,
-                rise: 0,
+                anim: anim_kind,
+                slide_px: 0,
                 animated: false,
                 position: (0, 0),
                 last_rendered: None,
             });
             state.surface = Some(surface);
             state.initial_alpha = state.alpha;
-            state.rise =
-                if state.alpha >= HOLD_OPACITY || hud_anim == candykit_core::key_hud::ANIM_FADE {
-                    0
-                } else {
-                    scale(if hud_anim == candykit_core::key_hud::ANIM_POP {
-                        3
-                    } else {
-                        6
-                    })
-                };
+            state.anim = anim_kind;
+            state.slide_px = if state.alpha >= HOLD_OPACITY {
+                0
+            } else {
+                scale(12) * slide_dir
+            };
             state.animated = animated;
             state.position = position;
             state.last_rendered = None;
@@ -1217,10 +1428,11 @@ struct KeyHudState {
     hold_ms: u128,
     alpha: u8,
     initial_alpha: u8,
-    rise: i32,
+    anim: HudAnimKind,
+    slide_px: i32,
     animated: bool,
     position: (i32, i32),
-    last_rendered: Option<((i32, i32), u8)>,
+    last_rendered: Option<((i32, i32), u8, i32)>,
 }
 
 static KEY_HUD: Mutex<Option<KeyHudState>> = Mutex::new(None);
@@ -1296,38 +1508,8 @@ pub fn hide_key_hud() {
     }
 }
 
-fn kh_opacity_at(elapsed_ms: u128, hold_ms: u128, initial: u8, animated: bool) -> u8 {
-    let hold_end = ENTER_MS + hold_ms;
-    if elapsed_ms >= hold_end + EXIT_MS {
-        return 0;
-    }
-    if !animated {
-        return HOLD_OPACITY;
-    }
-    if elapsed_ms < ENTER_MS {
-        return initial
-            + (HOLD_OPACITY.saturating_sub(initial) as f64 * entry_progress(elapsed_ms)) as u8;
-    }
-    if elapsed_ms > hold_end {
-        let t = (elapsed_ms - hold_end) as f64 / EXIT_MS as f64;
-        return (HOLD_OPACITY as f64 * (1.0 - t * t)) as u8;
-    }
-    HOLD_OPACITY
-}
-
-fn kh_next_delay_ms(elapsed_ms: u128, hold_ms: u128, animated: bool) -> u32 {
-    let hold_end = ENTER_MS + hold_ms;
-    if !animated {
-        return (hold_end + EXIT_MS).saturating_sub(elapsed_ms).max(1) as u32;
-    }
-    if (ENTER_MS..hold_end).contains(&elapsed_ms) {
-        return (hold_end - elapsed_ms).max(1) as u32;
-    }
-    15
-}
-
 fn animate_key_hud(hwnd: HWND) {
-    let (elapsed, hold_ms, animated, rise) = {
+    let (elapsed, hold_ms, animated, anim, slide_px, initial_alpha) = {
         let guard = key_hud_state();
         let Some(st) = guard.as_ref() else {
             return;
@@ -1338,41 +1520,46 @@ fn animate_key_hud(hwnd: HWND) {
                 .unwrap_or(u128::MAX),
             st.hold_ms,
             st.animated,
-            st.rise,
+            st.anim,
+            st.slide_px,
+            st.initial_alpha,
         )
     };
-    if elapsed >= ENTER_MS + hold_ms + EXIT_MS {
+    if elapsed >= hud_total_ms(anim, hold_ms) {
         hide_key_hud();
         return;
     }
-    let (mut position, alpha, prev_rendered) = {
+    let (dy, scale, alpha) =
+        hud_frame_transform(anim, elapsed, hold_ms, initial_alpha, slide_px, animated);
+    let (mut position, prev_rendered) = {
         let mut guard = key_hud_state();
         let Some(st) = guard.as_mut() else {
             return;
         };
-        st.alpha = kh_opacity_at(elapsed, hold_ms, st.initial_alpha, animated);
-        (st.position, st.alpha, st.last_rendered)
+        st.alpha = alpha;
+        (st.position, st.last_rendered)
     };
-    position.1 += rise_at(elapsed, rise, animated);
-    if prev_rendered != Some((position, alpha)) {
+    position.1 += dy;
+    let scale_key = (scale * 1000.0).round() as i32;
+    if prev_rendered != Some((position, alpha, scale_key)) {
         let ok = key_hud_state()
             .as_ref()
             .and_then(|s| s.surface.as_ref())
-            .map(|surface| unsafe { surface.present(hwnd, position, alpha) })
+            .map(|surface| unsafe { surface.present_scaled(hwnd, position, alpha, scale) })
             .unwrap_or(false);
         if !ok {
             hide_key_hud();
             return;
         }
         if let Some(st) = key_hud_state().as_mut() {
-            st.last_rendered = Some((position, alpha));
+            st.last_rendered = Some((position, alpha, scale_key));
         }
     }
     unsafe {
         if SetTimer(
             Some(hwnd),
             KH_TIMER,
-            kh_next_delay_ms(elapsed, hold_ms, animated),
+            hud_next_delay_ms(anim, elapsed, hold_ms, animated),
             None,
         ) == 0
         {
@@ -1603,7 +1790,11 @@ fn render_key_hud_surface(
         let slice = std::slice::from_raw_parts_mut(bits as *mut u8, (sw * sh * 4) as usize);
         slice.fill(0);
 
-        let rim_color = if !hc && dark {
+        let rim_color = if hc {
+            p.border
+        } else if is_flat {
+            crate::ui::tokens::rgb_to_bgr(if dark { 0x424B5F } else { 0xB2BFD4 })
+        } else if dark {
             crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_RIM_DARK_RGB)
         } else {
             p.border
@@ -1776,6 +1967,46 @@ fn render_key_hud_surface(
                         0.0,
                         scale_f,
                     );
+                } else if is_elev {
+                    let skirt_bgr = if hc {
+                        c_rim
+                    } else if *is_mod && cfg.key_hud_mod_accent {
+                        crate::ui::tokens::rgb_to_bgr(if dark { 0x3E6CE0 } else { 0x183D9E })
+                    } else {
+                        crate::ui::tokens::rgb_to_bgr(if dark { 0x12151C } else { 0xCED8E6 })
+                    };
+                    fill_sdf_rect(
+                        slice,
+                        sw,
+                        sh,
+                        chip_cx,
+                        row_cy + 1.5 * scale_f,
+                        *cw as f64 * 0.5,
+                        chip_h as f64 * 0.5,
+                        chip_r,
+                        border_w,
+                        skirt_bgr,
+                        c_rim,
+                        shadow_str,
+                        shadow_dy,
+                        scale_f,
+                    );
+                    fill_sdf_rect(
+                        slice,
+                        sw,
+                        sh,
+                        chip_cx,
+                        row_cy - 1.5 * scale_f,
+                        *cw as f64 * 0.5,
+                        (chip_h as f64 * 0.5 - 1.5 * scale_f).max(2.0),
+                        chip_r,
+                        border_w,
+                        c_bg,
+                        c_rim,
+                        0.0,
+                        0.0,
+                        scale_f,
+                    );
                 } else {
                     fill_sdf_rect(
                         slice,
@@ -1847,6 +2078,7 @@ fn render_key_hud_surface(
                 dc,
                 bitmap,
                 old,
+                bits: bits as *const u8,
                 w: sw,
                 h: sh,
                 inset: pad,
@@ -1895,6 +2127,9 @@ pub fn show_key_hud(entries: &[crate::key_hud::KeyEntry]) {
         let (sw, sh, inset) = (surface.w, surface.h, surface.inset);
         let position = place_hud_rect(&info.rcWork, sw, sh, inset, &cfg.hud_anchor, scale);
         let animated = client_area_animations();
+        let anim_kind = HudAnimKind::from_str(&cfg.hud_animation);
+        let (anchor_row, _) = candykit_core::key_hud::anchor_grid(&cfg.hud_anchor);
+        let slide_dir = if anchor_row == 0 { -1 } else { 1 };
         let hold_ms = cfg.key_hud_duration_ms.clamp(
             candykit_core::key_hud::DURATION_MS_MIN,
             candykit_core::key_hud::DURATION_MS_MAX,
@@ -1908,7 +2143,8 @@ pub fn show_key_hud(entries: &[crate::key_hud::KeyEntry]) {
                 hold_ms,
                 alpha: 0,
                 initial_alpha: 0,
-                rise: 0,
+                anim: anim_kind,
+                slide_px: 0,
                 animated: false,
                 position: (0, 0),
                 last_rendered: None,
@@ -1917,16 +2153,11 @@ pub fn show_key_hud(entries: &[crate::key_hud::KeyEntry]) {
             st.card_height = card_h;
             st.hold_ms = hold_ms;
             st.initial_alpha = st.alpha;
-            st.rise = if st.alpha >= HOLD_OPACITY
-                || cfg.hud_animation == candykit_core::key_hud::ANIM_FADE
-            {
+            st.anim = anim_kind;
+            st.slide_px = if st.alpha >= HOLD_OPACITY {
                 0
             } else {
-                scale(if cfg.hud_animation == candykit_core::key_hud::ANIM_POP {
-                    3
-                } else {
-                    6
-                })
+                scale(12) * slide_dir
             };
             st.animated = animated;
             st.position = position;

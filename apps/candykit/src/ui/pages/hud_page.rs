@@ -11,7 +11,7 @@ use crate::ui::tokens::{
     CandyPalette, FS_CARD, FS_META, FS_SUB, HUD_BADGE_OFF_BG_DARK_RGB, HUD_BADGE_OFF_FG_DARK_RGB,
     HUD_BADGE_ON_BG_DARK_RGB, HUD_BADGE_ON_BG_LIGHT_RGB, HUD_BADGE_ON_FG_DARK_RGB,
     HUD_BADGE_ON_FG_LIGHT_RGB, HUD_DOT_ON_DARK_RGB, HUD_RIM_DARK_RGB, LIGHT, R_CARD, R_CTRL, R_SM,
-    W_CTRL_SM, decel,
+    W_CTRL_LG, W_CTRL_SM, decel,
 };
 use crate::ui::widgets::{
     ContainerDynExt, UiDynExt, chip_button, int_input, l1_card, page_header, row_divider,
@@ -591,7 +591,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     ui,
                     style_idx,
                     &style_refs,
-                    Sizing::Fixed(W_CTRL_SM),
+                    Sizing::Fixed(W_CTRL_LG),
                     false,
                     None,
                 ) && let Err(err) =
@@ -630,7 +630,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     ui,
                     anim_idx,
                     &anim_refs,
-                    Sizing::Fixed(W_CTRL_SM),
+                    Sizing::Fixed(W_CTRL_LG),
                     false,
                     None,
                 ) && let Err(err) =
@@ -763,7 +763,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     ui,
                     mon_idx,
                     &mon_refs,
-                    Sizing::Fixed(W_CTRL_SM),
+                    Sizing::Fixed(W_CTRL_LG),
                     false,
                     None,
                 ) && let Err(err) =
@@ -818,18 +818,23 @@ fn render_lock_specimen(
 ) {
     let hc = crate::theme::contrast::active();
     let t = state.theme_t.clamp(0.0, 1.0);
+    let is_elev = cfg.hud_style == core_kh::STYLE_ELEVATED;
+    let is_flat = cfg.hud_style == core_kh::STYLE_FLAT;
+    let is_mech = cfg.hud_style == core_kh::STYLE_MECHANICAL;
     let rim = if hc {
         p.outline
+    } else if is_flat {
+        p.outline_hover
     } else {
         LIGHT.outline.mix(Color::hex(HUD_RIM_DARK_RGB), t)
     };
-    let radius = match cfg.hud_style.as_str() {
+    let radius: f32 = match cfg.hud_style.as_str() {
         core_kh::STYLE_ELEVATED => 8.0,
         core_kh::STYLE_FLAT => R_SM,
         core_kh::STYLE_MECHANICAL => 9.0,
         _ => 99.0,
     };
-    let h = match cfg.hud_size.as_str() {
+    let h: f32 = match cfg.hud_size.as_str() {
         core_kh::SIZE_SM => 32.0,
         core_kh::SIZE_LG => 42.0,
         _ => 38.0,
@@ -866,27 +871,7 @@ fn render_lock_specimen(
         )
     };
 
-    let mut pill = ui
-        .row()
-        .h(h)
-        .bg(p.l3)
-        .border(
-            if hc || cfg.hud_style == core_kh::STYLE_FLAT {
-                1.5
-            } else {
-                1.0
-            },
-            rim,
-        )
-        .rounded(radius)
-        .pl(14.0)
-        .pr(8.0)
-        .items_center()
-        .gap(12.0);
-    if !p.dark && !hc && cfg.hud_style != core_kh::STYLE_FLAT {
-        pill = pill.shadow(8.0, 2.0, p.shadow_l3);
-    }
-    pill.body(|ui| {
+    let render_lock_inner = |ui: &mut Ui<'_>| {
         ui.row().items_center().gap(8.0).body(|ui| {
             ui.container(Style::default().w(8.0).h(8.0).rounded(4.0).bg(dot_color));
             ui.text(vk_label(state.hud_preview_vk))
@@ -914,7 +899,72 @@ fn render_lock_specimen(
                     })
                     .text_color(badge_fg);
             });
-    });
+    };
+
+    if is_mech {
+        let housing = Color::hex(0xD3DDEB).mix(Color::hex(0x1B202B), t);
+        let mut outer = ui
+            .row()
+            .bg(housing)
+            .border(1.0, rim)
+            .rounded(radius)
+            .px(3.0)
+            .pt(2.0)
+            .pb(4.0)
+            .items_center();
+        if !p.dark && !hc {
+            outer = outer.shadow(8.0, 2.0, p.shadow_l3);
+        }
+        outer.body(|ui| {
+            ui.row()
+                .h((h - 6.0).max(26.0))
+                .bg(p.l3)
+                .rounded(5.5)
+                .pl(12.0)
+                .pr(7.0)
+                .items_center()
+                .gap(12.0)
+                .body(render_lock_inner);
+        });
+    } else if is_elev {
+        let skirt = Color::hex(0xCED8E6).mix(Color::hex(0x12151C), t);
+        let mut outer = ui
+            .row()
+            .bg(skirt)
+            .border(1.0, rim)
+            .rounded(radius)
+            .pb(3.0)
+            .items_center();
+        if !p.dark && !hc {
+            outer = outer.shadow(8.0, 3.0, p.shadow_l3);
+        }
+        outer.body(|ui| {
+            ui.row()
+                .h((h - 3.0).max(28.0))
+                .bg(p.l3)
+                .rounded(radius - 1.0)
+                .pl(14.0)
+                .pr(8.0)
+                .items_center()
+                .gap(12.0)
+                .body(render_lock_inner);
+        });
+    } else {
+        let mut pill = ui
+            .row()
+            .h(h)
+            .bg(p.l3)
+            .border(if hc || is_flat { 1.5 } else { 1.0 }, rim)
+            .rounded(radius)
+            .pl(14.0)
+            .pr(8.0)
+            .items_center()
+            .gap(12.0);
+        if !p.dark && !hc && !is_flat {
+            pill = pill.shadow(8.0, 2.0, p.shadow_l3);
+        }
+        pill.body(render_lock_inner);
+    }
 }
 
 fn render_key_specimen(ui: &mut Ui<'_>, p: &CandyPalette, cfg: &candykit_core::config::Config) {
@@ -927,12 +977,19 @@ fn render_key_specimen(ui: &mut Ui<'_>, p: &CandyPalette, cfg: &candykit_core::c
     let is_capsule = cfg.hud_style == core_kh::STYLE_CAPSULE;
     let is_elev = cfg.hud_style == core_kh::STYLE_ELEVATED;
     let is_flat = cfg.hud_style == core_kh::STYLE_FLAT;
-    let chip_h = match cfg.hud_size.as_str() {
+    let is_mech = cfg.hud_style == core_kh::STYLE_MECHANICAL;
+    let chip_h: f32 = match cfg.hud_size.as_str() {
         core_kh::SIZE_SM => 22.0,
         core_kh::SIZE_LG => 30.0,
         _ => 26.0,
     };
-    let chip_r = if is_flat { R_SM } else { 7.0 };
+    let chip_r: f32 = if is_flat {
+        R_SM
+    } else if is_mech {
+        8.0
+    } else {
+        7.0
+    };
 
     ui.column().items_center().gap(6.0).body(|ui| {
         for sample in rows.iter().take(count) {
@@ -964,28 +1021,96 @@ fn render_key_specimen(ui: &mut Ui<'_>, p: &CandyPalette, cfg: &candykit_core::c
                             )
                         }
                     } else {
-                        (if is_capsule { p.l2 } else { p.l3 }, p.text1, p.outline)
+                        (
+                            if is_capsule { p.l2 } else { p.l3 },
+                            p.text1,
+                            if is_flat { p.outline_hover } else { p.outline },
+                        )
                     };
-                    let mut cap = ui
-                        .row()
-                        .h(chip_h)
-                        .px(9.0)
-                        .rounded(chip_r)
-                        .bg(bg)
-                        .items_center()
-                        .justify_center();
-                    if !is_capsule {
-                        cap = cap.border(if is_flat { 1.5 } else { 1.0 }, border);
-                        if !p.dark && !is_flat {
-                            cap = cap.shadow(4.0, 2.0, p.shadow_l3);
+
+                    if is_mech {
+                        let housing = if *is_mod && cfg.key_hud_mod_accent {
+                            Color::hex(if p.dark { 0x162440 } else { 0xB5CCF7 })
+                        } else {
+                            Color::hex(if p.dark { 0x1B202B } else { 0xD3DDEB })
+                        };
+                        let mut outer = ui
+                            .row()
+                            .bg(housing)
+                            .border(1.0, border)
+                            .rounded(chip_r)
+                            .px(2.5)
+                            .pt(1.5)
+                            .pb(3.5)
+                            .items_center();
+                        if !p.dark {
+                            outer = outer.shadow(4.0, 2.0, p.shadow_l3);
                         }
+                        outer.body(|ui| {
+                            ui.row()
+                                .h((chip_h - 5.0).max(18.0))
+                                .px(7.5)
+                                .rounded(5.0)
+                                .bg(bg)
+                                .items_center()
+                                .justify_center()
+                                .body(|ui| {
+                                    ui.text(*lbl)
+                                        .text_size(FS_SUB)
+                                        .font_semibold()
+                                        .text_color(fg);
+                                });
+                        });
+                    } else if is_elev {
+                        let skirt = if *is_mod && cfg.key_hud_mod_accent {
+                            Color::hex(if p.dark { 0x3E6CE0 } else { 0x183D9E })
+                        } else {
+                            Color::hex(if p.dark { 0x12151C } else { 0xCED8E6 })
+                        };
+                        let mut outer = ui
+                            .row()
+                            .bg(skirt)
+                            .border(1.0, border)
+                            .rounded(chip_r)
+                            .pb(3.0)
+                            .items_center();
+                        if !p.dark {
+                            outer = outer.shadow(4.0, 2.5, p.shadow_l3);
+                        }
+                        outer.body(|ui| {
+                            ui.row()
+                                .h((chip_h - 3.0).max(19.0))
+                                .px(9.0)
+                                .rounded(chip_r - 1.0)
+                                .bg(bg)
+                                .items_center()
+                                .justify_center()
+                                .body(|ui| {
+                                    ui.text(*lbl)
+                                        .text_size(FS_SUB)
+                                        .font_semibold()
+                                        .text_color(fg);
+                                });
+                        });
+                    } else {
+                        let mut cap = ui
+                            .row()
+                            .h(chip_h)
+                            .px(9.0)
+                            .rounded(chip_r)
+                            .bg(bg)
+                            .items_center()
+                            .justify_center();
+                        if !is_capsule {
+                            cap = cap.border(if is_flat { 1.5 } else { 1.0 }, border);
+                        }
+                        cap.body(|ui| {
+                            ui.text(*lbl)
+                                .text_size(FS_SUB)
+                                .font_semibold()
+                                .text_color(fg);
+                        });
                     }
-                    cap.body(|ui| {
-                        ui.text(*lbl)
-                            .text_size(FS_SUB)
-                            .font_semibold()
-                            .text_color(fg);
-                    });
                 }
             });
         }
