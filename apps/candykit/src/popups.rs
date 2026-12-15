@@ -271,6 +271,7 @@ struct NoticeState {
     initial_alpha: u8,
     anim: HudAnimKind,
     slide_px: i32,
+    skip_enter_motion: bool,
     animated: bool,
     position: (i32, i32),
     last_rendered: Option<((i32, i32), u8, i32)>,
@@ -992,6 +993,7 @@ fn hud_frame_transform(
     hold_ms: u128,
     initial_alpha: u8,
     slide_px: i32,
+    skip_enter_motion: bool,
     animated: bool,
 ) -> (i32, f64, u8) {
     let enter_ms: u128 = if anim == HudAnimKind::Pop { 160 } else { 150 };
@@ -1010,11 +1012,15 @@ fn hud_frame_transform(
             initial_alpha + (HOLD_OPACITY.saturating_sub(initial_alpha) as f64 * ease) as u8;
         match anim {
             HudAnimKind::Slide => {
-                let dy = (slide_px as f64 * (1.0 - ease)).round() as i32;
+                let dy = if skip_enter_motion {
+                    0
+                } else {
+                    (slide_px as f64 * (1.0 - ease)).round() as i32
+                };
                 (dy, 1.0, alpha)
             }
             HudAnimKind::Pop => {
-                let scale = if initial_alpha >= HOLD_OPACITY {
+                let scale = if skip_enter_motion {
                     1.0
                 } else {
                     let c1 = 1.55;
@@ -1071,12 +1077,13 @@ fn hide_notice() {
         state.surface = None;
         state.shown = None;
         state.alpha = 0;
+        state.skip_enter_motion = false;
         state.last_rendered = None;
     }
 }
 
 fn animate_notice(hwnd: HWND) {
-    let (elapsed, animated, anim, slide_px, initial_alpha) = {
+    let (elapsed, animated, anim, slide_px, skip_enter_motion, initial_alpha) = {
         let guard = notice();
         let Some(state) = guard.as_ref() else {
             return;
@@ -1089,6 +1096,7 @@ fn animate_notice(hwnd: HWND) {
             state.animated,
             state.anim,
             state.slide_px,
+            state.skip_enter_motion,
             state.initial_alpha,
         )
     };
@@ -1096,8 +1104,15 @@ fn animate_notice(hwnd: HWND) {
         hide_notice();
         return;
     }
-    let (dy, scale, alpha) =
-        hud_frame_transform(anim, elapsed, HOLD_MS, initial_alpha, slide_px, animated);
+    let (dy, scale, alpha) = hud_frame_transform(
+        anim,
+        elapsed,
+        HOLD_MS,
+        initial_alpha,
+        slide_px,
+        skip_enter_motion,
+        animated,
+    );
     let (mut position, prev_rendered) = {
         let mut guard = notice();
         let Some(state) = guard.as_mut() else {
@@ -1213,18 +1228,17 @@ pub fn show(vk: i32, on: bool) {
                 initial_alpha: 0,
                 anim: anim_kind,
                 slide_px: 0,
+                skip_enter_motion: false,
                 animated: false,
                 position: (0, 0),
                 last_rendered: None,
             });
+            let was_visible = state.shown.is_some() && state.alpha > 0;
             state.surface = Some(surface);
             state.initial_alpha = state.alpha;
             state.anim = anim_kind;
-            state.slide_px = if state.alpha >= HOLD_OPACITY {
-                0
-            } else {
-                scale(12) * slide_dir
-            };
+            state.slide_px = scale(12) * slide_dir;
+            state.skip_enter_motion = was_visible;
             state.animated = animated;
             state.position = position;
             state.last_rendered = None;
@@ -1430,6 +1444,7 @@ struct KeyHudState {
     initial_alpha: u8,
     anim: HudAnimKind,
     slide_px: i32,
+    skip_enter_motion: bool,
     animated: bool,
     position: (i32, i32),
     last_rendered: Option<((i32, i32), u8, i32)>,
@@ -1504,12 +1519,13 @@ pub fn hide_key_hud() {
         st.card_height = 0;
         st.shown = None;
         st.alpha = 0;
+        st.skip_enter_motion = false;
         st.last_rendered = None;
     }
 }
 
 fn animate_key_hud(hwnd: HWND) {
-    let (elapsed, hold_ms, animated, anim, slide_px, initial_alpha) = {
+    let (elapsed, hold_ms, animated, anim, slide_px, skip_enter_motion, initial_alpha) = {
         let guard = key_hud_state();
         let Some(st) = guard.as_ref() else {
             return;
@@ -1522,6 +1538,7 @@ fn animate_key_hud(hwnd: HWND) {
             st.animated,
             st.anim,
             st.slide_px,
+            st.skip_enter_motion,
             st.initial_alpha,
         )
     };
@@ -1529,8 +1546,15 @@ fn animate_key_hud(hwnd: HWND) {
         hide_key_hud();
         return;
     }
-    let (dy, scale, alpha) =
-        hud_frame_transform(anim, elapsed, hold_ms, initial_alpha, slide_px, animated);
+    let (dy, scale, alpha) = hud_frame_transform(
+        anim,
+        elapsed,
+        hold_ms,
+        initial_alpha,
+        slide_px,
+        skip_enter_motion,
+        animated,
+    );
     let (mut position, prev_rendered) = {
         let mut guard = key_hud_state();
         let Some(st) = guard.as_mut() else {
@@ -1594,6 +1618,8 @@ struct MeasuredKeyRow {
     chips: Vec<(Option<crate::paint::TextMask>, bool, i32)>,
     plus_mask: Option<crate::paint::TextMask>,
     count_mask: Option<crate::paint::TextMask>,
+    count_ref: Option<(i32, i32, i32, i32)>,
+    count_w: i32,
     row_w: i32,
 }
 
@@ -1738,20 +1764,30 @@ fn render_key_hud_surface(
             if is_single_capsule {
                 w = w.max(scale(38));
             }
-            let count_mask = if entry.count > 1 {
+            let (count_mask, count_ref, count_w) = if entry.count > 1 {
                 let text = format!("×{}", entry.count);
                 let m = crate::paint::rasterize_aa_text(dc, &face, count_fs, 600, &text);
-                let cw = m.as_ref().map_or(scale(18), |mm| mm.w) + scale(12);
+                // Lock badge width & text layout origin per digit count (using widest
+                // "8" template) so repeated presses like ×2..×9 keep identical badge
+                // width, card position, and rock-steady glyph baseline/x-offset.
+                let digits = entry.count.to_string().len();
+                let ref_text = format!("×{}", "8".repeat(digits));
+                let ref_m = crate::paint::rasterize_aa_text(dc, &face, count_fs, 600, &ref_text);
+                let ref_w = ref_m.as_ref().map_or(scale(18), |rm| rm.w);
+                let cw = m.as_ref().map_or(scale(18), |mm| mm.w).max(ref_w) + scale(12);
+                let cref = ref_m.map(|rm| (rm.w, rm.h, rm.origin_x, rm.origin_y));
                 w += gap_chip + cw;
-                m
+                (m, cref, cw)
             } else {
-                None
+                (None, None, 0)
             };
             max_row_w = max_row_w.max(w);
             rows.push(MeasuredKeyRow {
                 chips,
                 plus_mask,
                 count_mask,
+                count_ref,
+                count_w,
                 row_w: w,
             });
         }
@@ -1799,6 +1835,13 @@ fn render_key_hud_surface(
         } else {
             p.border
         };
+        let capsule_key_bg = if hc {
+            p.hover_surface
+        } else if dark {
+            crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_CAPSULE_KEY_DARK_RGB)
+        } else {
+            p.hover_surface
+        };
         let (mod_bg, mod_fg, mod_rim) = if cfg.key_hud_mod_accent {
             if hc {
                 (p.accent, p.danger_text, p.accent)
@@ -1806,16 +1849,29 @@ fn render_key_hud_surface(
                 let prim = crate::ui::tokens::rgb_to_bgr(if dark { 0x6FA0FF } else { 0x2658D6 });
                 let on_p = crate::ui::tokens::rgb_to_bgr(if dark { 0x0B152E } else { 0xFFFFFF });
                 (prim, on_p, prim)
+            } else if dark {
+                let bg = crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_BG_DARK_RGB);
+                let fg = crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_FG_DARK_RGB);
+                let rim = if is_flat {
+                    crate::ui::tokens::rgb_to_bgr(0x6FA0FF)
+                } else {
+                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_RIM_DARK_RGB)
+                };
+                (bg, fg, rim)
             } else {
-                let pc = crate::ui::tokens::rgb_to_bgr(if dark { 0x1C2A4A } else { 0xE8F0FE });
-                let on_pc = crate::ui::tokens::rgb_to_bgr(if dark { 0xC7DAFF } else { 0x193E9E });
-                let pr = crate::ui::tokens::rgb_to_bgr(if dark { 0x6FA0FF } else { 0x2658D6 });
-                (pc, on_pc, if is_flat || is_mech { pr } else { pc })
+                let bg = crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_BG_LIGHT_RGB);
+                let fg = crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_FG_LIGHT_RGB);
+                let rim = if is_flat {
+                    crate::ui::tokens::rgb_to_bgr(0x2658D6)
+                } else {
+                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_RIM_LIGHT_RGB)
+                };
+                (bg, fg, rim)
             }
         } else {
             (
                 if is_capsule {
-                    p.hover_surface
+                    capsule_key_bg
                 } else {
                     p.elevated
                 },
@@ -1824,7 +1880,7 @@ fn render_key_hud_surface(
             )
         };
         let key_bg = if is_capsule {
-            p.hover_surface
+            capsule_key_bg
         } else {
             p.elevated
         };
@@ -1931,7 +1987,11 @@ fn render_key_hud_surface(
                     let base_bgr = if hc {
                         p.elevated
                     } else if *is_mod && cfg.key_hud_mod_accent {
-                        crate::ui::tokens::rgb_to_bgr(if dark { 0x162440 } else { 0xB5CCF7 })
+                        crate::ui::tokens::rgb_to_bgr(if dark {
+                            crate::ui::tokens::HUD_MOD_MECH_HOUSING_DARK_RGB
+                        } else {
+                            0xB5CCF7
+                        })
                     } else {
                         crate::ui::tokens::rgb_to_bgr(if dark { 0x1B202B } else { 0xD3DDEB })
                     };
@@ -2037,11 +2097,24 @@ fn render_key_hud_surface(
 
             if let Some(cm) = &row.count_mask {
                 cur_x += gap_chip;
-                let bw = cm.w + scale(12);
+                let bw = row.count_w;
                 let bh = scale(20);
                 let bcx = cur_x as f64 + bw as f64 * 0.5;
-                let pc = crate::ui::tokens::rgb_to_bgr(if dark { 0x1C2A4A } else { 0xE8F0FE });
-                let on_pc = crate::ui::tokens::rgb_to_bgr(if dark { 0xC7DAFF } else { 0x193E9E });
+                let (bg, rim, fg) = if hc {
+                    (p.accent, p.accent, p.danger_text)
+                } else if dark {
+                    (
+                        crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_BG_DARK_RGB),
+                        crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_RIM_DARK_RGB),
+                        crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_FG_DARK_RGB),
+                    )
+                } else {
+                    (
+                        crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_BG_LIGHT_RGB),
+                        crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_RIM_LIGHT_RGB),
+                        crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_FG_LIGHT_RGB),
+                    )
+                };
                 fill_sdf_rect(
                     slice,
                     sw,
@@ -2051,25 +2124,24 @@ fn render_key_hud_surface(
                     bw as f64 * 0.5,
                     bh as f64 * 0.5,
                     bh as f64 * 0.5,
-                    0.0,
-                    if hc { p.accent } else { pc },
-                    pc,
+                    1.0 * scale_f,
+                    bg,
+                    rim,
                     0.0,
                     0.0,
                     scale_f,
                 );
-                let tx = (bcx - cm.w as f64 * 0.5).round() as i32;
-                let ty = (row_cy - cm.h as f64 * 0.5).round() as i32;
-                blend_text_mask(
-                    slice,
-                    sw,
-                    sh,
-                    cm,
-                    tx,
-                    ty,
-                    if hc { p.danger_text } else { on_pc },
-                    dark,
-                );
+                let (tx, ty) = if let Some((rw, rh, rox, roy)) = row.count_ref {
+                    let ref_tx = (bcx - rw as f64 * 0.5).round() as i32;
+                    let ref_ty = (row_cy - rh as f64 * 0.5).round() as i32;
+                    (ref_tx + (cm.origin_x - rox), ref_ty + (cm.origin_y - roy))
+                } else {
+                    (
+                        (bcx - cm.w as f64 * 0.5).round() as i32,
+                        (row_cy - cm.h as f64 * 0.5).round() as i32,
+                    )
+                };
+                blend_text_mask(slice, sw, sh, cm, tx, ty, fg, dark);
             }
         }
 
@@ -2145,20 +2217,19 @@ pub fn show_key_hud(entries: &[crate::key_hud::KeyEntry]) {
                 initial_alpha: 0,
                 anim: anim_kind,
                 slide_px: 0,
+                skip_enter_motion: false,
                 animated: false,
                 position: (0, 0),
                 last_rendered: None,
             });
+            let was_visible = st.shown.is_some() && st.alpha > 0;
             st.surface = Some(surface);
             st.card_height = card_h;
             st.hold_ms = hold_ms;
             st.initial_alpha = st.alpha;
             st.anim = anim_kind;
-            st.slide_px = if st.alpha >= HOLD_OPACITY {
-                0
-            } else {
-                scale(12) * slide_dir
-            };
+            st.slide_px = scale(12) * slide_dir;
+            st.skip_enter_motion = was_visible;
             st.animated = animated;
             st.position = position;
             st.last_rendered = None;

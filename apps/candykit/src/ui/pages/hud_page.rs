@@ -10,8 +10,10 @@ use crate::ui::state::{HudPreviewFocus, HudSubTab, ToastKind, UiState};
 use crate::ui::tokens::{
     CandyPalette, FS_CARD, FS_META, FS_SUB, HUD_BADGE_OFF_BG_DARK_RGB, HUD_BADGE_OFF_FG_DARK_RGB,
     HUD_BADGE_ON_BG_DARK_RGB, HUD_BADGE_ON_BG_LIGHT_RGB, HUD_BADGE_ON_FG_DARK_RGB,
-    HUD_BADGE_ON_FG_LIGHT_RGB, HUD_DOT_ON_DARK_RGB, HUD_RIM_DARK_RGB, LIGHT, R_CARD, R_CTRL, R_SM,
-    W_CTRL_LG, W_CTRL_SM, decel,
+    HUD_BADGE_ON_FG_LIGHT_RGB, HUD_CAPSULE_KEY_DARK_RGB, HUD_COUNT_BG_DARK_RGB,
+    HUD_COUNT_BG_LIGHT_RGB, HUD_COUNT_FG_DARK_RGB, HUD_COUNT_FG_LIGHT_RGB, HUD_COUNT_RIM_DARK_RGB,
+    HUD_COUNT_RIM_LIGHT_RGB, HUD_DOT_ON_DARK_RGB, HUD_MOD_MECH_HOUSING_DARK_RGB, HUD_RIM_DARK_RGB,
+    LIGHT, R_CARD, R_CTRL, R_SM, W_CTRL_LG, W_CTRL_SM, decel,
 };
 use crate::ui::widgets::{
     ContainerDynExt, UiDynExt, chip_button, int_input, l1_card, page_header, row_divider,
@@ -1219,6 +1221,15 @@ fn render_key_specimen(ui: &mut Ui<'_>, p: &CandyPalette, cfg: &candykit_core::c
         7.0
     };
 
+    let hc = crate::theme::contrast::active();
+    let hud_rim = if hc {
+        p.outline
+    } else if p.dark {
+        Color::hex(HUD_RIM_DARK_RGB)
+    } else {
+        p.outline
+    };
+
     ui.column().items_center().gap(6.0).body(|ui| {
         for sample in rows.iter().take(count) {
             let mut wrap = ui.row().items_center().gap(5.0);
@@ -1228,7 +1239,7 @@ fn render_key_specimen(ui: &mut Ui<'_>, p: &CandyPalette, cfg: &candykit_core::c
                     .py(5.0)
                     .rounded(99.0)
                     .bg(p.l3)
-                    .border(1.0, p.outline);
+                    .border(1.0, hud_rim);
                 if !p.dark {
                     wrap = wrap.shadow(6.0, 2.0, p.shadow_l3);
                 }
@@ -1239,29 +1250,55 @@ fn render_key_specimen(ui: &mut Ui<'_>, p: &CandyPalette, cfg: &candykit_core::c
                         ui.text("+").text_size(FS_META).text_color(p.text3);
                     }
                     let (bg, fg, border) = if *is_mod && cfg.key_hud_mod_accent {
-                        if is_elev {
+                        if hc || is_elev {
                             (p.primary, p.on_primary, p.primary)
+                        } else if p.dark {
+                            (
+                                Color::hex(HUD_COUNT_BG_DARK_RGB),
+                                Color::hex(HUD_COUNT_FG_DARK_RGB),
+                                if is_flat {
+                                    p.primary
+                                } else {
+                                    Color::hex(HUD_COUNT_RIM_DARK_RGB)
+                                },
+                            )
                         } else {
                             (
-                                p.primary_container,
-                                p.on_primary_container,
-                                if is_flat { p.primary } else { p.outline },
+                                Color::hex(HUD_COUNT_BG_LIGHT_RGB),
+                                Color::hex(HUD_COUNT_FG_LIGHT_RGB),
+                                if is_flat {
+                                    p.primary
+                                } else {
+                                    Color::hex(HUD_COUNT_RIM_LIGHT_RGB)
+                                },
                             )
                         }
                     } else {
+                        let key_bg = if is_capsule {
+                            if !hc && p.dark {
+                                Color::hex(HUD_CAPSULE_KEY_DARK_RGB)
+                            } else {
+                                p.l2
+                            }
+                        } else {
+                            p.l3
+                        };
                         (
-                            if is_capsule { p.l2 } else { p.l3 },
+                            key_bg,
                             p.text1,
-                            if is_flat { p.outline_hover } else { p.outline },
+                            if is_flat { p.outline_hover } else { hud_rim },
                         )
                     };
 
                     if is_mech {
-                        let hc = crate::theme::contrast::active();
                         let housing = if hc {
                             p.l2
                         } else if *is_mod && cfg.key_hud_mod_accent {
-                            Color::hex(if p.dark { 0x162440 } else { 0xB5CCF7 })
+                            Color::hex(if p.dark {
+                                HUD_MOD_MECH_HOUSING_DARK_RGB
+                            } else {
+                                0xB5CCF7
+                            })
                         } else {
                             Color::hex(if p.dark { 0x1B202B } else { 0xD3DDEB })
                         };
@@ -1293,7 +1330,6 @@ fn render_key_specimen(ui: &mut Ui<'_>, p: &CandyPalette, cfg: &candykit_core::c
                                 });
                         });
                     } else if is_elev {
-                        let hc = crate::theme::contrast::active();
                         let skirt = if hc {
                             p.l2
                         } else if *is_mod && cfg.key_hud_mod_accent {

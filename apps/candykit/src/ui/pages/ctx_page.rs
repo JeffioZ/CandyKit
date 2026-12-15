@@ -1803,10 +1803,16 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         let hc = crate::theme::contrast::active();
         let (bg, border, fg) = if hc {
             (p.l0, p.primary, p.text1)
+        } else if p.dark {
+            (
+                p.l1.mix(p.primary, 0.16),
+                p.l1.mix(p.primary, 0.36),
+                p.on_primary_container,
+            )
         } else {
             (
-                p.primary_container.alpha(if p.dark { 0.40 } else { 0.65 }),
-                p.primary.alpha(if p.dark { 0.40 } else { 0.25 }),
+                p.primary_container,
+                p.primary_container.mix(p.primary, 0.24),
                 p.on_primary_container,
             )
         };

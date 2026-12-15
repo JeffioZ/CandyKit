@@ -19,8 +19,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::ui::tokens::{
-    CandyPalette, FS_CTRL, FS_MODAL, FS_SUB, R_ROW, build_cpui_theme, candy_fonts, candy_locale,
-    palette,
+    CandyPalette, FS_CTRL, FS_MODAL, FS_SUB, L3_BORDER_DARK_RGB, R_ROW, build_cpui_theme,
+    candy_fonts, candy_locale, palette,
 };
 use crate::ui::widgets::{ContainerDynExt, UiDynExt, ghost_icon_btn};
 
@@ -102,6 +102,9 @@ pub fn window_options(dark: bool, reduced_motion: bool, chinese: bool) -> Option
     let mut dark_t = build_cpui_theme(true, reduced_motion);
     light_t.background = palette(false).l3;
     dark_t.background = palette(true).l3;
+    if !crate::theme::contrast::active() {
+        dark_t.border = cpui::Color::hex(L3_BORDER_DARK_RGB);
+    }
 
     Options::new("CandyKit")
         .size(CARD_W, card_height())
@@ -180,9 +183,14 @@ pub fn render(
     let mut did_snooze = false;
     let mut did_execute = false;
 
+    let root_border = if !hc && dark {
+        cpui::Color::hex(L3_BORDER_DARK_RGB)
+    } else {
+        p.outline
+    };
     let mut root = ui.column().fill().bg(p.l3);
     if !crate::system::is_windows_11() {
-        root = root.border(1.0, p.outline);
+        root = root.border(1.0, root_border);
     }
     root.body(|ui| {
         // ---- Section 1: Draggable header (icon + title + pill + close) -----
@@ -273,7 +281,13 @@ pub fn render(
             });
         });
 
-        ui.separator();
+        if dark && !hc {
+            let mut sep_th = ui.theme();
+            sep_th.border = cpui::Color::hex(L3_BORDER_DARK_RGB);
+            ui.with_theme_body(sep_th, |ui| ui.separator());
+        } else {
+            ui.separator();
+        }
 
         // ---- Section 3: Footer actions (aligned with update modal) ---------
         ui.row()

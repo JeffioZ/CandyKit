@@ -17,7 +17,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::ui::state::{TrayMenuPlacement, TrayMenuState};
 use crate::ui::tokens::{
-    CandyPalette, FS_CTRL, FS_SUB, R_SM, build_cpui_theme, candy_fonts, candy_locale, palette,
+    CandyPalette, FS_CTRL, FS_SUB, HUD_COUNT_BG_DARK_RGB, HUD_COUNT_FG_DARK_RGB,
+    L3_BORDER_DARK_RGB, L3_PILL_IDLE_DARK_RGB, R_SM, build_cpui_theme, candy_fonts, candy_locale,
+    palette,
 };
 use crate::ui::widgets::{ContainerDynExt, UiDynExt};
 use crate::{cfg_map, t_pub};
@@ -94,7 +96,7 @@ pub fn window_options(placement: TrayMenuPlacement, dark: bool, chinese: bool) -
     // (used by `ui.separator()`) from L1's #2D3340 to #3E4657 so dividers
     // match the main window's L1 card separator contrast (~1.45:1 on L3).
     if !crate::theme::contrast::active() {
-        dark_t.border = cpui::Color::hex(0x3E4657);
+        dark_t.border = cpui::Color::hex(L3_BORDER_DARK_RGB);
     }
 
     Options::new("CandyKit Tray Menu")
@@ -338,7 +340,31 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
 
                 // Always-visible 1-click preset pills aligned with label text (pl 20px = 14 + 6)
                 ui.row().w_fill().h(24.0).pl(20.0).gap(4.0).body(|ui| {
-                    let idle_border = if dark { p.outline } else { p.divider };
+                    let hc = crate::theme::contrast::active();
+                    let idle_bg = if hc {
+                        p.l0
+                    } else if dark {
+                        cpui::Color::hex(L3_PILL_IDLE_DARK_RGB)
+                    } else {
+                        p.l0
+                    };
+                    let idle_border = if hc {
+                        p.outline
+                    } else if dark {
+                        cpui::Color::hex(L3_BORDER_DARK_RGB)
+                    } else {
+                        p.divider
+                    };
+                    let sel_bg = if !hc && dark {
+                        cpui::Color::hex(HUD_COUNT_BG_DARK_RGB)
+                    } else {
+                        p.primary_container
+                    };
+                    let sel_fg = if !hc && dark {
+                        cpui::Color::hex(HUD_COUNT_FG_DARK_RGB)
+                    } else {
+                        p.on_primary_container
+                    };
                     for (mins, key) in [
                         (30u64, "tray_chip_30m"),
                         (60, "tray_chip_1h"),
@@ -349,23 +375,23 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
                         let highlighted = loop_ctx.active_idx == Some(pill_idx);
                         let bg = if selected {
                             if highlighted {
-                                p.primary_container.mix(p.primary, 0.10)
+                                sel_bg.mix(p.primary, 0.14)
                             } else {
-                                p.primary_container
+                                sel_bg
                             }
                         } else if highlighted {
                             p.menu_hover
                         } else {
-                            p.l0
+                            idle_bg
                         };
                         let active_bg = if selected {
-                            p.primary_container.mix(p.primary, 0.18)
+                            sel_bg.mix(p.primary, 0.22)
                         } else {
                             p.menu_active
                         };
                         let border = if selected { p.primary } else { idle_border };
                         let fg = if selected {
-                            p.on_primary_container
+                            sel_fg
                         } else if highlighted {
                             p.text1
                         } else {
@@ -593,9 +619,9 @@ fn menu_sep(ui: &mut Ui<'_>, dark: bool) {
     // Scope `border` explicitly in dark mode so `ui.set_themes` on theme flips never resets
     // the elevated L3 menu divider back to L1's darker #2D3340.
     ui.row().w_fill().px(8.0).py(2.0).body(|ui| {
-        if dark {
+        if dark && !crate::theme::contrast::active() {
             let mut th = ui.theme();
-            th.border = cpui::Color::hex(0x3E4657);
+            th.border = cpui::Color::hex(L3_BORDER_DARK_RGB);
             ui.with_theme_body(th, |ui| ui.separator());
         } else {
             ui.separator();

@@ -39,6 +39,20 @@ pub const HUD_BADGE_ON_FG_DARK_RGB: u32 = 0x62E3AE;
 pub const HUD_BADGE_OFF_BG_DARK_RGB: u32 = 0x2F3644;
 pub const HUD_BADGE_OFF_FG_DARK_RGB: u32 = 0xB2BCCB;
 
+// ---- Elevated L3 Dark Surface Helpers (tray menu, countdown card) ----------
+pub const L3_BORDER_DARK_RGB: u32 = 0x3E4657;
+pub const L3_PILL_IDLE_DARK_RGB: u32 = 0x2E3442;
+
+// ---- Keystroke HUD Pill & Modifier Colors (shared by hud_page.rs & popups.rs) -
+pub const HUD_CAPSULE_KEY_DARK_RGB: u32 = 0x313846;
+pub const HUD_MOD_MECH_HOUSING_DARK_RGB: u32 = 0x1B2B4B;
+pub const HUD_COUNT_BG_LIGHT_RGB: u32 = 0xE8F0FE;
+pub const HUD_COUNT_RIM_LIGHT_RGB: u32 = 0xC4D8FC;
+pub const HUD_COUNT_FG_LIGHT_RGB: u32 = 0x193E9E;
+pub const HUD_COUNT_BG_DARK_RGB: u32 = 0x273B63;
+pub const HUD_COUNT_RIM_DARK_RGB: u32 = 0x3E5D99;
+pub const HUD_COUNT_FG_DARK_RGB: u32 = 0xDCE8FF;
+
 /// Converts `0xRRGGBB` to Win32 `COLORREF` (`0x00BBGGRR`).
 pub const fn rgb_to_bgr(rgb: u32) -> u32 {
     ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF)

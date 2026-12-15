@@ -1052,7 +1052,7 @@ pub fn menu_select<V: PartialEq + Clone>(
         .items_center()
         .justify_between();
     if disabled {
-        row = row.disabled(true);
+        row = row.disabled(true).opacity(th.disabled_opacity);
     } else {
         row = row
             .hover(move |s| s.bg(th.muted))
