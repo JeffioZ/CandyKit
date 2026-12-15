@@ -120,8 +120,9 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
    - **两级托盘闲置资源回收：**
      1. **一级即时回收（0–2s）：** 托盘菜单关闭后立即 `close_window` 销毁窗口与视图；主窗隐藏至托盘后停止绘制，2s 后由 `cpui` 释放 `softbuffer` 帧缓冲，同时进入 30s 热启动宽限期。
      2. **二级深度回收（隐藏 30s 后）：** 若无托盘菜单打开且无未保存抽屉草稿，销毁 `Window::MAIN` 释放 `winit::Window`、`AccessKit`、`Touchpad`、`FrameClock` 与共享 `FontSystem`/字形图集，清理临时缓存，并调用 `SetProcessWorkingSetSize(..., usize::MAX, usize::MAX)` 回收空闲工作集；无主窗时右键菜单关闭后立即触发工作集回收。
-   - **桌面非激活浮卡（`popups.rs` / `ui/countdown.rs`）：**
-     - 锁定键胶囊 HUD 保留 Win32 `UpdateLayeredWindow`（主线程 50ms `GetKeyState` 轮询，仅在功能开启时运行），固定最小高度 `38px`，停留不透明度 `236/255`（约 92.5%），采用解析 SDF 圆角 + 双层冷海蓝阴影（`#0B0F19`），并与「屏幕提示」页预览卡片 1:1 同步配色。
+   - **桌面非激活浮层（`popups.rs` / `key_hud.rs` / `find_mouse.rs` / `ui/countdown.rs`）：**
+     - 锁定键胶囊 HUD 与按键提示（Keystroke HUD）共用 Win32 `UpdateLayeredWindow` 分层浮卡载体：前者由主线程 50ms `GetKeyState` 轮询驱动（仅开启时运行），固定最小高度 `38px`、停留不透明度 `236/255`（约 92.5%）；后者仅在开启时注册 `WM_INPUT` 原始键盘输入并遵循密码框静默规则，内置 4 套浮卡样式（CandyKit 胶囊 / 立体键帽 / 极简平面 / 机械键帽）与 3 种进出动效（上浮淡入 / 缩放弹出 / 仅淡入），与锁定键浮卡共享安全区避让（纵向 `8px` 间距）及「屏幕提示 → 键盘提示」页 1:1 预览。
+     - 查找鼠标（Find My Mouse）使用覆盖全虚拟桌面的非激活顶层分层窗（`CandyKitFindMouse`，`UpdateLayeredWindow`），唤起时以 `SetWindowPos(HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW)` 置顶于其他顶层窗口之上；采用 50% 中性炭灰遮罩、内圈微光（深色 14% / 浅色 5%）与 `±2px` `C²` 五次平滑边缘，圆心按 `(+6, +10) × DPI` 偏移至光标几何视觉中心，支持 `84 / 116 / 156 px` 三档半径，仅重绘脏矩形，闲置时零内存常驻。
      - 空闲预警与自动任务动作倒计时统一使用 `cpui` 非激活圆角窗口（`ui/countdown.rs`，`412 × 164px`，随系统文字缩放动态增高，`WS_EX_NOACTIVATE`），不抢占当前前台应用焦点。
 3. **`cpui` 优先原则：**
    - 凡 `cpui` 原生提供的控件（`Switch`、`Checkbox`、`Select`、`Segmented`、`TextInput`、`DatePicker`、`TimeInput`、`DropdownMenu`、`Collapsible`、`Sheet`、`Dialog`、`AlertDialog`、`Alert`、`Badge`、`Progress`、`Empty`、`Toast`、`Tooltip`、`FileDialog`），均直接使用原生组件并映射 CandyKit 主题 Token。`ui.canvas` 仅用于无原生替代的 V3-B 矢量 Logo 与 24 小时太阳时间轴。
@@ -224,9 +225,10 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
 
 - **按钮表面分工：**
   - `Primary`（实心 `Primary`）：每页/每弹窗仅一个主行动（立即切换深浅色、新建任务、添加规则、保存、立即更新）。
-  - `Outline`（`L0` 上带描边实底）：用于 `L0` 顶栏工具条与抽屉底栏次级操作（修复主题、添加分隔线、修复菜单、抽屉取消、数字步进钮、文件夹浏览钮）。
+  - `Outline`（`L0` 上带描边实底）：用于 `L0` 顶栏工具条与抽屉底栏次级操作（修复主题、添加分隔线、重新写入菜单项、抽屉取消、数字步进钮、文件夹浏览钮）；纯图标工具钮使用 `.icon_only()` 固定 `28 × 28` 方形轮廓（如右键菜单管理器的刷新钮、简洁/详细视图切换钮），多按钮工具栏中「刷新」锚定最右侧，条件按钮（如「还原 (N)」）从左侧平滑展开。
   - `Secondary`（无边框柔和实底）：用于 `L1` 卡片与 `L3` 弹窗内部的次级操作（打开目录、重置设置、检查更新、恢复默认、稍后再说）。
-  - `Ghost`（静息透明）：用于顶栏置顶图钉、关闭按钮、列表行编辑/复制/上下移/删除图标钮（危险项仅悬停淡入柔红 `error_bg`），以及 `ghost_accent_btn`（`PrimaryVariant` 文字的链接式轻操作，如「查看发布说明」「工作日」「每天」「清除已选」）。
+  - `Ghost`（静息透明）：用于顶栏置顶图钉、关闭按钮、列表行编辑/复制/上下移/删除图标钮（危险项仅悬停淡入柔红 `error_bg`），以及 `ghost_accent_btn`（`PrimaryVariant` 文字的链接式轻操作，如「查看发布说明」「工作日」「每天」「清除已选」「打开文件位置」「定位注册表」）。
+- **右键菜单图标槽位规则：** 通过 `PrivateExtractIconsW`（64px）+ `GetIconInfo`/`GetDIBits` 无损提取带 Alpha 图标；普通彩色图标按 `26 × 26`（抽屉头 `34 × 34`）无框直出；基于色度与亮度判定为单色白/黑剪影的图标自动衬高对比度圆角底板（浅色 `#232B3A` / 深色 `#E6ECF5`）；未命中图标时使用带 `1px Outline` 描边的 `L1/L2` 兜底槽位，避免在列表行悬停态融底。
 - **状态胶囊（`pill_tag`）：** 基于原生 `cpui::Badge`，其中 `Neutral` 使用透明墨色叠加（浅色 `Text1 @ 7.5%` / 深色 `10%`），确保父行悬停或按下时胶囊边界依然清晰。
 - **开关胶囊（`chip_button`）：** 采用原生 `Button::small()` 驱动（激活态 `PrimaryContainer / OnPrimaryContainer`，未激活态 `L2 / Text2`），替代 `cpui 0.3.0` 激活后丢失悬停/按下反馈的 `Toggle`。
 - **拆分行（Split Row）：** 首页「更多功能」与任务/规则列表统一采用「左侧圆角可点击导航/编辑区（`R_ROW`）+ `1px × 18px` 竖分割线 + 右侧独立 `Switch`」，避免误触开关。
@@ -260,7 +262,8 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
 | 主窗深浅色切换 | `170ms` | `CandyPalette::lerp` 全色板逐分量同步插值 |
 | 抽屉 / 弹窗 / 分段器 / 折叠面板 | `200ms` | `cpui` 内置 `motion × 5/3` |
 | 太阳时间轴与微进度条指针 | `320ms` | 日出/日落与当前时刻平滑滑移 |
-| 锁定键浮卡 | 进 `120ms`（上浮 `6px`） / 停 `1450ms` / 出 `150ms` | Win32 `UpdateLayeredWindow` 分层动画 |
+| 锁定键 / 按键浮卡 | 锁定键进 `120ms`（上浮 `6px`）/ 停 `1450ms` / 出 `150ms`；按键浮卡可配置停留 `0.8–4.0s` 与 3 种进出动效 | Win32 `UpdateLayeredWindow` 分层动画，双浮卡纵向 `8px` 自动避让 |
+| 查找鼠标聚光灯 | 进 `240ms`（`3.4× → 1.0×` 四次缓出）/ 停 `2.5s` / 出 `220ms`（`1.0× → 1.35×`） | 全虚拟桌面分层窗，仅重绘脏矩形，闲置零内存 |
 | 倒计时进度条 | 30fps（`33ms` 步进，减弱动画降为 1Hz） | 关闭内建插值，直接由剩余毫秒驱动 |
 | 托盘右键菜单 | `0ms` | 匹配原生系统菜单的零拖影焦点切换 |
 

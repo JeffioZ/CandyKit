@@ -38,7 +38,7 @@
 
 > [!NOTE]
 > **v3.0 Rename & UI Rebuild (formerly IdleTrigger)**
-> - **Why the rename:** Expanded from an idle-trigger and stay-awake utility into a desktop toolkit covering power management, day/night themes, automatic tasks, Explorer context menus, and lock-key HUD, the app is named **CandyKit** starting with v3.0 (sharing its icon and color language with its sister mobile app CandyTick).
+> - **Why the rename:** Expanded from an idle-trigger and stay-awake utility into a desktop toolkit covering power management, day/night themes, automatic tasks, Explorer context menus, and screen HUD, the app is named **CandyKit** starting with v3.0 (sharing its icon and color language with its sister mobile app CandyTick).
 > - **New interface:** Replaces the legacy tray popup with a 7-page main window, slide-over editor drawers, and a custom rounded tray menu with quick timed Stay Awake presets. Hiding to the tray automatically releases UI memory while keeping the app a single EXE under 4 MiB.
 > - **Upgrading from IdleTrigger:** Whether upgrading from `v2.8.0` or an earlier version, replace the binary and launch—your settings, sign-in autostart entry, and Explorer context-menu rules migrate automatically.
 
@@ -50,8 +50,8 @@
 | ⏱️&nbsp;**Idle&nbsp;Monitoring** | Lock, sleep, hibernate, shut down, restart, or turn off the display after real keyboard and mouse inactivity. |
 | 🌗&nbsp;**Day&nbsp;/&nbsp;Night&nbsp;Theme** | Switch Windows light/dark mode by schedule or sunrise/sunset with a 24-hour solar timeline, optional wallpaper/cursor linkage, snooze, fullscreen pause, and Windows 11 theme repair. |
 | 🔁&nbsp;**Automatic&nbsp;Tasks** | Automate power states or system actions by process, schedule, lock/unlock, resume, or battery level using editable templates and an inline process picker. |
-| 📂&nbsp;**Context&nbsp;Menu** | Read-only scanner and manager for Windows context menus (non-destructive disable, Shift+Click, rename, safe delete), plus Copy Path in six formats and custom open-with rules ([context-menu guide](docs/user-guide.md#explorer-context-menu)). |
-| ⌨️&nbsp;**Screen&nbsp;HUD** | Lock-key status pills and optional Keystroke HUD (off by default) sharing 4 HUD styles, 9-grid anchoring, multi-monitor targeting, and password-field silence. |
+| 📂&nbsp;**Context&nbsp;Menu** | Read-only manager for classic, COM, SendTo, New, and Win11 Modern menus (disable, Shift+Click, rename, safe delete), plus 9 built-in enhancements (Copy Path/Content, Hash, Terminal, Take Ownership, DLL/OCX register, and more) and custom rules ([context-menu guide](docs/user-guide.md#explorer-context-menu)). |
+| ⌨️&nbsp;**Screen&nbsp;HUD** | **Keyboard** notices (lock-key pills + optional Keystroke HUD with 4 styles, 9-grid placement, and password-field silence) and **Mouse** locator (optional multi-monitor **Find My Mouse** spotlight via double-tap Left Ctrl or mouse shake). |
 | 🔄&nbsp;**Self-Update** | Quiet background checks with on-demand checks from the tray or Settings; confirm once to download, verify with SHA-256, and restart. |
 
 **Lightweight and self-contained:** CandyKit is a single standalone native Windows EXE built with Rust and [`cpui`](https://github.com/DEEIX-AI/cpui). It uses system fonts only and needs no installer, background service, WebView, simulated input, or extra runtime. All settings stay in a readable TOML file inside `%LOCALAPPDATA%\CandyKit`.

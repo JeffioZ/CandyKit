@@ -26,8 +26,12 @@ Those services see what any HTTPS request from your PC reveals — your IP addre
 
 - The configuration (`config.toml`), runtime task state (`state.json`), and optional `app.log` / `panic.txt` live inside the per-user data folder `%LOCALAPPDATA%\CandyKit`; `app.log` is written only while logging is enabled. The first launch automatically migrates any pre-v3.0 `%LOCALAPPDATA%\IdleTrigger` folder or legacy EXE-adjacent data files into this folder. Deleting the EXE folder plus the data folder removes the app together with its data.
 - 配置（`config.toml`）、运行态任务记录（`state.json`）以及可选的 `app.log` / `panic.txt` 均保存在用户数据目录 `%LOCALAPPDATA%\CandyKit`；其中 `app.log` 仅在启用日志时写入。首次启动会自动迁移 v3.0 之前的 `%LOCALAPPDATA%\IdleTrigger` 目录或 EXE 旁的历史数据文件。删除 EXE 目录与数据目录即可同时移除程序与数据。
-- Enabling **Start at sign-in** adds a per-user `CandyKit` Run entry to the registry, and the Explorer custom context menu registers its current-user `CandyKit*` entries in the registry as well.
-- 启用 **登录后自动启动** 会在注册表写入当前用户的 `CandyKit` Run 项；资源管理器自定义右键菜单同样在当前用户注册表中写入 `CandyKit*` 条目。
+- Enabling **Start at sign-in** adds a per-user `CandyKit` Run entry to the registry, and the Explorer context menu registers its current-user `CandyKit*` entries in the registry as well.
+- 启用 **登录后自动启动** 会在注册表写入当前用户的 `CandyKit` Run 项；资源管理器右键菜单同样在当前用户注册表中写入 `CandyKit*` 条目。
+- **Keystroke HUD** and **Find My Mouse** are both off by default. When enabled, they use Win32 Raw Input (`WM_INPUT`) strictly in memory and unregister completely when turned off; keystrokes are never logged, stored, or sent anywhere, and Keystroke HUD automatically pauses in password inputs and common password managers.
+- **按键提示**与**查找鼠标**默认均关闭。开启后仅在内存中按需监听 Win32 Raw Input（`WM_INPUT`），关闭即完全注销；按键内容不会记录、落盘或上传，且按键提示会在密码输入框与常见密码管理器内自动静默。
+- **Context Menu Manager** inspects registry keys, PE version/icon resources, and MSIX `AppxManifest.xml` strictly as read-only data and never loads or executes third-party COM DLLs.
+- **右键菜单管理**仅以只读方式读取注册表、PE 版本/图标资源与 MSIX `AppxManifest.xml`，绝不加载或执行第三方 COM DLL。
 
 Questions or concerns? [Open an issue](https://github.com/JeffioZ/CandyKit/issues).
 

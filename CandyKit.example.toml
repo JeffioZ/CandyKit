@@ -94,19 +94,28 @@ theme_skip_fullscreen = true
 # theme_restore_cursor = ""
 
 # -- 右键菜单 / Context Menu --
-# 在资源管理器右键菜单中加入“复制路径”子菜单与自定义打开规则；关闭即移除全部注册项 / Adds a copy-path cascade and custom open-with rules to the Explorer context menu; turning it off removes every registered entry
+# 在资源管理器右键菜单中加入 CandyKit 增强规则与自定义规则；关闭即移除全部 CandyKit 自建项（不影响「菜单管理」） / Adds CandyKit enhanced rules and custom rules to the Explorer context menu; turning it off removes all CandyKit-owned entries (does not affect Menu Manager)
 ctx_menu_enabled = false
-# 显示内置“复制路径”子菜单（支持多选；完整路径/快捷方式目标/所在文件夹/文件名/不含扩展名的名称/扩展名） / Copy cascade with multi-selection: full path, shortcut target, parent, name, stem, extension
+# 增强规则：复制路径（6 种格式，支持多选） / Enhanced rule: Copy Path (6 formats, multi-selection)
 ctx_copy_enabled = true
 # 复制路径引号策略："auto" 含空格才加引号，"always" 始终加，"none" 从不加 / Quote policy: "auto" quotes only paths with spaces, "always" always, "none" never
 ctx_copy_quote = "auto"
 # 多选结果分隔方式：newline 换行（默认）/ space 空格 / Multi-selection separator: newline (default) or space
 ctx_copy_separator = "newline"
+# 其余内置增强规则（默认全部关闭） / Other built-in enhanced rules (all off by default)
+ctx_enh_copy_content = false         # 复制文件内容（限 2 MB 文本） / Copy file content (text up to 2 MB)
+ctx_enh_file_hash = false            # 计算文件哈希（SHA-256 / MD5） / Compute file hash (SHA-256 / MD5)
+ctx_enh_perm_delete = false          # 永久删除（跳过回收站，带确认） / Permanently delete (bypasses Recycle Bin, with confirmation)
+ctx_enh_open_terminal = false        # 在此处打开终端 / Open Terminal here
+ctx_enh_open_admin_terminal = false  # 在此处打开管理员终端（UAC） / Open Admin Terminal here (UAC)
+ctx_enh_take_ownership = false       # 管理员取得所有权限 / Take ownership (Admin)
+ctx_enh_toggle_hidden = false        # 切换显示隐藏文件 / Toggle hidden files
+ctx_enh_reg_dll = false              # 注册 / 反注册 DLL、OCX / Register / Unregister DLL, OCX
 # 仅记录经典菜单操作；手工改此值不修改系统。请在右键菜单的菜单选项中切换并确认重启资源管理器 / Records the last classic-menu action. Editing this value does not change Windows; use Context Menu > Menu options and confirm the File Explorer restart
 ctx_win11_classic = false
-# 默认将复制路径和自定义规则收入同一个 CandyKit 菜单 / Group copy tools and custom rules under one CandyKit menu by default
+# 默认将增强规则与自定义规则收入同一个 CandyKit 子菜单 / Group enhanced rules and custom rules under one CandyKit submenu by default
 ctx_menu_grouped = true
-# 关闭统一菜单时，将规则另收进子菜单；有分隔线时自动启用 / When ungrouped, put rules in their own cascade; separators force this
+# 关闭统一子菜单时，将自定义规则另收进子菜单；有分隔线时自动启用 / When ungrouped, put custom rules in their own submenu; separators force this
 ctx_rules_submenu = false
 #
 # 自定义打开规则（通常由“右键菜单”页维护）。一条完整示例：
@@ -134,64 +143,59 @@ ctx_rules_submenu = false
 # working_dir = ""               # 留空 = 选中项所在目录 / empty = the selection's folder
 #
 
+# -- 屏幕提示 / Screen HUD --
+# 锁定键状态变化时显示短暂提示 / Briefly show Caps Lock, Num Lock, and Scroll Lock state changes
+lock_keys_enabled = false
+# 分别选择需要提示的锁定键 / Select which lock keys show notices
+lock_keys_caps_enabled = true
+lock_keys_num_enabled = true
+lock_keys_scroll_enabled = true
+# 全屏或演示期间隐藏屏幕提示，结束后不补弹 / Hide screen HUD during fullscreen or presentations; do not replay skipped notices
+lock_keys_skip_fullscreen = true
+
+# 按键提示（默认关闭，与锁定键提示独立开关） / Keystroke HUD (off by default; independent from lock-key notice)
+key_hud_enabled = false
+# 触发范围："hotkey" 仅快捷键与功能键（默认）/ "all" 全部按键 / Trigger scope: "hotkey" shortcuts & action keys (default) or "all"
+key_hud_filter = "hotkey"
+# 高亮修饰键（Ctrl / Alt / Shift / Win） / Accent highlight for modifier keys
+key_hud_mod_accent = true
+# 以图标符号显示回车、退格与方向键 / Render Enter, Backspace, and arrows as symbols
+key_hud_icon_symbols = true
+# 显示「修饰键 + 鼠标点击/滚轮」组合 / Show modifier + mouse click/wheel combos
+key_hud_mouse_combo = true
+# 屏幕最多同时堆叠的按键条数（1..=4） / Maximum stacked keystroke rows (1..=4)
+key_hud_max_history = 2
+# 浮卡停留时长（毫秒，800..=4000） / Linger duration in milliseconds (800..=4000)
+key_hud_duration_ms = 1600
+# 密码输入框与常见密码管理器内自动静默 / Auto-silence in password fields and common password managers
+key_hud_password_safe = true
+# 可选全局启停快捷键（留空表示不绑定，如 "Ctrl+Alt+K"） / Optional global toggle hotkey (empty = unbound, e.g. "Ctrl+Alt+K")
+key_hud_hotkey = ""
+
+# 键盘提示共用外观与停靠位置（锁定键与按键提示共用） / Shared keyboard HUD appearance & placement
+# 浮卡样式："capsule" CandyKit 胶囊 | "elevated" 立体键帽 | "flat" 极简平面 | "mechanical" 机械键帽
+hud_style = "capsule"
+# 进出动效："slide" 上浮淡入 | "pop" 缩放弹出 | "fade" 仅淡入
+hud_animation = "slide"
+# 浮卡尺寸："sm" 小 | "md" 中 | "lg" 大
+hud_size = "md"
+# 9 宫格停靠位置："tl" | "tc" | "tr" | "ml" | "mc" | "mr" | "bl" | "bc" | "br"
+hud_anchor = "bc"
+# 多屏显示目标："active" 当前活动窗口所在屏 | "cursor" 光标所在屏 | "primary" 主显示器
+hud_monitor = "active"
+
+# 查找鼠标聚光灯（默认关闭） / Find My Mouse spotlight (off by default)
+find_mouse_enabled = false
+# 触发方式："ctrl" 双击左 Ctrl | "shake" 快速晃动鼠标 | "both" 两者皆可
+find_mouse_trigger = "ctrl"
+# 聚光灯半径："sm" 小 | "md" 中 | "lg" 大
+find_mouse_size = "md"
+
 # -- 设置 / Settings --
 # 显示主窗口时在后台检查 GitHub Releases 的新版本（已是最新缓存 12 小时，失败 10 分钟后重试；托盘菜单与设置中的手动检查不受此开关限制）；确认后自动下载、校验并重启更新 / Check GitHub Releases in the background when the main window is shown (up-to-date results cache for 12 hours and failures retry after 10 minutes; manual checks from the tray menu or settings ignore this switch); after one confirmation the update downloads, verifies, and restarts automatically
 update_check_enabled = true
 # 启用全局热键：Ctrl+Win+Shift+S 睡眠，Win+Shift+L 锁定，Win+Shift+N 切换保持唤醒，Win+Shift+D 切换昼夜 / Enable global hotkeys: Ctrl+Win+Shift+S sleep, Win+Shift+L lock, Win+Shift+N toggle Stay Awake, Win+Shift+D switch day/night
 hotkeys_enabled = false
-# 锁定键状态变化时显示短暂提示 / Briefly show Caps Lock, Num Lock and Scroll Lock state changes
-lock_keys_enabled = false
-# 分别选择需要提示的锁定键 / Select which lock keys show notifications
-lock_keys_caps_enabled = true
-lock_keys_num_enabled = true
-lock_keys_scroll_enabled = true
-# 全屏或演示期间隐藏提示，结束后不补弹 / Hide during fullscreen or presentations; do not replay skipped notices
-lock_keys_skip_fullscreen = true
-
-# Keystroke HUD (off by default; independent from lock-key HUD)
-key_hud_enabled = false
-# "hotkey" (shortcuts & action keys) or "all"
-key_hud_filter = "hotkey"
-key_hud_mod_accent = true
-key_hud_icon_symbols = true
-key_hud_mouse_combo = true
-# 1..=4 recent keystroke rows
-key_hud_max_history = 2
-# 800..=4000 milliseconds
-key_hud_duration_ms = 1600
-# Auto-silence while a password field has focus
-key_hud_password_safe = true
-# Optional global toggle hotkey (empty = unbound, e.g. "Ctrl+Alt+K")
-key_hud_hotkey = ""
-
-# Shared Screen HUD appearance & placement
-# "capsule" | "elevated" | "flat" | "mechanical"
-hud_style = "capsule"
-# "slide" | "pop" | "fade"
-hud_animation = "slide"
-# "sm" | "md" | "lg"
-hud_size = "md"
-# "tl" | "tc" | "tr" | "ml" | "mc" | "mr" | "bl" | "bc" | "br"
-hud_anchor = "bc"
-# "active" | "cursor" | "primary"
-hud_monitor = "active"
-
-# Built-in Context Menu Enhancements (native Rust, off by default except ctx_copy_enabled)
-ctx_enh_copy_content = false
-ctx_enh_file_hash = false
-ctx_enh_perm_delete = false
-ctx_enh_open_terminal = false
-ctx_enh_open_admin_terminal = false
-ctx_enh_take_ownership = false
-ctx_enh_toggle_hidden = false
-ctx_enh_reg_dll = false
-
-# Find My Mouse spotlight HUD (off by default)
-find_mouse_enabled = false
-# "ctrl" (double-tap Left Ctrl) | "shake" (shake mouse) | "both"
-find_mouse_trigger = "ctrl"
-# "sm" | "md" | "lg"
-find_mouse_size = "md"
 # 将调试日志写入数据目录（%LOCALAPPDATA%\CandyKit）的 app.log；每行带启动会话标识 / Write debug logs to app.log in the data folder (%LOCALAPPDATA%\CandyKit); each line includes a startup session ID
 logging_enabled = false
 # 界面语言："auto" 跟随系统，"en" 英文，"zh-CN" 简体中文 / UI language: "auto" follows OS, "en" English, "zh-CN" Simplified Chinese

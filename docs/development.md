@@ -13,15 +13,15 @@ CandyKit 使用 Rust 1.95+（见 workspace `rust-version`），主窗口、托�
 | `runtime.rs`, `paths.rs` | Config snapshots, serialized saves/validated reloads, logging, and `%LOCALAPPDATA%\CandyKit` migration (`IdleTrigger` → `CandyKit` & legacy EXE-adjacent) / 配置快照、串行保存与校验重载、日志及 AppData 迁移 |
 | `automation/`, `idle_monitor.rs` | Rule runtime (`mod.rs`), rule pure helpers (`rules.rs`), process snapshot/picker backend (`processes.rs`), and idle clock / 自动任务运行态、规则纯函数、进程采集后端与空闲时钟 |
 | `settings/` | Pure settings model (`model.rs`: idle action list, appearance change tracking) / 纯设置模型与外观变更计算 |
-| `warning.rs`, `popups.rs`, `paint.rs`, `dpi.rs` | Idle/action countdown state machines (rendered by `ui/countdown.rs`), translucent SDF lock-key HUD (`UpdateLayeredWindow`), and GDI+ anti-aliased text rendering / 空闲与自动任务倒计时状态机（由 `ui/countdown.rs` 绘制）、半透明 SDF 锁定键浮层与 GDI+ 抗锯齿文字绘制 |
-| `ctx/` | Current-user registry sync and STA local COM selection host (`menu.rs`), command expansion & execution (`exec.rs`), coordinator (`mod.rs`) / 当前用户注册表同步与 STA COM 选择宿主、命令展开执行 |
+| `warning.rs`, `popups.rs`, `key_hud.rs`, `find_mouse.rs`, `paint.rs`, `dpi.rs` | Idle/action countdown state machines (`ui/countdown.rs`), translucent SDF Lock-key & Keystroke HUD (`UpdateLayeredWindow`), on-demand Win32 Raw Input capture, virtual-desktop Find My Mouse spotlight, and GDI+ text rendering / 空闲与自动任务倒计时状态机、半透明 SDF 锁定键与按键浮卡、按需 Raw Input 捕获、全虚拟多屏查找鼠标聚光灯及 GDI+ 绘制 |
+| `ctx/` | Current-user registry sync & STA local COM selection host (`menu.rs`), command expansion & 8 native Rust enhancements (`exec.rs`), read-only metadata/64px icon/MSIX `AppxManifest.xml` inspector (`inspect.rs`), static menu scanner & HKLM UAC batch helper (`manager.rs`), coordinator (`mod.rs`) / 注册表同步与 STA COM 选择宿主、命令与原生增强执行、只读元数据/64px 图标/Win11 清单解析、系统菜单扫描与单次 UAC 批量写入 |
 | `theme/`, `display_recovery.rs`, `iplocate.rs`, `gpu_activity.rs`, `display.rs` | Theme detection/scheduling/Win11 DWM repair (`mod.rs`, `engine.rs`, `repair.rs`, `com.rs`, `contrast.rs`, `refresh.rs`), display recovery, and platform detection / 主题检测调度修复、显示拓扑恢复与平台检测 |
 | `appearance.rs`, `background_io.rs` | Wallpaper/pointer application and restore; bounded read-only preparation / 壁纸与指针应用、恢复及限时只读准备 |
 | `net.rs`, `reg.rs` | Shared WinHTTP session/download transport and registry reads (optional 64-bit view) / 共享 WinHTTP 传输与注册表读取 |
 | `system.rs`, `single_instance.rs`, `ipc.rs` | System actions, autostart migration (`IdleTrigger` → `CandyKit`), dual-lock single-instance guard, CLI and named-pipe IPC / 系统操作、开机自启迁移、双持单实例锁、CLI 与命名管道 |
 | `selfupdate.rs` | Dual-channel GitHub-Releases self-update (`JeffioZ/CandyKit` primary + `JeffioZ/IdleTrigger` legacy fallback) / 双通道 GitHub Releases 自更新 |
 | `devtools.rs` | Feature-gated developer diagnostics (`--features devtools`) / 特性门控开发者诊断开关 |
-| `crates/core/` (`candykit-core`) | Config, rules, TOML document edits, zero-dependency RFC 8259 JSON (`json.rs`), and build-time packed bilingual locales (`locales/{en,zh-CN}.json`) / 配置、规则、TOML 编辑、内置零依赖 RFC 8259 JSON（`json.rs`）与构建期打包双语文案 |
+| `crates/core/` (`candykit-core`) | Config, rules, `ctx_catalog.rs`, `key_hud.rs`, TOML document edits, zero-dependency RFC 8259 JSON (`json.rs`), and build-time packed bilingual locales (`locales/{en,zh-CN}.json`) / 配置、规则、右键目录与按键提示纯领域模型、TOML 编辑、零依赖 JSON 与构建期打包双语文案 |
 | `build/` | Build/devtools scripts (`build.ps1`, `run-devtools.ps1`) and Windows manifest/icons (`windows/`, resource IDs 1/3/4/5) / 构建与诊断脚本及 Windows 清单与图标 |
 | `.github/workflows/`, `.github/scripts/` | Lint/test CI, artifact verification, and draft releases / CI 检查、产物校验与发布草稿 |
 | `DESIGN.md` | CandyKit v3.0 Mineral Cobalt design system and component guidelines / 矿钴设计规范与组件约定 |

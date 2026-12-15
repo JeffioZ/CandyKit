@@ -78,30 +78,38 @@ Templates open in a slide-over right drawer and only take effect after you save.
 
 ## Explorer Context Menu
 
-The **Context Menu** page is organized into three tabs: **Menu Manager**, **Custom rules**, and **Menu options**.
+The **Context Menu** page is organized into four tabs: **Menu Manager**, **Enhanced rules**, **Custom rules**, and **Menu options**.
 
 ### Menu Manager
 
-Performs a read-only static scan of Windows Explorer context-menu entries (Win11 Modern menu, classic static verbs, COM shell extensions, and SendTo) without ever loading third-party COM DLLs, automatically skipping CandyKit-owned entries:
+Scans Windows Explorer context-menu entries in the background as strictly read-only data—covering Win11 Modern items, classic verbs, shell extensions, the "New" menu, and "Send to"—without loading third-party COM DLLs or listing CandyKit's own entries:
 
-- Filter by scene, scope/state (All items / 3rd-party / Disabled / Broken), and search keywords.
-- Click any row to open the right detail drawer to switch visibility (**Normal** / **Shift+Click** / **Disabled**), customize display titles, open the registry key or folder location, or restore defaults.
-- Current-user (HKCU), COM Blocked, and SendTo changes apply immediately with zero UAC; system-level (HKLM) edits queue for a single elevated batch write. **Restore** reverts session changes in one click.
-- Non-builtin third-party classic entries, COM handler references, and SendTo shortcuts also support permanent **Delete** behind a confirmation dialog; built-in Windows items and MSIX-managed Win11 Modern items remain protected (disable only).
+- Automatically resolves localized display names and crisp app icons (monochrome light/dark glyphs get a contrasting backdrop so they stay legible in both themes).
+- Filter by 10 context-menu locations (All / Files / Folders / Directory BG / Desktop BG / All objects / Drives / This PC & Recycle Bin / New menu / Send to), source/status (All / 3rd-party / Win11 Modern on Win11 / Disabled / Broken), search keywords, and a compact/detailed view toggle.
+- Click any row to open the right detail drawer to change visibility (**Normal** / **Shift+Click** / **Disabled**), customize the display title, open the target file location or jump straight to its registry key, or restore defaults.
+- Current-user (HKCU), shell-extension block, and SendTo changes apply immediately without UAC; system-wide (HKLM) and "New" menu edits queue for a single elevated batch write. **Restore (N)** appears in the toolbar whenever session changes exist.
+- Third-party classic items, shell-extension references, and SendTo shortcuts also support permanent **Delete** behind a confirmation dialog; built-in Windows items, "New" menu items, and Win11 Modern items remain protected and can only be disabled non-destructively.
 
-### Custom Rules & Copy Path
+### Enhanced Rules
 
-Controlled by **Enable CandyKit custom menu** under **Menu options** (independent of Menu Manager). By default, everything lives inside one **CandyKit** menu: the **Copy Path** submenu at the top, followed by custom rules applicable to the selected location. Turn off **Group in a CandyKit submenu** under **Menu options** to show them separately.
+Controlled by **Enable CandyKit context menu** under **Menu options** (independent of Menu Manager). Provides nine built-in native enhancements grouped into three cards:
 
-#### Copy Path
+- **Files & Text**:
+  - **Copy Path** — 6 formats (full path, `.lnk` target, parent folder, file name, stem, extension); preserves Explorer order with configurable quote & separator options right below.
+  - **Copy file content** — auto-detects UTF-8 / UTF-16 / ANSI text (2 MB limit) and blocks binary files.
+  - **Compute file hash** — calculates SHA-256 and MD5 checksums, displays them in a dialog, and copies them to the clipboard.
+  - **Permanently delete** — bypasses the Recycle Bin after a confirmation prompt.
+- **Folders & Terminal**:
+  - **Open Terminal here** — opens Windows Terminal (falls back to PowerShell).
+  - **Open Admin Terminal here** — opens an elevated terminal via UAC.
+- **System & Permissions**:
+  - **Take ownership (Admin)** — grants Administrators full control (works on any Windows display language).
+  - **Toggle hidden files** — flips Explorer hidden-file visibility from folder backgrounds.
+  - **Register / Unregister DLL, OCX** — elevated `regsvr32` register and unregister commands for `.dll` and `.ocx` files.
 
-Reads the complete Explorer selection and writes once to the clipboard:
+By default, everything lives inside one **CandyKit** submenu; turn off **Group in a CandyKit submenu** under **Menu options** to place entries directly in the top-level context menu.
 
-- Full paths, shortcut targets (for `.lnk` files), parent folders, file names, stems, or extensions.
-- Preserves Explorer's order, joins multiple items with newlines by default (set `ctx_copy_separator = "space"` for spaces), and applies your quoting policy to each path.
-- Folder-background copying uses the current folder. Unreadable paths abort cleanly instead of silently dropping items.
-
-#### Custom Rules
+### Custom Rules
 
 Create rules from the **New Rule** preset menu with a title, target program, scope, extension filter, arguments, icon, working folder, enabled state, and multi-selection mode:
 
@@ -115,7 +123,7 @@ Use `"%1"` (equivalent to `%L` / `%V`) for one path, or `%*` for all paths with 
 
 - Click any rule row to edit it in the right drawer; closing with unsaved changes asks for confirmation. Deleting a rule offers a one-click **Undo** toast.
 - Working folder (with native folder browse), icon (with file browse), and hidden-console toggle live under collapsible **Advanced options**.
-- **Menu options** saves immediately and controls grouping, copy tools, quoting, separators, **Repair menu**, and—on Windows 11—the classic context-menu switch (confirming restarts Explorer; turning it off removes the current-user classic-menu override, including one set by another tool; editing `ctx_win11_classic` in the file alone has no effect).
+- **Menu options** saves immediately and controls **Enable CandyKit context menu**, **Group in a CandyKit submenu**, **Rewrite menu entries** (re-registers paths if the EXE moved or entries are missing), **Refresh Explorer**, and—on Windows 11—the classic context-menu switch (confirming restarts Explorer; turning it off removes the current-user classic-menu override, including one set by another tool; editing `ctx_win11_classic` in the file alone has no effect).
 
 <details>
 <summary>Rule validation, limits, and relocation details</summary>
@@ -124,7 +132,7 @@ Use `"%1"` (equivalent to `%L` / `%V`) for one path, or `%*` for all paths with 
 - **Empty working folder** defaults to the first selected folder or the parent of the first selected file.
 - **Ordering & separators**: Up/Down buttons reorder rules; adding a separator saves immediately. Enabled separators require a submenu and appear only between rules.
 - **Limits & safety**: up to 32 rules are registered (oversized external files remain intact; invalid rules stay disabled and preserved). Same-title rules remain distinct.
-- **Moving or removing the EXE**: disable CandyKit custom menu under **Menu options** before moving or deleting the EXE. If you move an enabled copy, exit the old instance and launch the new one to repair registered paths.
+- **Moving or removing the EXE**: turn off **Enable CandyKit context menu** under **Menu options** before moving or deleting the EXE. If you move an enabled copy, exit the old instance and launch the new one to repair registered paths.
 
 </details>
 
@@ -148,11 +156,17 @@ Use `"%1"` (equivalent to `%L` / `%V`) for one path, or `%*` for all paths with 
 - Optional **Appearance** linkage applies a per-side wallpaper and installed cursor scheme with each theme switch. Theme switching is never blocked by an appearance failure (failures are logged).
 - **Theme repair** can be run on demand from the Day/Night toolbar; automatic switching also coalesces display/resume events and waits for a stable display configuration.
 
-### Screen HUD (Lock Keys & Keystroke HUD)
+### Screen HUD (Keyboard & Mouse)
 
-- **Lock Key Notice**: toggle desktop pill notices independently for **Caps Lock**, **Num Lock**, and **Scroll Lock**.
-- **Keystroke HUD (off by default)**: uses Win32 Raw Input on demand (fully unregistered when off) with trigger scope (shortcuts only by default), modifier accent, key symbols, modifier+mouse combos, history stack size, linger duration, automatic silence in password boxes and common password managers, and an optional global toggle hotkey (unbound by default).
-- **Appearance & Shared Options**: both HUDs share 4 card styles (CandyKit Pill / Elevated Keycap / Minimal Flat / Mechanical), 3 animations, 3 sizes, 9-grid screen positioning, multi-monitor targeting, and fullscreen hiding, with automatic `8px` vertical anti-overlap stacking and an interactive preview stage at the top of the page.
+The **Screen HUD** page is split into two sub-tabs — **Keyboard** and **Mouse** — with a topbar **Test on desktop** button tied to the active tab:
+
+- **Keyboard**:
+  - **Lock Key Notice**: toggle non-activating desktop pill notices independently for **Caps Lock**, **Num Lock**, and **Scroll Lock**.
+  - **Keystroke HUD (off by default)**: listens for keystrokes only while enabled (and unregisters immediately when off), with trigger scope (shortcuts only by default), modifier accent, key symbols, modifier+mouse combos, history stack size, linger duration, automatic silence in password fields and common password managers, and an optional global toggle hotkey (unbound by default).
+  - **Appearance & General**: both keyboard notices share 4 card styles (CandyKit Pill / Elevated Keycap / Minimal Flat / Mechanical), 3 animations, 3 sizes, 9-grid screen placement, multi-monitor targeting, and fullscreen hiding; they stack cleanly without overlapping when triggered together, with a live preview at the top of the page.
+- **Mouse**:
+  - **Find My Mouse (off by default)**: multi-monitor spotlight across all displays that dims the surroundings and softly highlights the area around the cursor (clearly visible even on dark desktops), centered on the cursor body.
+  - Trigger via **double-tap Left Ctrl** (cancels automatically if another key is pressed in between or if Ctrl is held longer than 0.5 seconds, avoiding conflicts with shortcuts like `Ctrl+C`) and/or **shake mouse**; choose Small / Medium / Large spotlight size (scales automatically per monitor DPI); dismisses on click, keypress, or after 2.5 seconds; respects fullscreen auto-hide.
 
 <details>
 <summary>Snapshot and restore details</summary>
