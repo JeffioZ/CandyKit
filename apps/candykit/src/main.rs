@@ -584,7 +584,12 @@ fn create_system_windows() {
         popups::key_hud_create();
         find_mouse::create();
         key_hud::sync_capture();
-        let _ = key_hud::sync_hotkey();
+        if let Err(spec) = key_hud::sync_hotkey() {
+            ui::push_toast(
+                ui::state::ToastKind::Warning,
+                t_args("hud_key_hotkey_conflict", &[&spec]),
+            );
+        }
     }
 }
 
@@ -755,7 +760,12 @@ unsafe extern "system" fn hidden_proc(
                 drain_classic_restart_result();
                 sync_lock_poll_timer();
                 key_hud::reassert_capture();
-                let _ = key_hud::sync_hotkey();
+                if let Err(spec) = key_hud::sync_hotkey() {
+                    ui::push_toast(
+                        ui::state::ToastKind::Warning,
+                        t_args("hud_key_hotkey_conflict", &[&spec]),
+                    );
+                }
                 apply_stay_awake();
                 refresh_status();
                 if let Some(error) = selfupdate::take_error() {

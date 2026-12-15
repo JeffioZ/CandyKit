@@ -727,10 +727,23 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
 
         row_divider(ui, p);
 
-        // Row 4: Screen HUD (Lock Keys + Keystroke HUD + Find My Mouse status)
-        let lock_tag = if cfg.key_hud_enabled && !cfg.lock_keys_enabled {
+        // Row 4: Screen HUD (pure navigation row summarizing Lock Keys + Keystroke HUD + Find My Mouse)
+        let mut active_parts: Vec<String> = Vec::new();
+        if cfg.lock_keys_enabled {
+            active_parts.push(t_pub("hud_section_lock"));
+        }
+        if cfg.key_hud_enabled {
+            active_parts.push(t_pub("hud_section_key"));
+        }
+        if cfg.find_mouse_enabled {
+            active_parts.push(t_pub("fmm_section"));
+        }
+        let any_hud_on = !active_parts.is_empty();
+        let hud_tag = if active_parts.len() >= 2 {
+            t_args("home_hud_active_count", &[&active_parts.len().to_string()])
+        } else if cfg.key_hud_enabled {
             t_pub("home_hud_key_active")
-        } else if cfg.find_mouse_enabled && !cfg.lock_keys_enabled && !cfg.key_hud_enabled {
+        } else if cfg.find_mouse_enabled {
             t_pub("fmm_section")
         } else if cfg.lock_keys_enabled {
             let mut parts = Vec::new();
@@ -751,11 +764,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
         } else {
             t_pub("home_awake_off")
         };
-        let lock_sub = if cfg.key_hud_enabled && cfg.lock_keys_enabled {
-            t_pub("home_hud_both_sub")
+        let hud_sub = if active_parts.len() >= 2 {
+            active_parts.join(" · ")
         } else if cfg.key_hud_enabled {
             t_pub("home_hud_key_only_sub")
-        } else if cfg.find_mouse_enabled && !cfg.lock_keys_enabled {
+        } else if cfg.find_mouse_enabled {
             t_pub(match cfg.find_mouse_trigger.as_str() {
                 "shake" => "fmm_trigger_shake",
                 "both" => "fmm_trigger_both",
@@ -768,35 +781,84 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 "home_hud_sub_always"
             })
         };
-        let (nav, tog) = home_feature_row(
+        if home_nav_row(
             ui,
             p,
             "hud",
             IconName::Keyboard,
             &t_pub("page_hud"),
-            &lock_tag,
-            if cfg.lock_keys_enabled || cfg.key_hud_enabled || cfg.find_mouse_enabled {
+            &hud_tag,
+            if any_hud_on {
                 TagTone::Primary
             } else {
                 TagTone::Neutral
             },
-            &lock_sub,
-            "",
-            cfg.lock_keys_enabled,
+            &hud_sub,
             reduced,
-        );
-        if nav {
+        ) {
             state.navigate_to(Page::Hud, window_h);
         }
-        if let Some(next) = tog {
-            if let Err(err) = crate::edit_config(|c| c.lock_keys_enabled = next) {
-                state.toast(ToastKind::Error, err);
-            } else {
-                crate::sync_lock_poll_timer();
-                crate::refresh_status();
-            }
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn home_nav_row(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    id: &'static str,
+    icon: IconName,
+    title: &str,
+    tag_text: &str,
+    tag_tone: TagTone,
+    sub: &str,
+    reduced: bool,
+) -> bool {
+    let mut navigated = false;
+    let tag_active = !matches!(tag_tone, TagTone::Neutral);
+    let raw_pill = ui.animate_with(
+        ("home_pill", id),
+        if tag_active { 1.0 } else { 0.0 },
+        decel(0.14, reduced),
+    );
+    let pill_t = if tag_active { raw_pill } else { 1.0 - raw_pill };
+    let pill_op = 0.40 + 0.60 * pill_t;
+    ui.row().w_fill().px(3.0).py(3.0).body(|ui| {
+        let resp = ui
+            .row()
+            .w(Sizing::FILL)
+            .items_center()
+            .gap(11.0)
+            .px(9.0)
+            .py(7.5)
+            .rounded(R_ROW)
+            .hover(move |s| s.bg(p.row_hover))
+            .active(move |s| s.bg(p.row_active))
+            .body_with_response(|ui| {
+                row_icon_box(ui, p, icon);
+                ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
+                    ui.row().items_center().gap(7.0).body(|ui| {
+                        ui.text(title)
+                            .text_size(FS_BODY)
+                            .font_medium()
+                            .text_color(p.text1);
+                        ui.row().opacity(pill_op).body(|ui| {
+                            pill_tag(ui, p, tag_text, tag_tone);
+                        });
+                    });
+                    ui.text(sub)
+                        .text_size(FS_SUB)
+                        .text_color(p.text2)
+                        .truncate();
+                });
+                ui.icon(IconName::ChevronRight)
+                    .size(13.0)
+                    .text_color(p.text3);
+            });
+        if resp.clicked() {
+            navigated = true;
         }
     });
+    navigated
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -871,8 +871,15 @@ fn apply_classic_verb(
             set_sz(root, subkey_rel, "LegacyDisable", "")?;
         }
     }
-    if !next_title.is_empty() && next_title != default_title {
-        set_sz(root, subkey_rel, "MUIVerb", next_title)?;
+    if !next_title.is_empty() {
+        if next_title != default_title {
+            set_sz(root, subkey_rel, "MUIVerb", next_title)?;
+        } else if let Some(cur) = crate::reg::read_sz(root, subkey_rel, Some("MUIVerb"), true)
+            && !cur.starts_with('@')
+            && cur != default_title
+        {
+            set_sz(root, subkey_rel, "MUIVerb", default_title)?;
+        }
     }
     Ok(())
 }

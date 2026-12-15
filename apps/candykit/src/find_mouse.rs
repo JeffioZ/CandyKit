@@ -68,6 +68,8 @@ struct OverlayState {
     base_radius: f32,
     radius_px: f32,
     dark_mode: bool,
+    animated: bool,
+    hc_ring_rgb: Option<(u8, u8, u8)>,
     alpha_cur: f32,
     radius_cur: f32,
     last_drawn_pt: Option<(i32, i32)>,
@@ -99,6 +101,8 @@ impl Default for OverlayState {
             base_radius: 116.0,
             radius_px: 116.0,
             dark_mode: false,
+            animated: true,
+            hc_ring_rgb: None,
             alpha_cur: 0.0,
             radius_cur: 104.0,
             last_drawn_pt: None,
@@ -313,6 +317,20 @@ pub fn on_raw_input(raw: &RAWINPUT, cfg: &Config) {
             trigger_spotlight(cfg, false);
         }
     } else if header_type == RIM_TYPEMOUSE.0 && want_shake {
+        // Suppress shake detection while dragging or holding any mouse button.
+        let button_held = unsafe {
+            (GetAsyncKeyState(i32::from(VK_LBUTTON.0)) as u16 & 0x8000) != 0
+                || (GetAsyncKeyState(i32::from(VK_RBUTTON.0)) as u16 & 0x8000) != 0
+                || (GetAsyncKeyState(i32::from(VK_MBUTTON.0)) as u16 & 0x8000) != 0
+        };
+        if button_held {
+            let mut st = crate::runtime::lock(&DETECTOR);
+            st.reversals = 0;
+            st.travel_px = 0;
+            st.shake_start = None;
+            st.last_reversal_at = None;
+            return;
+        }
         let mouse = unsafe { raw.data.mouse };
         let dx = mouse.lLastX;
         if dx.abs() < 6 {
@@ -384,17 +402,43 @@ pub fn hide() {
 }
 
 fn begin_fade_out() {
-    let mut guard = crate::runtime::lock(&OVERLAY);
-    if let Some(st) = guard.as_mut()
-        && matches!(st.phase, Phase::FadeIn | Phase::Hold)
+    let mut instant_hide = false;
     {
-        st.phase = Phase::FadeOut;
-        st.phase_start = Instant::now();
+        let mut guard = crate::runtime::lock(&OVERLAY);
+        if let Some(st) = guard.as_mut()
+            && matches!(st.phase, Phase::FadeIn | Phase::Hold)
+        {
+            if st.animated {
+                st.phase = Phase::FadeOut;
+                st.phase_start = Instant::now();
+            } else {
+                instant_hide = true;
+            }
+        }
+    }
+    if instant_hide {
+        hide();
     }
 }
 
+fn any_non_ctrl_key_down() -> bool {
+    unsafe {
+        for vk in 0x08..=0xFE {
+            if vk == i32::from(VK_CONTROL.0) || vk == i32::from(VK_LCONTROL.0) || vk == 0xA3
+            // VK_RCONTROL
+            {
+                continue;
+            }
+            if (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn trigger_spotlight(cfg: &Config, is_preview: bool) {
-    if !is_preview && cfg.lock_keys_skip_fullscreen && crate::display::foreground_is_fullscreen() {
+    if !is_preview && cfg.find_mouse_skip_fullscreen && crate::display::foreground_is_fullscreen() {
         return;
     }
     let hwnd = overlay_hwnd();
@@ -448,6 +492,15 @@ fn trigger_spotlight(cfg: &Config, is_preview: bool) {
 
     let now = Instant::now();
     let dark_mode = crate::theme::is_dark();
+    let animated = crate::popups::client_area_animations();
+    let hc_ring_rgb = crate::theme::contrast::palette().map(|hc| {
+        let c = hc.accent;
+        (
+            (c & 0xFF) as u8,
+            ((c >> 8) & 0xFF) as u8,
+            ((c >> 16) & 0xFF) as u8,
+        )
+    });
     {
         let mut guard = crate::runtime::lock(&OVERLAY);
         let st = guard.get_or_insert_with(OverlayState::default);
@@ -455,11 +508,17 @@ fn trigger_spotlight(cfg: &Config, is_preview: bool) {
         st.base_radius = base_radius;
         st.radius_px = base_radius * scale;
         st.dark_mode = dark_mode;
-        st.phase = Phase::FadeIn;
+        st.animated = animated;
+        st.hc_ring_rgb = hc_ring_rgb;
+        st.phase = if animated { Phase::FadeIn } else { Phase::Hold };
         st.phase_start = now;
         st.shown_at = now;
-        st.alpha_cur = 0.0;
-        st.radius_cur = st.radius_px * 3.4;
+        st.alpha_cur = if animated { 0.0 } else { 1.0 };
+        st.radius_cur = if animated {
+            st.radius_px * 3.4
+        } else {
+            st.radius_px
+        };
         st.last_drawn_pt = None;
         st.last_dirty = None;
         st.last_scrim_px = 0;
@@ -506,55 +565,72 @@ fn paint_frame(hwnd: HWND) {
             }
         }
 
-        // Dismiss on mouse click or Escape after a brief 220ms grace period.
+        // Dismiss on mouse click, Escape, or any non-Ctrl keypress after a brief 220ms grace period.
         if matches!(st.phase, Phase::FadeIn | Phase::Hold)
             && now.duration_since(st.shown_at).as_millis() > 220
         {
-            let clicked = unsafe {
+            let dismissed = unsafe {
                 (GetAsyncKeyState(i32::from(VK_LBUTTON.0)) as u16 & 0x8000) != 0
                     || (GetAsyncKeyState(i32::from(VK_RBUTTON.0)) as u16 & 0x8000) != 0
                     || (GetAsyncKeyState(i32::from(VK_MBUTTON.0)) as u16 & 0x8000) != 0
                     || (GetAsyncKeyState(i32::from(VK_ESCAPE.0)) as u16 & 0x8000) != 0
-            };
-            if clicked {
-                st.phase = Phase::FadeOut;
-                st.phase_start = now;
+            } || any_non_ctrl_key_down();
+            if dismissed {
+                if st.animated {
+                    st.phase = Phase::FadeOut;
+                    st.phase_start = now;
+                } else {
+                    finish_hide = true;
+                }
             }
         }
 
         let elapsed = now.duration_since(st.phase_start).as_secs_f32() * 1000.0;
-        let (alpha, cur_r) = match st.phase {
-            Phase::Hidden => return,
-            Phase::FadeIn => {
-                let t = (elapsed / FADE_IN_MS).clamp(0.0, 1.0);
-                if t >= 1.0 {
-                    st.phase = Phase::Hold;
-                    st.phase_start = now;
-                }
-                // PowerToys-inspired zoom-in: spotlight shrinks smoothly from 3.4× to 1.0×
-                // with quintic ease-out while scrim fades in smoothly.
-                let ease = 1.0 - (1.0 - t).powi(4);
-                let a = 1.0 - (1.0 - t).powi(2);
-                let r = st.radius_px * (3.4 - 2.4 * ease);
-                (a, r)
-            }
-            Phase::Hold => {
-                if elapsed >= HOLD_MS {
-                    st.phase = Phase::FadeOut;
-                    st.phase_start = now;
-                }
-                (1.0, st.radius_px)
-            }
-            Phase::FadeOut => {
-                let t = (elapsed / FADE_OUT_MS).clamp(0.0, 1.0);
-                if t >= 1.0 {
-                    finish_hide = true;
-                    (0.0, st.radius_cur)
-                } else {
-                    let ease = t * t;
-                    let a = st.alpha_cur * (1.0 - ease);
-                    let r = st.radius_cur * (1.0 + 0.35 * ease);
+        let (alpha, cur_r) = if finish_hide {
+            (0.0, st.radius_cur)
+        } else {
+            match st.phase {
+                Phase::Hidden => return,
+                Phase::FadeIn => {
+                    let t = (elapsed / FADE_IN_MS).clamp(0.0, 1.0);
+                    if t >= 1.0 {
+                        st.phase = Phase::Hold;
+                        st.phase_start = now;
+                    }
+                    // PowerToys-inspired zoom-in: spotlight shrinks smoothly from 3.4× to 1.0×
+                    // with quintic ease-out while scrim fades in smoothly.
+                    let ease = 1.0 - (1.0 - t).powi(4);
+                    let a = 1.0 - (1.0 - t).powi(2);
+                    let r = st.radius_px * (3.4 - 2.4 * ease);
                     (a, r)
+                }
+                Phase::Hold => {
+                    if elapsed >= HOLD_MS {
+                        if st.animated {
+                            st.phase = Phase::FadeOut;
+                            st.phase_start = now;
+                        } else {
+                            finish_hide = true;
+                        }
+                    }
+                    (1.0, st.radius_px)
+                }
+                Phase::FadeOut => {
+                    if !st.animated {
+                        finish_hide = true;
+                        (0.0, st.radius_cur)
+                    } else {
+                        let t = (elapsed / FADE_OUT_MS).clamp(0.0, 1.0);
+                        if t >= 1.0 {
+                            finish_hide = true;
+                            (0.0, st.radius_cur)
+                        } else {
+                            let ease = t * t;
+                            let a = st.alpha_cur * (1.0 - ease);
+                            let r = st.radius_cur * (1.0 + 0.35 * ease);
+                            (a, r)
+                        }
+                    }
                 }
             }
         };
@@ -618,13 +694,19 @@ fn paint_frame(hwnd: HWND) {
 
             // Pure PowerToys-grade optical spotlight: crisp 4px C² anti-aliased edge
             // (zero jaggedness, zero thick foggy ring or halo) separating the 50% charcoal
-            // scrim from the softly illuminated interior disc.
+            // scrim from the softly illuminated interior disc. In High Contrast mode, draw
+            // a crisp 2px system-highlight ring along the aperture perimeter.
             let half_feather = 2.0 * dpi_scale;
-            let inner_r = (r - half_feather).max(8.0);
-            let outer_r = r + half_feather;
+            let hc_ring_half = if st.hc_ring_rgb.is_some() {
+                1.0 * dpi_scale
+            } else {
+                0.0
+            };
+            let inner_r = (r - half_feather - hc_ring_half).max(8.0);
+            let outer_r = r + half_feather + hc_ring_half;
             let inner_r2 = inner_r * inner_r;
             let outer_r2 = outer_r * outer_r;
-            let inv_span = 1.0 / (outer_r - inner_r).max(1.0);
+            let inv_span = 1.0 / (2.0 * half_feather).max(1.0);
 
             let x0 = ((cx - outer_r).floor() as i32).max(0);
             let x1 = ((cx + outer_r).ceil() as i32).min(w - 1);
@@ -648,7 +730,25 @@ fn paint_frame(hwnd: HWND) {
                         continue;
                     }
                     let dist = dist2.sqrt();
-                    let t = ((dist - inner_r) * inv_span).clamp(0.0, 1.0);
+                    if let Some((rr, rg, rb)) = st.hc_ring_rgb {
+                        let ring_dist = (dist - r).abs();
+                        let ring_cov =
+                            (1.0 - ((ring_dist - hc_ring_half) / 1.0).clamp(0.0, 1.0)) * alpha;
+                        if ring_cov > 0.01 {
+                            let base_a = if dist < r { inner_veil_f } else { scrim_f };
+                            let out_a = (ring_cov + base_a * (1.0 - ring_cov)).clamp(0.0, 1.0);
+                            let r_pre = (f32::from(rr) * ring_cov).round().clamp(0.0, 255.0) as u32;
+                            let g_pre = (f32::from(rg) * ring_cov).round().clamp(0.0, 255.0) as u32;
+                            let b_pre = (f32::from(rb) * ring_cov).round().clamp(0.0, 255.0) as u32;
+                            let a_u8 = (out_a * 255.0).round().clamp(0.0, 255.0) as u32;
+                            pixels[row_off + x as usize] =
+                                (a_u8 << 24) | (r_pre << 16) | (g_pre << 8) | b_pre;
+                            continue;
+                        }
+                        pixels[row_off + x as usize] = if dist < r { inner_px } else { scrim_px };
+                        continue;
+                    }
+                    let t = ((dist - (r - half_feather)) * inv_span).clamp(0.0, 1.0);
                     // C² quintic smootherstep for razor-clean vector-like anti-aliasing
                     let smooth = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
                     let a_bg = scrim_f * smooth;

@@ -705,6 +705,9 @@ impl App for CandyKitApp {
             high_contrast_palette().unwrap_or_else(|| CandyPalette::lerp(&LIGHT, &DARK, theme_t));
 
         // ---- Root Layout: Full-Height 68px Left Rail + Main Column ---------
+        // Poll async Context Menu Manager elevated operations (HKLM batch apply / entry delete).
+        poll_ctx_mgr_op(ui, &mut self.state);
+
         let mut root = ui.row().fill().bg(p.l0);
         if self.state.cloak_stage == 0 {
             // Subtle opacity toggle forces cpui to blit every dark pixel to the
@@ -1317,66 +1320,46 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                 }
             }
             ConfirmModal::ApplyPendingHklm => {
-                let patches = state.ctx_mgr.pending_hklm.clone();
-                let count = patches.len();
-                match crate::ctx::manager::apply_hklm_batch(&patches) {
-                    Ok(()) => {
-                        for patch in &patches {
-                            if let Some(entry) =
-                                state.ctx_mgr.items.iter().find(|e| e.id == patch.id)
-                            {
-                                let orig = state
-                                    .ctx_mgr
-                                    .modified_originals
-                                    .entry(entry.id.clone())
-                                    .or_insert_with(|| (entry.mode, entry.title.clone()))
-                                    .clone();
-                                if patch.mode == orig.0 && patch.title == orig.1 {
-                                    state.ctx_mgr.modified_originals.remove(&entry.id);
-                                }
-                            }
-                        }
-                        state.ctx_mgr.pending_hklm.clear();
-                        state.ctx_mgr.items = crate::ctx::manager::scan_all(state.chinese);
-                        state.ctx_mgr.loaded = true;
-                        state.toast(
-                            ToastKind::Success,
-                            t_args("ctxm_uac_done", &[&count.to_string()]),
-                        );
-                        if let Some(next_tab) = state.ctx_mgr.pending_tab.take() {
-                            state.ctx_tab = next_tab;
-                            state.reset_scroll = true;
-                        }
-                    }
-                    Err(err) => {
-                        state.ctx_mgr.pending_tab = None;
-                        state.toast(ToastKind::Warning, err);
+                if !state.ctx_mgr.op_busy {
+                    let patches = state.ctx_mgr.pending_hklm.clone();
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    if std::thread::Builder::new()
+                        .name("ctx-hklm-apply".into())
+                        .spawn(move || {
+                            let result = crate::ctx::manager::apply_hklm_batch(&patches);
+                            let _ = tx.send(state::CtxMgrOpResult::AppliedHklm { patches, result });
+                            crate::ui::notify_refresh();
+                        })
+                        .is_ok()
+                    {
+                        state.ctx_mgr.op_busy = true;
+                        state.ctx_mgr.op_rx = Some(rx);
+                    } else {
+                        state.toast(ToastKind::Warning, t_pub("ctxm_uac_failed"));
                     }
                 }
             }
             ConfirmModal::DeleteManagedEntry => {
-                if let Some(id) = state.ctx_mgr.pending_delete_id.take()
+                if !state.ctx_mgr.op_busy
+                    && let Some(id) = state.ctx_mgr.pending_delete_id.take()
                     && let Some(entry) = state.ctx_mgr.items.iter().find(|e| e.id == id).cloned()
                 {
-                    match crate::ctx::manager::delete_entry(&entry) {
-                        Ok(need_refresh) => {
-                            state.ctx_mgr.pending_hklm.retain(|p| p.id != id);
-                            state.ctx_mgr.modified_originals.remove(&id);
-                            state.ctx_mgr.sheet_closing = true;
-                            ui.close_dialog("ctx_mgr_drawer");
-                            state.ctx_mgr.items = crate::ctx::manager::scan_all(state.chinese);
-                            state.ctx_mgr.loaded = true;
-                            if need_refresh {
-                                state.ctx_mgr.needs_explorer_refresh = true;
-                            }
-                            state.toast(
-                                ToastKind::Success,
-                                t_args("ctxm_delete_done", &[&entry.title]),
-                            );
-                        }
-                        Err(err) => {
-                            state.toast(ToastKind::Warning, err);
-                        }
+                    let title = entry.title.clone();
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    if std::thread::Builder::new()
+                        .name("ctx-delete".into())
+                        .spawn(move || {
+                            let result = crate::ctx::manager::delete_entry(&entry);
+                            let _ =
+                                tx.send(state::CtxMgrOpResult::DeletedEntry { id, title, result });
+                            crate::ui::notify_refresh();
+                        })
+                        .is_ok()
+                    {
+                        state.ctx_mgr.op_busy = true;
+                        state.ctx_mgr.op_rx = Some(rx);
+                    } else {
+                        state.toast(ToastKind::Warning, t_pub("ctxm_uac_failed"));
                     }
                 }
             }
@@ -1386,6 +1369,73 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
         state.pending_nav = None;
         state.ctx_mgr.pending_tab = None;
         state.ctx_mgr.pending_delete_id = None;
+    }
+}
+
+fn poll_ctx_mgr_op(ui: &mut Ui<'_>, state: &mut UiState) {
+    let received = state
+        .ctx_mgr
+        .op_rx
+        .as_ref()
+        .and_then(|rx| rx.try_recv().ok());
+    let Some(res) = received else {
+        return;
+    };
+    state.ctx_mgr.op_busy = false;
+    state.ctx_mgr.op_rx = None;
+    match res {
+        state::CtxMgrOpResult::AppliedHklm { patches, result } => match result {
+            Ok(()) => {
+                let count = patches.len();
+                for patch in &patches {
+                    if let Some(entry) = state.ctx_mgr.items.iter().find(|e| e.id == patch.id) {
+                        let orig = state
+                            .ctx_mgr
+                            .modified_originals
+                            .entry(entry.id.clone())
+                            .or_insert_with(|| (entry.mode, entry.title.clone()))
+                            .clone();
+                        if patch.mode == orig.0 && patch.title == orig.1 {
+                            state.ctx_mgr.modified_originals.remove(&entry.id);
+                        }
+                    }
+                }
+                state.ctx_mgr.pending_hklm.clear();
+                pages::ctx_page::start_async_scan(state, false);
+                state.toast(
+                    ToastKind::Success,
+                    t_args("ctxm_uac_done", &[&count.to_string()]),
+                );
+                if let Some(next_tab) = state.ctx_mgr.pending_tab.take() {
+                    state.ctx_tab = next_tab;
+                    state.reset_scroll = true;
+                }
+                if let Some((next_page, wh)) = state.pending_nav.take() {
+                    state.force_navigate_to(next_page, wh);
+                }
+            }
+            Err(err) => {
+                state.ctx_mgr.pending_tab = None;
+                state.pending_nav = None;
+                state.toast(ToastKind::Warning, err);
+            }
+        },
+        state::CtxMgrOpResult::DeletedEntry { id, title, result } => match result {
+            Ok(need_refresh) => {
+                state.ctx_mgr.pending_hklm.retain(|p| p.id != id);
+                state.ctx_mgr.modified_originals.remove(&id);
+                state.ctx_mgr.sheet_closing = true;
+                ui.close_dialog("ctx_mgr_drawer");
+                pages::ctx_page::start_async_scan(state, false);
+                if need_refresh {
+                    state.ctx_mgr.needs_explorer_refresh = true;
+                }
+                state.toast(ToastKind::Success, t_args("ctxm_delete_done", &[&title]));
+            }
+            Err(err) => {
+                state.toast(ToastKind::Warning, err);
+            }
+        },
     }
 }
 

@@ -122,7 +122,7 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
      2. **二级深度回收（隐藏 30s 后）：** 若无托盘菜单打开且无未保存抽屉草稿，销毁 `Window::MAIN` 释放 `winit::Window`、`AccessKit`、`Touchpad`、`FrameClock` 与共享 `FontSystem`/字形图集，清理临时缓存，并调用 `SetProcessWorkingSetSize(..., usize::MAX, usize::MAX)` 回收空闲工作集；无主窗时右键菜单关闭后立即触发工作集回收。
    - **桌面非激活浮层（`popups.rs` / `key_hud.rs` / `find_mouse.rs` / `ui/countdown.rs`）：**
      - 锁定键胶囊 HUD 与按键提示（Keystroke HUD）共用 Win32 `UpdateLayeredWindow` 分层浮卡载体：前者由主线程 50ms `GetKeyState` 轮询驱动（仅开启时运行），固定最小高度 `38px`、停留不透明度 `236/255`（约 92.5%）；后者仅在开启时注册 `WM_INPUT` 原始键盘输入并遵循密码框静默规则，内置 4 套浮卡样式（CandyKit 胶囊 / 立体键帽 / 极简平面 / 机械键帽）与 3 种进出动效（上浮淡入 / 缩放弹出 / 仅淡入），与锁定键浮卡共享安全区避让（纵向 `8px` 间距）及「屏幕提示 → 键盘提示」页 1:1 预览。
-     - 查找鼠标（Find My Mouse）使用覆盖全虚拟桌面的非激活顶层分层窗（`CandyKitFindMouse`，`UpdateLayeredWindow`），唤起时以 `SetWindowPos(HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW)` 置顶于其他顶层窗口之上；采用 50% 中性炭灰遮罩、内圈微光（深色 14% / 浅色 5%）与 `±2px` `C²` 五次平滑边缘，圆心按 `(+6, +10) × DPI` 偏移至光标几何视觉中心，支持 `84 / 116 / 156 px` 三档半径，仅重绘脏矩形，闲置时零内存常驻。
+     - 查找鼠标（Find My Mouse）使用覆盖全虚拟桌面的非激活顶层分层窗（`CandyKitFindMouse`，`UpdateLayeredWindow`），唤起时以 `SetWindowPos(HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW)` 置顶于其他顶层窗口之上；采用 50% 中性炭灰遮罩、内圈微光（深色 14% / 浅色 5%）与 `±2px` `C²` 五次平滑边缘，圆心按 `(+6, +10) × DPI` 偏移至光标几何视觉中心，支持 `84 / 116 / 156 px` 三档半径与独立全屏暂停，遵循系统减弱动画（零缩放直显/直隐）与高对比度（`2px` 系统高亮描边），仅重绘脏矩形，闲置时零内存常驻。
      - 空闲预警与自动任务动作倒计时统一使用 `cpui` 非激活圆角窗口（`ui/countdown.rs`，`412 × 164px`，随系统文字缩放动态增高，`WS_EX_NOACTIVATE`），不抢占当前前台应用焦点。
 3. **`cpui` 优先原则：**
    - 凡 `cpui` 原生提供的控件（`Switch`、`Checkbox`、`Select`、`Segmented`、`TextInput`、`DatePicker`、`TimeInput`、`DropdownMenu`、`Collapsible`、`Sheet`、`Dialog`、`AlertDialog`、`Alert`、`Badge`、`Progress`、`Empty`、`Toast`、`Tooltip`、`FileDialog`），均直接使用原生组件并映射 CandyKit 主题 Token。`ui.canvas` 仅用于无原生替代的 V3-B 矢量 Logo 与 24 小时太阳时间轴。
@@ -202,7 +202,7 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
 - **右侧主列：** `40px` 可拖拽自定义顶栏（左 `20px` / 右 `8px`）+ 吸顶页头（`px 20 / pt 6 / pb 8`）+ 滚动浮现 `1px` 分割线（滚动超过 `2px` 时 `120ms` 淡入）+ 滚动内容区（`px 20 / pt 2 / pb 16`）。
 - **分组与卡片节奏：** `section_label` 上距 `14px`（首组 `2px`）、下距 `6px`、左缩进 `2px`，保持上宽下紧的归属感；`L1` 卡片内边距 `2px`，标准 `setting_row` 内边距 `px 12 / py 10`，可点击行内缩 `3px` 留出悬停圆角呼吸边。
 - **右侧抽屉（`Sheet`）：** 固定宽度 `404px`，使用 `L0` 外画布衬托内部 `L1` `sheet_card`（内边距 `11px 13px`、项距 `10px`），滚动区右侧预留 `10px` 避免卡片贴靠滚动条；校验错误 `Alert` 固定停靠在底栏上方，确保滚动时仍可见。
-- **控件高度与两档宽度收敛：** `control_height_sm = 28px`（页面与弹窗操作按钮、输入框、下拉框主力高度）、`control_height = 30px`、`control_height_lg = 36px`、`row_height = 28px`。固定宽表单控件统一收敛为两档（定义于 `ui/tokens.rs`）：`W_CTRL_SM = 120px`（`int_input` 及所有标准单选下拉框，保证同卡片相邻控件左边缘像素级对齐）与 `W_CTRL_LG = 180px`（仅用于壁纸/光标长文件名与方案名选择器）。
+- **控件高度与两档宽度收敛：** `control_height_sm = 28px`（页面与弹窗操作按钮、输入框、下拉框主力高度）、`control_height = 30px`、`control_height_lg = 36px`、`row_height = 28px`。固定宽表单控件统一收敛为两档（定义于 `ui/tokens.rs`）：`W_CTRL_SM = 120px`（`int_input` 及标准单选下拉框，保证同卡片相邻控件左边缘像素级对齐）与 `W_CTRL_LG = 180px`（用于壁纸/光标长文件名与方案名，以及屏幕提示的样式、动效、多屏与触发方式等较长选项选择器）。
 - **数字输入复合控件（`int_input`）：** `56px` 数字输入框 + `4px` + `28px (−)` + `4px` + `28px (+)` = `120px`（`W_CTRL_SM`），输入时即时过滤非数字，失焦自动钳制到 `[min, max]`，支持键盘 `↑ / ↓` 步进。
 - **主窗快捷键：** 无抽屉/弹窗打开时支持 `Ctrl+1..7` 切页、`Ctrl+Z` 撤销最近 6 秒内的可撤销删除。
 
@@ -233,7 +233,7 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
 - **开关胶囊（`chip_button`）：** 采用原生 `Button::small()` 驱动（激活态 `PrimaryContainer / OnPrimaryContainer`，未激活态 `L2 / Text2`），替代 `cpui 0.3.0` 激活后丢失悬停/按下反馈的 `Toggle`。
 - **拆分行（Split Row）：** 首页「更多功能」与任务/规则列表统一采用「左侧圆角可点击导航/编辑区（`R_ROW`）+ `1px × 18px` 竖分割线 + 右侧独立 `Switch`」，避免误触开关。
 - **分组下拉（`menu_select`）：** 当下拉列表需要分组分隔线或底部动作项（如壁纸「浏览图片… / 移除当前壁纸」、光标「安装 .inf…」）时，以统一触发器样式挂载原生 `DropdownMenu`；其余纯平铺单选一律使用原生 `cpui::Select`（`select_index`）。
-- **顶栏状态胶囊与空态引导：** 顶栏运行态胶囊（保持唤醒 / 限时倒计时 / 空闲监测）在非电源管理页时支持点击直达电源管理页，复用顶栏更新胶囊的悬停/按下/高对比度样式；自动任务与右键菜单在总开关开启且列表为空时，于空态说明下方提供 2 个高频模板 `Secondary` 快捷入口。
+- **顶栏状态胶囊与空态引导：** 顶栏运行态胶囊（保持唤醒 / 限时倒计时 / 空闲监测）在非电源管理页时支持点击直达电源管理页；开启按键提示时另显示「按键提示中」胶囊，点击直达屏幕提示页，复用顶栏更新胶囊的悬停/按下/高对比度样式；自动任务与右键菜单在总开关开启且列表为空时，于空态说明下方提供 2 个高频模板 `Secondary` 快捷入口。
 
 ---
 
@@ -263,7 +263,7 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
 | 抽屉 / 弹窗 / 分段器 / 折叠面板 | `200ms` | `cpui` 内置 `motion × 5/3` |
 | 太阳时间轴与微进度条指针 | `320ms` | 日出/日落与当前时刻平滑滑移 |
 | 锁定键 / 按键浮卡 | 锁定键进 `120ms`（上浮 `6px`）/ 停 `1450ms` / 出 `150ms`；按键浮卡可配置停留 `0.8–4.0s` 与 3 种进出动效 | Win32 `UpdateLayeredWindow` 分层动画，双浮卡纵向 `8px` 自动避让 |
-| 查找鼠标聚光灯 | 进 `240ms`（`3.4× → 1.0×` 四次缓出）/ 停 `2.5s` / 出 `220ms`（`1.0× → 1.35×`） | 全虚拟桌面分层窗，仅重绘脏矩形，闲置零内存 |
+| 查找鼠标聚光灯 | 进 `240ms`（`3.4× → 1.0×` 四次缓出）/ 停 `2.5s` / 出 `220ms`（`1.0× → 1.35×`）；减弱动画下零缩放直显/直隐 | 全虚拟桌面分层窗，高对比度绘制 `2px` 高亮圈，仅重绘脏矩形，闲置零内存 |
 | 倒计时进度条 | 30fps（`33ms` 步进，减弱动画降为 1Hz） | 关闭内建插值，直接由剩余毫秒驱动 |
 | 托盘右键菜单 | `0ms` | 匹配原生系统菜单的零拖影焦点切换 |
 

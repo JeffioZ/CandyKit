@@ -177,7 +177,7 @@ key_hud_hotkey = ""
 hud_style = "capsule"
 # 进出动效："slide" 上浮淡入 | "pop" 缩放弹出 | "fade" 仅淡入
 hud_animation = "slide"
-# 浮卡尺寸："sm" 小 | "md" 中 | "lg" 大
+# 浮卡尺寸："sm" 小 | "md" 标准 | "lg" 大
 hud_size = "md"
 # 9 宫格停靠位置："tl" | "tc" | "tr" | "ml" | "mc" | "mr" | "bl" | "bc" | "br"
 hud_anchor = "bc"
@@ -188,8 +188,10 @@ hud_monitor = "active"
 find_mouse_enabled = false
 # 触发方式："ctrl" 双击左 Ctrl | "shake" 快速晃动鼠标 | "both" 两者皆可
 find_mouse_trigger = "ctrl"
-# 聚光灯半径："sm" 小 | "md" 中 | "lg" 大
+# 聚光灯半径："sm" 小 | "md" 标准 | "lg" 大
 find_mouse_size = "md"
+# 全屏或演示期间暂停查找鼠标 / Pause Find My Mouse during fullscreen apps or presentations
+find_mouse_skip_fullscreen = true
 
 # -- 设置 / Settings --
 # 显示主窗口时在后台检查 GitHub Releases 的新版本（已是最新缓存 12 小时，失败 10 分钟后重试；托盘菜单与设置中的手动检查不受此开关限制）；确认后自动下载、校验并重启更新 / Check GitHub Releases in the background when the main window is shown (up-to-date results cache for 12 hours and failures retry after 10 minutes; manual checks from the tray menu or settings ignore this switch); after one confirmation the update downloads, verifies, and restarts automatically

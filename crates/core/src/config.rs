@@ -62,6 +62,7 @@ pub struct Config {
     pub find_mouse_enabled: bool,
     pub find_mouse_trigger: String,
     pub find_mouse_size: String,
+    pub find_mouse_skip_fullscreen: bool,
     pub theme_switch_enabled: bool,
     pub theme_mode: String,
     pub theme_light_time: String,
@@ -155,6 +156,7 @@ impl Default for Config {
             find_mouse_enabled: false,
             find_mouse_trigger: "ctrl".to_string(),
             find_mouse_size: crate::key_hud::SIZE_MD.to_string(),
+            find_mouse_skip_fullscreen: true,
             theme_switch_enabled: false,
             theme_mode: "sunrise".to_string(),
             theme_light_time: "07:00".to_string(),
@@ -506,6 +508,8 @@ fn read_config(
         find_mouse_size: as_str(document, "find_mouse_size", bad_fields)
             .unwrap_or(&defaults.find_mouse_size)
             .to_string(),
+        find_mouse_skip_fullscreen: as_bool(document, "find_mouse_skip_fullscreen", bad_fields)
+            .unwrap_or(defaults.find_mouse_skip_fullscreen),
         theme_switch_enabled: as_bool(document, "theme_switch_enabled", bad_fields)
             .unwrap_or(defaults.theme_switch_enabled),
         theme_mode: as_str(document, "theme_mode", bad_fields)
@@ -739,6 +743,11 @@ fn save_candidate(
     set_bool(document, "find_mouse_enabled", config.find_mouse_enabled);
     set_str(document, "find_mouse_trigger", &config.find_mouse_trigger);
     set_str(document, "find_mouse_size", &config.find_mouse_size);
+    set_bool(
+        document,
+        "find_mouse_skip_fullscreen",
+        config.find_mouse_skip_fullscreen,
+    );
     set_bool(
         document,
         "theme_switch_enabled",
@@ -1084,6 +1093,7 @@ mod save_tests {
             find_mouse_enabled: true,
             find_mouse_trigger: "both".into(),
             find_mouse_size: "lg".into(),
+            find_mouse_skip_fullscreen: false,
             theme_switch_enabled: true,
             theme_mode: "fixed".into(),
             theme_light_time: "06:30".into(),

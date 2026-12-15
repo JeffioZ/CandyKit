@@ -62,11 +62,25 @@ pub enum CtxViewFilter {
     Broken,
 }
 
+pub enum CtxMgrOpResult {
+    AppliedHklm {
+        patches: Vec<crate::ctx::manager::PendingHklmPatch>,
+        result: Result<(), String>,
+    },
+    DeletedEntry {
+        id: String,
+        title: String,
+        result: Result<bool, String>,
+    },
+}
+
 /// Cached state for the Windows Context Menu Manager (`菜单管理`) tab.
 pub struct CtxManagerState {
     pub loaded: bool,
     pub scanning: bool,
     pub scan_rx: Option<mpsc::Receiver<(Vec<crate::ctx::manager::ManagedEntry>, bool)>>,
+    pub op_busy: bool,
+    pub op_rx: Option<mpsc::Receiver<CtxMgrOpResult>>,
     pub items: Vec<crate::ctx::manager::ManagedEntry>,
     pub scene: candykit_core::ctx_catalog::SceneFilter,
     pub view_filter: CtxViewFilter,
@@ -90,6 +104,8 @@ impl Default for CtxManagerState {
             loaded: false,
             scanning: false,
             scan_rx: None,
+            op_busy: false,
+            op_rx: None,
             items: Vec::new(),
             scene: candykit_core::ctx_catalog::SceneFilter::All,
             view_filter: CtxViewFilter::All,
@@ -510,7 +526,8 @@ impl UiState {
         }
     }
 
-    /// Returns true if an open rule/task drawer currently has unsaved edits.
+    /// Returns true if an open rule/task drawer has unsaved edits or Context
+    /// Menu Manager has queued HKLM changes / an active elevated operation.
     pub fn has_dirty_drawer(&self) -> bool {
         self.auto_drawer
             .as_ref()
@@ -519,10 +536,13 @@ impl UiState {
                 .ctx_drawer
                 .as_ref()
                 .is_some_and(|d| !d.closing && d.is_dirty())
+            || !self.ctx_mgr.pending_hklm.is_empty()
+            || self.ctx_mgr.op_busy
     }
 
     /// Switches active page with rail-indicator glide, scroll reset, and
-    /// automatic drawer dismissal. Prompts before discarding unsaved drawer edits.
+    /// automatic drawer dismissal. Prompts before discarding unsaved drawer edits
+    /// or leaving queued HKLM context menu changes unapplied.
     pub fn navigate_to(&mut self, next: Page, window_h: f32) {
         if self.page == next {
             return;
@@ -541,6 +561,11 @@ impl UiState {
         {
             self.pending_nav = Some((next, window_h));
             self.open_confirm(ConfirmModal::DiscardCtxDrawer);
+            return;
+        }
+        if self.page == Page::Ctx && !self.ctx_mgr.pending_hklm.is_empty() {
+            self.pending_nav = Some((next, window_h));
+            self.open_confirm(ConfirmModal::ApplyPendingHklm);
             return;
         }
         self.force_navigate_to(next, window_h);

@@ -11,7 +11,7 @@ use crate::ui::state::{
     ConfirmModal, CtxDrawer, CtxSubTab, CtxViewFilter, ToastKind, UiState, UndoPayload,
 };
 use crate::ui::tokens::{
-    CandyPalette, FS_BODY, FS_CTRL, FS_MODAL, FS_SUB, R_ROW, R_SHEET_CARD, W_CTRL_SM,
+    CandyPalette, FS_BODY, FS_CTRL, FS_META, FS_MODAL, FS_SUB, R_ROW, R_SHEET_CARD, W_CTRL_SM,
 };
 use crate::ui::widgets::{
     ContainerDynExt, SheetDynExt, TagTone, UiDynExt, ghost_accent_btn, ghost_icon_btn, l1_card,
@@ -29,7 +29,7 @@ const SCOPES: [(&str, &str); 5] = [
     (core_ctx::SCOPE_ALL, "ctx_scope_all"),
 ];
 
-fn start_async_scan(state: &mut UiState, show_toast: bool) {
+pub(crate) fn start_async_scan(state: &mut UiState, show_toast: bool) {
     if state.ctx_mgr.scanning {
         return;
     }
@@ -107,18 +107,22 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 match state.ctx_tab {
                     CtxSubTab::Manage => {
                         let modified_count = count_modified_entries(state);
+                        let busy = state.ctx_mgr.op_busy;
                         ui.row().items_center().gap(6.0).body(|ui| {
-                            if modified_count > 0
-                                && ui
+                            if modified_count > 0 {
+                                let mut restore_btn = ui
                                     .button(t_args(
                                         "ctxm_restore_all",
                                         &[&modified_count.to_string()],
                                     ))
                                     .outline()
-                                    .small()
-                                    .clicked()
-                            {
-                                restore_all_managed(state);
+                                    .small();
+                                if busy {
+                                    restore_btn = restore_btn.disabled(true);
+                                }
+                                if restore_btn.clicked() && !busy {
+                                    restore_all_managed(state);
+                                }
                             }
                             let mut refresh_btn = ui
                                 .button(t_pub("ctxm_rescan"))
@@ -127,10 +131,10 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 .icon(IconName::Refresh)
                                 .icon_only()
                                 .tooltip(t_pub("ctxm_rescan"));
-                            if state.ctx_mgr.scanning {
+                            if state.ctx_mgr.scanning || busy {
                                 refresh_btn = refresh_btn.disabled(true);
                             }
-                            if refresh_btn.clicked() && !state.ctx_mgr.scanning {
+                            if refresh_btn.clicked() && !state.ctx_mgr.scanning && !busy {
                                 start_async_scan(state, true);
                             }
                         });
@@ -805,12 +809,7 @@ fn render_options_tab(
             Some(&t_pub("ctx_opt_rewrite_sub")),
             master_disabled,
             |ui| {
-                if ui
-                    .button(t_pub("ctx_opt_rewrite_btn"))
-                    .outline()
-                    .small()
-                    .clicked()
-                {
+                if ui.button(t_pub("ctx_opt_rewrite_btn")).small().clicked() {
                     crate::ctx::menu::sync("repair");
                     if crate::ctx::menu::registration_healthy() {
                         state.toast(ToastKind::Success, t_pub("toast_ctx_repaired"));
@@ -858,7 +857,6 @@ fn render_options_tab(
             |ui| {
                 if ui
                     .button(t_pub("ctxm_refresh_now"))
-                    .outline()
                     .small()
                     .icon(IconName::Refresh)
                     .clicked()
@@ -1778,20 +1776,22 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     .font_medium()
                     .text_color(fg);
                 ui.row().items_center().gap(6.0).body(|ui| {
-                    if ui
-                        .button(t_pub("ctxm_discard_hklm"))
-                        .outline()
-                        .small()
-                        .clicked()
-                    {
+                    let busy = state.ctx_mgr.op_busy;
+                    let mut discard_btn = ui.button(t_pub("ctxm_discard_hklm")).outline().small();
+                    if busy {
+                        discard_btn = discard_btn.disabled(true);
+                    }
+                    if discard_btn.clicked() && !busy {
                         state.ctx_mgr.pending_hklm.clear();
                     }
-                    if ui
+                    let mut apply_btn = ui
                         .button(t_args("ctxm_apply_hklm", &[&pending_len.to_string()]))
                         .primary()
-                        .small()
-                        .clicked()
-                    {
+                        .small();
+                    if busy {
+                        apply_btn = apply_btn.disabled(true);
+                    }
+                    if apply_btn.clicked() && !busy {
                         state.open_confirm(ConfirmModal::ApplyPendingHklm);
                     }
                 });
@@ -1928,7 +1928,7 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 ui,
                 scene_idx,
                 &scene_refs,
-                Sizing::Fixed(112.0),
+                Sizing::Fixed(W_CTRL_SM),
                 false,
                 None,
             ) {
@@ -1938,7 +1938,7 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 ui,
                 filter_idx,
                 &filter_refs,
-                Sizing::Fixed(108.0),
+                Sizing::Fixed(W_CTRL_SM),
                 false,
                 None,
             ) {
@@ -1948,18 +1948,31 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 .small()
                 .w(Sizing::FILL)
                 .placeholder(t_pub("ctxm_search_placeholder"));
-            let mut density_btn = ui
-                .button(t_pub("tip_ctxm_detail_mode"))
-                .small()
-                .icon(IconName::Menu)
-                .icon_only()
-                .tooltip(t_pub("tip_ctxm_detail_mode"));
-            density_btn = if state.ctx_mgr.detail_mode {
-                density_btn.primary()
+            let mut density_clicked = false;
+            if state.ctx_mgr.detail_mode {
+                let mut th = ui.theme();
+                th.secondary = p.primary_container;
+                th.secondary_foreground = p.on_primary_container;
+                ui.with_theme_body(th, |ui| {
+                    density_clicked = ui
+                        .button(t_pub("tip_ctxm_detail_mode"))
+                        .small()
+                        .icon(IconName::Menu)
+                        .icon_only()
+                        .tooltip(t_pub("tip_ctxm_detail_mode"))
+                        .clicked();
+                });
             } else {
-                density_btn.outline()
-            };
-            if density_btn.clicked() {
+                density_clicked = ui
+                    .button(t_pub("tip_ctxm_detail_mode"))
+                    .small()
+                    .outline()
+                    .icon(IconName::Menu)
+                    .icon_only()
+                    .tooltip(t_pub("tip_ctxm_detail_mode"))
+                    .clicked();
+            }
+            if density_clicked {
                 state.ctx_mgr.detail_mode = !state.ctx_mgr.detail_mode;
             }
             ui.text(t_args("ctxm_count", &[&filtered_indices.len().to_string()]))
@@ -2148,6 +2161,7 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         to_open = Some((item.id.clone(), eff_title.clone()));
                     }
 
+                    vertical_row_divider(ui, p);
                     let mut on = eff_mode != DisplayMode::Disabled;
                     if ui.switch(&mut on, "").changed() {
                         let next_mode = if on {
@@ -2291,6 +2305,9 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                     });
 
                                     if entry.kind == EntryKind::Classic {
+                                        let trimmed_buf = state.ctx_mgr.edit_title_buf.trim();
+                                        let title_blank = trimmed_buf.is_empty();
+                                        let title_dirty = trimmed_buf != eff_title;
                                         ui.column().w_fill().gap(4.0).pt(6.0).body(|ui| {
                                             ui.text(t_pub("ctxm_custom_name"))
                                                 .text_size(FS_SUB)
@@ -2304,15 +2321,20 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                     .placeholder(t_pub(
                                                         "ctxm_custom_name_placeholder",
                                                     ));
-                                                if ui
-                                                    .button(t_pub("ctxm_apply"))
-                                                    .outline()
-                                                    .small()
-                                                    .clicked()
+                                                if ui.button(t_pub("ctxm_apply")).small().clicked()
                                                 {
                                                     apply_title = true;
                                                 }
                                             });
+                                            if title_blank {
+                                                ui.text(t_pub("ctxm_rename_empty"))
+                                                    .text_size(FS_META)
+                                                    .text_color(p.error);
+                                            } else if title_dirty {
+                                                ui.text(t_pub("ctxm_rename_unsaved"))
+                                                    .text_size(FS_META)
+                                                    .text_color(p.warning);
+                                            }
                                         });
                                     }
                                 });
@@ -2513,6 +2535,12 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                 }
 
                                 if ui.button(t_pub("ctxm_done")).primary().small().clicked() {
+                                    if entry.kind == EntryKind::Classic {
+                                        let trimmed = state.ctx_mgr.edit_title_buf.trim();
+                                        if !trimmed.is_empty() && trimmed != eff_title {
+                                            apply_title = true;
+                                        }
+                                    }
                                     request_close = true;
                                 }
                             });
@@ -2526,7 +2554,9 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
     }
     if apply_title {
         let trimmed = state.ctx_mgr.edit_title_buf.trim().to_string();
-        if !trimmed.is_empty() {
+        if trimmed.is_empty() {
+            state.toast(ToastKind::Warning, t_pub("ctxm_rename_empty"));
+        } else {
             apply_or_queue_entry(state, &sel_id, eff_mode, Some(trimmed));
         }
     }

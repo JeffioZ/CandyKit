@@ -1,6 +1,6 @@
-//! Page 6: Screen HUD — unified single-page layout with a compact single-focus
-//! preview stage, independent Lock Key Notice and Keystroke HUD sections, and
-//! shared Appearance & General settings.
+//! Page 6: Screen HUD — split into Keyboard (Lock Key Notice + Keystroke HUD +
+//! shared Appearance & General) and Mouse (Find My Mouse spotlight) sub-tabs,
+//! each with a live preview stage.
 
 use candykit_core::key_hud as core_kh;
 use cpui::{Color, IconName, Sizing, Style, Ui};
@@ -171,7 +171,6 @@ fn render_mouse_tab(
         .bg(p.l1)
         .border(1.0, p.outline)
         .rounded(R_CARD)
-        .mb(12.0)
         .opacity(stage_op);
     if !p.dark {
         stage = stage.shadow(4.0, 1.0, p.shadow_card);
@@ -179,7 +178,7 @@ fn render_mouse_tab(
     stage.body(|ui| {
         ui.row()
             .w_fill()
-            .h(100.0)
+            .h(94.0)
             .px(16.0)
             .justify_center()
             .items_center()
@@ -313,16 +312,16 @@ fn render_mouse_tab(
         );
 
         row_divider(ui, p);
-        let mut skip_fs = cfg.lock_keys_skip_fullscreen;
+        let mut skip_fs = cfg.find_mouse_skip_fullscreen;
         setting_row(
             ui,
             p,
             &t_pub("settings_notification_fullscreen"),
-            Some(&t_pub("hud_fullscreen_common_sub")),
+            Some(&t_pub("fmm_fullscreen_sub")),
             fmm_disabled,
             |ui| {
                 if ui.switch(&mut skip_fs, "").changed()
-                    && let Err(err) = crate::edit_config(|c| c.lock_keys_skip_fullscreen = skip_fs)
+                    && let Err(err) = crate::edit_config(|c| c.find_mouse_skip_fullscreen = skip_fs)
                 {
                     state.toast(ToastKind::Error, err);
                 }
@@ -360,20 +359,20 @@ fn render_keyboard_tab(
         .w_fill()
         .bg(p.l1)
         .border(1.0, p.outline)
-        .rounded(R_CARD)
-        .mb(12.0)
-        .opacity(stage_op);
+        .rounded(R_CARD);
     if !p.dark {
         stage = stage.shadow(4.0, 1.0, p.shadow_card);
     }
     stage.body(|ui| {
-        // Optically centered 100px specimen canvas
+        // Optically centered 100px specimen canvas (dim only the canvas so disabled
+        // footer try-chips don't suffer 0.54 × 0.44 double-dimming).
         ui.row()
             .w_fill()
             .h(100.0)
             .px(16.0)
             .justify_center()
             .items_center()
+            .opacity(stage_op)
             .body(|ui| match focus {
                 None => render_off_pill(ui, p),
                 Some(HudPreviewFocus::Lock) => render_lock_specimen(ui, p, state, cfg),
@@ -383,6 +382,8 @@ fn render_keyboard_tab(
         ui.separator();
 
         // Compact test strip + sliding preview switcher
+        let caps_disabled =
+            !(cfg.key_hud_enabled || (cfg.lock_keys_enabled && cfg.lock_keys_caps_enabled));
         ui.row()
             .w_fill()
             .px(14.0)
@@ -402,7 +403,7 @@ fn render_keyboard_tab(
                         "Caps Lock",
                         false,
                         None,
-                        !any_on,
+                        caps_disabled,
                         state.reduced_motion,
                     ) {
                         if cfg.lock_keys_enabled && cfg.lock_keys_caps_enabled {
@@ -687,7 +688,16 @@ fn render_keyboard_tab(
         );
 
         row_divider(ui, p);
-        let mut dur_ms = cfg.key_hud_duration_ms;
+        const DUR_PRESETS: [(i32, &str); 4] = [
+            (800, "0.8s"),
+            (1600, "1.6s"),
+            (2500, "2.5s"),
+            (4000, "4.0s"),
+        ];
+        let mut dur_preset = DUR_PRESETS
+            .iter()
+            .min_by_key(|(ms, _)| ms.abs_diff(cfg.key_hud_duration_ms))
+            .map_or(1600, |(ms, _)| *ms);
         setting_row(
             ui,
             p,
@@ -695,17 +705,18 @@ fn render_keyboard_tab(
             Some(&t_pub("hud_key_duration_sub")),
             key_disabled,
             |ui| {
-                if int_input(
-                    ui,
-                    "kh_dur_ms",
-                    &mut dur_ms,
-                    core_kh::DURATION_MS_MIN,
-                    core_kh::DURATION_MS_MAX,
-                    None,
-                ) && let Err(err) = crate::edit_config(|c| c.key_hud_duration_ms = dur_ms)
-                {
-                    state.toast(ToastKind::Error, err);
-                }
+                let seg_th = segmented_theme(ui, p);
+                ui.with_theme_body(seg_th, |ui| {
+                    if ui.segmented(&mut dur_preset).small().children(|g| {
+                        for (ms, lbl) in DUR_PRESETS {
+                            g.item(ms, lbl);
+                        }
+                    }) && !key_disabled
+                        && let Err(err) = crate::edit_config(|c| c.key_hud_duration_ms = dur_preset)
+                    {
+                        state.toast(ToastKind::Error, err);
+                    }
+                });
             },
         );
 
@@ -901,21 +912,22 @@ fn render_keyboard_tab(
                         .text_size(FS_SUB)
                         .text_color(p.text2);
                     ui.grid_cols(3)
-                        .gap(3.0)
+                        .gap(4.0)
                         .p(4.0)
                         .rounded(R_CTRL)
                         .bg(p.l0)
                         .border(1.0, p.outline)
                         .body(|ui| {
+                            let hc = crate::theme::contrast::active();
                             for (code, lk) in ANCHOR_LIST {
                                 let active = cfg.hud_anchor == code;
                                 let bg = if active { p.primary_container } else { p.l0 };
                                 let dot = if active { p.primary } else { p.text3 };
-                                let resp = ui
+                                let mut cell = ui
                                     .row()
-                                    .w(16.0)
-                                    .h(16.0)
-                                    .rounded(4.0)
+                                    .w(22.0)
+                                    .h(22.0)
+                                    .rounded(5.0)
                                     .bg(bg)
                                     .items_center()
                                     .justify_center()
@@ -925,12 +937,15 @@ fn render_keyboard_tab(
                                         } else {
                                             p.row_hover
                                         })
-                                    })
-                                    .body_with_response(|ui| {
-                                        ui.container(
-                                            Style::default().w(6.0).h(6.0).rounded(99.0).bg(dot),
-                                        );
                                     });
+                                if hc && active {
+                                    cell = cell.border(1.0, p.primary);
+                                }
+                                let resp = cell.body_with_response(|ui| {
+                                    ui.container(
+                                        Style::default().w(7.0).h(7.0).rounded(99.0).bg(dot),
+                                    );
+                                });
                                 ui.tooltip_with(&resp, t_pub(lk));
                                 if resp.clicked()
                                     && let Err(err) =
@@ -1242,7 +1257,10 @@ fn render_key_specimen(ui: &mut Ui<'_>, p: &CandyPalette, cfg: &candykit_core::c
                     };
 
                     if is_mech {
-                        let housing = if *is_mod && cfg.key_hud_mod_accent {
+                        let hc = crate::theme::contrast::active();
+                        let housing = if hc {
+                            p.l2
+                        } else if *is_mod && cfg.key_hud_mod_accent {
                             Color::hex(if p.dark { 0x162440 } else { 0xB5CCF7 })
                         } else {
                             Color::hex(if p.dark { 0x1B202B } else { 0xD3DDEB })
@@ -1275,7 +1293,10 @@ fn render_key_specimen(ui: &mut Ui<'_>, p: &CandyPalette, cfg: &candykit_core::c
                                 });
                         });
                     } else if is_elev {
-                        let skirt = if *is_mod && cfg.key_hud_mod_accent {
+                        let hc = crate::theme::contrast::active();
+                        let skirt = if hc {
+                            p.l2
+                        } else if *is_mod && cfg.key_hud_mod_accent {
                             Color::hex(if p.dark { 0x3E6CE0 } else { 0x183D9E })
                         } else {
                             Color::hex(if p.dark { 0x12151C } else { 0xCED8E6 })
@@ -1336,51 +1357,52 @@ fn render_find_mouse_specimen(
     cfg: &candykit_core::config::Config,
 ) {
     let ring_d = match cfg.find_mouse_size.as_str() {
-        "sm" => 44.0,
-        "lg" => 68.0,
-        _ => 56.0,
+        "sm" => 42.0,
+        "lg" => 62.0,
+        _ => 52.0,
     };
     let trig_txt = match cfg.find_mouse_trigger.as_str() {
         "shake" => t_pub("fmm_trigger_shake"),
         "both" => t_pub("fmm_trigger_both"),
         _ => t_pub("fmm_trigger_ctrl"),
     };
+    let hc = crate::theme::contrast::active();
+    let stage_bg = if hc { p.l0 } else { Color::hex(0x111318) };
+    let disc_bg = if hc { p.l2 } else { Color::hex(0x2A2F3A) };
+    let dot_bg = if hc { p.text1 } else { Color::hex(0xFFFFFF) };
+    let title_fg = if hc { p.text1 } else { Color::hex(0xF1F5F9) };
+    let sub_fg = if hc { p.text2 } else { Color::hex(0x94A3B8) };
     ui.row()
         .w(240.0)
-        .h(78.0)
+        .h(74.0)
         .rounded(12.0)
-        .bg(Color::hex(0x111318))
+        .bg(stage_bg)
         .border(1.0, p.outline)
         .items_center()
         .justify_center()
         .gap(14.0)
         .body(|ui| {
-            // Miniature optical spotlight ring (matches live translucent white rim + interior glow)
-            ui.row()
+            // Miniature optical spotlight cutout (soft disc; crisp 1.5px highlight ring in High Contrast)
+            let mut disc = ui
+                .row()
                 .w(ring_d)
                 .h(ring_d)
                 .rounded(99.0)
-                .bg(Color::hex(0x2A2F3A))
-                .border(1.5, Color::hex(0x94A3B8))
+                .bg(disc_bg)
                 .items_center()
-                .justify_center()
-                .body(|ui| {
-                    ui.container(
-                        Style::default()
-                            .w(7.0)
-                            .h(7.0)
-                            .rounded(99.0)
-                            .bg(Color::hex(0xFFFFFF)),
-                    );
-                });
+                .justify_center();
+            if hc {
+                disc = disc.border(1.5, p.primary);
+            }
+            disc.body(|ui| {
+                ui.container(Style::default().w(7.0).h(7.0).rounded(99.0).bg(dot_bg));
+            });
             ui.column().gap(2.0).body(|ui| {
                 ui.text(t_pub("fmm_section"))
                     .text_size(FS_SUB)
                     .font_semibold()
-                    .text_color(Color::hex(0xF1F5F9));
-                ui.text(trig_txt)
-                    .text_size(FS_META)
-                    .text_color(Color::hex(0x94A3B8));
+                    .text_color(title_fg);
+                ui.text(trig_txt).text_size(FS_META).text_color(sub_fg);
             });
         });
 }

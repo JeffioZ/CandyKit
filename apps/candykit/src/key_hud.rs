@@ -5,6 +5,7 @@
 //! never gets silently unhooked by `LowLevelHooksTimeout`, and unregisters
 //! completely whenever `key_hud_enabled` is off.
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,9 +13,13 @@ use std::time::Instant;
 
 use candykit_core::key_hud as core_kh;
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+};
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
+use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey,
     VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
@@ -134,9 +139,12 @@ fn sync_capture_inner(force: bool) {
     }
 }
 
+static LAST_HOTKEY_CONFLICT: Mutex<String> = Mutex::new(String::new());
+
 /// Registers or unregisters the optional Keystroke HUD global toggle hotkey.
-/// Returns `Ok(())` if registered/unregistered cleanly, or `Err(())` on conflict.
-pub fn sync_hotkey() -> Result<(), ()> {
+/// Returns `Ok(())` on success (or if this conflict was already reported), or
+/// `Err(spec)` when a newly requested hotkey conflicts with another app.
+pub fn sync_hotkey() -> Result<(), String> {
     let hwnd = crate::hwnd(&crate::HIDDEN);
     if hwnd.is_invalid() {
         return Ok(());
@@ -148,6 +156,7 @@ pub fn sync_hotkey() -> Result<(), ()> {
     }
     let spec = crate::cfg_map(|c| c.key_hud_hotkey.clone());
     let Some((mods, vk)) = core_kh::parse_hotkey_spec(&spec) else {
+        crate::runtime::lock(&LAST_HOTKEY_CONFLICT).clear();
         return Ok(());
     };
     let ok = unsafe {
@@ -161,9 +170,16 @@ pub fn sync_hotkey() -> Result<(), ()> {
     };
     if ok {
         HOTKEY_REGISTERED.store(true, Ordering::SeqCst);
+        crate::runtime::lock(&LAST_HOTKEY_CONFLICT).clear();
         Ok(())
     } else {
-        Err(())
+        let mut last = crate::runtime::lock(&LAST_HOTKEY_CONFLICT);
+        if *last != spec {
+            *last = spec.clone();
+            Err(spec)
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -231,9 +247,41 @@ fn modifier_chips(mods: u32, icon_symbols: bool) -> Vec<KeyChip> {
     out
 }
 
+thread_local! {
+    static UIA_CLIENT: RefCell<Option<IUIAutomation>> = const { RefCell::new(None) };
+}
+
+fn uia_focused_is_password() -> bool {
+    UIA_CLIENT.with(|cell| {
+        let mut opt = cell.borrow_mut();
+        if opt.is_none() {
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+                if let Ok(client) =
+                    CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+                {
+                    *opt = Some(client);
+                }
+            }
+        }
+        let Some(uia) = opt.as_ref() else {
+            return false;
+        };
+        unsafe {
+            uia.GetFocusedElement()
+                .and_then(|el| el.CurrentIsPassword())
+                .is_ok_and(|b| b.as_bool())
+        }
+    })
+}
+
 /// Best-effort check for whether the currently focused control is a password
-/// input or belongs to a known password manager process.
+/// input (via UI Automation `IsPassword` for browsers/Electron/UWP, plus Win32
+/// `ES_PASSWORD` / `EM_GETPASSWORDCHAR` fallback) or a known password manager.
 fn foreground_is_password_context() -> bool {
+    if uia_focused_is_password() {
+        return true;
+    }
     unsafe {
         let fg = GetForegroundWindow();
         if fg.is_invalid() {
