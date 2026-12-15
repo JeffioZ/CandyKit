@@ -5,24 +5,23 @@
 //! never gets silently unhooked by `LowLevelHooksTimeout`, and unregisters
 //! completely whenever `key_hud_enabled` is off.
 
-use std::cell::RefCell;
-use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::sync::{Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use candykit_core::key_hud as core_kh;
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
 };
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey,
-    VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    GetAsyncKeyState, GetKeyboardLayout, HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey,
+    ToUnicodeEx, UnregisterHotKey, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::Input::{
     GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT,
@@ -30,8 +29,9 @@ use windows::Win32::UI::Input::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GUITHREADINFO, GWL_STYLE, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW,
-    GetWindowThreadProcessId, RI_KEY_BREAK, RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_MIDDLE_BUTTON_DOWN,
-    RI_MOUSE_RIGHT_BUTTON_DOWN, RI_MOUSE_WHEEL, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
+    GetWindowThreadProcessId, RI_KEY_BREAK, RI_KEY_E0, RI_KEY_E1, RI_MOUSE_LEFT_BUTTON_DOWN,
+    RI_MOUSE_MIDDLE_BUTTON_DOWN, RI_MOUSE_RIGHT_BUTTON_DOWN, RI_MOUSE_WHEEL, SMTO_ABORTIFHUNG,
+    SendMessageTimeoutW,
 };
 
 pub const KEY_HUD_HOTKEY_ID: u32 = 14;
@@ -65,6 +65,8 @@ static KB_REGISTERED: AtomicBool = AtomicBool::new(false);
 static MOUSE_REGISTERED: AtomicBool = AtomicBool::new(false);
 static HOTKEY_REGISTERED: AtomicBool = AtomicBool::new(false);
 static HISTORY: Mutex<VecDeque<KeyEntry>> = Mutex::new(VecDeque::new());
+static HELD_KEYS: Mutex<Option<HashSet<u16>>> = Mutex::new(None);
+static SAW_E1_PREFIX: AtomicBool = AtomicBool::new(false);
 
 /// Synchronizes Raw Input device registration on the hidden message window.
 /// Must be called on the UI thread that owns `HIDDEN`.
@@ -92,9 +94,10 @@ fn sync_capture_inner(force: bool) {
         )
     });
     let fmm_kb = fmm_enabled && matches!(fmm_trigger.as_str(), "ctrl" | "both");
-    let fmm_mouse = fmm_enabled && matches!(fmm_trigger.as_str(), "shake" | "both");
+    // Register mouse raw input whenever Find My Mouse is enabled so Ctrl+Click /
+    // Ctrl+Wheel cleanly cancels Ctrl double-tap and clicks/wheel dismiss spotlight.
     let want_kb = enabled || fmm_kb;
-    let want_mouse = (enabled && mouse_combo) || fmm_mouse;
+    let want_mouse = (enabled && mouse_combo) || fmm_enabled;
 
     let mut devices = Vec::with_capacity(2);
     if (force && want_kb) || want_kb != KB_REGISTERED.load(Ordering::SeqCst) {
@@ -140,6 +143,7 @@ fn sync_capture_inner(force: bool) {
 }
 
 static LAST_HOTKEY_CONFLICT: Mutex<String> = Mutex::new(String::new());
+static LAST_REGISTERED_HOTKEY: Mutex<String> = Mutex::new(String::new());
 
 /// Registers or unregisters the optional Keystroke HUD global toggle hotkey.
 /// Returns `Ok(())` on success (or if this conflict was already reported), or
@@ -149,12 +153,18 @@ pub fn sync_hotkey() -> Result<(), String> {
     if hwnd.is_invalid() {
         return Ok(());
     }
+    let spec = crate::cfg_map(|c| c.key_hud_hotkey.clone());
+    if HOTKEY_REGISTERED.load(Ordering::SeqCst)
+        && *crate::runtime::lock(&LAST_REGISTERED_HOTKEY) == spec
+    {
+        return Ok(());
+    }
     unsafe {
         if HOTKEY_REGISTERED.swap(false, Ordering::SeqCst) {
             let _ = UnregisterHotKey(Some(hwnd), KEY_HUD_HOTKEY_ID as i32);
         }
     }
-    let spec = crate::cfg_map(|c| c.key_hud_hotkey.clone());
+    crate::runtime::lock(&LAST_REGISTERED_HOTKEY).clear();
     let Some((mods, vk)) = core_kh::parse_hotkey_spec(&spec) else {
         crate::runtime::lock(&LAST_HOTKEY_CONFLICT).clear();
         return Ok(());
@@ -170,6 +180,7 @@ pub fn sync_hotkey() -> Result<(), String> {
     };
     if ok {
         HOTKEY_REGISTERED.store(true, Ordering::SeqCst);
+        *crate::runtime::lock(&LAST_REGISTERED_HOTKEY) = spec;
         crate::runtime::lock(&LAST_HOTKEY_CONFLICT).clear();
         Ok(())
     } else {
@@ -190,10 +201,21 @@ pub fn unregister_hotkey() {
             let _ = UnregisterHotKey(Some(hwnd), KEY_HUD_HOTKEY_ID as i32);
         }
     }
+    crate::runtime::lock(&LAST_REGISTERED_HOTKEY).clear();
 }
 
 pub fn clear_history() {
     crate::runtime::lock(&HISTORY).clear();
+    reset_input_state();
+}
+
+/// Clears tracked held keys and E1 prefix state (e.g. on lock screen, suspend,
+/// or disabling capture, when key-up events may have been swallowed by Winlogon).
+pub fn reset_input_state() {
+    if let Some(set) = crate::runtime::lock(&HELD_KEYS).as_mut() {
+        set.clear();
+    }
+    SAW_E1_PREFIX.store(false, Ordering::SeqCst);
 }
 
 /// Toggles Keystroke HUD on/off (invoked from the optional global hotkey).
@@ -247,46 +269,114 @@ fn modifier_chips(mods: u32, icon_symbols: bool) -> Vec<KeyChip> {
     out
 }
 
-thread_local! {
-    static UIA_CLIENT: RefCell<Option<IUIAutomation>> = const { RefCell::new(None) };
+struct UiaProbeState {
+    request_gen: u64,
+    done_gen: u64,
+    is_password: bool,
+    last_fg: isize,
+    last_completed: Option<Instant>,
 }
 
-fn uia_focused_is_password() -> bool {
-    UIA_CLIENT.with(|cell| {
-        let mut opt = cell.borrow_mut();
-        if opt.is_none() {
-            unsafe {
-                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-                if let Ok(client) =
-                    CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
-                {
-                    *opt = Some(client);
+struct UiaWorker {
+    state: Mutex<UiaProbeState>,
+    wake_worker: Condvar,
+    wake_caller: Condvar,
+}
+
+static UIA_WORKER: OnceLock<std::sync::Arc<UiaWorker>> = OnceLock::new();
+
+fn uia_worker() -> &'static std::sync::Arc<UiaWorker> {
+    UIA_WORKER.get_or_init(|| {
+        let worker = std::sync::Arc::new(UiaWorker {
+            state: Mutex::new(UiaProbeState {
+                request_gen: 0,
+                done_gen: 0,
+                is_password: false,
+                last_fg: 0,
+                last_completed: None,
+            }),
+            wake_worker: Condvar::new(),
+            wake_caller: Condvar::new(),
+        });
+        let bg = std::sync::Arc::clone(&worker);
+        let _ = std::thread::Builder::new()
+            .name("uia-pw-probe".into())
+            .spawn(move || {
+                unsafe {
+                    let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
                 }
-            }
-        }
-        let Some(uia) = opt.as_ref() else {
-            return false;
-        };
-        unsafe {
-            uia.GetFocusedElement()
-                .and_then(|el| el.CurrentIsPassword())
-                .is_ok_and(|b| b.as_bool())
-        }
+                let uia: Option<IUIAutomation> =
+                    unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok() };
+                let mut seen_gen = 0u64;
+                loop {
+                    let target_gen = {
+                        let mut st = bg.state.lock().unwrap_or_else(|p| p.into_inner());
+                        while st.request_gen == seen_gen {
+                            st = bg.wake_worker.wait(st).unwrap_or_else(|p| p.into_inner());
+                        }
+                        st.request_gen
+                    };
+                    let is_pw = uia.as_ref().is_some_and(|client| unsafe {
+                        client
+                            .GetFocusedElement()
+                            .and_then(|el| el.CurrentIsPassword())
+                            .is_ok_and(|b| b.as_bool())
+                    });
+                    seen_gen = target_gen;
+                    {
+                        let mut st = bg.state.lock().unwrap_or_else(|p| p.into_inner());
+                        st.is_password = is_pw;
+                        st.done_gen = seen_gen;
+                        st.last_completed = Some(Instant::now());
+                    }
+                    bg.wake_caller.notify_all();
+                }
+            });
+        worker
     })
 }
 
+/// Queries UIA `CurrentIsPassword()` on a dedicated MTA background thread with
+/// a bounded 15ms wait so a hung/elevated foreground app can never freeze the
+/// hidden STA UI thread or trigger re-entrant `RefCell` panics.
+fn uia_focused_is_password(fg_raw: isize, force_refresh: bool) -> bool {
+    let w = uia_worker();
+    let mut st = w.state.lock().unwrap_or_else(|p| p.into_inner());
+    let fresh = !force_refresh
+        && st.last_fg == fg_raw
+        && st
+            .last_completed
+            .is_some_and(|t| t.elapsed() < Duration::from_millis(120));
+    if fresh {
+        return st.is_password;
+    }
+    st.last_fg = fg_raw;
+    st.request_gen = st.request_gen.wrapping_add(1);
+    let wanted = st.request_gen;
+    w.wake_worker.notify_one();
+    let (guard, _) = w
+        .wake_caller
+        .wait_timeout_while(st, Duration::from_millis(15), |s| s.done_gen != wanted)
+        .unwrap_or_else(|p| p.into_inner());
+    guard.is_password
+}
+
+fn invalidate_uia_password_cache() {
+    if let Some(w) = UIA_WORKER.get() {
+        let mut st = w.state.lock().unwrap_or_else(|p| p.into_inner());
+        st.last_completed = None;
+    }
+}
+
 /// Best-effort check for whether the currently focused control is a password
-/// input (via UI Automation `IsPassword` for browsers/Electron/UWP, plus Win32
-/// `ES_PASSWORD` / `EM_GETPASSWORDCHAR` fallback) or a known password manager.
-fn foreground_is_password_context() -> bool {
-    if uia_focused_is_password() {
-        return true;
+/// input (fast Win32 `ES_PASSWORD` / `EM_GETPASSWORDCHAR` + password manager
+/// list first, then bounded off-thread UIA `IsPassword` for browsers/Electron/UWP).
+fn foreground_is_password_context(force_uia_refresh: bool) -> bool {
+    let fg = unsafe { GetForegroundWindow() };
+    if fg.is_invalid() {
+        return false;
     }
     unsafe {
-        let fg = GetForegroundWindow();
-        if fg.is_invalid() {
-            return false;
-        }
         let mut pid = 0u32;
         let tid = GetWindowThreadProcessId(fg, Some(&mut pid));
         if tid != 0 {
@@ -323,7 +413,7 @@ fn foreground_is_password_context() -> bool {
             }
         }
     }
-    false
+    uia_focused_is_password(fg.0 as isize, force_uia_refresh)
 }
 
 fn process_exe_name(pid: u32) -> Option<String> {
@@ -344,6 +434,52 @@ fn process_exe_name(pid: u32) -> Option<String> {
         }
         let path = String::from_utf16_lossy(&buf[..len as usize]);
         path.rsplit('\\').next().map(str::to_string)
+    }
+}
+
+/// Translates printable OEM/letter keys using the foreground window's keyboard
+/// layout via `ToUnicodeEx` with flag `0x04` (Win10 1607+ non-destructive mode
+/// that preserves dead-key state). Only called when Ctrl/Alt/Win are NOT held.
+fn translate_layout_char(vk: u16, scan: u16, shift_down: bool) -> Option<String> {
+    let is_oem_or_alpha =
+        matches!(vk, 0x30..=0x39 | 0x41..=0x5A | 0xBA..=0xC0 | 0xDB..=0xDF | 0xE2);
+    if !is_oem_or_alpha {
+        return None;
+    }
+    let mut state = [0u8; 256];
+    if shift_down {
+        state[usize::from(VK_SHIFT.0)] = 0x80;
+    }
+    let mut buf = [0u16; 8];
+    let n = unsafe {
+        let fg = GetForegroundWindow();
+        let tid = if !fg.is_invalid() {
+            GetWindowThreadProcessId(fg, None)
+        } else {
+            0
+        };
+        let hkl = GetKeyboardLayout(tid);
+        ToUnicodeEx(
+            u32::from(vk),
+            u32::from(scan),
+            &state,
+            &mut buf,
+            0x04,
+            Some(hkl),
+        )
+    };
+    if n <= 0 {
+        return None;
+    }
+    let s = String::from_utf16_lossy(&buf[..n as usize]);
+    let ch = s.chars().next()?;
+    if ch.is_control() || ch.is_whitespace() {
+        return None;
+    }
+    if !shift_down && ch.is_ascii_alphabetic() {
+        Some(ch.to_ascii_uppercase().to_string())
+    } else {
+        Some(s)
     }
 }
 
@@ -377,17 +513,48 @@ pub fn handle_raw_input(lparam: LPARAM) {
     }
 
     let mut chips: Option<Vec<KeyChip>> = None;
+    let mut force_uia_refresh = false;
     let header_type = raw.header.dwType;
 
     if header_type == RIM_TYPEKEYBOARD.0 {
         let kb = unsafe { raw.data.keyboard };
-        // Only trigger on key-down transitions.
-        if (u32::from(kb.Flags) & RI_KEY_BREAK) != 0 {
+        let flags = u32::from(kb.Flags);
+        let is_up = (flags & RI_KEY_BREAK) != 0;
+        let mut vk = kb.VKey;
+
+        // `Pause` sends a 2-event Raw Input sequence: `VK_CONTROL` with RI_KEY_E1
+        // followed by `VK_NUMLOCK` (MakeCode 0x45). Map the pair to `VK_PAUSE`
+        // (`0x13`) instead of leaking a spurious `Num Lock`.
+        if (flags & RI_KEY_E1) != 0 {
+            SAW_E1_PREFIX.store(!is_up, Ordering::SeqCst);
             return;
         }
-        let vk = kb.VKey;
+        if SAW_E1_PREFIX.swap(false, Ordering::SeqCst) && vk == 0x90 {
+            vk = 0x13; // VK_PAUSE
+        }
+
+        // Track held non-modifier keys to suppress OS auto-repeat floods when a key is held.
+        if is_up {
+            if let Some(set) = crate::runtime::lock(&HELD_KEYS).as_mut() {
+                set.remove(&vk);
+            }
+            return;
+        }
         if vk == 0 || vk == 0xFF || core_kh::is_modifier_vk(vk) {
             return;
+        }
+        // Focus-moving keys (Tab / Enter / Esc) invalidate the UIA password cache
+        // so typing right after Tabbing into a password field is never leaked.
+        if matches!(vk, 0x09 | 0x0D | 0x1B) {
+            invalidate_uia_password_cache();
+            force_uia_refresh = true;
+        }
+        {
+            let mut guard = crate::runtime::lock(&HELD_KEYS);
+            let set = guard.get_or_insert_with(HashSet::new);
+            if !set.insert(vk) {
+                return;
+            }
         }
         // Lock-key deduplication: hand off standalone lock keys to Lock Key HUD
         // whenever Lock Key HUD is enabled for that specific key.
@@ -409,7 +576,20 @@ pub fn handle_raw_input(lparam: LPARAM) {
         {
             return;
         }
-        let Some(label) = core_kh::vk_to_label(vk, cfg.key_hud_icon_symbols) else {
+        let is_e0 = (flags & RI_KEY_E0) != 0;
+        let no_cmd_mods =
+            (mods & (core_kh::MOD_BIT_CONTROL | core_kh::MOD_BIT_ALT | core_kh::MOD_BIT_WIN)) == 0;
+        // Pass `shift_down = false` when Shift is already shown as a modifier chip
+        // so `Shift+1` displays `Shift + 1` rather than `Shift + !`.
+        let label = if vk == 0x0D && is_e0 {
+            Some("Num ↵".to_string())
+        } else if no_cmd_mods {
+            translate_layout_char(vk, kb.MakeCode, false)
+                .or_else(|| core_kh::vk_to_label(vk, cfg.key_hud_icon_symbols))
+        } else {
+            core_kh::vk_to_label(vk, cfg.key_hud_icon_symbols)
+        };
+        let Some(label) = label else {
             return;
         };
         let mut row = modifier_chips(mods, cfg.key_hud_icon_symbols);
@@ -418,38 +598,48 @@ pub fn handle_raw_input(lparam: LPARAM) {
             is_mod: false,
         });
         chips = Some(row);
-    } else if header_type == RIM_TYPEMOUSE.0 && cfg.key_hud_mouse_combo {
+    } else if header_type == RIM_TYPEMOUSE.0 {
         let mouse = unsafe { raw.data.mouse };
         let flags = unsafe { mouse.Anonymous.Anonymous.usButtonFlags };
-        let mods = active_modifiers();
-        if mods == 0 {
-            return;
+        if (u32::from(flags)
+            & (RI_MOUSE_LEFT_BUTTON_DOWN
+                | RI_MOUSE_RIGHT_BUTTON_DOWN
+                | RI_MOUSE_MIDDLE_BUTTON_DOWN))
+            != 0
+        {
+            invalidate_uia_password_cache();
         }
-        let mouse_label = if (u32::from(flags) & RI_MOUSE_LEFT_BUTTON_DOWN) != 0 {
-            Some(crate::t_pub("hud_mouse_left"))
-        } else if (u32::from(flags) & RI_MOUSE_RIGHT_BUTTON_DOWN) != 0 {
-            Some(crate::t_pub("hud_mouse_right"))
-        } else if (u32::from(flags) & RI_MOUSE_MIDDLE_BUTTON_DOWN) != 0 {
-            Some(crate::t_pub("hud_mouse_middle"))
-        } else if (u32::from(flags) & RI_MOUSE_WHEEL) != 0 {
-            let delta = unsafe { mouse.Anonymous.Anonymous.usButtonData } as i16;
-            if delta > 0 {
-                Some(crate::t_pub("hud_mouse_wheel_up"))
-            } else if delta < 0 {
-                Some(crate::t_pub("hud_mouse_wheel_down"))
+        if cfg.key_hud_mouse_combo {
+            let mods = active_modifiers();
+            if mods == 0 {
+                return;
+            }
+            let mouse_label = if (u32::from(flags) & RI_MOUSE_LEFT_BUTTON_DOWN) != 0 {
+                Some(crate::t_pub("hud_mouse_left"))
+            } else if (u32::from(flags) & RI_MOUSE_RIGHT_BUTTON_DOWN) != 0 {
+                Some(crate::t_pub("hud_mouse_right"))
+            } else if (u32::from(flags) & RI_MOUSE_MIDDLE_BUTTON_DOWN) != 0 {
+                Some(crate::t_pub("hud_mouse_middle"))
+            } else if (u32::from(flags) & RI_MOUSE_WHEEL) != 0 {
+                let delta = unsafe { mouse.Anonymous.Anonymous.usButtonData } as i16;
+                if delta > 0 {
+                    Some(crate::t_pub("hud_mouse_wheel_up"))
+                } else if delta < 0 {
+                    Some(crate::t_pub("hud_mouse_wheel_down"))
+                } else {
+                    None
+                }
             } else {
                 None
+            };
+            if let Some(lbl) = mouse_label {
+                let mut row = modifier_chips(mods, cfg.key_hud_icon_symbols);
+                row.push(KeyChip {
+                    label: lbl,
+                    is_mod: false,
+                });
+                chips = Some(row);
             }
-        } else {
-            None
-        };
-        if let Some(lbl) = mouse_label {
-            let mut row = modifier_chips(mods, cfg.key_hud_icon_symbols);
-            row.push(KeyChip {
-                label: lbl,
-                is_mod: false,
-            });
-            chips = Some(row);
         }
     }
 
@@ -460,7 +650,7 @@ pub fn handle_raw_input(lparam: LPARAM) {
     if cfg.lock_keys_skip_fullscreen && crate::display::foreground_is_fullscreen() {
         return;
     }
-    if cfg.key_hud_password_safe && foreground_is_password_context() {
+    if cfg.key_hud_password_safe && foreground_is_password_context(force_uia_refresh) {
         return;
     }
 

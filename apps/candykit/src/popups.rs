@@ -16,16 +16,15 @@ use windows::Win32::Graphics::Gdi::{
     MonitorFromWindow, SelectObject,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GetCursorPos, GetForegroundWindow, HWND_TOPMOST, IDC_ARROW,
     KillTimer, LoadCursorW, NONCLIENTMETRICSW, PostMessageW, RegisterClassW,
     SPI_GETCLIENTAREAANIMATION, SPI_GETNONCLIENTMETRICS, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetTimer, SetWindowPos, ShowWindow,
-    SystemParametersInfoW, UpdateLayeredWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_DESTROY,
-    WM_MOUSEACTIVATE, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    SWP_NOSIZE, SWP_SHOWWINDOW, SetTimer, SetWindowPos, ShowWindow, SystemParametersInfoW,
+    UpdateLayeredWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_DESTROY, WM_MOUSEACTIVATE, WM_TIMER,
+    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    WS_POPUP,
 };
 
 use crate::automation::{self, ACTION_BUSY, PENDING_ACTION};
@@ -266,6 +265,7 @@ unsafe impl Send for Surface {}
 
 struct NoticeState {
     surface: Option<Surface>,
+    monitor: isize,
     shown: Option<std::time::Instant>,
     alpha: u8,
     initial_alpha: u8,
@@ -275,6 +275,32 @@ struct NoticeState {
     animated: bool,
     position: (i32, i32),
     last_rendered: Option<((i32, i32), u8, i32)>,
+}
+
+fn hud_monitor_dpi(monitor: windows::Win32::Graphics::Gdi::HMONITOR) -> u32 {
+    let mut dpi_x = 0u32;
+    let mut dpi_y = 0u32;
+    if unsafe {
+        windows::Win32::UI::HiDpi::GetDpiForMonitor(
+            monitor,
+            windows::Win32::UI::HiDpi::MDT_EFFECTIVE_DPI,
+            &mut dpi_x,
+            &mut dpi_y,
+        )
+    }
+    .is_ok()
+        && dpi_x >= 96
+    {
+        dpi_x
+    } else {
+        96
+    }
+}
+
+/// Hides both Lock-Key HUD and Keystroke HUD (e.g. on session lock).
+pub fn hide_all_huds() {
+    hide_notice();
+    hide_key_hud();
 }
 
 static NOTICE: Mutex<Option<NoticeState>> = Mutex::new(None);
@@ -1151,103 +1177,92 @@ fn animate_notice(hwnd: HWND) {
 }
 
 pub fn show(vk: i32, on: bool) {
-    unsafe {
-        let hwnd = HWND(LN_WINDOW.load(Ordering::SeqCst) as *mut _);
-        if hwnd.is_invalid() {
-            return;
+    let hwnd = HWND(LN_WINDOW.load(Ordering::SeqCst) as *mut _);
+    if hwnd.is_invalid() {
+        return;
+    }
+    let any_warning_visible = is_action_active() || crate::warning::is_active();
+    if any_warning_visible {
+        hide_notice();
+        return;
+    }
+    let name = lock_key_name(vk);
+    let badge_on = crate::t_pub("lock_keys_on");
+    let badge_off = crate::t_pub("lock_keys_off");
+    let (hud_anchor, hud_monitor, hud_anim) = crate::cfg_map(|c| {
+        (
+            c.hud_anchor.clone(),
+            c.hud_monitor.clone(),
+            c.hud_animation.clone(),
+        )
+    });
+    let Some((monitor, info)) = resolve_hud_monitor(&hud_monitor) else {
+        return;
+    };
+    let dpi = hud_monitor_dpi(monitor);
+    let eff_dpi = (dpi * crate::dpi::text_percent() + 50) / 100;
+    let scale = |v: i32| ((v as i64 * eff_dpi as i64 + 48) / 96) as i32;
+    let Some(surface) = render_surface(
+        dpi,
+        crate::theme::is_dark(),
+        on,
+        name,
+        &badge_on,
+        &badge_off,
+    ) else {
+        hide_notice();
+        return;
+    };
+    let (sw, sh, inset) = (surface.w, surface.h, surface.inset);
+    let ln_card_h = (sh - 2 * inset).max(0);
+    let mut position = place_hud_rect(&info.rcWork, sw, sh, inset, &hud_anchor, scale);
+    // Anti-overlap: if Keystroke HUD is currently visible on the SAME monitor
+    // and anchor, offset Lock Key HUD cleanly by 8px.
+    if let Some(kh_h) = active_key_hud_card_height_on(monitor.0 as isize) {
+        let (row, _) = candykit_core::key_hud::anchor_grid(&hud_anchor);
+        let gap = scale(8);
+        match row {
+            0 => position.1 += kh_h + gap,
+            1 => position.1 -= (kh_h + ln_card_h) / 2 + gap,
+            _ => position.1 -= kh_h + gap,
         }
-        let any_warning_visible = is_action_active() || crate::warning::is_active();
-        if any_warning_visible {
-            hide_notice();
-            return;
-        }
-        let name = lock_key_name(vk);
-        let badge_on = crate::t_pub("lock_keys_on");
-        let badge_off = crate::t_pub("lock_keys_off");
-        let (hud_anchor, hud_monitor, hud_anim) = crate::cfg_map(|c| {
-            (
-                c.hud_anchor.clone(),
-                c.hud_monitor.clone(),
-                c.hud_animation.clone(),
-            )
+        let max_y = (info.rcWork.bottom - sh - scale(4)).max(info.rcWork.top);
+        position.1 = position.1.clamp(info.rcWork.top, max_y);
+    }
+    let animated = client_area_animations();
+    let anim_kind = HudAnimKind::from_str(&hud_anim);
+    let (anchor_row, _) = candykit_core::key_hud::anchor_grid(&hud_anchor);
+    let slide_dir = if anchor_row == 0 { -1 } else { 1 };
+    {
+        let mut guard = notice();
+        let state = guard.get_or_insert_with(|| NoticeState {
+            surface: None,
+            monitor: 0,
+            shown: None,
+            alpha: 0,
+            initial_alpha: 0,
+            anim: anim_kind,
+            slide_px: 0,
+            skip_enter_motion: false,
+            animated: false,
+            position: (0, 0),
+            last_rendered: None,
         });
-        let Some((monitor, info)) = resolve_hud_monitor(&hud_monitor) else {
-            return;
-        };
-        if MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) != monitor {
-            hide_notice();
-            let _ = SetWindowPos(
-                hwnd,
-                None,
-                info.rcWork.left,
-                info.rcWork.top,
-                0,
-                0,
-                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-            );
-        }
-        let dpi = GetDpiForWindow(hwnd).max(96);
-        let eff_dpi = (dpi * crate::dpi::text_percent() + 50) / 100;
-        let scale = |v: i32| ((v as i64 * eff_dpi as i64 + 48) / 96) as i32;
-        let Some(surface) = render_surface(
-            dpi,
-            crate::theme::is_dark(),
-            on,
-            name,
-            &badge_on,
-            &badge_off,
-        ) else {
-            hide_notice();
-            return;
-        };
-        let (sw, sh, inset) = (surface.w, surface.h, surface.inset);
-        let mut position = place_hud_rect(&info.rcWork, sw, sh, inset, &hud_anchor, scale);
-        // Anti-overlap: if Keystroke HUD is currently visible on the same anchor,
-        // offset Lock Key HUD by 8px above (or below if top-anchored).
-        if let Some(kh_h) = active_key_hud_card_height() {
-            let (row, _) = candykit_core::key_hud::anchor_grid(&hud_anchor);
-            let gap = scale(8);
-            if row == 0 {
-                position.1 += kh_h + gap;
-            } else {
-                position.1 -= kh_h + gap;
-            }
-            let max_y = (info.rcWork.bottom - sh - scale(4)).max(info.rcWork.top);
-            position.1 = position.1.clamp(info.rcWork.top, max_y);
-        }
-        let animated = client_area_animations();
-        let anim_kind = HudAnimKind::from_str(&hud_anim);
-        let (anchor_row, _) = candykit_core::key_hud::anchor_grid(&hud_anchor);
-        let slide_dir = if anchor_row == 0 { -1 } else { 1 };
-        {
-            let mut guard = notice();
-            let state = guard.get_or_insert_with(|| NoticeState {
-                surface: None,
-                shown: None,
-                alpha: 0,
-                initial_alpha: 0,
-                anim: anim_kind,
-                slide_px: 0,
-                skip_enter_motion: false,
-                animated: false,
-                position: (0, 0),
-                last_rendered: None,
-            });
-            let was_visible = state.shown.is_some() && state.alpha > 0;
-            state.surface = Some(surface);
-            state.initial_alpha = state.alpha;
-            state.anim = anim_kind;
-            state.slide_px = scale(12) * slide_dir;
-            state.skip_enter_motion = was_visible;
-            state.animated = animated;
-            state.position = position;
-            state.last_rendered = None;
-            state.shown = Some(std::time::Instant::now());
-        }
-        animate_notice(hwnd);
-        if reveal_notice(hwnd).is_err() {
-            hide_notice();
-        }
+        state.monitor = monitor.0 as isize;
+        let was_visible = state.shown.is_some() && state.alpha > 0;
+        state.surface = Some(surface);
+        state.initial_alpha = state.alpha;
+        state.anim = anim_kind;
+        state.slide_px = scale(12) * slide_dir;
+        state.skip_enter_motion = was_visible;
+        state.animated = animated;
+        state.position = position;
+        state.last_rendered = None;
+        state.shown = Some(std::time::Instant::now());
+    }
+    animate_notice(hwnd);
+    if reveal_notice(hwnd).is_err() {
+        hide_notice();
     }
 }
 
@@ -1437,6 +1452,7 @@ static KH_WINDOW: AtomicIsize = AtomicIsize::new(0);
 
 struct KeyHudState {
     surface: Option<Surface>,
+    monitor: isize,
     card_height: i32,
     shown: Option<std::time::Instant>,
     hold_ms: u128,
@@ -1456,10 +1472,10 @@ fn key_hud_state() -> std::sync::MutexGuard<'static, Option<KeyHudState>> {
     crate::runtime::lock(&KEY_HUD)
 }
 
-fn active_key_hud_card_height() -> Option<i32> {
+fn active_key_hud_card_height_on(monitor: isize) -> Option<i32> {
     let guard = key_hud_state();
     let st = guard.as_ref()?;
-    if st.surface.is_some() && st.alpha > 0 {
+    if st.surface.is_some() && st.alpha > 0 && st.monitor == monitor {
         Some(st.card_height)
     } else {
         None
@@ -2161,123 +2177,113 @@ fn render_key_hud_surface(
 }
 
 pub fn show_key_hud(entries: &[crate::key_hud::KeyEntry]) {
-    unsafe {
-        let hwnd = HWND(KH_WINDOW.load(Ordering::SeqCst) as *mut _);
-        if hwnd.is_invalid() || entries.is_empty() {
-            return;
-        }
-        if is_action_active() || crate::warning::is_active() {
-            hide_key_hud();
-            return;
-        }
-        let cfg = crate::cfg_map(Clone::clone);
-        let Some((monitor, info)) = resolve_hud_monitor(&cfg.hud_monitor) else {
-            return;
-        };
-        if MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) != monitor {
-            hide_key_hud();
-            let _ = SetWindowPos(
-                hwnd,
-                None,
-                info.rcWork.left,
-                info.rcWork.top,
-                0,
-                0,
-                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-            );
-        }
-        let dpi = GetDpiForWindow(hwnd).max(96);
-        let eff_dpi = (dpi * crate::dpi::text_percent() + 50) / 100;
-        let scale = |v: i32| ((v as i64 * eff_dpi as i64 + 48) / 96) as i32;
+    let hwnd = HWND(KH_WINDOW.load(Ordering::SeqCst) as *mut _);
+    if hwnd.is_invalid() || entries.is_empty() {
+        return;
+    }
+    if is_action_active() || crate::warning::is_active() {
+        hide_key_hud();
+        return;
+    }
+    let cfg = crate::cfg_map(Clone::clone);
+    let Some((monitor, info)) = resolve_hud_monitor(&cfg.hud_monitor) else {
+        return;
+    };
+    let dpi = hud_monitor_dpi(monitor);
+    let eff_dpi = (dpi * crate::dpi::text_percent() + 50) / 100;
+    let scale = |v: i32| ((v as i64 * eff_dpi as i64 + 48) / 96) as i32;
 
-        let Some((surface, card_h)) =
-            render_key_hud_surface(dpi, crate::theme::is_dark(), entries, &cfg)
-        else {
-            hide_key_hud();
-            return;
-        };
-        let (sw, sh, inset) = (surface.w, surface.h, surface.inset);
-        let position = place_hud_rect(&info.rcWork, sw, sh, inset, &cfg.hud_anchor, scale);
-        let animated = client_area_animations();
-        let anim_kind = HudAnimKind::from_str(&cfg.hud_animation);
-        let (anchor_row, _) = candykit_core::key_hud::anchor_grid(&cfg.hud_anchor);
-        let slide_dir = if anchor_row == 0 { -1 } else { 1 };
-        let hold_ms = cfg.key_hud_duration_ms.clamp(
-            candykit_core::key_hud::DURATION_MS_MIN,
-            candykit_core::key_hud::DURATION_MS_MAX,
-        ) as u128;
+    let Some((surface, card_h)) =
+        render_key_hud_surface(dpi, crate::theme::is_dark(), entries, &cfg)
+    else {
+        hide_key_hud();
+        return;
+    };
+    let (sw, sh, inset) = (surface.w, surface.h, surface.inset);
+    let position = place_hud_rect(&info.rcWork, sw, sh, inset, &cfg.hud_anchor, scale);
+    let animated = client_area_animations();
+    let anim_kind = HudAnimKind::from_str(&cfg.hud_animation);
+    let (anchor_row, _) = candykit_core::key_hud::anchor_grid(&cfg.hud_anchor);
+    let slide_dir = if anchor_row == 0 { -1 } else { 1 };
+    let hold_ms = cfg.key_hud_duration_ms.clamp(
+        candykit_core::key_hud::DURATION_MS_MIN,
+        candykit_core::key_hud::DURATION_MS_MAX,
+    ) as u128;
+    {
+        let mut guard = key_hud_state();
+        let st = guard.get_or_insert_with(|| KeyHudState {
+            surface: None,
+            monitor: 0,
+            card_height: 0,
+            shown: None,
+            hold_ms,
+            alpha: 0,
+            initial_alpha: 0,
+            anim: anim_kind,
+            slide_px: 0,
+            skip_enter_motion: false,
+            animated: false,
+            position: (0, 0),
+            last_rendered: None,
+        });
+        let was_visible = st.shown.is_some() && st.alpha > 0;
+        st.surface = Some(surface);
+        st.monitor = monitor.0 as isize;
+        st.card_height = card_h;
+        st.hold_ms = hold_ms;
+        st.initial_alpha = st.alpha;
+        st.anim = anim_kind;
+        st.slide_px = scale(12) * slide_dir;
+        st.skip_enter_motion = was_visible;
+        st.animated = animated;
+        st.position = position;
+        st.last_rendered = None;
+        st.shown = Some(std::time::Instant::now());
+    }
+    animate_key_hud(hwnd);
+    if reveal_notice(hwnd).is_err() {
+        hide_key_hud();
+        return;
+    }
+    // Anti-overlap: if Lock Key HUD is currently visible on the SAME monitor
+    // and anchor, nudge it cleanly 8px above (or below if top-anchored).
+    let ln_hwnd = HWND(LN_WINDOW.load(Ordering::SeqCst) as *mut _);
+    if !ln_hwnd.is_invalid() {
+        let mut nudged = false;
         {
-            let mut guard = key_hud_state();
-            let st = guard.get_or_insert_with(|| KeyHudState {
-                surface: None,
-                card_height: 0,
-                shown: None,
-                hold_ms,
-                alpha: 0,
-                initial_alpha: 0,
-                anim: anim_kind,
-                slide_px: 0,
-                skip_enter_motion: false,
-                animated: false,
-                position: (0, 0),
-                last_rendered: None,
-            });
-            let was_visible = st.shown.is_some() && st.alpha > 0;
-            st.surface = Some(surface);
-            st.card_height = card_h;
-            st.hold_ms = hold_ms;
-            st.initial_alpha = st.alpha;
-            st.anim = anim_kind;
-            st.slide_px = scale(12) * slide_dir;
-            st.skip_enter_motion = was_visible;
-            st.animated = animated;
-            st.position = position;
-            st.last_rendered = None;
-            st.shown = Some(std::time::Instant::now());
-        }
-        animate_key_hud(hwnd);
-        if reveal_notice(hwnd).is_err() {
-            hide_key_hud();
-            return;
-        }
-        // Anti-overlap: if Lock Key HUD is currently visible on the same anchor,
-        // nudge it cleanly 8px above (or below if top-anchored) the Keystroke HUD.
-        let ln_hwnd = HWND(LN_WINDOW.load(Ordering::SeqCst) as *mut _);
-        if !ln_hwnd.is_invalid() {
-            let mut nudged = false;
+            let mut guard = notice();
+            if let Some(st) = guard.as_mut()
+                && st.shown.is_some()
+                && st.monitor == monitor.0 as isize
+                && let Some(surf) = st.surface.as_ref()
             {
-                let mut guard = notice();
-                if let Some(st) = guard.as_mut()
-                    && st.shown.is_some()
-                    && let Some(surf) = st.surface.as_ref()
-                {
-                    let mut ln_pos = place_hud_rect(
-                        &info.rcWork,
-                        surf.w,
-                        surf.h,
-                        surf.inset,
-                        &cfg.hud_anchor,
-                        scale,
-                    );
-                    let (row, _) = candykit_core::key_hud::anchor_grid(&cfg.hud_anchor);
-                    let gap = scale(8);
-                    if row == 0 {
-                        ln_pos.1 += card_h + gap;
-                    } else {
-                        ln_pos.1 -= card_h + gap;
-                    }
-                    let max_y = (info.rcWork.bottom - surf.h - scale(4)).max(info.rcWork.top);
-                    ln_pos.1 = ln_pos.1.clamp(info.rcWork.top, max_y);
-                    if st.position != ln_pos {
-                        st.position = ln_pos;
-                        st.last_rendered = None;
-                        nudged = true;
-                    }
+                let mut ln_pos = place_hud_rect(
+                    &info.rcWork,
+                    surf.w,
+                    surf.h,
+                    surf.inset,
+                    &cfg.hud_anchor,
+                    scale,
+                );
+                let ln_card_h = (surf.h - 2 * surf.inset).max(0);
+                let (row, _) = candykit_core::key_hud::anchor_grid(&cfg.hud_anchor);
+                let gap = scale(8);
+                match row {
+                    0 => ln_pos.1 += card_h + gap,
+                    1 => ln_pos.1 -= (card_h + ln_card_h) / 2 + gap,
+                    _ => ln_pos.1 -= card_h + gap,
+                }
+                let max_y = (info.rcWork.bottom - surf.h - scale(4)).max(info.rcWork.top);
+                ln_pos.1 = ln_pos.1.clamp(info.rcWork.top, max_y);
+                if st.position != ln_pos {
+                    st.position = ln_pos;
+                    st.last_rendered = None;
+                    nudged = true;
                 }
             }
-            if nudged {
-                animate_notice(ln_hwnd);
-            }
+        }
+        if nudged {
+            animate_notice(ln_hwnd);
         }
     }
 }

@@ -839,6 +839,30 @@ fn enh_file_hash(path: &str) -> bool {
     true
 }
 
+fn clear_readonly_recursive(path: &Path) {
+    use std::os::windows::fs::MetadataExt;
+    use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+    if let Ok(meta) = std::fs::symlink_metadata(path) {
+        // Never follow Windows symlinks or directory junctions (reparse points).
+        if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0 {
+            return;
+        }
+        let mut perms = meta.permissions();
+        if perms.readonly() {
+            #[allow(clippy::permissions_set_readonly_false)]
+            perms.set_readonly(false);
+            let _ = std::fs::set_permissions(path, perms);
+        }
+        if meta.file_type().is_dir()
+            && let Ok(entries) = std::fs::read_dir(path)
+        {
+            for entry in entries.flatten() {
+                clear_readonly_recursive(&entry.path());
+            }
+        }
+    }
+}
+
 fn enh_perm_delete(path: &str) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{
         IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MessageBoxW,
@@ -860,6 +884,7 @@ fn enh_perm_delete(path: &str) -> bool {
     if choice != IDYES {
         return true;
     }
+    clear_readonly_recursive(p);
     let res = if p.is_dir() {
         std::fs::remove_dir_all(p)
     } else {
@@ -895,7 +920,10 @@ fn enh_open_terminal(path: &str, admin: bool) -> bool {
                 .join("Microsoft\\WindowsApps\\wt.exe")
                 .exists()
         })
-        .unwrap_or(false);
+        .unwrap_or(false)
+        || std::env::var_os("PATH")
+            .map(|p| std::env::split_paths(&p).any(|d| d.join("wt.exe").is_file()))
+            .unwrap_or(false);
     let (file, params) = if has_wt {
         ("wt.exe".to_string(), format!("-d \"{wt_dir_arg}\""))
     } else {
@@ -922,6 +950,23 @@ fn enh_open_terminal(path: &str, admin: bool) -> bool {
     res.0 as usize > 32
 }
 
+/// Returns the localized Yes character expected by `takeown /d <char>`.
+fn takeown_yes_char() -> &'static str {
+    use windows::Win32::Globalization::GetUserDefaultUILanguage;
+    let primary = unsafe { GetUserDefaultUILanguage() } & 0x03FF;
+    match primary {
+        0x07 => "J", // German (Ja)
+        0x0C => "O", // French (Oui)
+        0x0A => "S", // Spanish (Sí)
+        0x10 => "S", // Italian (Sì)
+        0x16 => "S", // Portuguese (Sim)
+        0x13 => "J", // Dutch (Ja)
+        0x15 => "T", // Polish (Tak)
+        0x19 => "Д", // Russian (Да)
+        _ => "Y",
+    }
+}
+
 fn enh_take_ownership(path: &str) -> bool {
     let p = Path::new(path);
     if !p.exists() {
@@ -933,17 +978,21 @@ fn enh_take_ownership(path: &str) -> bool {
     } else {
         clean.to_string()
     };
-    // Well-known Administrators SID (*S-1-5-32-544) works on all Windows locales.
-    let cmd = if p.is_dir() {
+    // Single-quoted PowerShell literal avoids cmd.exe `%VAR%` expansion on
+    // paths containing `%` and works with localized `takeown /d` characters.
+    let ps_path = safe_path.replace('\'', "''");
+    let yes = takeown_yes_char();
+    let script = if p.is_dir() {
         format!(
-            "/c takeown /f \"{safe_path}\" /r /d y & icacls \"{safe_path}\" /grant *S-1-5-32-544:F /t"
+            "$p = '{ps_path}'; & takeown.exe /f $p /r /d {yes}; & icacls.exe $p /grant '*S-1-5-32-544:F' /t"
         )
     } else {
-        format!("/c takeown /f \"{safe_path}\" & icacls \"{safe_path}\" /grant *S-1-5-32-544:F")
+        format!("$p = '{ps_path}'; & takeown.exe /f $p; & icacls.exe $p /grant '*S-1-5-32-544:F'")
     };
+    let params = format!("-NoProfile -WindowStyle Hidden -Command \"{script}\"");
     let w_verb = wide("runas");
-    let w_file = wide("cmd.exe");
-    let w_params = wide(&cmd);
+    let w_file = wide("powershell.exe");
+    let w_params = wide(&params);
     let res = unsafe {
         ShellExecuteW(
             None,
@@ -1015,8 +1064,47 @@ fn enh_toggle_hidden() -> bool {
     ok
 }
 
+/// Reads the PE `IMAGE_FILE_HEADER.Machine` field (`0x8664` = x64, `0x014c` = x86).
+fn pe_machine(path: &Path) -> Option<u16> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut dos = [0u8; 64];
+    f.read_exact(&mut dos).ok()?;
+    if &dos[0..2] != b"MZ" {
+        return None;
+    }
+    let pe_off = u32::from_le_bytes([dos[60], dos[61], dos[62], dos[63]]) as u64;
+    f.seek(SeekFrom::Start(pe_off)).ok()?;
+    let mut sig = [0u8; 6];
+    f.read_exact(&mut sig).ok()?;
+    if &sig[0..4] != b"PE\0\0" {
+        return None;
+    }
+    Some(u16::from_le_bytes([sig[4], sig[5]]))
+}
+
+fn regsvr32_for_dll(path: &Path) -> String {
+    let Ok(root) = std::env::var("SystemRoot") else {
+        return "regsvr32.exe".into();
+    };
+    // Note: `ShellExecuteW("runas")` elevates via the 64-bit AppInfo service,
+    // where `System32\regsvr32.exe` always resolves to 64-bit regsvr32 (even
+    // when invoked from an x86 binary; `Sysnative` does not exist in 64-bit AppInfo).
+    if pe_machine(path) == Some(0x014c) {
+        let wow = Path::new(&root).join("SysWOW64\\regsvr32.exe");
+        if wow.is_file() {
+            return wow.to_string_lossy().into_owned();
+        }
+    }
+    Path::new(&root)
+        .join("System32\\regsvr32.exe")
+        .to_string_lossy()
+        .into_owned()
+}
+
 fn enh_regsvr32(path: &str, unregister: bool) -> bool {
-    if !Path::new(path).is_file() {
+    let p = Path::new(path);
+    if !p.is_file() {
         return false;
     }
     let params = if unregister {
@@ -1024,8 +1112,9 @@ fn enh_regsvr32(path: &str, unregister: bool) -> bool {
     } else {
         format!("\"{path}\"")
     };
+    let exe = regsvr32_for_dll(p);
     let w_verb = wide("runas");
-    let w_file = wide("regsvr32.exe");
+    let w_file = wide(&exe);
     let w_params = wide(&params);
     let res = unsafe {
         ShellExecuteW(

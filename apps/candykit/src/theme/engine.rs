@@ -330,6 +330,10 @@ fn next_transition(absolute: i64, minutes: i32, window: Option<(i32, i32)>) -> i
 /// interrupt via the WAKE condvar.
 fn next_wake_delay() -> Duration {
     const MAX: Duration = Duration::from_secs(60);
+    const DEFERRED_RETRY: Duration = Duration::from_secs(10);
+    if SWITCH_DEFERRED.load(Ordering::SeqCst) {
+        return DEFERRED_RETRY;
+    }
     let Some((light, dark)) = light_window() else {
         return MAX;
     };
@@ -499,6 +503,7 @@ fn apply_windows_theme(dark: bool) -> Result<(), String> {
 }
 
 static SHELL_WAIT_LOGGED: AtomicBool = AtomicBool::new(false);
+static SWITCH_DEFERRED: AtomicBool = AtomicBool::new(false);
 
 fn shell_tray_ready() -> bool {
     unsafe {
@@ -649,13 +654,16 @@ fn tick() {
     }
     let enabled = crate::cfg_map(|c| c.theme_switch_enabled);
     if !enabled {
+        SWITCH_DEFERRED.store(false, Ordering::SeqCst);
         return;
     }
     let operation = crate::runtime::lock(&THEME_OPERATION);
     if !crate::cfg_map(|c| c.theme_switch_enabled) {
+        SWITCH_DEFERRED.store(false, Ordering::SeqCst);
         return;
     }
     let Some(target) = automatic_target() else {
+        SWITCH_DEFERRED.store(false, Ordering::SeqCst);
         return;
     };
     // Cheap gate first: with the theme already matching and no pending
@@ -664,11 +672,13 @@ fn tick() {
     // baseline plus a PDH enumeration.
     if matches_theme(target) && !crate::display_recovery::pending() {
         GPU_PAUSE_LOGGED.store(false, Ordering::SeqCst);
+        SWITCH_DEFERRED.store(false, Ordering::SeqCst);
         return;
     }
     // Cold-boot guard (ADM #1227): switching before Explorer's taskbar shell
     // exists on Windows 11 24H2+ can leave taskbar and apps in mixed colors.
     if !shell_tray_ready() {
+        SWITCH_DEFERRED.store(true, Ordering::SeqCst);
         if !SHELL_WAIT_LOGGED.swap(true, Ordering::SeqCst) {
             crate::log_line("theme engine: waiting for Shell_TrayWnd before switching");
         }
@@ -680,9 +690,11 @@ fn tick() {
     // One config read feeds both probes; both must never run twice per tick.
     let skip_pause = crate::cfg_map(|c| c.theme_skip_fullscreen);
     if skip_pause && crate::display::foreground_is_fullscreen() {
+        SWITCH_DEFERRED.store(true, Ordering::SeqCst);
         return;
     }
     if skip_pause && crate::gpu_activity::foreground_gpu_active() {
+        SWITCH_DEFERRED.store(true, Ordering::SeqCst);
         // Log the pause once per pause episode, not once per tick.
         if !GPU_PAUSE_LOGGED.swap(true, Ordering::SeqCst) {
             crate::log_line("theme engine: paused by foreground GPU activity");
@@ -690,6 +702,7 @@ fn tick() {
         return;
     }
     GPU_PAUSE_LOGGED.store(false, Ordering::SeqCst);
+    SWITCH_DEFERRED.store(false, Ordering::SeqCst);
     drop(operation);
     let Some(prepared) = crate::display_recovery::prepare(generation) else {
         return;
@@ -702,6 +715,7 @@ fn tick() {
         return;
     }
     if crate::cfg_map(|c| c.theme_skip_fullscreen) && crate::display::foreground_is_fullscreen() {
+        SWITCH_DEFERRED.store(true, Ordering::SeqCst);
         return;
     }
     // Preparing display recovery can take seconds. Re-read both the
@@ -717,6 +731,11 @@ fn tick() {
         }
         let _ = appearance::apply(target, AppearanceChanges::ALL);
         crate::display_recovery::transition_applied();
+        // Broadcast immediately so Explorer and apps react before the settle
+        // window and any multi-monitor DWM recovery run.
+        if !crate::EXITING.load(Ordering::SeqCst) {
+            crate::theme::repair::notify_theme_changed();
+        }
     }
     drop(operation);
     // Let the theme-change broadcast settle before recovery finishes, but
@@ -736,7 +755,7 @@ fn tick() {
         ran_recovery = true;
     }
     drop(operation);
-    if !crate::EXITING.load(Ordering::SeqCst) && (!matches_target || ran_recovery) {
+    if !crate::EXITING.load(Ordering::SeqCst) && ran_recovery {
         crate::theme::repair::notify_theme_changed();
     }
 }

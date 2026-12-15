@@ -657,12 +657,24 @@ unsafe extern "system" fn hidden_proc(
             }
             WM_TIMER if wparam.0 == STATUS_TIMER => {
                 static LAST_MIN: AtomicI32 = AtomicI32::new(-1);
+                static AWAKE_REASSERT_TICKS: AtomicU32 = AtomicU32::new(0);
                 sync_lock_poll_timer();
                 let has_timed = timed_nosleep_state().is_some();
                 let timed_just_expired =
                     TIMED_ARMED_MINS.load(Ordering::Relaxed) != 0 && !has_timed;
                 let snooze_expired = SNOOZE_ARMED_KIND.load(Ordering::Relaxed) != 0
                     && theme::engine::snooze_deadline().is_none();
+                if timed_just_expired {
+                    apply_stay_awake();
+                } else if NOSLEEP_EXECUTION_ON.load(Ordering::Relaxed)
+                    && AWAKE_REASSERT_TICKS
+                        .fetch_add(1, Ordering::Relaxed)
+                        .is_multiple_of(30)
+                {
+                    // Periodically re-assert SetThreadExecutionState so Modern
+                    // Standby / UAC transitions cannot silently drop ES_CONTINUOUS.
+                    apply_stay_awake();
+                }
                 if has_timed || timed_just_expired || snooze_expired {
                     refresh_status();
                 }
@@ -717,8 +729,14 @@ unsafe extern "system" fn hidden_proc(
                 };
                 if let Some(locked) = locked {
                     SESSION_LOCKED.store(locked, Ordering::SeqCst);
-                    if !locked {
+                    key_hud::reset_input_state();
+                    if locked {
+                        find_mouse::hide();
+                        popups::hide_all_huds();
+                    } else {
                         popups::reseed_lock_keys();
+                        crate::runtime::lock(&IDLE_CLOCK).restart(std::time::Instant::now());
+                        warning::hide_warning("session unlocked");
                     }
                     log_line(&format!(
                         "session {}",
@@ -787,13 +805,20 @@ unsafe extern "system" fn hidden_proc(
                 LRESULT(1)
             }
             WM_POWERBROADCAST => {
-                if wparam.0 == 18 || wparam.0 == 7 {
+                if wparam.0 == 4 {
+                    // PBT_APMSUSPEND: cancel any in-flight idle warning before sleep.
+                    warning::hide_warning("power suspend");
+                    find_mouse::hide();
+                    key_hud::reset_input_state();
+                } else if wparam.0 == 18 || wparam.0 == 7 {
                     log_line("power resume detected");
+                    key_hud::reset_input_state();
                     if wparam.0 == 18 {
                         automation::on_resume();
                         crate::runtime::lock(&IDLE_CLOCK).restart(std::time::Instant::now());
                         warning::hide_warning("power resume");
                         popups::restart_after_resume();
+                        popups::reseed_lock_keys();
                     }
                     retire_expired_timed_nosleep();
                     refresh_battery();

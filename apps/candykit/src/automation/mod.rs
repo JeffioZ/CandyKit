@@ -506,13 +506,14 @@ fn tick(first_tick: bool) -> Result<(), String> {
     } else {
         None
     };
-    tick_with_snapshot(
+    let res = tick_with_snapshot(
         first_tick,
         snapshot,
         local_now()?,
         std::time::Instant::now(),
         observed_at,
-    )
+    );
+    if !need_processes { Ok(()) } else { res }
 }
 
 fn tick_with_snapshot(
@@ -633,11 +634,8 @@ fn tick_with_snapshot(
                 let Some(present) = observations.as_ref() else {
                     continue;
                 };
-                let any = rule
-                    .processes
-                    .iter()
-                    .any(|t| present.get(&t.key()) == Some(&true));
-                let fire = crate::runtime::lock(&PROCESS_TRACKER).edge(rule, any);
+                let matched = evaluate_logic(rule, present);
+                let fire = crate::runtime::lock(&PROCESS_TRACKER).edge(rule, matched);
                 if fire {
                     fire_event(rule, None);
                 }
@@ -1220,15 +1218,16 @@ impl Snapshot {
     }
 
     pub fn count_target(&self, target: &auto::ProcessTarget) -> u32 {
+        let expected_exe = target.executable.to_lowercase();
+        let expected_path = auto::normalize_path(&target.path).to_lowercase();
         self.pids_by_name
             .iter()
             .filter(|(name, pid)| {
                 *pid != std::process::id()
-                    && name.eq_ignore_ascii_case(&target.executable)
+                    && *name == expected_exe
                     && (target.kind != auto::MATCH_PATH
                         || query_process_path(*pid).is_some_and(|p| {
-                            auto::normalize_path(&p).to_lowercase()
-                                == auto::normalize_path(&target.path).to_lowercase()
+                            auto::normalize_path(&p).to_lowercase() == expected_path
                         }))
             })
             .count() as u32
@@ -1239,12 +1238,13 @@ impl Snapshot {
         target: &auto::ProcessTarget,
         resolve: impl Fn(u32) -> Option<String>,
     ) -> Option<bool> {
+        let expected_exe = target.executable.to_lowercase();
         let expected = auto::normalize_path(&target.path).to_lowercase();
         let mut same_name = false;
         let mut unresolvable = false;
         let mut matched = false;
         for (name, pid) in &self.pids_by_name {
-            if !name.eq_ignore_ascii_case(&target.executable) {
+            if *name != expected_exe {
                 continue;
             }
             same_name = true;

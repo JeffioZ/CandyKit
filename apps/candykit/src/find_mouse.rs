@@ -21,15 +21,18 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_LCONTROL, VK_MBUTTON, VK_RBUTTON,
+    VK_XBUTTON1, VK_XBUTTON2,
 };
-use windows::Win32::UI::Input::{RAWINPUT, RIM_TYPEKEYBOARD, RIM_TYPEMOUSE};
+use windows::Win32::UI::Input::{MOUSE_MOVE_ABSOLUTE, RAWINPUT, RIM_TYPEKEYBOARD, RIM_TYPEMOUSE};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GetCursorPos, GetSystemMetrics, HWND_TOPMOST, KillTimer,
-    RI_KEY_BREAK, RI_KEY_E0, RegisterClassW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_SHOWWINDOW, SetTimer, SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WM_TIMER,
-    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
-    WS_POPUP,
+    RI_KEY_BREAK, RI_KEY_E0, RI_KEY_E1, RI_MOUSE_BUTTON_4_DOWN, RI_MOUSE_BUTTON_5_DOWN,
+    RI_MOUSE_HWHEEL, RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_MIDDLE_BUTTON_DOWN,
+    RI_MOUSE_RIGHT_BUTTON_DOWN, RI_MOUSE_WHEEL, RegisterClassW, SM_CXVIRTUALSCREEN,
+    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_SHOWWINDOW, SetTimer, SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow,
+    WM_DESTROY, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::PCWSTR;
 
@@ -52,7 +55,9 @@ struct DetectorState {
     other_key_pressed: bool,
     first_tap_clean: bool,
     last_ctrl_up: Option<Instant>,
-    // Mouse shake tracking
+    // Mouse shake tracking (accumulated across high-polling-rate 1000Hz packets)
+    accum_dx: i32,
+    accum_dy: i32,
     last_dir: i32,
     reversals: u32,
     travel_px: i32,
@@ -199,6 +204,8 @@ static DETECTOR: Mutex<DetectorState> = Mutex::new(DetectorState {
     other_key_pressed: false,
     first_tap_clean: false,
     last_ctrl_up: None,
+    accum_dx: 0,
+    accum_dy: 0,
     last_dir: 0,
     reversals: 0,
     travel_px: 0,
@@ -265,7 +272,9 @@ pub fn on_raw_input(raw: &RAWINPUT, cfg: &Config) {
         let vk = kb.VKey;
         let flags = u32::from(kb.Flags);
         let is_up = (flags & RI_KEY_BREAK) != 0;
-        let is_left_ctrl = vk == VK_LCONTROL.0 || (vk == VK_CONTROL.0 && (flags & RI_KEY_E0) == 0);
+        // Exclude RI_KEY_E1 so `Pause` (`VK_CONTROL` + `RI_KEY_E1`) never falses Left Ctrl.
+        let is_left_ctrl =
+            vk == VK_LCONTROL.0 || (vk == VK_CONTROL.0 && (flags & (RI_KEY_E0 | RI_KEY_E1)) == 0);
 
         // Any non-Ctrl keydown immediately dismisses an active spotlight.
         if !is_up && !is_left_ctrl && ACTIVE.load(Ordering::SeqCst) {
@@ -316,41 +325,104 @@ pub fn on_raw_input(raw: &RAWINPUT, cfg: &Config) {
         if fire {
             trigger_spotlight(cfg, false);
         }
-    } else if header_type == RIM_TYPEMOUSE.0 && want_shake {
+    } else if header_type == RIM_TYPEMOUSE.0 {
+        let mouse = unsafe { raw.data.mouse };
+        let btn_flags = u32::from(unsafe { mouse.Anonymous.Anonymous.usButtonFlags });
+        let click_or_wheel = (btn_flags
+            & (RI_MOUSE_LEFT_BUTTON_DOWN
+                | RI_MOUSE_RIGHT_BUTTON_DOWN
+                | RI_MOUSE_MIDDLE_BUTTON_DOWN
+                | RI_MOUSE_BUTTON_4_DOWN
+                | RI_MOUSE_BUTTON_5_DOWN
+                | RI_MOUSE_WHEEL
+                | RI_MOUSE_HWHEEL))
+            != 0;
+        if click_or_wheel {
+            // Cancel any in-progress Ctrl double-tap (prevents Ctrl+Click / Ctrl+Wheel misfires).
+            {
+                let mut st = crate::runtime::lock(&DETECTOR);
+                st.other_key_pressed = true;
+                st.first_tap_clean = false;
+                st.last_ctrl_up = None;
+                st.accum_dx = 0;
+                st.accum_dy = 0;
+                st.reversals = 0;
+                st.travel_px = 0;
+                st.shake_start = None;
+                st.last_reversal_at = None;
+            }
+            if ACTIVE.load(Ordering::SeqCst) {
+                let past_grace = crate::runtime::lock(&OVERLAY)
+                    .as_ref()
+                    .is_some_and(|o| o.shown_at.elapsed().as_millis() > 220);
+                if past_grace {
+                    begin_fade_out();
+                }
+            }
+            return;
+        }
+        if !want_shake {
+            return;
+        }
+        // Ignore absolute pointer packets (RDP, VMs, drawing tablets).
+        if (mouse.usFlags.0 & MOUSE_MOVE_ABSOLUTE.0) != 0 {
+            return;
+        }
+        let dx = mouse.lLastX;
+        let dy = mouse.lLastY;
+        if dx == 0 && dy == 0 {
+            return;
+        }
         // Suppress shake detection while dragging or holding any mouse button.
         let button_held = unsafe {
             (GetAsyncKeyState(i32::from(VK_LBUTTON.0)) as u16 & 0x8000) != 0
                 || (GetAsyncKeyState(i32::from(VK_RBUTTON.0)) as u16 & 0x8000) != 0
                 || (GetAsyncKeyState(i32::from(VK_MBUTTON.0)) as u16 & 0x8000) != 0
+                || (GetAsyncKeyState(i32::from(VK_XBUTTON1.0)) as u16 & 0x8000) != 0
+                || (GetAsyncKeyState(i32::from(VK_XBUTTON2.0)) as u16 & 0x8000) != 0
         };
         if button_held {
             let mut st = crate::runtime::lock(&DETECTOR);
+            st.accum_dx = 0;
+            st.accum_dy = 0;
             st.reversals = 0;
             st.travel_px = 0;
             st.shake_start = None;
             st.last_reversal_at = None;
             return;
         }
-        let mouse = unsafe { raw.data.mouse };
-        let dx = mouse.lLastX;
-        if dx.abs() < 6 {
-            return;
-        }
-        let dir = if dx > 0 { 1 } else { -1 };
         let now = Instant::now();
         let mut fire = false;
         {
             let mut st = crate::runtime::lock(&DETECTOR);
             if st
                 .last_reversal_at
-                .is_some_and(|t| now.duration_since(t).as_millis() > 260)
+                .is_some_and(|t| now.duration_since(t).as_millis() > 280)
             {
+                st.accum_dx = 0;
+                st.accum_dy = 0;
                 st.reversals = 0;
                 st.travel_px = 0;
                 st.shake_start = None;
             }
-            st.travel_px = st.travel_px.saturating_add(dx.abs());
-            if st.last_dir != 0 && st.last_dir != dir {
+            // Accumulate deltas so 1000Hz mice with 1-5 count packets still trigger reliably.
+            // Encode axis + sign (+1/-1 for X, +2/-2 for Y) so smooth diagonal sweeps
+            // never register bogus reversals.
+            st.accum_dx = st.accum_dx.saturating_add(dx);
+            st.accum_dy = st.accum_dy.saturating_add(dy);
+            let (dominant, axis_mag) = if st.accum_dx.abs() >= st.accum_dy.abs() {
+                (st.accum_dx, 1)
+            } else {
+                (st.accum_dy, 2)
+            };
+            if dominant.abs() < 12 {
+                return;
+            }
+            let dir = if dominant > 0 { axis_mag } else { -axis_mag };
+            st.travel_px = st.travel_px.saturating_add(dominant.abs());
+            st.accum_dx = 0;
+            st.accum_dy = 0;
+            if st.last_dir == -dir {
                 if st.shake_start.is_none() {
                     st.shake_start = Some(now);
                 }
@@ -383,8 +455,13 @@ pub fn show_preview() {
     trigger_spotlight(&cfg, true);
 }
 
-/// Immediately hides the spotlight overlay and releases its DIB surface.
+/// Immediately hides the spotlight overlay, releases its DIB surface, and
+/// resets detector state (guarding against stuck `ctrl_down` after lock/UAC).
 pub fn hide() {
+    {
+        let mut det = crate::runtime::lock(&DETECTOR);
+        *det = DetectorState::default();
+    }
     let hwnd = overlay_hwnd();
     if hwnd.is_invalid() {
         return;
@@ -804,6 +881,17 @@ unsafe extern "system" fn wnd_proc(
 ) -> LRESULT {
     if msg == WM_TIMER && wparam.0 == TIMER_ANIM {
         paint_frame(hwnd);
+        return LRESULT(0);
+    }
+    if msg == WM_DESTROY {
+        ACTIVE.store(false, Ordering::SeqCst);
+        unsafe {
+            let _ = KillTimer(Some(hwnd), TIMER_ANIM);
+        }
+        if let Some(st) = crate::runtime::lock(&OVERLAY).as_mut() {
+            st.phase = Phase::Hidden;
+            st.free_surface();
+        }
         return LRESULT(0);
     }
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }

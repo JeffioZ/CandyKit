@@ -61,6 +61,18 @@ pub fn foreground_is_fullscreen() -> bool {
         {
             return false;
         }
+        // A regular maximized window with a title bar covers `rcMonitor` when
+        // the taskbar is set to auto-hide, but it is NOT fullscreen.
+        let style = windows::Win32::UI::WindowsAndMessaging::GetWindowLongW(
+            fg,
+            windows::Win32::UI::WindowsAndMessaging::GWL_STYLE,
+        ) as u32;
+        if windows::Win32::UI::WindowsAndMessaging::IsZoomed(fg).as_bool()
+            && (style & windows::Win32::UI::WindowsAndMessaging::WS_CAPTION.0)
+                == windows::Win32::UI::WindowsAndMessaging::WS_CAPTION.0
+        {
+            return false;
+        }
         let mut cloaked = 0u32;
         if windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(
             fg,

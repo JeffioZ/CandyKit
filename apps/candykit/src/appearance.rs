@@ -309,7 +309,7 @@ fn write_cursor_state(paths: &[String], scheme_name: &str) -> Result<(), String>
             windows::Win32::UI::WindowsAndMessaging::SPI_SETCURSORS,
             0,
             None,
-            windows::Win32::UI::WindowsAndMessaging::SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            windows::Win32::UI::WindowsAndMessaging::SPIF_SENDCHANGE,
         );
         if ok.is_ok() {
             Ok(())

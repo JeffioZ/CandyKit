@@ -27,6 +27,11 @@ use windows::core::PCWSTR;
 
 use crate::wide;
 
+/// Strips Win32 `&` accelerator mnemonics while preserving escaped `&&` as `&`.
+fn strip_mnemonic(raw: &str) -> String {
+    raw.replace("&&", "\0").replace('&', "").replace('\0', "&")
+}
+
 /// Resolves Windows `@dll,-id` indirect MUI strings read-only via `SHLoadIndirectString`.
 pub fn resolve_indirect_string(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
@@ -34,23 +39,40 @@ pub fn resolve_indirect_string(raw: &str) -> Option<String> {
         return None;
     }
     if !trimmed.starts_with('@') {
-        return Some(trimmed.replace('&', ""));
+        return Some(strip_mnemonic(trimmed));
     }
     let w_in = wide(trimmed);
-    let mut out = [0u16; 256];
+    let mut out = [0u16; 1024];
     let ok = unsafe { SHLoadIndirectString(PCWSTR(w_in.as_ptr()), &mut out, None).is_ok() };
     if !ok {
         return None;
     }
     let len = out.iter().position(|&c| c == 0).unwrap_or(out.len());
-    let resolved = String::from_utf16_lossy(&out[..len])
-        .trim()
-        .replace('&', "");
+    let resolved = strip_mnemonic(String::from_utf16_lossy(&out[..len]).trim());
     if resolved.is_empty() || resolved.starts_with('@') {
         None
     } else {
         Some(resolved)
     }
+}
+
+/// Resolves an AppxManifest `ms-resource:...` string via `SHLoadIndirectString`.
+fn resolve_appx_resource(full_name: &str, raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if !trimmed.starts_with("ms-resource:") {
+        return None;
+    }
+    let spec = format!("@{{{full_name}?{trimmed}}}");
+    resolve_indirect_string(&spec).or_else(|| {
+        let leaf = trimmed
+            .trim_start_matches("ms-resource:")
+            .trim_start_matches('/');
+        if leaf.is_empty() {
+            return None;
+        }
+        let alt = format!("@{{{full_name}?ms-resource:///Resources/{leaf}}}");
+        resolve_indirect_string(&alt)
+    })
 }
 
 /// Extracted read-only PE version metadata (`FileDescription`, `ProductName`, `CompanyName`).
@@ -63,11 +85,12 @@ pub struct PeVersionInfo {
 
 /// Reads PE version strings from an `.exe` or `.dll` without executing any code.
 pub fn read_pe_version_info(path: &str) -> PeVersionInfo {
-    let p = Path::new(path);
+    let expanded = expand_env_vars(path.trim().trim_matches('"'));
+    let p = Path::new(&expanded);
     if !p.is_absolute() || !p.is_file() {
         return PeVersionInfo::default();
     }
-    let w_path = wide(path);
+    let w_path = wide(&expanded);
     let mut handle = 0u32;
     let size = unsafe { GetFileVersionInfoSizeW(PCWSTR(w_path.as_ptr()), Some(&mut handle)) };
     if size == 0 || size > 4 * 1024 * 1024 {
@@ -132,7 +155,10 @@ pub fn read_pe_version_info(path: &str) -> PeVersionInfo {
                 let slice = unsafe { std::slice::from_raw_parts(ptr as *const u16, len as usize) };
                 let end = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
                 let s = String::from_utf16_lossy(&slice[..end]).trim().to_string();
-                if !s.is_empty() {
+                let is_placeholder = s.starts_with("TODO:")
+                    || s.starts_with("TODO ")
+                    || (s.starts_with('<') && s.ends_with('>'));
+                if !s.is_empty() && !is_placeholder {
                     return s;
                 }
             }
@@ -357,15 +383,44 @@ unsafe fn hicon_to_bitmap(hicon: HICON) -> Option<cpui::Bitmap> {
     }
 }
 
-/// Parses `"C:\path\app.exe,-101"` or `"C:\path\app.ico"` into `(path, index)`.
+/// Parses `"C:\path\app.exe,-101"`, `"@shell32.dll,-167"`, or `"C:\path\app.ico"`
+/// into `(path, index)`.
 fn split_icon_spec(raw: &str) -> (String, i32) {
-    let trimmed = raw.trim();
+    let trimmed = raw.trim().trim_start_matches('@').trim();
     if let Some((left, right)) = trimmed.rsplit_once(',')
         && let Ok(idx) = right.trim().parse::<i32>()
     {
         return (left.trim().trim_matches('"').to_string(), idx);
     }
     (trimmed.trim_matches('"').to_string(), 0)
+}
+
+/// Resolves relative system binary names (e.g. `shell32.dll`, `imageres.dll`, `cmd.exe`)
+/// against `%SystemRoot%\System32` and `%SystemRoot%`.
+fn resolve_icon_file(path: &str) -> Option<PathBuf> {
+    let p = Path::new(path);
+    if p.is_absolute() {
+        return p.is_file().then(|| p.to_path_buf());
+    }
+    if let Ok(root) = std::env::var("SystemRoot") {
+        let sys32 = Path::new(&root).join("System32").join(path);
+        if sys32.is_file() {
+            return Some(sys32);
+        }
+        let win = Path::new(&root).join(path);
+        if win.is_file() {
+            return Some(win);
+        }
+    }
+    if let Ok(path_env) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path_env) {
+            let cand = dir.join(path);
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    p.is_file().then(|| p.to_path_buf())
 }
 
 fn expand_env_vars(raw: &str) -> String {
@@ -414,17 +469,21 @@ pub fn extract_icon_from_spec(
     if let Some(hit) = cache.get(&cache_key) {
         return hit.clone();
     }
-    let p = Path::new(&path);
-    if !p.is_file() {
+    let Some(resolved) = resolve_icon_file(&path) else {
         cache.insert(cache_key, None);
         return None;
-    }
+    };
+    let resolved_str = resolved.to_string_lossy().to_string();
+    let is_dll = resolved
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("dll"));
 
-    let mut result = extract_single_file_icon(&path, idx);
-    // If a COM DLL has no embedded icon, probe sibling `.exe` in the same folder.
+    // For DLLs, only accept embedded icon resources first so a generic Windows
+    // DLL file icon from SHGetFileInfoW never masks the sibling-EXE / nearby-app fallback.
+    let mut result = extract_embedded_icon(&resolved_str, idx);
     if result.is_none()
-        && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("dll"))
-        && let Some(parent) = p.parent()
+        && is_dll
+        && let Some(parent) = resolved.parent()
         && let Ok(dir) = std::fs::read_dir(parent)
     {
         for entry in dir.flatten().take(16) {
@@ -432,18 +491,21 @@ pub fn extract_icon_from_spec(
             if ep
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
-                && let Some(bmp) = extract_single_file_icon(&ep.to_string_lossy(), 0)
+                && let Some(bmp) = extract_embedded_icon(&ep.to_string_lossy(), 0)
             {
                 result = Some(bmp);
                 break;
             }
         }
     }
+    if result.is_none() && !is_dll {
+        result = extract_shell_file_icon(&resolved_str);
+    }
     cache.insert(cache_key, result.clone());
     result
 }
 
-fn extract_single_file_icon(path: &str, index: i32) -> Option<cpui::Bitmap> {
+fn extract_embedded_icon(path: &str, index: i32) -> Option<cpui::Bitmap> {
     let w_path = wide(path);
     // 1. Prefer PrivateExtractIconsW at 64×64 (matches ContextMenuMgr / Explorer HiDPI quality).
     if w_path.len() <= 260 {
@@ -494,7 +556,12 @@ fn extract_single_file_icon(path: &str, index: i32) -> Option<cpui::Bitmap> {
             return unsafe { hicon_to_bitmap(chosen) };
         }
     }
-    // Fallback to SHGetFileInfoW (handles `.ico`, `.lnk`, etc.) at 32×32 large size.
+    None
+}
+
+fn extract_shell_file_icon(path: &str) -> Option<cpui::Bitmap> {
+    let w_path = wide(path);
+    // Handles `.ico`, `.lnk`, `.exe` without explicit resource index, etc.
     let mut sfi = SHFILEINFOW::default();
     let res = unsafe {
         SHGetFileInfoW(
@@ -623,9 +690,30 @@ fn extract_xml_tag<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
 
 fn extract_attr<'a>(fragment: &'a str, attr: &str) -> Option<&'a str> {
     let needle = format!("{attr}=\"");
-    let start = fragment.find(&needle)? + needle.len();
-    let end = fragment[start..].find('"')? + start;
-    Some(&fragment[start..end])
+    let mut offset = 0usize;
+    while let Some(pos) = fragment[offset..].find(&needle) {
+        let abs = offset + pos;
+        let boundary_ok = abs == 0
+            || fragment.as_bytes()[abs - 1].is_ascii_whitespace()
+            || fragment.as_bytes()[abs - 1] == b'<';
+        if boundary_ok {
+            let start = abs + needle.len();
+            let end = fragment[start..].find('"')? + start;
+            return Some(&fragment[start..end]);
+        }
+        offset = abs + needle.len();
+    }
+    None
+}
+
+/// Resolves the best PNG logo path from an MSIX package root's `AppxManifest.xml`.
+pub fn resolve_appx_logo_for_package(root_folder: &str) -> Option<PathBuf> {
+    let manifest_path = PathBuf::from(root_folder).join("AppxManifest.xml");
+    let xml = std::fs::read_to_string(&manifest_path).ok()?;
+    let logo_rel = extract_attr(&xml, "Square44x44Logo")
+        .or_else(|| extract_xml_tag(&xml, "Logo"))
+        .unwrap_or("");
+    resolve_appx_logo(root_folder, logo_rel)
 }
 
 /// Scans installed MSIX packages under `HKCU\...\AppModel\Repository\Packages`
@@ -660,7 +748,7 @@ pub fn scan_win11_modern_packages(
         }
         let pkg_family = package_family_from_full(full_name);
         let raw_display = extract_xml_tag(&xml, "DisplayName").unwrap_or("");
-        let display_name = if raw_display.is_empty() || raw_display.starts_with("ms-resource:") {
+        let display_name = if raw_display.is_empty() {
             full_name
                 .split('_')
                 .next()
@@ -669,12 +757,25 @@ pub fn scan_win11_modern_packages(
                 .next()
                 .unwrap_or(full_name)
                 .to_string()
+        } else if raw_display.starts_with("ms-resource:") {
+            resolve_appx_resource(full_name, raw_display).unwrap_or_else(|| {
+                full_name
+                    .split('_')
+                    .next()
+                    .unwrap_or(full_name)
+                    .rsplit('.')
+                    .next()
+                    .unwrap_or(full_name)
+                    .to_string()
+            })
         } else {
             raw_display.to_string()
         };
         let raw_pub = extract_xml_tag(&xml, "PublisherDisplayName").unwrap_or("");
-        let publisher = if raw_pub.is_empty() || raw_pub.starts_with("ms-resource:") {
+        let publisher = if raw_pub.is_empty() {
             pkg_family.clone()
+        } else if raw_pub.starts_with("ms-resource:") {
+            resolve_appx_resource(full_name, raw_pub).unwrap_or_else(|| pkg_family.clone())
         } else {
             raw_pub.to_string()
         };
@@ -685,25 +786,47 @@ pub fn scan_win11_modern_packages(
             || full_name.starts_with("Microsoft.WindowsNotepad")
             || full_name.starts_with("Microsoft.WindowsTerminal");
 
-        // Map COM class CLSID -> DLL relative path from `<com:Class Id="..." Path="...">`
+        // Map COM class CLSID -> DLL/EXE relative path from `<com:Class Id="..." Path="...">`
+        // or enclosing `<com:InProcessServer Path="...">` / `<com:ExeServer Executable="...">`.
         let mut class_paths: HashMap<String, String> = HashMap::new();
+        let mut cur_server_path: Option<String> = None;
         let mut scan_pos = 0usize;
-        while let Some(rel) = xml[scan_pos..].find("Class ") {
-            let idx = scan_pos + rel;
-            let end = xml[idx..]
-                .find('>')
-                .map(|e| idx + e + 1)
-                .unwrap_or(xml.len());
+        while scan_pos < xml.len() {
+            let Some(lt) = xml[scan_pos..].find('<') else {
+                break;
+            };
+            let idx = scan_pos + lt;
+            let Some(gt) = xml[idx..].find('>') else {
+                break;
+            };
+            let end = idx + gt + 1;
             let tag = &xml[idx..end];
-            if let Some(id) = extract_attr(tag, "Id")
-                && let Some(p) = extract_attr(tag, "Path")
+            if tag.contains("InProcessServer") {
+                if tag.starts_with("</") {
+                    cur_server_path = None;
+                } else if let Some(p) = extract_attr(tag, "Path") {
+                    cur_server_path = Some(p.to_string());
+                }
+            } else if tag.contains("ExeServer") {
+                if tag.starts_with("</") {
+                    cur_server_path = None;
+                } else if let Some(p) = extract_attr(tag, "Executable") {
+                    cur_server_path = Some(p.to_string());
+                }
+            } else if tag.contains("Class ")
+                && let Some(id) = extract_attr(tag, "Id")
             {
-                let norm_id = if id.starts_with('{') {
-                    id.to_ascii_uppercase()
-                } else {
-                    format!("{{{}}}", id.to_ascii_uppercase())
-                };
-                class_paths.insert(norm_id, p.to_string());
+                let bin = extract_attr(tag, "Path")
+                    .map(str::to_string)
+                    .or_else(|| cur_server_path.clone());
+                if let Some(p) = bin {
+                    let norm_id = if id.starts_with('{') {
+                        id.to_ascii_uppercase()
+                    } else {
+                        format!("{{{}}}", id.to_ascii_uppercase())
+                    };
+                    class_paths.insert(norm_id, p);
+                }
             }
             scan_pos = end;
         }
@@ -814,12 +937,14 @@ pub fn open_file_location(raw_path: &str) -> Result<(), String> {
         }
         found.unwrap_or_else(|| trimmed.to_string())
     };
-    let p = Path::new(&clean);
+    let expanded = expand_env_vars(&clean);
+    let p = Path::new(&expanded);
     if !p.exists() {
         return Err("Target file does not exist".into());
     }
+    use std::os::windows::process::CommandExt;
     std::process::Command::new("explorer.exe")
-        .arg(format!("/select,{}", clean))
+        .raw_arg(format!("/select,\"{expanded}\""))
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string())

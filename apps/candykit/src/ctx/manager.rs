@@ -6,10 +6,14 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 
 use candykit_core::ctx_catalog::{self as cat, DisplayMode, EntryKind, RiskLevel, SceneFilter};
 use windows::Win32::Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
+use windows::Win32::Storage::FileSystem::{
+    FILE_ATTRIBUTE_HIDDEN, GetFileAttributesW, INVALID_FILE_ATTRIBUTES, SetFileAttributesW,
+};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE,
     KEY_WOW64_64KEY, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey, RegCreateKeyExW,
@@ -17,7 +21,10 @@ use windows::Win32::System::Registry::{
     RegQueryValueExW, RegRenameKey, RegSetValueExW,
 };
 use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
-use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
+use windows::Win32::UI::Shell::{
+    SEE_MASK_NOCLOSEPROCESS, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, SHELLEXECUTEINFOW,
+    ShellExecuteExW,
+};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::PCWSTR;
 
@@ -48,9 +55,10 @@ pub struct ManagedEntry {
     pub clsid: String,
     pub reg_path: String,
     pub subkey_rel: String,
-    /// Exact `(is_hklm, subkey_rel)` registry key to delete when removing this
-    /// entry (`None` for non-deletable Win11 Modern / SendTo / ShellNew entries).
-    pub delete_key: Option<(bool, String)>,
+    /// Exact `(is_hklm, subkey_rel)` registry keys to delete when removing this
+    /// entry (empty for non-deletable Win11 Modern / SendTo / ShellNew entries;
+    /// multi-scene deduplicated `ShellEx` entries hold all their scene keys).
+    pub delete_keys: Vec<(bool, String)>,
     pub target_path: String,
     pub risk: RiskLevel,
     pub mode: DisplayMode,
@@ -191,8 +199,105 @@ fn enum_subkeys(root: HKEY, path: &str) -> Vec<String> {
     out
 }
 
-fn blocked_clsids() -> HashSet<String> {
-    let Some(hkey) = open_key(HKEY_CURRENT_USER, BLOCKED_KEY, false) else {
+fn notify_assoc_changed() {
+    unsafe {
+        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
+    }
+}
+
+fn open_key_write_strict(root: HKEY, path: &str) -> Result<Option<HKEY>, String> {
+    let mut hkey = HKEY::default();
+    let status = unsafe {
+        RegOpenKeyExW(
+            root,
+            PCWSTR(wide(path).as_ptr()),
+            None,
+            KEY_READ | KEY_WRITE | KEY_WOW64_64KEY,
+            &mut hkey,
+        )
+    };
+    if status == ERROR_SUCCESS {
+        Ok(Some(hkey))
+    } else if status == ERROR_FILE_NOT_FOUND {
+        Ok(None)
+    } else {
+        Err(format!("RegOpenKeyExW({path}) failed: {}", status.0))
+    }
+}
+
+/// Deletes `subkey` under `root` in the 64-bit registry view (`KEY_WOW64_64KEY`),
+/// avoiding WOW6432Node redirection when running the x86 binary on x64 Windows.
+fn delete_tree_wow64(root: HKEY, subkey: &str) -> Result<(), String> {
+    let Some((parent_path, leaf)) = subkey.rsplit_once('\\') else {
+        let st = unsafe { RegDeleteTreeW(root, PCWSTR(wide(subkey).as_ptr())) };
+        return if st == ERROR_SUCCESS || st == ERROR_FILE_NOT_FOUND {
+            Ok(())
+        } else {
+            Err(format!("RegDeleteTreeW failed: {}", st.0))
+        };
+    };
+    let Some(parent) = open_key_write_strict(root, parent_path)? else {
+        return Ok(());
+    };
+    let st = unsafe { RegDeleteTreeW(parent, PCWSTR(wide(leaf).as_ptr())) };
+    unsafe {
+        let _ = RegCloseKey(parent);
+    }
+    if st == ERROR_SUCCESS || st == ERROR_FILE_NOT_FOUND {
+        Ok(())
+    } else {
+        Err(format!("RegDeleteTreeW failed: {}", st.0))
+    }
+}
+
+/// Renames `parent_path\from_name` to `to_name` in the 64-bit registry view.
+/// Removes any stale `to_name` target first so Windows Update recreations don't
+/// block re-disabling with `ERROR_ALREADY_EXISTS`.
+fn rename_key_wow64(
+    root: HKEY,
+    parent_path: &str,
+    from_name: &str,
+    to_name: &str,
+) -> Result<(), String> {
+    let Some(parent) = open_key_write_strict(root, parent_path)? else {
+        return Ok(());
+    };
+    let w_from = wide(from_name);
+    let w_to = wide(to_name);
+    // Clear stale destination only if source actually exists.
+    let mut probe = HKEY::default();
+    let has_src = unsafe {
+        RegOpenKeyExW(
+            parent,
+            PCWSTR(w_from.as_ptr()),
+            None,
+            KEY_READ | KEY_WOW64_64KEY,
+            &mut probe,
+        ) == ERROR_SUCCESS
+    };
+    if !has_src {
+        unsafe {
+            let _ = RegCloseKey(parent);
+        }
+        return Ok(());
+    }
+    unsafe {
+        let _ = RegCloseKey(probe);
+        let _ = RegDeleteTreeW(parent, PCWSTR(w_to.as_ptr()));
+    }
+    let st = unsafe { RegRenameKey(parent, PCWSTR(w_from.as_ptr()), PCWSTR(w_to.as_ptr())) };
+    unsafe {
+        let _ = RegCloseKey(parent);
+    }
+    if st == ERROR_SUCCESS || st == ERROR_FILE_NOT_FOUND {
+        Ok(())
+    } else {
+        Err(format!("RegRenameKey failed: {}", st.0))
+    }
+}
+
+fn read_blocked_set(root: HKEY) -> HashSet<String> {
+    let Some(hkey) = open_key(root, BLOCKED_KEY, false) else {
         return HashSet::new();
     };
     let mut set = HashSet::new();
@@ -227,13 +332,29 @@ fn blocked_clsids() -> HashSet<String> {
     set
 }
 
+fn blocked_clsids() -> (HashSet<String>, HashSet<String>) {
+    (
+        read_blocked_set(HKEY_CURRENT_USER),
+        read_blocked_set(HKEY_LOCAL_MACHINE),
+    )
+}
+
 fn clsid_exists(clsid: &str) -> bool {
     let p1 = format!("CLSID\\{clsid}");
-    if open_key(HKEY_CLASSES_ROOT, &p1, false).is_some() {
+    if let Some(h) = open_key(HKEY_CLASSES_ROOT, &p1, false) {
+        unsafe {
+            let _ = RegCloseKey(h);
+        }
         return true;
     }
     let p2 = format!("SOFTWARE\\Classes\\PackagedCom\\ClassIndex\\{clsid}");
-    open_key(HKEY_LOCAL_MACHINE, &p2, false).is_some()
+    if let Some(h) = open_key(HKEY_LOCAL_MACHINE, &p2, false) {
+        unsafe {
+            let _ = RegCloseKey(h);
+        }
+        return true;
+    }
+    false
 }
 
 fn clsid_inproc_dll(clsid: &str) -> String {
@@ -289,11 +410,58 @@ fn resolve_com_verb_clsid(root_key: HKEY, verb_rel: &str, cmd_rel: &str) -> Opti
     None
 }
 
+fn is_generic_container_dir(dir: &Path) -> bool {
+    let Some(name) = dir.file_name().and_then(|n| n.to_str()) else {
+        return true; // Drive root
+    };
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "program files"
+            | "program files (x86)"
+            | "programdata"
+            | "windows"
+            | "users"
+            | "appdata"
+            | "local"
+            | "roaming"
+            | "locallow"
+            | "common files"
+            | "programs"
+            | "system32"
+            | "syswow64"
+            | "winsxs"
+            | "driverstore"
+            | "filerepository"
+    )
+}
+
+fn is_auxiliary_exe_name(stem_lower: &str) -> bool {
+    stem_lower.starts_with("unins")
+        || stem_lower.starts_with("uninstall")
+        || stem_lower.starts_with("setup")
+        || stem_lower.starts_with("install")
+        || stem_lower.starts_with("update")
+        || stem_lower.starts_with("crash")
+        || stem_lower.starts_with("bugreport")
+        || stem_lower.starts_with("vc_redist")
+        || stem_lower.starts_with("elevate")
+        || stem_lower.ends_with("uninstall")
+        || stem_lower.ends_with("uninstaller")
+        || stem_lower.ends_with("updater")
+        || stem_lower.ends_with("crashhandler")
+        || stem_lower.ends_with("helper")
+}
+
 /// For third-party COM shell DLLs without embedded icon resources (e.g.
-/// `...\BaiduNetdisk\sysres\YunShellCommand64.dll`), checks the DLL's directory,
-/// parent directory, and `App Paths` for a matching host `.exe` strictly
-/// read-only. Skips Windows system directories.
-fn find_nearby_app_exe(dll_path: &str, hint_name: &str) -> Option<String> {
+/// `...\MI\HyperConnect\2.0.5.610\resources\native-interconnect\win32\MiDropShellExt.dll`
+/// or `...\BaiduNetdisk\sysres\YunShellCommand64.dll`), walks up to 4 ancestor
+/// directories (stopping at generic system/container roots) and checks `App Paths`
+/// for the host application's `.exe` strictly read-only.
+fn find_nearby_app_exe(
+    dll_path: &str,
+    hint_name: &str,
+    cache: &mut HashMap<String, Option<cpui::Bitmap>>,
+) -> Option<cpui::Bitmap> {
     let p = Path::new(dll_path);
     let lower = dll_path.to_ascii_lowercase();
     if lower.contains("\\windows\\system32\\")
@@ -307,45 +475,128 @@ fn find_nearby_app_exe(dll_path: &str, hint_name: &str) -> Option<String> {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
         .collect();
+
+    let mut ancestor_dirs: Vec<PathBuf> = Vec::new();
     let mut dir_names: Vec<String> = Vec::new();
-    if p.is_absolute()
-        && let Some(dir) = p.parent()
-    {
-        for candidate_dir in [Some(dir), dir.parent()].into_iter().flatten() {
-            if let Some(dir_name) = candidate_dir.file_name().and_then(|n| n.to_str()) {
-                dir_names.push(dir_name.to_string());
-                let by_dir = candidate_dir.join(format!("{dir_name}.exe"));
-                if by_dir.is_file() {
-                    return Some(by_dir.to_string_lossy().to_string());
-                }
+    if p.is_absolute() {
+        let mut cur = p.parent();
+        for _ in 0..5 {
+            let Some(d) = cur else {
+                break;
+            };
+            if is_generic_container_dir(d) {
+                break;
             }
-            if !hint_clean.is_empty() {
-                let by_hint = candidate_dir.join(format!("{hint_clean}.exe"));
-                if by_hint.is_file() {
-                    return Some(by_hint.to_string_lossy().to_string());
-                }
+            if let Some(name) = d.file_name().and_then(|n| n.to_str()) {
+                dir_names.push(name.to_string());
+            }
+            ancestor_dirs.push(d.to_path_buf());
+            cur = d.parent();
+        }
+    }
+
+    // Pass 1: Direct name match (`<dir_name>.exe`, `<parent_name>.exe`, `<hint>.exe`)
+    // across all ancestor directories (catches `HyperConnect\2.0.5.610\hyperConnect.exe`).
+    for dir in &ancestor_dirs {
+        for name in dir_names.iter().chain(std::iter::once(&hint_clean)) {
+            if name.is_empty() {
+                continue;
+            }
+            let cand = dir.join(format!("{name}.exe"));
+            if cand.is_file()
+                && let Some(bmp) = inspect::extract_icon_from_spec(&cand.to_string_lossy(), cache)
+            {
+                return Some(bmp);
             }
         }
     }
-    if let Some(exe) = lookup_app_paths_exe(&hint_clean) {
-        return Some(exe);
+
+    // Pass 2: Pick the primary non-auxiliary `.exe` with an embedded icon in any
+    // ancestor directory (deepest app root first).
+    for dir in &ancestor_dirs {
+        let Ok(read) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        let mut fallback: Option<PathBuf> = None;
+        for entry in read.flatten().take(32) {
+            let ep = entry.path();
+            if !ep.is_file()
+                || !ep
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+            {
+                continue;
+            }
+            let stem = ep
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if stem.is_empty() || is_auxiliary_exe_name(&stem) {
+                continue;
+            }
+            let matches_dir = dir_names.iter().any(|d| {
+                d.to_ascii_lowercase().contains(&stem) || stem.contains(&d.to_ascii_lowercase())
+            });
+            if matches_dir
+                && let Some(bmp) = inspect::extract_icon_from_spec(&ep.to_string_lossy(), cache)
+            {
+                return Some(bmp);
+            }
+            if fallback.is_none() {
+                fallback = Some(ep);
+            }
+        }
+        if let Some(ep) = fallback
+            && let Some(bmp) = inspect::extract_icon_from_spec(&ep.to_string_lossy(), cache)
+        {
+            return Some(bmp);
+        }
+    }
+
+    // Pass 3: Windows `App Paths` registry lookup.
+    if let Some(exe) = lookup_app_paths_exe(&hint_clean)
+        && let Some(bmp) = inspect::extract_icon_from_spec(&exe, cache)
+    {
+        return Some(bmp);
     }
     for name in dir_names {
         let clean: String = name
             .chars()
             .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
             .collect();
-        if let Some(exe) = lookup_app_paths_exe(&clean) {
-            return Some(exe);
+        if let Some(exe) = lookup_app_paths_exe(&clean)
+            && let Some(bmp) = inspect::extract_icon_from_spec(&exe, cache)
+        {
+            return Some(bmp);
         }
     }
     None
+}
+
+fn find_msix_fallback_icon(
+    clsid: &str,
+    pkg_roots: &[(String, String)],
+    cache: &mut HashMap<String, Option<cpui::Bitmap>>,
+) -> Option<cpui::Bitmap> {
+    let prefix = match clsid.to_ascii_uppercase().as_str() {
+        // NVIDIA Control Panel DCH shell extension (`nvshext.dll` in DriverStore has no icon;
+        // its icon lives in the companion `NVIDIACorp.NVIDIAControlPanel` MSIX package).
+        "{3D1975AF-48C6-4F8E-A182-BE0E08FA86A9}" => "NVIDIACorp.NVIDIAControlPanel",
+        _ => return None,
+    };
+    let (_, root_folder) = pkg_roots
+        .iter()
+        .find(|(full, _)| full.starts_with(prefix))?;
+    let logo = inspect::resolve_appx_logo_for_package(root_folder)?;
+    inspect::load_png_icon(&logo, cache)
 }
 
 fn extract_clsid_icon(
     clsid: &str,
     server_bin: &str,
     hint: &str,
+    pkg_roots: &[(String, String)],
     cache: &mut HashMap<String, Option<cpui::Bitmap>>,
 ) -> Option<cpui::Bitmap> {
     if !clsid.is_empty() {
@@ -356,10 +607,9 @@ fn extract_clsid_icon(
             return Some(bmp);
         }
     }
-    inspect::extract_icon_from_spec(server_bin, cache).or_else(|| {
-        find_nearby_app_exe(server_bin, hint)
-            .and_then(|p| inspect::extract_icon_from_spec(&p, cache))
-    })
+    inspect::extract_icon_from_spec(server_bin, cache)
+        .or_else(|| find_nearby_app_exe(server_bin, hint, cache))
+        .or_else(|| find_msix_fallback_icon(clsid, pkg_roots, cache))
 }
 
 fn extract_exe_from_command(cmd: &str) -> Option<String> {
@@ -395,7 +645,8 @@ fn extract_exe_from_command(cmd: &str) -> Option<String> {
 }
 
 fn is_file_broken(raw_file: &str) -> bool {
-    let trimmed = raw_file.trim().trim_matches('"').trim();
+    let expanded = crate::reg::expand_env_vars(raw_file.trim().trim_matches('"').trim());
+    let trimmed = expanded.trim();
     if trimmed.is_empty()
         || trimmed.contains('%')
         || !trimmed.contains('\\')
@@ -418,32 +669,103 @@ fn sendto_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|app| PathBuf::from(app).join("Microsoft\\Windows\\SendTo"))
 }
 
+fn read_desktop_ini_localized_names(dir: &Path) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    let ini = dir.join("desktop.ini");
+    let Ok(bytes) = std::fs::read(&ini) else {
+        return map;
+    };
+    let text = if bytes.starts_with(&[0xFF, 0xFE]) {
+        let u16s: Vec<u16> = bytes[2..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&u16s)
+    } else if bytes.starts_with(&[0xFE, 0xFF]) {
+        let u16s: Vec<u16> = bytes[2..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&u16s)
+    } else {
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    let mut in_section = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            in_section = trimmed.eq_ignore_ascii_case("[LocalizedFileNames]");
+            continue;
+        }
+        if !in_section {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=')
+            && let Some(resolved) = inspect::resolve_indirect_string(v.trim())
+        {
+            map.insert(k.trim().to_ascii_lowercase(), resolved);
+        }
+    }
+    map
+}
+
+fn is_file_hidden(path: &Path) -> bool {
+    let attrs = unsafe { GetFileAttributesW(PCWSTR(wide(&path.to_string_lossy()).as_ptr())) };
+    attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_HIDDEN.0) != 0
+}
+
+fn set_file_hidden(path: &Path, hidden: bool) -> Result<(), String> {
+    let w = wide(&path.to_string_lossy());
+    let attrs = unsafe { GetFileAttributesW(PCWSTR(w.as_ptr())) };
+    if attrs == INVALID_FILE_ATTRIBUTES {
+        return Err("File not found".into());
+    }
+    let next = if hidden {
+        attrs | FILE_ATTRIBUTE_HIDDEN.0
+    } else {
+        attrs & !FILE_ATTRIBUTE_HIDDEN.0
+    };
+    unsafe {
+        SetFileAttributesW(
+            PCWSTR(w.as_ptr()),
+            windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(next),
+        )
+    }
+    .map_err(|e| e.to_string())
+}
+
 // ---- Public Scanner --------------------------------------------------------
 
 pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
-    let blocked = blocked_clsids();
+    let (blocked_hkcu, blocked_hklm) = blocked_clsids();
     let mut entries = Vec::new();
     let mut seen_clsids: BTreeMap<String, usize> = BTreeMap::new();
     let mut icon_cache: HashMap<String, Option<cpui::Bitmap>> = HashMap::new();
 
+    let mut pkg_roots = Vec::new();
+    for full_name in enum_subkeys(HKEY_CURRENT_USER, APPMODEL_PACKAGES_KEY) {
+        let p_rel = format!("{APPMODEL_PACKAGES_KEY}\\{full_name}");
+        if let Some(root_folder) =
+            crate::reg::read_sz(HKEY_CURRENT_USER, &p_rel, Some("PackageRootFolder"), true)
+            && !root_folder.is_empty()
+        {
+            pkg_roots.push((full_name, root_folder));
+        }
+    }
+
     // 1A. Dynamic Win11 Modern Menu entries via AppModel\Repository\Packages + AppxManifest.xml
     if crate::system::is_windows_11() {
-        let mut pkg_roots = Vec::new();
-        for full_name in enum_subkeys(HKEY_CURRENT_USER, APPMODEL_PACKAGES_KEY) {
-            let p_rel = format!("{APPMODEL_PACKAGES_KEY}\\{full_name}");
-            if let Some(root_folder) =
-                crate::reg::read_sz(HKEY_CURRENT_USER, &p_rel, Some("PackageRootFolder"), true)
-                && !root_folder.is_empty()
-            {
-                pkg_roots.push((full_name, root_folder));
-            }
-        }
         for item in inspect::scan_win11_modern_packages(&pkg_roots) {
             let upper = item.clsid.to_ascii_uppercase();
             if seen_clsids.contains_key(&upper) {
                 continue;
             }
-            let is_blocked = blocked.contains(&upper);
+            let in_hklm_block = blocked_hklm.contains(&upper);
+            let is_blocked = blocked_hkcu.contains(&upper) || in_hklm_block;
             let known = cat::lookup_clsid(&item.clsid);
             let title = if let Some(k) = known {
                 if chinese { k.title_zh } else { k.title_en }.to_string()
@@ -473,7 +795,7 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                 icon_dark_glyph,
                 kind: EntryKind::Modern,
                 scenes: item.scenes,
-                is_hklm: false,
+                is_hklm: in_hklm_block,
                 is_builtin: known.map_or(item.is_builtin, |k| k.is_builtin),
                 broken: !item.target_path.is_empty() && is_file_broken(&item.target_path),
                 supports_shift: false,
@@ -485,9 +807,13 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                         .unwrap_or_else(|| pe.company_name)
                 },
                 clsid: item.clsid.clone(),
-                reg_path: format!("HKCU\\{BLOCKED_KEY}"),
+                reg_path: if in_hklm_block {
+                    format!("HKLM\\{BLOCKED_KEY}")
+                } else {
+                    format!("HKCU\\{BLOCKED_KEY}")
+                },
                 subkey_rel: item.clsid,
-                delete_key: None,
+                delete_keys: Vec::new(),
                 target_path: item.target_path,
                 risk: known.map_or(RiskLevel::Low, |k| k.risk),
                 mode: if is_blocked {
@@ -510,7 +836,8 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
         if seen_clsids.contains_key(&upper) {
             continue;
         }
-        let is_blocked = blocked.contains(&upper);
+        let in_hklm_block = blocked_hklm.contains(&upper);
+        let is_blocked = blocked_hkcu.contains(&upper) || in_hklm_block;
         if !is_blocked && !clsid_exists(known.clsid) {
             continue;
         }
@@ -521,7 +848,7 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
         };
         let dll = clsid_inproc_dll(known.clsid);
         let pe = inspect::read_pe_version_info(&dll);
-        let icon = extract_clsid_icon(known.clsid, &dll, title, &mut icon_cache);
+        let icon = extract_clsid_icon(known.clsid, &dll, title, &pkg_roots, &mut icon_cache);
         let (icon_light_glyph, icon_dark_glyph) = icon
             .as_ref()
             .map_or((false, false), inspect::classify_icon_luma);
@@ -538,15 +865,19 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
             icon_dark_glyph,
             kind: EntryKind::Modern,
             scenes: known.scenes.to_vec(),
-            is_hklm: false,
+            is_hklm: in_hklm_block,
             is_builtin: known.is_builtin,
             broken: !dll.is_empty() && is_file_broken(&dll),
             supports_shift: false,
             publisher: known.publisher.to_string(),
             clsid: known.clsid.to_string(),
-            reg_path: format!("HKCU\\{BLOCKED_KEY}"),
+            reg_path: if in_hklm_block {
+                format!("HKLM\\{BLOCKED_KEY}")
+            } else {
+                format!("HKCU\\{BLOCKED_KEY}")
+            },
             subkey_rel: known.clsid.to_string(),
-            delete_key: None,
+            delete_keys: Vec::new(),
             target_path: if dll.is_empty() {
                 known.publisher.to_string()
             } else {
@@ -614,7 +945,9 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                     .or_else(|| (!pe.product_name.is_empty()).then(|| pe.product_name.clone()))
                     .unwrap_or_else(|| verb.clone());
 
-                let disabled = value_exists(root_key, &verb_rel, "LegacyDisable");
+                let disabled = value_exists(root_key, &verb_rel, "LegacyDisable")
+                    || value_exists(root_key, &verb_rel, "ProgrammaticAccessOnly")
+                    || value_exists(root_key, &verb_rel, "HideBasedOnVelocityId");
                 let shift_only = !disabled && value_exists(root_key, &verb_rel, "Extended");
                 let mode = if disabled {
                     DisplayMode::Disabled
@@ -665,7 +998,13 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                 }
                 .or_else(|| {
                     if !com_clsid.is_empty() {
-                        extract_clsid_icon(&com_clsid, &com_dll, &title, &mut icon_cache)
+                        extract_clsid_icon(
+                            &com_clsid,
+                            &com_dll,
+                            &title,
+                            &pkg_roots,
+                            &mut icon_cache,
+                        )
                     } else {
                         inspect::extract_icon_from_spec(bin_path, &mut icon_cache)
                     }
@@ -695,7 +1034,7 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                     publisher,
                     clsid: com_clsid,
                     reg_path: format!("{prefix_name}\\{verb_rel}"),
-                    delete_key: Some((is_hklm, verb_rel.clone())),
+                    delete_keys: vec![(is_hklm, verb_rel.clone())],
                     subkey_rel: verb_rel,
                     target_path,
                     risk: if broken {
@@ -722,9 +1061,10 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                     continue;
                 }
                 let h_rel = format!("{sx_rel}\\{handler}");
-                let clsid_raw = crate::reg::read_sz(root_key, &h_rel, None, true)
+                let clsid = crate::reg::read_sz(root_key, &h_rel, None, true)
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| handler.clone());
-                let clsid = clsid_raw.trim().to_string();
                 if !clsid.starts_with('{') || !clsid.ends_with('}') {
                     continue;
                 }
@@ -737,9 +1077,14 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                             e.risk = RiskLevel::Medium;
                         }
                     }
+                    let key_pair = (handler_is_hklm, h_rel);
+                    if !e.delete_keys.contains(&key_pair) {
+                        e.delete_keys.push(key_pair);
+                    }
                     continue;
                 }
-                let is_blocked = blocked.contains(&upper);
+                let in_hklm_block = blocked_hklm.contains(&upper);
+                let is_blocked = blocked_hkcu.contains(&upper) || in_hklm_block;
                 let known = cat::lookup_clsid(&clsid);
                 let dll = clsid_inproc_dll(&clsid);
                 let pe = inspect::read_pe_version_info(&dll);
@@ -770,7 +1115,7 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                     publisher == "Microsoft Windows"
                         || publisher.eq_ignore_ascii_case("Microsoft Corporation")
                 });
-                let icon = extract_clsid_icon(&clsid, &dll, &title, &mut icon_cache);
+                let icon = extract_clsid_icon(&clsid, &dll, &title, &pkg_roots, &mut icon_cache);
                 let (icon_light_glyph, icon_dark_glyph) = icon
                     .as_ref()
                     .map_or((false, false), inspect::classify_icon_luma);
@@ -787,7 +1132,7 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                     icon_dark_glyph,
                     kind: EntryKind::ShellEx,
                     scenes: vec![scene],
-                    is_hklm: false, // Blocked key lives in HKCU!
+                    is_hklm: in_hklm_block, // HKCU Blocked unless blocked in HKLM
                     is_builtin,
                     broken: !dll.is_empty() && is_file_broken(&dll),
                     supports_shift: false,
@@ -797,7 +1142,7 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                         "HKCR\\{scene_root}\\shellex\\ContextMenuHandlers\\{handler}"
                     ),
                     subkey_rel: clsid,
-                    delete_key: Some((handler_is_hklm, h_rel)),
+                    delete_keys: vec![(handler_is_hklm, h_rel)],
                     target_path: dll,
                     risk: known.map_or(RiskLevel::Low, |k| k.risk),
                     mode: if is_blocked {
@@ -813,8 +1158,13 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
     }
 
     // 4. SendTo user folder (`%APPDATA%\Microsoft\Windows\SendTo`)
+    // Primary disable mechanism is in-place `FILE_ATTRIBUTE_HIDDEN` (matches
+    // ContextMenuManager without polluting Explorer with a visible `_Disabled`
+    // subfolder); legacy `_Disabled` items are still scanned for compatibility.
     if let Some(dir) = sendto_dir() {
-        for (folder, disabled) in [(dir.clone(), false), (dir.join("_Disabled"), true)] {
+        let localized = read_desktop_ini_localized_names(&dir);
+        let mut seen_sendto: HashSet<String> = HashSet::new();
+        for (folder, legacy_disabled) in [(dir.clone(), false), (dir.join("_Disabled"), true)] {
             if let Ok(read) = std::fs::read_dir(&folder) {
                 for item in read.flatten() {
                     let path = item.path();
@@ -827,18 +1177,24 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                     if fname.eq_ignore_ascii_case("desktop.ini") {
                         continue;
                     }
-                    let title = path
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or(fname)
-                        .to_string();
+                    let fname_lower = fname.to_ascii_lowercase();
+                    if !seen_sendto.insert(fname_lower.clone()) {
+                        continue;
+                    }
+                    let disabled = legacy_disabled || is_file_hidden(&path);
+                    let title = localized.get(&fname_lower).cloned().unwrap_or_else(|| {
+                        path.file_stem()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or(fname)
+                            .to_string()
+                    });
                     let path_str = path.to_string_lossy().to_string();
                     let icon = inspect::extract_icon_from_spec(&path_str, &mut icon_cache);
                     let (icon_light_glyph, icon_dark_glyph) = icon
                         .as_ref()
                         .map_or((false, false), inspect::classify_icon_luma);
                     entries.push(ManagedEntry {
-                        id: format!("sendto:{}", fname.to_ascii_lowercase()),
+                        id: format!("sendto:{fname_lower}"),
                         title: title.clone(),
                         default_title: title,
                         raw_key: fname.to_string(),
@@ -857,7 +1213,7 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                         clsid: String::new(),
                         reg_path: path_str.clone(),
                         subkey_rel: fname.to_string(),
-                        delete_key: None,
+                        delete_keys: Vec::new(),
                         target_path: path_str,
                         risk: RiskLevel::Low,
                         mode: if disabled {
@@ -873,25 +1229,47 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
     }
 
     // 5. ShellNew ("New" submenu) common extensions under HKLM\SOFTWARE\Classes
+    // Checks both `<ext>\ShellNew` and `<ext>\<ProgID>\ShellNew` (used by Office).
     for ext in cat::SHELL_NEW_EXTENSIONS {
-        let ext_rel = format!("SOFTWARE\\Classes\\{ext}");
-        let active_rel = format!("{ext_rel}\\ShellNew");
-        let disabled_rel = format!("{ext_rel}\\ShellNew_CandyKitDisabled");
-        let (found_rel, is_disabled) =
+        let user_choice_key = format!(
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\{ext}\\UserChoice"
+        );
+        let prog_id =
+            crate::reg::read_sz(HKEY_CURRENT_USER, &user_choice_key, Some("ProgId"), true)
+                .filter(|s| !s.is_empty())
+                .or_else(|| crate::reg::read_sz(HKEY_CLASSES_ROOT, ext, None, true))
+                .unwrap_or_default();
+        let default_prog_id =
+            crate::reg::read_sz(HKEY_CLASSES_ROOT, ext, None, true).unwrap_or_default();
+
+        let mut candidate_parents = vec![format!("SOFTWARE\\Classes\\{ext}")];
+        if !default_prog_id.is_empty() {
+            candidate_parents.push(format!("SOFTWARE\\Classes\\{ext}\\{default_prog_id}"));
+        }
+        if !prog_id.is_empty() && !prog_id.eq_ignore_ascii_case(&default_prog_id) {
+            candidate_parents.push(format!("SOFTWARE\\Classes\\{ext}\\{prog_id}"));
+        }
+        let mut found: Option<(String, String, bool)> = None;
+        for parent_rel in &candidate_parents {
+            let active_rel = format!("{parent_rel}\\ShellNew");
+            let disabled_rel = format!("{parent_rel}\\ShellNew_CandyKitDisabled");
             if let Some(h) = open_key(HKEY_LOCAL_MACHINE, &active_rel, false) {
                 unsafe {
                     let _ = RegCloseKey(h);
                 }
-                (active_rel, false)
+                found = Some((parent_rel.clone(), active_rel, false));
+                break;
             } else if let Some(h) = open_key(HKEY_LOCAL_MACHINE, &disabled_rel, false) {
                 unsafe {
                     let _ = RegCloseKey(h);
                 }
-                (disabled_rel, true)
-            } else {
-                continue;
-            };
-        let prog_id = crate::reg::read_sz(HKEY_CLASSES_ROOT, ext, None, true).unwrap_or_default();
+                found = Some((parent_rel.clone(), disabled_rel, true));
+                break;
+            }
+        }
+        let Some((parent_rel, found_rel, is_disabled)) = found else {
+            continue;
+        };
         let friendly = if !prog_id.is_empty() {
             crate::reg::read_sz(HKEY_CLASSES_ROOT, &prog_id, None, true)
                 .and_then(|s| inspect::resolve_indirect_string(&s))
@@ -932,8 +1310,8 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
             },
             clsid: String::new(),
             reg_path: format!("HKLM\\{found_rel}"),
-            subkey_rel: ext_rel,
-            delete_key: None,
+            subkey_rel: parent_rel,
+            delete_keys: Vec::new(),
             target_path: String::new(),
             risk: RiskLevel::Low,
             mode: if is_disabled {
@@ -964,11 +1342,15 @@ pub fn apply_hkcu(
 ) -> Result<bool, String> {
     match entry.kind {
         EntryKind::Modern | EntryKind::ShellEx => {
+            if entry.is_hklm {
+                return Err("HKLM entry requires batch elevation".into());
+            }
             if next_mode == DisplayMode::Disabled {
                 set_sz(HKEY_CURRENT_USER, BLOCKED_KEY, &entry.subkey_rel, "")?;
             } else {
                 delete_value(HKEY_CURRENT_USER, BLOCKED_KEY, &entry.subkey_rel)?;
             }
+            notify_assoc_changed();
             Ok(true)
         }
         EntryKind::Classic if !entry.is_hklm => {
@@ -979,25 +1361,41 @@ pub fn apply_hkcu(
                 next_title,
                 &entry.default_title,
             )?;
+            notify_assoc_changed();
             Ok(false)
         }
         EntryKind::SendTo => {
             let dir = sendto_dir().ok_or_else(|| "APPDATA unavailable".to_string())?;
-            let disabled_dir = dir.join("_Disabled");
+            let legacy_dir = dir.join("_Disabled");
             let active_path = dir.join(&entry.subkey_rel);
-            let disabled_path = disabled_dir.join(&entry.subkey_rel);
+            let legacy_path = legacy_dir.join(&entry.subkey_rel);
             if next_mode == DisplayMode::Disabled {
                 if active_path.exists() {
-                    let _ = std::fs::create_dir_all(&disabled_dir);
-                    std::fs::rename(&active_path, &disabled_path).map_err(|e| e.to_string())?;
+                    set_file_hidden(&active_path, true)?;
                 }
-            } else if disabled_path.exists() {
-                std::fs::rename(&disabled_path, &active_path).map_err(|e| e.to_string())?;
+            } else {
+                if legacy_path.exists() && !active_path.exists() {
+                    std::fs::rename(&legacy_path, &active_path).map_err(|e| e.to_string())?;
+                    // Remove legacy `_Disabled` directory once empty so it disappears from SendTo.
+                    let _ = std::fs::remove_dir(&legacy_dir);
+                }
+                if active_path.exists() {
+                    set_file_hidden(&active_path, false)?;
+                }
             }
+            notify_assoc_changed();
             Ok(false)
         }
         _ => Err("HKLM entry requires batch elevation".into()),
     }
+}
+
+fn is_core_default_verb(subkey_rel: &str) -> bool {
+    let leaf = subkey_rel.rsplit('\\').next().unwrap_or("");
+    matches!(
+        leaf.to_ascii_lowercase().as_str(),
+        "open" | "edit" | "print" | "runas" | "explore" | "find"
+    )
 }
 
 fn apply_classic_verb(
@@ -1010,15 +1408,23 @@ fn apply_classic_verb(
     match next_mode {
         DisplayMode::Normal => {
             delete_value(root, subkey_rel, "LegacyDisable")?;
+            delete_value(root, subkey_rel, "ProgrammaticAccessOnly")?;
+            delete_value(root, subkey_rel, "HideBasedOnVelocityId")?;
             delete_value(root, subkey_rel, "Extended")?;
         }
         DisplayMode::ShiftOnly => {
             delete_value(root, subkey_rel, "LegacyDisable")?;
+            delete_value(root, subkey_rel, "ProgrammaticAccessOnly")?;
+            delete_value(root, subkey_rel, "HideBasedOnVelocityId")?;
             set_sz(root, subkey_rel, "Extended", "")?;
         }
         DisplayMode::Disabled => {
             delete_value(root, subkey_rel, "Extended")?;
-            set_sz(root, subkey_rel, "LegacyDisable", "")?;
+            if is_core_default_verb(subkey_rel) {
+                set_sz(root, subkey_rel, "ProgrammaticAccessOnly", "")?;
+            } else {
+                set_sz(root, subkey_rel, "LegacyDisable", "")?;
+            }
         }
     }
     if !next_title.is_empty() {
@@ -1072,6 +1478,14 @@ pub fn apply_hklm_batch(patches: &[PendingHklmPatch]) -> Result<(), String> {
             ));
             continue;
         }
+        if p.subkey_rel.starts_with('{') && p.subkey_rel.ends_with('}') {
+            body.push_str(&format!(
+                "block\t{}\t{}\n",
+                p.subkey_rel,
+                mode_to_code(p.mode)
+            ));
+            continue;
+        }
         let safe_title = p.title.replace(['\t', '\r', '\n'], " ");
         let safe_def = p.default_title.replace(['\t', '\r', '\n'], " ");
         body.push_str(&format!(
@@ -1115,6 +1529,19 @@ pub fn apply_hklm_batch(patches: &[PendingHklmPatch]) -> Result<(), String> {
     }
     let _ = std::fs::remove_file(&temp_path);
     if exit_code == 0 {
+        // Also clear any invoking-user HKCU Blocked entries when re-enabling
+        // HKLM-blocked CLSIDs (covers Over-the-Shoulder UAC where the elevated
+        // helper runs under a different admin HKCU hive).
+        for p in patches {
+            if !p.is_shell_new
+                && p.mode != DisplayMode::Disabled
+                && p.subkey_rel.starts_with('{')
+                && p.subkey_rel.ends_with('}')
+            {
+                let _ = delete_value(HKEY_CURRENT_USER, BLOCKED_KEY, &p.subkey_rel);
+            }
+        }
+        notify_assoc_changed();
         Ok(())
     } else {
         Err(crate::t_pub("ctxm_uac_failed"))
@@ -1129,18 +1556,41 @@ pub fn run_elevated_ops(args: &[OsString]) -> i32 {
     let Ok(content) = std::fs::read_to_string(path) else {
         return 1;
     };
+    let is_classes_key = |k: &str| k.to_ascii_lowercase().starts_with("software\\classes\\");
     let mut ok = true;
     for line in content.lines() {
         let parts: Vec<&str> = line.split('\t').collect();
         if parts.len() == 2 && parts[0] == "delete" {
-            let status =
-                unsafe { RegDeleteTreeW(HKEY_LOCAL_MACHINE, PCWSTR(wide(parts[1]).as_ptr())) };
-            if status != ERROR_SUCCESS && status != ERROR_FILE_NOT_FOUND {
+            // Defense-in-depth: elevated delete is strictly scoped to SOFTWARE\Classes\.
+            if !is_classes_key(parts[1]) {
+                ok = false;
+                continue;
+            }
+            if delete_tree_wow64(HKEY_LOCAL_MACHINE, parts[1]).is_err() {
+                ok = false;
+            }
+            continue;
+        }
+        if parts.len() == 3 && parts[0] == "block" {
+            let Some(mode) = code_to_mode(parts[2]) else {
+                continue;
+            };
+            let res = if mode == DisplayMode::Disabled {
+                set_sz(HKEY_LOCAL_MACHINE, BLOCKED_KEY, parts[1], "")
+            } else {
+                let _ = delete_value(HKEY_CURRENT_USER, BLOCKED_KEY, parts[1]);
+                delete_value(HKEY_LOCAL_MACHINE, BLOCKED_KEY, parts[1])
+            };
+            if res.is_err() {
                 ok = false;
             }
             continue;
         }
         if parts.len() == 3 && parts[0] == "shellnew" {
+            if !is_classes_key(parts[1]) {
+                ok = false;
+                continue;
+            }
             let Some(mode) = code_to_mode(parts[2]) else {
                 continue;
             };
@@ -1149,20 +1599,16 @@ pub fn run_elevated_ops(args: &[OsString]) -> i32 {
             } else {
                 ("ShellNew_CandyKitDisabled", "ShellNew")
             };
-            let from_full = format!("{}\\{from_name}", parts[1]);
-            let status = unsafe {
-                RegRenameKey(
-                    HKEY_LOCAL_MACHINE,
-                    PCWSTR(wide(&from_full).as_ptr()),
-                    PCWSTR(wide(to_name).as_ptr()),
-                )
-            };
-            if status != ERROR_SUCCESS && status != ERROR_FILE_NOT_FOUND {
+            if rename_key_wow64(HKEY_LOCAL_MACHINE, parts[1], from_name, to_name).is_err() {
                 ok = false;
             }
             continue;
         }
         if parts.len() < 4 {
+            continue;
+        }
+        if !is_classes_key(parts[0]) {
+            ok = false;
             continue;
         }
         let Some(mode) = code_to_mode(parts[1]) else {
@@ -1198,73 +1644,97 @@ pub fn delete_entry(entry: &ManagedEntry) -> Result<bool, String> {
         if p.exists() {
             std::fs::remove_file(p).map_err(|e| e.to_string())?;
         }
+        notify_assoc_changed();
         return Ok(false);
     }
-    let Some((is_hklm, subkey)) = entry.delete_key.as_ref() else {
+    if entry.delete_keys.is_empty() {
         return Err("Registry location unavailable".into());
-    };
-    if !*is_hklm {
-        let status = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(wide(subkey).as_ptr())) };
-        if status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND {
-            return Ok(entry.kind == EntryKind::ShellEx);
-        }
-        return Err(format!("RegDeleteTreeW failed: {}", status.0));
     }
-    // HKLM deletion: launch single-shot elevated helper.
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let temp_path =
-        std::env::temp_dir().join(format!("candykit-ctx-del-{}.txt", std::process::id()));
-    std::fs::write(&temp_path, format!("delete\t{subkey}\n")).map_err(|e| e.to_string())?;
+    let mut hklm_keys = Vec::new();
+    for (is_hklm, subkey) in &entry.delete_keys {
+        if *is_hklm {
+            hklm_keys.push(subkey.as_str());
+        } else {
+            delete_tree_wow64(HKEY_CURRENT_USER, subkey)?;
+        }
+    }
+    if !hklm_keys.is_empty() {
+        // HKLM deletion: launch single-shot elevated helper for all scene keys.
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let temp_path =
+            std::env::temp_dir().join(format!("candykit-ctx-del-{}.txt", std::process::id()));
+        let mut body = String::new();
+        for subkey in hklm_keys {
+            body.push_str(&format!("delete\t{subkey}\n"));
+        }
+        std::fs::write(&temp_path, body).map_err(|e| e.to_string())?;
 
-    let w_verb = wide("runas");
-    let w_exe = wide(&exe.to_string_lossy());
-    let w_params = wide(&format!(
-        "--ctx-elevated \"{}\"",
-        temp_path.to_string_lossy()
-    ));
-    let mut sei = SHELLEXECUTEINFOW {
-        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
-        fMask: SEE_MASK_NOCLOSEPROCESS,
-        lpVerb: PCWSTR(w_verb.as_ptr()),
-        lpFile: PCWSTR(w_exe.as_ptr()),
-        lpParameters: PCWSTR(w_params.as_ptr()),
-        nShow: SW_SHOWNORMAL.0,
-        ..Default::default()
-    };
-    let launched = unsafe { ShellExecuteExW(&mut sei).is_ok() };
-    if !launched {
+        let w_verb = wide("runas");
+        let w_exe = wide(&exe.to_string_lossy());
+        let w_params = wide(&format!(
+            "--ctx-elevated \"{}\"",
+            temp_path.to_string_lossy()
+        ));
+        let mut sei = SHELLEXECUTEINFOW {
+            cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_NOCLOSEPROCESS,
+            lpVerb: PCWSTR(w_verb.as_ptr()),
+            lpFile: PCWSTR(w_exe.as_ptr()),
+            lpParameters: PCWSTR(w_params.as_ptr()),
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        let launched = unsafe { ShellExecuteExW(&mut sei).is_ok() };
+        if !launched {
+            let _ = std::fs::remove_file(&temp_path);
+            return Err(crate::t_pub("ctxm_uac_cancelled"));
+        }
+        let mut exit_code = 1u32;
+        let proc_handle = sei.hProcess;
+        if !proc_handle.is_invalid() {
+            unsafe {
+                let _ = WaitForSingleObject(proc_handle, INFINITE);
+                let _ = GetExitCodeProcess(proc_handle, &mut exit_code);
+                let _ = CloseHandle(proc_handle);
+            }
+        }
         let _ = std::fs::remove_file(&temp_path);
-        return Err(crate::t_pub("ctxm_uac_cancelled"));
-    }
-    let mut exit_code = 1u32;
-    let proc_handle = sei.hProcess;
-    if !proc_handle.is_invalid() {
-        unsafe {
-            let _ = WaitForSingleObject(proc_handle, INFINITE);
-            let _ = GetExitCodeProcess(proc_handle, &mut exit_code);
-            let _ = CloseHandle(proc_handle);
+        if exit_code != 0 {
+            return Err(crate::t_pub("ctxm_uac_failed"));
         }
     }
-    let _ = std::fs::remove_file(&temp_path);
-    if exit_code == 0 {
-        Ok(entry.kind == EntryKind::ShellEx)
-    } else {
-        Err(crate::t_pub("ctxm_uac_failed"))
+    // Clean up any orphaned HKCU Blocked entry for deleted ShellEx items.
+    if entry.kind == EntryKind::ShellEx && !entry.clsid.is_empty() {
+        let _ = delete_value(HKEY_CURRENT_USER, BLOCKED_KEY, &entry.clsid);
     }
+    notify_assoc_changed();
+    Ok(entry.kind == EntryKind::ShellEx)
 }
 
 // ---- Utility Actions -------------------------------------------------------
+
+fn expand_regedit_hive(reg_path: &str) -> String {
+    if let Some(rest) = reg_path.strip_prefix("HKLM\\") {
+        format!("HKEY_LOCAL_MACHINE\\{rest}")
+    } else if let Some(rest) = reg_path.strip_prefix("HKCU\\") {
+        format!("HKEY_CURRENT_USER\\{rest}")
+    } else if let Some(rest) = reg_path.strip_prefix("HKCR\\") {
+        format!("HKEY_CLASSES_ROOT\\{rest}")
+    } else {
+        reg_path.to_string()
+    }
+}
 
 /// Opens Regedit jumped directly to `reg_path`, or selects the file in Explorer
 /// for `SendTo` items.
 pub fn open_location(entry: &ManagedEntry) -> Result<(), String> {
     if entry.kind == EntryKind::SendTo {
         let _ = std::process::Command::new("explorer.exe")
-            .arg(format!("/select,{}", entry.reg_path))
+            .raw_arg(format!("/select,\"{}\"", entry.reg_path))
             .spawn();
         return Ok(());
     }
-    let full = format!("Computer\\{}", entry.reg_path);
+    let full = format!("Computer\\{}", expand_regedit_hive(&entry.reg_path));
     let _ = set_sz(
         HKEY_CURRENT_USER,
         "Software\\Microsoft\\Windows\\CurrentVersion\\Applets\\Regedit",

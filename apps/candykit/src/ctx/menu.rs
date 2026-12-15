@@ -323,9 +323,10 @@ fn rule_icon(rule: &core_ctx::CtxRule, app_icon: &str) -> String {
     if !rule.icon.is_empty() {
         return rule.icon.clone();
     }
-    let target = rule.command.to_ascii_lowercase();
+    let cleaned = rule.command.trim().trim_matches('"');
+    let target = cleaned.to_ascii_lowercase();
     if target.ends_with(".exe") || target.ends_with(".dll") || target.ends_with(".ico") {
-        return format!("{},0", rule.command);
+        return format!("{cleaned},0");
     }
     if (target.ends_with(".bat") || target.ends_with(".cmd"))
         && let Ok(root) = std::env::var("SystemRoot")
@@ -1517,7 +1518,7 @@ pub fn detect_conflicts() -> Vec<String> {
     ];
     for root in roots {
         for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
-            let wow64 = hive == HKEY_LOCAL_MACHINE;
+            let wow64 = true;
             let path = format!("{CLASSES}\\{root}");
             for handler in subkeys_at(hive, &path, wow64) {
                 let clsid = read_sz_at(hive, &format!("{path}\\{handler}"), None, wow64)
