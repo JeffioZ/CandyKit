@@ -1954,33 +1954,6 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 .small()
                 .w(Sizing::FILL)
                 .placeholder(t_pub("ctxm_search_placeholder"));
-            let mut density_clicked = false;
-            if state.ctx_mgr.detail_mode {
-                let mut th = ui.theme();
-                th.secondary = p.primary_container;
-                th.secondary_foreground = p.on_primary_container;
-                ui.with_theme_body(th, |ui| {
-                    density_clicked = ui
-                        .button(t_pub("tip_ctxm_detail_mode"))
-                        .small()
-                        .icon(IconName::Menu)
-                        .icon_only()
-                        .tooltip(t_pub("tip_ctxm_detail_mode"))
-                        .clicked();
-                });
-            } else {
-                density_clicked = ui
-                    .button(t_pub("tip_ctxm_detail_mode"))
-                    .small()
-                    .outline()
-                    .icon(IconName::Menu)
-                    .icon_only()
-                    .tooltip(t_pub("tip_ctxm_detail_mode"))
-                    .clicked();
-            }
-            if density_clicked {
-                state.ctx_mgr.detail_mode = !state.ctx_mgr.detail_mode;
-            }
             ui.text(t_args("ctxm_count", &[&filtered_indices.len().to_string()]))
                 .text_size(FS_SUB)
                 .tabular_nums(true)
@@ -2039,7 +2012,6 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             return;
         }
 
-        let detail_mode = state.ctx_mgr.detail_mode;
         for (pos, &idx) in filtered_indices.iter().enumerate() {
             if pos > 0 {
                 row_divider(ui, p);
@@ -2053,12 +2025,17 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 .map(|&s| scene_label(s))
                 .collect::<Vec<_>>()
                 .join(" / ");
-            let sub_line =
-                if !item.raw_key.is_empty() && !item.raw_key.eq_ignore_ascii_case(&eff_title) {
-                    format!("{scenes_txt} · {}", item.raw_key)
-                } else {
-                    format!("{scenes_txt} · {}", item.publisher)
-                };
+            let generic_pub = matches!(
+                item.publisher.as_str(),
+                "" | "系统注册表" | "当前用户" | "System" | "Current user" | "COM Shell Extension"
+            );
+            let sub_line = if !generic_pub {
+                format!("{scenes_txt} · {}", item.publisher)
+            } else if !item.raw_key.is_empty() && !item.raw_key.eq_ignore_ascii_case(&eff_title) {
+                format!("{scenes_txt} · {}", item.raw_key)
+            } else {
+                scenes_txt
+            };
 
             ui.row()
                 .w_fill()
@@ -2129,38 +2106,6 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     .text_size(FS_SUB)
                                     .text_color(p.text2)
                                     .truncate();
-                                if detail_mode {
-                                    ui.text(format!(
-                                        "{}: {}",
-                                        t_pub("ctxm_detail_publisher"),
-                                        item.publisher
-                                    ))
-                                    .text_size(FS_SUB)
-                                    .text_color(p.text3)
-                                    .truncate();
-                                    if !item.pkg_family.is_empty() {
-                                        ui.text(format!(
-                                            "{}: {}",
-                                            t_pub("ctxm_detail_app_id"),
-                                            item.pkg_family
-                                        ))
-                                        .mono()
-                                        .text_size(FS_SUB)
-                                        .text_color(p.text3)
-                                        .truncate();
-                                    }
-                                    if !item.target_path.is_empty() {
-                                        ui.text(format!(
-                                            "{}: {}",
-                                            t_pub("ctxm_detail_target"),
-                                            item.target_path
-                                        ))
-                                        .mono()
-                                        .text_size(FS_SUB)
-                                        .text_color(p.text3)
-                                        .truncate();
-                                    }
-                                }
                             });
                         });
                     if info_resp.clicked() {

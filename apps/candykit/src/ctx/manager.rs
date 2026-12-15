@@ -237,8 +237,129 @@ fn clsid_exists(clsid: &str) -> bool {
 }
 
 fn clsid_inproc_dll(clsid: &str) -> String {
-    let p = format!("CLSID\\{clsid}\\InprocServer32");
+    let inproc = format!("CLSID\\{clsid}\\InprocServer32");
+    if let Some(val) = crate::reg::read_sz(HKEY_CLASSES_ROOT, &inproc, None, true) {
+        let trimmed = val.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    let local = format!("CLSID\\{clsid}\\LocalServer32");
+    if let Some(val) = crate::reg::read_sz(HKEY_CLASSES_ROOT, &local, None, true)
+        && let Some(exe) = extract_exe_from_command(&val)
+    {
+        return exe;
+    }
+    String::new()
+}
+
+fn clsid_default_icon(clsid: &str) -> String {
+    let p = format!("CLSID\\{clsid}\\DefaultIcon");
     crate::reg::read_sz(HKEY_CLASSES_ROOT, &p, None, true).unwrap_or_default()
+}
+
+fn lookup_app_paths_exe(name: &str) -> Option<String> {
+    if name.is_empty() {
+        return None;
+    }
+    let sub = format!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{name}.exe");
+    for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        if let Some(raw) = crate::reg::read_sz(root, &sub, None, true)
+            && let Some(exe) = extract_exe_from_command(&raw)
+            && Path::new(&exe).is_file()
+        {
+            return Some(exe);
+        }
+    }
+    None
+}
+
+fn resolve_com_verb_clsid(root_key: HKEY, verb_rel: &str, cmd_rel: &str) -> Option<String> {
+    for (sub, val_name) in [
+        (verb_rel, "ExplorerCommandHandler"),
+        (cmd_rel, "DelegateExecute"),
+    ] {
+        if let Some(raw) = crate::reg::read_sz(root_key, sub, Some(val_name), true) {
+            let trimmed = raw.trim();
+            if trimmed.starts_with('{') && trimmed.ends_with('}') {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// For third-party COM shell DLLs without embedded icon resources (e.g.
+/// `...\BaiduNetdisk\sysres\YunShellCommand64.dll`), checks the DLL's directory,
+/// parent directory, and `App Paths` for a matching host `.exe` strictly
+/// read-only. Skips Windows system directories.
+fn find_nearby_app_exe(dll_path: &str, hint_name: &str) -> Option<String> {
+    let p = Path::new(dll_path);
+    let lower = dll_path.to_ascii_lowercase();
+    if lower.contains("\\windows\\system32\\")
+        || lower.contains("\\windows\\syswow64\\")
+        || lower.contains("\\windows\\winsxs\\")
+    {
+        return None;
+    }
+    let hint_clean: String = hint_name
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
+    let mut dir_names: Vec<String> = Vec::new();
+    if p.is_absolute()
+        && let Some(dir) = p.parent()
+    {
+        for candidate_dir in [Some(dir), dir.parent()].into_iter().flatten() {
+            if let Some(dir_name) = candidate_dir.file_name().and_then(|n| n.to_str()) {
+                dir_names.push(dir_name.to_string());
+                let by_dir = candidate_dir.join(format!("{dir_name}.exe"));
+                if by_dir.is_file() {
+                    return Some(by_dir.to_string_lossy().to_string());
+                }
+            }
+            if !hint_clean.is_empty() {
+                let by_hint = candidate_dir.join(format!("{hint_clean}.exe"));
+                if by_hint.is_file() {
+                    return Some(by_hint.to_string_lossy().to_string());
+                }
+            }
+        }
+    }
+    if let Some(exe) = lookup_app_paths_exe(&hint_clean) {
+        return Some(exe);
+    }
+    for name in dir_names {
+        let clean: String = name
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+            .collect();
+        if let Some(exe) = lookup_app_paths_exe(&clean) {
+            return Some(exe);
+        }
+    }
+    None
+}
+
+fn extract_clsid_icon(
+    clsid: &str,
+    server_bin: &str,
+    hint: &str,
+    cache: &mut HashMap<String, Option<cpui::Bitmap>>,
+) -> Option<cpui::Bitmap> {
+    if !clsid.is_empty() {
+        let default_icon = clsid_default_icon(clsid);
+        if !default_icon.is_empty()
+            && let Some(bmp) = inspect::extract_icon_from_spec(&default_icon, cache)
+        {
+            return Some(bmp);
+        }
+    }
+    inspect::extract_icon_from_spec(server_bin, cache).or_else(|| {
+        find_nearby_app_exe(server_bin, hint)
+            .and_then(|p| inspect::extract_icon_from_spec(&p, cache))
+    })
 }
 
 fn extract_exe_from_command(cmd: &str) -> Option<String> {
@@ -400,7 +521,7 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
         };
         let dll = clsid_inproc_dll(known.clsid);
         let pe = inspect::read_pe_version_info(&dll);
-        let icon = inspect::extract_icon_from_spec(&dll, &mut icon_cache);
+        let icon = extract_clsid_icon(known.clsid, &dll, title, &mut icon_cache);
         let (icon_light_glyph, icon_dark_glyph) = icon
             .as_ref()
             .map_or((false, false), inspect::classify_icon_luma);
@@ -459,7 +580,22 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                 let icon_val = crate::reg::read_sz(root_key, &verb_rel, Some("Icon"), true)
                     .unwrap_or_default();
                 let exe_path = extract_exe_from_command(&cmd).unwrap_or_default();
-                let pe = inspect::read_pe_version_info(&exe_path);
+                let com_clsid = if exe_path.is_empty() {
+                    resolve_com_verb_clsid(root_key, &verb_rel, &cmd_rel).unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                let com_dll = if !com_clsid.is_empty() {
+                    clsid_inproc_dll(&com_clsid)
+                } else {
+                    String::new()
+                };
+                let bin_path = if !exe_path.is_empty() {
+                    exe_path.as_str()
+                } else {
+                    com_dll.as_str()
+                };
+                let pe = inspect::read_pe_version_info(bin_path);
 
                 // 4-stage read-only display name resolution:
                 // 1) MUIVerb / default via SHLoadIndirectString
@@ -470,7 +606,7 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                     .unwrap_or_default();
                 let def_raw =
                     crate::reg::read_sz(root_key, &verb_rel, None, true).unwrap_or_default();
-                let alias = cat::lookup_alias(&verb, &exe_path, chinese);
+                let alias = cat::lookup_alias(&verb, bin_path, chinese);
                 let title = inspect::resolve_indirect_string(&mui_raw)
                     .or_else(|| inspect::resolve_indirect_string(&def_raw))
                     .or_else(|| alias.map(|(t, _)| t.to_string()))
@@ -487,10 +623,17 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                 } else {
                     DisplayMode::Normal
                 };
-                let broken = is_path_broken(&cmd);
-                let builtin = cat::is_builtin_verb(&verb);
+                let broken = if !cmd.is_empty() {
+                    is_path_broken(&cmd)
+                } else {
+                    !com_dll.is_empty() && is_file_broken(&com_dll)
+                };
+                let builtin = cat::is_builtin_verb(&verb)
+                    || bin_path
+                        .to_ascii_lowercase()
+                        .contains("\\windows\\system32\\");
 
-                let exe_name = Path::new(&exe_path)
+                let exe_name = Path::new(bin_path)
                     .file_name()
                     .map(|f| f.to_string_lossy().to_string())
                     .filter(|s| !s.is_empty());
@@ -517,14 +660,21 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
 
                 let icon = if !icon_val.is_empty() {
                     inspect::extract_icon_from_spec(&icon_val, &mut icon_cache)
-                        .or_else(|| inspect::extract_icon_from_spec(&exe_path, &mut icon_cache))
                 } else {
-                    inspect::extract_icon_from_spec(&exe_path, &mut icon_cache)
-                };
+                    None
+                }
+                .or_else(|| {
+                    if !com_clsid.is_empty() {
+                        extract_clsid_icon(&com_clsid, &com_dll, &title, &mut icon_cache)
+                    } else {
+                        inspect::extract_icon_from_spec(bin_path, &mut icon_cache)
+                    }
+                });
 
                 let (icon_light_glyph, icon_dark_glyph) = icon
                     .as_ref()
                     .map_or((false, false), inspect::classify_icon_luma);
+                let target_path = if !cmd.is_empty() { cmd } else { com_dll };
 
                 entries.push(ManagedEntry {
                     id: format!("classic:{prefix_name}:{scene_root}:{verb}"),
@@ -543,11 +693,11 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                     broken,
                     supports_shift: true,
                     publisher,
-                    clsid: String::new(),
+                    clsid: com_clsid,
                     reg_path: format!("{prefix_name}\\{verb_rel}"),
                     delete_key: Some((is_hklm, verb_rel.clone())),
                     subkey_rel: verb_rel,
-                    target_path: cmd,
+                    target_path,
                     risk: if broken {
                         RiskLevel::Medium
                     } else {
@@ -620,7 +770,7 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                     publisher == "Microsoft Windows"
                         || publisher.eq_ignore_ascii_case("Microsoft Corporation")
                 });
-                let icon = inspect::extract_icon_from_spec(&dll, &mut icon_cache);
+                let icon = extract_clsid_icon(&clsid, &dll, &title, &mut icon_cache);
                 let (icon_light_glyph, icon_dark_glyph) = icon
                     .as_ref()
                     .map_or((false, false), inspect::classify_icon_luma);

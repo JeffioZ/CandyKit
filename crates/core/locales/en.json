@@ -751,7 +751,6 @@
   "ctxm_filter_modern": "Win11 Modern",
   "ctxm_mode_compact": "Compact",
   "ctxm_mode_detailed": "Detailed",
-  "tip_ctxm_detail_mode": "Toggle between compact and detailed list view",
   "ctxm_detail_app_id": "App ID",
   "ctxm_detail_raw_key": "Raw key",
   "ctxm_detail_file_desc": "File description",

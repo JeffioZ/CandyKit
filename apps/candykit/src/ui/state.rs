@@ -85,7 +85,6 @@ pub struct CtxManagerState {
     pub scene: candykit_core::ctx_catalog::SceneFilter,
     pub view_filter: CtxViewFilter,
     pub query: String,
-    pub detail_mode: bool,
     /// Original `(mode, title)` before the user edited an item in this session,
     /// so `还原修改` only lights up for actual user modifications.
     pub modified_originals: BTreeMap<String, (candykit_core::ctx_catalog::DisplayMode, String)>,
@@ -110,7 +109,6 @@ impl Default for CtxManagerState {
             scene: candykit_core::ctx_catalog::SceneFilter::All,
             view_filter: CtxViewFilter::All,
             query: String::new(),
-            detail_mode: false,
             modified_originals: BTreeMap::new(),
             pending_hklm: Vec::new(),
             needs_explorer_refresh: false,
