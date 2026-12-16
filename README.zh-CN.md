@@ -34,6 +34,8 @@
   <img alt="CandyKit 概览界面" src="docs/images/home-zh-light.png" width="700">
 </picture>
 
+<p><sub><a href="docs/screenshots.md#简体中文">查看全部 7 个页面截图（浅色 / 深色）→</a></sub></p>
+
 </div>
 
 > [!NOTE]

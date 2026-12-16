@@ -34,6 +34,8 @@
   <img alt="CandyKit overview" src="docs/images/home-en-light.png" width="700">
 </picture>
 
+<p><sub><a href="docs/screenshots.md#english">Browse all 7 pages (Light &amp; Dark) →</a></sub></p>
+
 </div>
 
 > [!NOTE]
