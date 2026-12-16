@@ -78,21 +78,21 @@ Templates open in a slide-over right drawer and only take effect after you save.
 
 ## Explorer Context Menu
 
-The **Context Menu** page is organized into four tabs: **Menu Manager**, **Enhanced rules**, **Custom rules**, and **Menu options**.
+The **Context Menu** page is organized into four tabs: **Manage**, **Enhanced**, **Custom**, and **Options**.
 
-### Menu Manager
+### Manage
 
 Scans Windows Explorer context-menu entries in the background as strictly read-only data—covering Win11 Modern items, classic verbs, shell extensions, the "New" menu, and "Send to"—without loading third-party COM DLLs or listing CandyKit's own entries:
 
 - Automatically resolves localized display names and crisp app icons (monochrome light/dark glyphs get a contrasting backdrop so they stay legible in both themes).
-- Filter by 10 context-menu locations (All / Files / Folders / Directory BG / Desktop BG / All objects / Drives / This PC & Recycle Bin / New menu / Send to), source/status (All / 3rd-party / Win11 Modern on Win11 / Disabled / Broken), and search keywords.
+- Filter by 10 context-menu locations (All scenes / Files / Folders / Folder area / Desktop / All objects / Drives / This PC/Bin / New menu / Send to), source/status (All items / 3rd-party / Win11 Modern on Win11 / Disabled / Broken), and search keywords.
 - Click any row to open the right detail drawer to change visibility (**Normal** / **Shift+Click** / **Disabled**), customize the display title, open the target file location or jump straight to its registry key, or restore defaults.
 - Current-user (HKCU), shell-extension block, and SendTo changes apply immediately without UAC; system-wide (HKLM) and "New" menu edits queue for a single elevated batch write. **Restore (N)** appears in the toolbar whenever session changes exist.
 - Third-party classic items, shell-extension references, and SendTo shortcuts also support permanent **Delete** behind a confirmation dialog; built-in Windows items, "New" menu items, and Win11 Modern items remain protected and can only be disabled non-destructively.
 
 ### Enhanced Rules
 
-Controlled by **Enable CandyKit context menu** under **Menu options** (independent of Menu Manager). Provides nine built-in native enhancements grouped into three cards:
+Controlled by **Enable CandyKit context menu** under **Options** (independent of Manage). Provides nine built-in native enhancements grouped into three cards:
 
 - **Files & Text**:
   - **Copy Path** — 6 formats (full path, `.lnk` target, parent folder, file name, stem, extension); preserves Explorer order with configurable quote & separator options right below.
@@ -107,7 +107,7 @@ Controlled by **Enable CandyKit context menu** under **Menu options** (independe
   - **Toggle hidden files** — flips Explorer hidden-file visibility from folder backgrounds.
   - **Register / Unregister DLL, OCX** — elevated `regsvr32` register and unregister commands for `.dll` and `.ocx` files.
 
-By default, everything lives inside one **CandyKit** submenu; turn off **Group in a CandyKit submenu** under **Menu options** to place entries directly in the top-level context menu.
+By default, everything lives inside one **CandyKit** submenu; turn off **Group in a CandyKit submenu** under **Options** to place entries directly in the top-level context menu.
 
 ### Custom Rules
 
@@ -123,7 +123,7 @@ Use `"%1"` (equivalent to `%L` / `%V`) for one path, or `%*` for all paths with 
 
 - Click any rule row to edit it in the right drawer; closing with unsaved changes asks for confirmation. Deleting a rule offers a one-click **Undo** toast.
 - Working folder (with native folder browse), icon (with file browse), and hidden-console toggle live under collapsible **Advanced options**.
-- **Menu options** saves immediately and controls **Enable CandyKit context menu**, **Group in a CandyKit submenu**, **Rewrite menu entries** (re-registers paths if the EXE moved or entries are missing), **Refresh Explorer**, and—on Windows 11—the classic context-menu switch (confirming restarts Explorer; turning it off removes the current-user classic-menu override, including one set by another tool; editing `ctx_win11_classic` in the file alone has no effect).
+- **Options** saves immediately and controls **Enable CandyKit context menu**, **Group in a CandyKit submenu**, **Rewrite menu entries** (re-registers paths if the EXE moved or entries are missing), **Restart File Explorer**, and—on Windows 11—the classic context-menu switch (confirming restarts Explorer; turning it off removes the current-user classic-menu override, including one set by another tool; editing `ctx_win11_classic` in the file alone has no effect).
 
 <details>
 <summary>Rule validation, limits, and relocation details</summary>
@@ -132,7 +132,7 @@ Use `"%1"` (equivalent to `%L` / `%V`) for one path, or `%*` for all paths with 
 - **Empty working folder** defaults to the first selected folder or the parent of the first selected file.
 - **Ordering & separators**: Up/Down buttons reorder rules; adding a separator saves immediately. Enabled separators require a submenu and appear only between rules.
 - **Limits & safety**: up to 32 rules are registered (oversized external files remain intact; invalid rules stay disabled and preserved). Same-title rules remain distinct.
-- **Moving or removing the EXE**: turn off **Enable CandyKit context menu** under **Menu options** before moving or deleting the EXE. If you move an enabled copy, exit the old instance and launch the new one to repair registered paths.
+- **Moving or removing the EXE**: turn off **Enable CandyKit context menu** under **Options** before moving or deleting the EXE. If you move an enabled copy, exit the old instance and launch the new one to repair registered paths.
 
 </details>
 

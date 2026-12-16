@@ -1017,7 +1017,8 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 }
 
                 if crate::cfg_map(|c| c.key_hud_enabled) {
-                    let can_jump = state.page != Page::Hud;
+                    let can_jump =
+                        state.page != Page::Hud || state.hud_tab != state::HudSubTab::Keyboard;
                     let hc = crate::theme::contrast::active();
                     let (pill_bg, pill_bg_hover, pill_bg_active, pill_border, pill_border_hover) =
                         if hc {
@@ -1057,6 +1058,7 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         ui.tooltip_with(&resp, t_pub("tip_topbar_key_hud"));
                         if resp.clicked() {
                             let win_h = state.last_window_h;
+                            state.hud_tab = state::HudSubTab::Keyboard;
                             state.navigate_to(Page::Hud, win_h);
                         }
                     }
@@ -1201,7 +1203,9 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
             t_pub("btn_continue_restart"),
             false,
         ),
-        ConfirmModal::DiscardAutoDrawer | ConfirmModal::DiscardCtxDrawer => (
+        ConfirmModal::DiscardAutoDrawer
+        | ConfirmModal::DiscardCtxDrawer
+        | ConfirmModal::DiscardCtxMgrDrawer => (
             t_pub("drawer_discard_title"),
             t_pub("drawer_discard_body"),
             t_pub("btn_keep_editing"),
@@ -1217,6 +1221,13 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
             t_pub("common_cancel"),
             t_pub("ctxm_uac_confirm"),
             false,
+        ),
+        ConfirmModal::RestoreAllManaged => (
+            t_pub("ctxm_restore_confirm_title"),
+            t_pub("ctxm_restore_confirm_body"),
+            t_pub("common_cancel"),
+            t_pub("ctxm_restore_confirm_btn"),
+            true,
         ),
         ConfirmModal::DeleteManagedEntry => {
             let name = state
@@ -1319,6 +1330,17 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                     ui.close_dialog("ctx_drawer");
                 }
             }
+            ConfirmModal::DiscardCtxMgrDrawer => {
+                if let Some((target, win_h)) = state.pending_nav.take() {
+                    state.force_navigate_to(target, win_h);
+                } else {
+                    state.ctx_mgr.sheet_closing = true;
+                    ui.close_dialog("ctx_mgr_drawer");
+                }
+            }
+            ConfirmModal::RestoreAllManaged => {
+                pages::ctx_page::restore_all_managed(state);
+            }
             ConfirmModal::ApplyPendingHklm => {
                 if !state.ctx_mgr.op_busy {
                     let patches = state.ctx_mgr.pending_hklm.clone();
@@ -1400,7 +1422,11 @@ fn poll_ctx_mgr_op(ui: &mut Ui<'_>, state: &mut UiState) {
                         }
                     }
                 }
-                state.ctx_mgr.pending_hklm.clear();
+                state.ctx_mgr.pending_hklm.retain(|p| {
+                    !patches
+                        .iter()
+                        .any(|a| a.id == p.id && a.mode == p.mode && a.title == p.title)
+                });
                 pages::ctx_page::start_async_scan(state, false);
                 state.toast(
                     ToastKind::Success,
@@ -1533,7 +1559,10 @@ fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 },
                 &[crate::APP_VERSION, &modal.version],
             );
-            ui.text(&sub).text_size(FS_CTRL).text_color(p.text2);
+            ui.text(&sub)
+                .text_size(FS_CTRL)
+                .tabular_nums(true)
+                .text_color(p.text2);
 
             let note_bg = if p.dark { p.l1 } else { p.l0 };
             ui.column()

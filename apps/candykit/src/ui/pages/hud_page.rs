@@ -16,7 +16,7 @@ use crate::ui::tokens::{
     LIGHT, R_CARD, R_CTRL, R_SM, W_CTRL_LG, W_CTRL_SM, decel,
 };
 use crate::ui::widgets::{
-    ContainerDynExt, UiDynExt, chip_button, int_input, l1_card, page_header, row_divider,
+    ContainerDynExt, UiDynExt, chip_button, int_input_gated, l1_card, page_header, row_divider,
     section_label, segmented_theme, select_index, setting_row,
 };
 use crate::{cfg_map, t_pub};
@@ -172,8 +172,7 @@ fn render_mouse_tab(
         .w_fill()
         .bg(p.l1)
         .border(1.0, p.outline)
-        .rounded(R_CARD)
-        .opacity(stage_op);
+        .rounded(R_CARD);
     if !p.dark {
         stage = stage.shadow(4.0, 1.0, p.shadow_card);
     }
@@ -184,6 +183,7 @@ fn render_mouse_tab(
             .px(16.0)
             .justify_center()
             .items_center()
+            .opacity(stage_op)
             .body(|ui| {
                 if cfg.find_mouse_enabled {
                     render_find_mouse_specimen(ui, p, cfg);
@@ -675,13 +675,14 @@ fn render_keyboard_tab(
             Some(&t_pub("hud_key_history_sub")),
             key_disabled,
             |ui| {
-                if int_input(
+                if int_input_gated(
                     ui,
                     "kh_max_hist",
                     &mut max_hist,
                     core_kh::MAX_HISTORY_MIN,
                     core_kh::MAX_HISTORY_MAX,
                     None,
+                    key_disabled,
                 ) && let Err(err) = crate::edit_config(|c| c.key_hud_max_history = max_hist)
                 {
                     state.toast(ToastKind::Error, err);

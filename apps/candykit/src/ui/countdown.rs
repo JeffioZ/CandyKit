@@ -137,6 +137,9 @@ pub fn render(
         let first_frame = chrome_dark.is_none();
         *chrome_dark = Some(dark);
         apply_countdown_chrome(ui, dark, first_frame);
+        if first_frame {
+            crate::request_update_refresh();
+        }
     }
 
     let snap = match kind {

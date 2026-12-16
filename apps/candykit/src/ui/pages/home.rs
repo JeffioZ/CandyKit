@@ -764,7 +764,9 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
         } else {
             t_pub("home_awake_off")
         };
-        let hud_sub = if active_parts.len() >= 2 {
+        let hud_sub = if !any_hud_on {
+            t_pub("home_hud_off_sub")
+        } else if active_parts.len() >= 2 {
             active_parts.join(" · ")
         } else if cfg.key_hud_enabled {
             t_pub("home_hud_key_only_sub")
@@ -847,6 +849,7 @@ fn home_nav_row(
                     });
                     ui.text(sub)
                         .text_size(FS_SUB)
+                        .tabular_nums(true)
                         .text_color(p.text2)
                         .truncate();
                 });
@@ -920,6 +923,7 @@ fn home_feature_row(
                         });
                         ui.text(sub)
                             .text_size(FS_SUB)
+                            .tabular_nums(true)
                             .text_color(p.text2)
                             .truncate();
                     });

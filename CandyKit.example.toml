@@ -108,14 +108,14 @@ ctx_enh_file_hash = false            # 计算文件哈希（SHA-256 / MD5） / C
 ctx_enh_perm_delete = false          # 永久删除（跳过回收站，带确认） / Permanently delete (bypasses Recycle Bin, with confirmation)
 ctx_enh_open_terminal = false        # 在此处打开终端 / Open Terminal here
 ctx_enh_open_admin_terminal = false  # 在此处打开管理员终端（UAC） / Open Admin Terminal here (UAC)
-ctx_enh_take_ownership = false       # 管理员取得所有权限 / Take ownership (Admin)
+ctx_enh_take_ownership = false       # 管理员取得所有权 / Take ownership (Admin)
 ctx_enh_toggle_hidden = false        # 切换显示隐藏文件 / Toggle hidden files
 ctx_enh_reg_dll = false              # 注册 / 反注册 DLL、OCX / Register / Unregister DLL, OCX
-# 仅记录经典菜单操作；手工改此值不修改系统。请在右键菜单的菜单选项中切换并确认重启资源管理器 / Records the last classic-menu action. Editing this value does not change Windows; use Context Menu > Menu options and confirm the File Explorer restart
+# 仅记录经典菜单操作；手工改此值不修改系统。请在右键菜单的菜单选项中切换并确认重启资源管理器 / Records the last classic-menu action. Editing this value does not change Windows; use Context Menu > Options and confirm the File Explorer restart
 ctx_win11_classic = false
 # 默认将增强规则与自定义规则收入同一个 CandyKit 子菜单 / Group enhanced rules and custom rules under one CandyKit submenu by default
 ctx_menu_grouped = true
-# 关闭统一子菜单时，将自定义规则另收进子菜单；有分隔线时自动启用 / When ungrouped, put custom rules in their own submenu; separators force this
+# 关闭 CandyKit 统一子菜单时，将自定义规则单独收进二级子菜单；包含分隔线时会自动启用 / When ungrouped, put custom rules in their own submenu; separators force this
 ctx_rules_submenu = false
 #
 # 自定义打开规则（通常由“右键菜单”页维护）。一条完整示例：

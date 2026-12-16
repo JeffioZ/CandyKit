@@ -29,7 +29,7 @@ Those services see what any HTTPS request from your PC reveals — your IP addre
 - Enabling **Start at sign-in** adds a per-user `CandyKit` Run entry to the registry, and the Explorer context menu registers its current-user `CandyKit*` entries in the registry as well.
 - 启用 **登录后自动启动** 会在注册表写入当前用户的 `CandyKit` Run 项；资源管理器右键菜单同样在当前用户注册表中写入 `CandyKit*` 条目。
 - **Keystroke HUD** and **Find My Mouse** are both off by default. When enabled, they use Win32 Raw Input (`WM_INPUT`) strictly in memory and unregister completely when turned off; keystrokes are never logged, stored, or sent anywhere, and Keystroke HUD automatically pauses in password inputs and common password managers.
-- **按键提示**与**查找鼠标**默认均关闭。开启后仅在内存中按需监听 Win32 Raw Input（`WM_INPUT`），关闭即完全注销；按键内容不会记录、落盘或上传，且按键提示会在密码输入框与常见密码管理器内自动静默。
+- **按键提示**与**查找鼠标**默认均关闭。开启后仅在内存中通过 Win32 Raw Input（`WM_INPUT`）监听输入，关闭即停止监听并释放；按键内容不会记录、落盘或上传，且按键提示会在密码输入框与常见密码管理器内自动静默。
 - **Context Menu Manager** inspects registry keys, PE version/icon resources, and MSIX `AppxManifest.xml` strictly as read-only data and never loads or executes third-party COM DLLs.
 - **菜单管理**只读解析注册表、PE 版本/图标资源与 MSIX `AppxManifest.xml`，不加载也不执行第三方 COM DLL。
 

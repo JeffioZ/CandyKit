@@ -50,7 +50,7 @@
 | ⏱️&nbsp;**Idle&nbsp;Monitoring** | Lock, sleep, hibernate, shut down, restart, or turn off the display after real keyboard and mouse inactivity. |
 | 🌗&nbsp;**Day&nbsp;/&nbsp;Night&nbsp;Theme** | Switch Windows light/dark mode by schedule or sunrise/sunset with a 24-hour solar timeline, optional wallpaper/cursor linkage, snooze, fullscreen pause, and Windows 11 theme repair. |
 | 🔁&nbsp;**Automatic&nbsp;Tasks** | Automate power states or system actions by process, schedule, lock/unlock, resume, or battery level using editable templates and an inline process picker. |
-| 📂&nbsp;**Context&nbsp;Menu** | Read-only manager for classic, COM, SendTo, New, and Win11 Modern menus (disable, Shift+Click, rename, safe delete), plus 9 built-in enhancements (Copy Path/Content, Hash, Terminal, Take Ownership, DLL/OCX register, and more) and custom rules ([context-menu guide](docs/user-guide.md#explorer-context-menu)). |
+| 📂&nbsp;**Context&nbsp;Menu** | Read-only scanner &amp; manager for Win11 Modern, classic, COM, New, and SendTo menus (disable, Shift+Click, rename, safe delete), plus 9 built-in enhancements (Copy Path/Content, Hash, Terminal, Take Ownership, DLL/OCX register, and more) and custom rules ([context-menu guide](docs/user-guide.md#explorer-context-menu)). |
 | ⌨️&nbsp;**Screen&nbsp;HUD** | **Keyboard** notices (lock-key pills + optional Keystroke HUD with 4 styles, 9-grid placement, and password-field silence) and **Mouse** locator (optional multi-monitor **Find My Mouse** spotlight via double-tap Left Ctrl or mouse shake). |
 | 🔄&nbsp;**Self-Update** | Quiet background checks with on-demand checks from the tray or Settings; confirm once to download, verify with SHA-256, and restart. |
 

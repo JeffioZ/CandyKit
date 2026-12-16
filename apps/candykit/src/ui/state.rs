@@ -121,6 +121,31 @@ impl Default for CtxManagerState {
     }
 }
 
+impl CtxManagerState {
+    /// Returns true if the Context Menu Manager detail drawer is open on a
+    /// classic entry with an unapplied rename draft.
+    pub fn has_dirty_rename(&self) -> bool {
+        if self.sheet_closing {
+            return false;
+        }
+        let Some(sel_id) = self.selected_id.as_deref() else {
+            return false;
+        };
+        let Some(entry) = self.items.iter().find(|e| e.id == sel_id) else {
+            return false;
+        };
+        if entry.kind != candykit_core::ctx_catalog::EntryKind::Classic {
+            return false;
+        }
+        let eff_title = self
+            .pending_hklm
+            .iter()
+            .find(|p| p.id == entry.id)
+            .map_or(entry.title.as_str(), |p| p.title.as_str());
+        self.edit_title_buf.trim() != eff_title
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum HudSubTab {
     #[default]
@@ -184,7 +209,9 @@ pub enum ConfirmModal {
     Win11ClassicToggle(bool),
     DiscardAutoDrawer,
     DiscardCtxDrawer,
+    DiscardCtxMgrDrawer,
     ApplyPendingHklm,
+    RestoreAllManaged,
     DeleteManagedEntry,
 }
 
@@ -534,13 +561,14 @@ impl UiState {
                 .ctx_drawer
                 .as_ref()
                 .is_some_and(|d| !d.closing && d.is_dirty())
+            || self.ctx_mgr.has_dirty_rename()
             || !self.ctx_mgr.pending_hklm.is_empty()
             || self.ctx_mgr.op_busy
     }
 
     /// Switches active page with rail-indicator glide, scroll reset, and
-    /// automatic drawer dismissal. Prompts before discarding unsaved drawer edits
-    /// or leaving queued HKLM context menu changes unapplied.
+    /// automatic drawer dismissal. Prompts before discarding unsaved drawer edits.
+    /// Queued HKLM context menu changes stay preserved across page switches.
     pub fn navigate_to(&mut self, next: Page, window_h: f32) {
         if self.page == next {
             return;
@@ -561,9 +589,9 @@ impl UiState {
             self.open_confirm(ConfirmModal::DiscardCtxDrawer);
             return;
         }
-        if self.page == Page::Ctx && !self.ctx_mgr.pending_hklm.is_empty() {
+        if self.ctx_mgr.has_dirty_rename() {
             self.pending_nav = Some((next, window_h));
-            self.open_confirm(ConfirmModal::ApplyPendingHklm);
+            self.open_confirm(ConfirmModal::DiscardCtxMgrDrawer);
             return;
         }
         self.force_navigate_to(next, window_h);

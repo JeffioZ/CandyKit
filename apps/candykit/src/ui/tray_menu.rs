@@ -611,6 +611,9 @@ fn apply_tray_window_chrome(
         unsafe {
             let _ = SetForegroundWindow(hwnd);
         }
+        // Creating a secondary winit window can overwrite process-wide Raw Input
+        // targeting; ask the hidden UI thread to reassert Keystroke/Mouse capture.
+        crate::request_update_refresh();
     }
 }
 

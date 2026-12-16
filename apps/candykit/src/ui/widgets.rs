@@ -841,6 +841,20 @@ pub fn int_input(
     max: i32,
     tip: Option<&str>,
 ) -> bool {
+    int_input_gated(ui, key, value, min, max, tip, false)
+}
+
+/// Integer stepper that avoids double-disabled opacity (`0.44 * 0.44`) when
+/// rendered inside an already-disabled `setting_row` slot.
+pub fn int_input_gated(
+    ui: &mut Ui<'_>,
+    key: impl Hash + Copy,
+    value: &mut i32,
+    min: i32,
+    max: i32,
+    tip: Option<&str>,
+    parent_disabled: bool,
+) -> bool {
     let (lo, hi) = (min.min(max), min.max(max));
     let max_digits = hi.unsigned_abs().to_string().len().max(1);
     // Compact numeric width across all numeric fields: `56 + 4 + 28 + 4 + 28 = 120px`,
@@ -874,7 +888,7 @@ pub fn int_input(
         let resp = el.response();
         let focused = resp.focused();
 
-        if resp.changed() {
+        if !parent_disabled && resp.changed() {
             buf.retain(|c| c.is_ascii_digit());
             if let Ok(n) = buf.parse::<i32>() {
                 if n > hi {
@@ -892,7 +906,7 @@ pub fn int_input(
             }
         }
 
-        if focused {
+        if !parent_disabled && focused {
             if ui.key_pressed(Key::Up) {
                 let next = value.saturating_add(1).clamp(lo, hi);
                 if next != *value {
@@ -913,7 +927,7 @@ pub fn int_input(
         }
 
         if was_focused && !focused {
-            if let Ok(n) = buf.parse::<i32>() {
+            if !parent_disabled && let Ok(n) = buf.parse::<i32>() {
                 let clamped = n.clamp(lo, hi);
                 if clamped != *value {
                     *value = clamped;
@@ -932,8 +946,9 @@ pub fn int_input(
             .icon(IconName::Minus)
             .icon_only()
             .tooltip(dec_lbl)
-            .disabled(*value <= lo)
+            .disabled(!parent_disabled && *value <= lo)
             .clicked()
+            && !parent_disabled
         {
             let next = value.saturating_sub(1).clamp(lo, hi);
             if next != *value {
@@ -950,8 +965,9 @@ pub fn int_input(
             .icon(IconName::Plus)
             .icon_only()
             .tooltip(inc_lbl)
-            .disabled(*value >= hi)
+            .disabled(!parent_disabled && *value >= hi)
             .clicked()
+            && !parent_disabled
         {
             let next = value.saturating_add(1).clamp(lo, hi);
             if next != *value {

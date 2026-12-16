@@ -7,7 +7,7 @@ use crate::ui::pages::home::{toggle_idle, toggle_nosleep};
 use crate::ui::state::{ToastKind, UiState};
 use crate::ui::tokens::{CandyPalette, W_CTRL_SM};
 use crate::ui::widgets::{
-    MenuChoice, TagTone, int_input, l1_card, menu_select, page_header, pill_tag, row_divider,
+    MenuChoice, TagTone, int_input_gated, l1_card, menu_select, page_header, pill_tag, row_divider,
     section_label, section_label_first, setting_row,
 };
 use crate::{cfg_map, t_args, t_pub};
@@ -114,14 +114,23 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
         row_divider(ui, p);
         let mut threshold = cfg.nosleep_battery_threshold;
+        let threshold_disabled = !awake || !cfg.nosleep_on_battery;
         setting_row(
             ui,
             p,
             &t_pub("settings_battery_threshold"),
             Some(&t_pub("power_threshold_sub")),
-            !awake || !cfg.nosleep_on_battery,
+            threshold_disabled,
             |ui| {
-                if int_input(ui, "power_bat_threshold", &mut threshold, 0, 100, None) {
+                if int_input_gated(
+                    ui,
+                    "power_bat_threshold",
+                    &mut threshold,
+                    0,
+                    100,
+                    None,
+                    threshold_disabled,
+                ) {
                     if let Err(err) =
                         crate::edit_config(|c| c.nosleep_battery_threshold = threshold)
                     {
@@ -206,7 +215,15 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             None,
             idle_disabled,
             |ui| {
-                t_changed = int_input(ui, "power_idle_timeout", &mut timeout_min, 1, 10080, None);
+                t_changed = int_input_gated(
+                    ui,
+                    "power_idle_timeout",
+                    &mut timeout_min,
+                    1,
+                    10080,
+                    None,
+                    idle_disabled,
+                );
             },
         );
 
@@ -218,13 +235,14 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             None,
             idle_disabled,
             |ui| {
-                w_changed = int_input(
+                w_changed = int_input_gated(
                     ui,
                     "power_idle_warn",
                     &mut warn_sec,
                     10,
                     3600,
                     Some(&t_pub("tip_idle_warning_seconds")),
+                    idle_disabled,
                 );
             },
         );

@@ -459,10 +459,10 @@ fn read_config(
         key_hud_mouse_combo: as_bool(document, "key_hud_mouse_combo", bad_fields)
             .unwrap_or(defaults.key_hud_mouse_combo),
         key_hud_max_history: as_int(document, "key_hud_max_history", bad_fields)
-            .map(|v| v as i32)
+            .map(|v| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32)
             .unwrap_or(defaults.key_hud_max_history),
         key_hud_duration_ms: as_int(document, "key_hud_duration_ms", bad_fields)
-            .map(|v| v as i32)
+            .map(|v| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32)
             .unwrap_or(defaults.key_hud_duration_ms),
         key_hud_password_safe: as_bool(document, "key_hud_password_safe", bad_fields)
             .unwrap_or(defaults.key_hud_password_safe),
