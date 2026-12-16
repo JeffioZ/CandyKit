@@ -28,14 +28,6 @@
 
 <p><a href="README.md">English</a></p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-zh-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/home-zh-light.png">
-  <img alt="CandyKit 概览界面" src="docs/images/home-zh-light.png" width="700">
-</picture>
-
-<p><sub><a href="docs/screenshots.md#简体中文">查看全部 7 个页面截图（浅色 / 深色）→</a></sub></p>
-
 </div>
 
 > [!NOTE]
@@ -43,6 +35,39 @@
 > - **更名原因**：早期只做空闲触发与防休眠，如今功能已覆盖电源管理、昼夜主题、自动任务、右键菜单与屏幕提示，因此从 v3.0 起更名为 **CandyKit**（与移动端项目 CandyTick 共用同一套图标与配色语言）。
 > - **新界面**：以 7 页主窗口、右侧滑出抽屉与自定义圆角托盘菜单取代旧版浮层，内置限时保持唤醒快捷档位；缩回托盘后自动回收界面内存，同时保持约 4 MiB 的单文件体量。
 > - **旧版升级**：无论是从 `v2.8.0` 还是更早版本升级，直接替换运行即可自动迁移原有配置、开机自启与资源管理器右键菜单，无需重新设置。
+
+## 🖥️ 界面预览
+
+<p align="center"><sub>展示概览、昼夜主题、右键菜单与屏幕提示四大核心页面（预览图自动跟随当前页面深浅模式切换）。</sub></p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase-zh-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/showcase-zh-light.png">
+    <img alt="CandyKit 概览、昼夜主题、右键菜单与屏幕提示四个核心页面预览" src="docs/images/showcase-zh-light.png" width="100%">
+  </picture>
+</p>
+
+<details>
+<summary>展开查看其余页面：电源管理、自动任务与应用设置（浅色 / 深色）</summary>
+
+<p align="center"><sub><strong>浅色模式</strong> · 电源管理 / 自动任务 / 应用设置</sub></p>
+<p align="center">
+  <a href="docs/images/power-zh-light.png"><img src="docs/images/power-zh-light.png" alt="浅色模式下的电源管理页" width="32%"></a>
+  <a href="docs/images/tasks-zh-light.png"><img src="docs/images/tasks-zh-light.png" alt="浅色模式下的自动任务页" width="32%"></a>
+  <a href="docs/images/settings-zh-light.png"><img src="docs/images/settings-zh-light.png" alt="浅色模式下的应用设置页" width="32%"></a>
+</p>
+
+<p align="center"><sub><strong>深色模式</strong> · 电源管理 / 自动任务 / 应用设置</sub></p>
+<p align="center">
+  <a href="docs/images/power-zh-dark.png"><img src="docs/images/power-zh-dark.png" alt="深色模式下的电源管理页" width="32%"></a>
+  <a href="docs/images/tasks-zh-dark.png"><img src="docs/images/tasks-zh-dark.png" alt="深色模式下的自动任务页" width="32%"></a>
+  <a href="docs/images/settings-zh-dark.png"><img src="docs/images/settings-zh-dark.png" alt="深色模式下的应用设置页" width="32%"></a>
+</p>
+
+<p align="center"><sub><a href="docs/screenshots.md#简体中文">打开完整 7 页浅色 / 深色对照图库 →</a></sub></p>
+
+</details>
 
 ## ✨ 主要功能
 

@@ -28,14 +28,6 @@
 
 <p><a href="README.zh-CN.md">简体中文</a></p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-en-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/home-en-light.png">
-  <img alt="CandyKit overview" src="docs/images/home-en-light.png" width="700">
-</picture>
-
-<p><sub><a href="docs/screenshots.md#english">Browse all 7 pages (Light &amp; Dark) →</a></sub></p>
-
 </div>
 
 > [!NOTE]
@@ -43,6 +35,39 @@
 > - **Why the rename:** Expanded from an idle-trigger and stay-awake utility into a desktop toolkit covering power management, day/night themes, automatic tasks, Explorer context menus, and screen HUD, the app is named **CandyKit** starting with v3.0 (sharing its icon and color language with its sister mobile app CandyTick).
 > - **New interface:** Replaces the legacy tray popup with a 7-page main window, slide-over editor drawers, and a custom rounded tray menu with quick timed Stay Awake presets. Hiding to the tray automatically releases UI memory while keeping the app a single ~4 MiB EXE.
 > - **Upgrading from IdleTrigger:** Whether upgrading from `v2.8.0` or an earlier version, replace the binary and launch—your settings, sign-in autostart entry, and Explorer context-menu rules migrate automatically.
+
+## 🖥️ Interface Preview
+
+<p align="center"><sub>Highlights Overview, Day/Night, Context Menu, and Screen HUD — automatically adapts to your GitHub light/dark theme.</sub></p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase-en-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/showcase-en-light.png">
+    <img alt="CandyKit Overview, Day/Night, Context Menu, and Screen HUD preview" src="docs/images/showcase-en-light.png" width="100%">
+  </picture>
+</p>
+
+<details>
+<summary>More pages: Power, Automatic Tasks &amp; Settings (Light / Dark)</summary>
+
+<p align="center"><sub><strong>Light Mode</strong> · Power / Automatic Tasks / Settings</sub></p>
+<p align="center">
+  <a href="docs/images/power-en-light.png"><img src="docs/images/power-en-light.png" alt="Power page — Light" width="32%"></a>
+  <a href="docs/images/tasks-en-light.png"><img src="docs/images/tasks-en-light.png" alt="Automatic Tasks page — Light" width="32%"></a>
+  <a href="docs/images/settings-en-light.png"><img src="docs/images/settings-en-light.png" alt="Settings page — Light" width="32%"></a>
+</p>
+
+<p align="center"><sub><strong>Dark Mode</strong> · Power / Automatic Tasks / Settings</sub></p>
+<p align="center">
+  <a href="docs/images/power-en-dark.png"><img src="docs/images/power-en-dark.png" alt="Power page — Dark" width="32%"></a>
+  <a href="docs/images/tasks-en-dark.png"><img src="docs/images/tasks-en-dark.png" alt="Automatic Tasks page — Dark" width="32%"></a>
+  <a href="docs/images/settings-en-dark.png"><img src="docs/images/settings-en-dark.png" alt="Settings page — Dark" width="32%"></a>
+</p>
+
+<p align="center"><sub><a href="docs/screenshots.md#english">Open full 7-page Light &amp; Dark gallery →</a></sub></p>
+
+</details>
 
 ## ✨ At a Glance
 
