@@ -836,6 +836,25 @@ impl Pipe {
 #[cfg(test)]
 mod pipe_tests {
     use super::*;
+
+    /// After `DisconnectNamedPipe`, a single-instance pipe rejects `CreateFileW`
+    /// with `ERROR_PIPE_BUSY` until the server thread enters `ConnectNamedPipe`.
+    fn open_retry_busy(name: &str) -> Pipe {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            match Pipe::open(name) {
+                Ok(pipe) => return pipe,
+                Err(error)
+                    if error.code() == windows::Win32::Foundation::ERROR_PIPE_BUSY.to_hresult()
+                        && Instant::now() < deadline =>
+                {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("Pipe::open failed: {error}"),
+            }
+        }
+    }
+
     #[test]
     fn preconnected_client_delayed_reply_read_and_cancelled_io() {
         let name = format!(
@@ -885,7 +904,7 @@ mod pipe_tests {
         assert_eq!(client.read().unwrap(), "ok once");
         drop(client);
         wait_ready.recv().unwrap();
-        let client = Pipe::open(&name).unwrap();
+        let client = open_retry_busy(&name);
         client.write("second").unwrap();
         assert_eq!(client.read().unwrap(), "ok twice");
         drop(client);
