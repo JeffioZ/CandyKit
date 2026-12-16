@@ -1,8 +1,8 @@
 # Screenshots / 界面截图
 
-Home screen preview of CandyKit v3.0 across light/dark themes and English/Chinese.
+Home screen preview of CandyKit across light/dark themes and English/Chinese.
 
-CandyKit v3.0 主界面预览（深浅色与中英文对照）。
+CandyKit 主界面预览（深浅色与中英文对照）。
 
 ## English
 

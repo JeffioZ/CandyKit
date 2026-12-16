@@ -12,7 +12,7 @@
 
 <p><strong>Native Windows desktop utility &amp; power automation in one standalone EXE.</strong></p>
 
-<p>Prevent automatic sleep while you work, run power actions after real input inactivity,<br>schedule Windows day/night themes, automate tasks by process or battery, and enhance Explorer's context menu.</p>
+<p>Prevent automatic sleep while you work, run power actions after real input inactivity,<br>schedule Windows day/night themes, automate tasks, manage Explorer's context menu, and show keyboard &amp; mouse HUDs.</p>
 
 <p>
   <a href="https://github.com/JeffioZ/CandyKit/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/JeffioZ/CandyKit?display_name=tag&amp;sort=semver&amp;style=flat&amp;color=2658D6"></a>
@@ -39,7 +39,7 @@
 > [!NOTE]
 > **v3.0 Rename & UI Rebuild (formerly IdleTrigger)**
 > - **Why the rename:** Expanded from an idle-trigger and stay-awake utility into a desktop toolkit covering power management, day/night themes, automatic tasks, Explorer context menus, and screen HUD, the app is named **CandyKit** starting with v3.0 (sharing its icon and color language with its sister mobile app CandyTick).
-> - **New interface:** Replaces the legacy tray popup with a 7-page main window, slide-over editor drawers, and a custom rounded tray menu with quick timed Stay Awake presets. Hiding to the tray automatically releases UI memory while keeping the app a single EXE under 4 MiB.
+> - **New interface:** Replaces the legacy tray popup with a 7-page main window, slide-over editor drawers, and a custom rounded tray menu with quick timed Stay Awake presets. Hiding to the tray automatically releases UI memory while keeping the app a single ~4 MiB EXE.
 > - **Upgrading from IdleTrigger:** Whether upgrading from `v2.8.0` or an earlier version, replace the binary and launch—your settings, sign-in autostart entry, and Explorer context-menu rules migrate automatically.
 
 ## ✨ At a Glance
@@ -70,7 +70,7 @@
 | --- | --- |
 | 📖&nbsp;[User guide](docs/user-guide.md) | Features, automatic tasks, context menu, HUD, and CLI |
 | 📝&nbsp;[Configuration reference](CandyKit.example.toml) | Every TOML field in English and Chinese |
-| 🎨&nbsp;[Design specification](DESIGN.md) | CandyKit v3.0 Mineral Cobalt tokens, layout, and motion |
+| 🎨&nbsp;[Design specification](DESIGN.md) | Mineral Cobalt tokens, layout, and motion |
 | 🛠️&nbsp;[Development guide](docs/development.md) | Architecture, builds, verification, and diagnostics |
 | 🔒&nbsp;[Privacy statement](docs/privacy.md) | The only two network features and what stays on your PC |
 | 🗂️&nbsp;[Documentation index](docs/README.md) | Full doc list, screenshots, and release checklist |

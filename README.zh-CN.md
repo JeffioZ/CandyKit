@@ -12,7 +12,7 @@
 
 <p><strong>轻量级原生 Windows 桌面效率与电源自动化工具，一个 EXE 即可使用。</strong></p>
 
-<p>防止电脑在工作期间自动睡眠，在键鼠真实空闲后执行电源动作，<br>按日出日落或定时切换 Windows 昼夜主题，按进程/计划/电量运行自动任务，并增强资源管理器右键菜单。</p>
+<p>防止电脑在工作期间自动睡眠，在键鼠真实空闲后执行电源动作，<br>定时或按日出日落切换 Windows 昼夜主题，按条件运行自动任务，管理右键菜单并提供键盘与鼠标屏幕提示。</p>
 
 <p>
   <a href="https://github.com/JeffioZ/CandyKit/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/JeffioZ/CandyKit?display_name=tag&amp;sort=semver&amp;style=flat&amp;color=2658D6"></a>
@@ -39,7 +39,7 @@
 > [!NOTE]
 > **v3.0 更名与界面重构（原 IdleTrigger）**
 > - **更名原因**：早期只做空闲触发与防休眠，如今功能已覆盖电源管理、昼夜主题、自动任务、右键菜单与屏幕提示，因此从 v3.0 起更名为 **CandyKit**（与移动端项目 CandyTick 共用同一套图标与配色语言）。
-> - **新界面**：以 7 页主窗口、右侧滑出抽屉与自定义圆角托盘菜单取代旧版浮层，内置限时保持唤醒快捷档位；缩回托盘后自动回收界面内存，同时保持不到 4 MiB 的单文件体量。
+> - **新界面**：以 7 页主窗口、右侧滑出抽屉与自定义圆角托盘菜单取代旧版浮层，内置限时保持唤醒快捷档位；缩回托盘后自动回收界面内存，同时保持约 4 MiB 的单文件体量。
 > - **旧版升级**：无论是从 `v2.8.0` 还是更早版本升级，直接替换运行即可自动迁移原有配置、开机自启与资源管理器右键菜单，无需重新设置。
 
 ## ✨ 主要功能
@@ -70,7 +70,7 @@
 | --- | --- |
 | 📖&nbsp;[使用指南](docs/user-guide.zh-CN.md) | 功能说明、自动任务、右键菜单、屏幕提示与命令行用法 |
 | 📝&nbsp;[配置参考](CandyKit.example.toml) | 所有 TOML 字段的中英文说明 |
-| 🎨&nbsp;[设计规范](DESIGN.md) | CandyKit v3.0 矿钴色阶、布局与动效体系 |
+| 🎨&nbsp;[设计规范](DESIGN.md) | CandyKit 矿钴色阶、布局与动效体系 |
 | 🛠️&nbsp;[开发指南](docs/development.md) | 架构说明、构建验证与诊断开关 |
 | 🔒&nbsp;[隐私说明](docs/privacy.md) | 仅有的两项联网行为，以及留在本机的数据 |
 | 🗂️&nbsp;[文档索引](docs/README.md) | 全部文档、界面截图与发布清单 |
