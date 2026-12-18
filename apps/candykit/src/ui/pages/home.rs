@@ -1,6 +1,6 @@
 //! Page 1: Home — Overview header, two Bento dashboard cards (Stay Awake +
 //! Day/Night), and the 4-row More features card. Fits cleanly inside the
-//! fixed `700 × 540` window without scroll.
+//! fixed `860 × 540` window without scroll.
 //!
 //! Business redlines:
 //! - NEVER re-add the removed Lock / Turn off display / Sleep quick buttons.
@@ -10,7 +10,7 @@ use cpui::{IconName, Sizing, Ui};
 
 use crate::ui::state::{Page, ToastKind, UiState};
 use crate::ui::tokens::{
-    CandyPalette, FS_BODY, FS_CARD, FS_CTRL, FS_META, FS_PAGE, FS_SUB, R_CARD, R_ROW, decel,
+    CandyPalette, FS_BODY, FS_CARD, FS_CTRL, FS_META, FS_SUB, R_CARD, R_ROW, decel,
 };
 use crate::ui::widgets::{
     ContainerDynExt, TagTone, animated_icon_badge, chip_button, draw_solar_micro_bar,
@@ -29,66 +29,53 @@ fn local_now_minutes() -> i32 {
     i32::from(now.wHour) * 60 + i32::from(now.wMinute)
 }
 
-pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: f32) {
+pub fn render_topbar_pill(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: f32) {
     let threshold = cfg_map(|c| c.nosleep_battery_threshold);
     let (on_ac, bat_pct) = crate::power_supply_snapshot();
-    let mut open_power = false;
-    ui.row()
-        .w_fill()
-        .justify_between()
+    // Only show the power-supply pill on battery-equipped devices
+    // (desktops without a battery are always on AC power).
+    let Some(pct) = bat_pct else {
+        return;
+    };
+    let supply_text = if on_ac {
+        t_args("home_supply_ac_pct", &[&pct.to_string()])
+    } else {
+        t_args("home_supply_battery_pct", &[&pct.to_string()])
+    };
+    let low_bat = !on_ac && pct < threshold.max(15);
+    let warn_t = ui.animate_with(
+        "home_supply_warn",
+        if low_bat { 1.0 } else { 0.0 },
+        decel(0.15, state.reduced_motion),
+    );
+    let supply_dot = p.success.mix(p.warning, warn_t);
+    let pill_resp = ui
+        .row()
+        .h(24.0)
         .items_center()
-        .body(|ui| {
-            ui.text(t_pub("home_title"))
-                .text_size(FS_PAGE)
-                .font_semibold()
-                .text_color(p.text1);
-            // Only show the power-supply pill on battery-equipped devices
-            // (desktops without a battery are always on AC power).
-            if let Some(pct) = bat_pct {
-                let supply_text = if on_ac {
-                    t_args("home_supply_ac_pct", &[&pct.to_string()])
-                } else {
-                    t_args("home_supply_battery_pct", &[&pct.to_string()])
-                };
-                let low_bat = !on_ac && pct < threshold.max(15);
-                let warn_t = ui.animate_with(
-                    "home_supply_warn",
-                    if low_bat { 1.0 } else { 0.0 },
-                    decel(0.15, state.reduced_motion),
-                );
-                let supply_dot = p.success.mix(p.warning, warn_t);
-                let pill_resp = ui
-                    .row()
-                    .items_center()
-                    .gap(6.0)
-                    .px(10.0)
-                    .py(4.0)
+        .gap(6.0)
+        .px(10.0)
+        .rounded(99.0)
+        .bg(p.l1)
+        .border(1.0, p.outline)
+        .hover(move |s| s.bg(p.row_hover).border(1.0, p.outline_hover))
+        .active(move |s| s.bg(p.row_active).border(1.0, p.outline_hover))
+        .body_with_response(|ui| {
+            ui.container(
+                cpui::Style::default()
+                    .w(6.0)
+                    .h(6.0)
                     .rounded(99.0)
-                    .bg(p.l1)
-                    .border(1.0, p.outline)
-                    .hover(move |s| s.bg(p.row_hover).border(1.0, p.outline_hover))
-                    .active(move |s| s.bg(p.row_active).border(1.0, p.outline_hover))
-                    .body_with_response(|ui| {
-                        ui.container(
-                            cpui::Style::default()
-                                .w(6.0)
-                                .h(6.0)
-                                .rounded(99.0)
-                                .bg(supply_dot),
-                        );
-                        ui.text(&supply_text)
-                            .text_size(FS_SUB)
-                            .font_medium()
-                            .tabular_nums(true)
-                            .text_color(p.text2);
-                    });
-                ui.tooltip_with(&pill_resp, t_pub("tip_home_power_supply"));
-                if pill_resp.clicked() {
-                    open_power = true;
-                }
-            }
+                    .bg(supply_dot),
+            );
+            ui.text(&supply_text)
+                .text_size(FS_SUB)
+                .font_medium()
+                .tabular_nums(true)
+                .text_color(p.text2);
         });
-    if open_power {
+    ui.tooltip_with(&pill_resp, t_pub("tip_home_power_supply"));
+    if pill_resp.clicked() {
         state.navigate_to(Page::Power, window_h);
     }
 }

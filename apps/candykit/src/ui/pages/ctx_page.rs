@@ -17,10 +17,10 @@ use crate::ui::tokens::{
 };
 use crate::ui::widgets::{
     AppIconStyle, ContainerDynExt, SheetDynExt, TagTone, UiDynExt, chip_button, ghost_accent_btn,
-    ghost_icon_btn, l1_card, loading_state, page_header, pill_tag, render_app_icon,
-    render_mono_path_box, row_divider, section_label, section_label_first, segmented_theme,
-    select_index, setting_row, setting_switch_row, sheet_canvas_theme, sheet_card,
-    sheet_inner_theme, vertical_row_divider, wrap_win_path,
+    ghost_icon_btn, l1_card, loading_state, pill_tag, render_app_icon, render_mono_path_box,
+    row_divider, section_label, section_label_first, segmented_theme, select_index, setting_row,
+    setting_switch_row, sheet_canvas_theme, sheet_card, sheet_inner_theme, vertical_row_divider,
+    wrap_win_path,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -89,152 +89,144 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let ctx_enabled = cfg_map(|c| c.ctx_menu_enabled);
     let master_disabled = !ctx_enabled;
 
-    ui.column().w_fill().gap(10.0).body(|ui| {
-        // ---- Top header: Title only (no global master switch conflict) -----
-        page_header(ui, p, &t_pub("page_ctx"), |_| {});
+    // ---- Sub-toolbar: 4 Segmented tabs + contextual actions + Options + Refresh ----
+    ui.row()
+        .w_fill()
+        .justify_between()
+        .items_center()
+        .body(|ui| {
+            let seg_th = segmented_theme(ui, p);
+            ui.with_theme_body(seg_th, |ui| {
+                if ui.segmented(&mut state.ctx_tab).small().children(|g| {
+                    g.item(CtxSubTab::Manage, t_pub("ctx_tab_manage"));
+                    g.item(CtxSubTab::NewMenu, t_pub("ctx_tab_new_menu"));
+                    g.item(CtxSubTab::Enhance, t_pub("ctx_tab_enhance"));
+                    g.item(CtxSubTab::Rules, t_pub("ctx_tab_rules"));
+                }) {
+                    state.reset_scroll = true;
+                }
+            });
 
-        // ---- Sub-toolbar: 4 Segmented tabs + contextual actions + Options + Refresh ----
-        ui.row()
-            .w_fill()
-            .justify_between()
-            .items_center()
-            .body(|ui| {
-                let seg_th = segmented_theme(ui, p);
-                ui.with_theme_body(seg_th, |ui| {
-                    if ui.segmented(&mut state.ctx_tab).small().children(|g| {
-                        g.item(CtxSubTab::Manage, t_pub("ctx_tab_manage"));
-                        g.item(CtxSubTab::NewMenu, t_pub("ctx_tab_new_menu"));
-                        g.item(CtxSubTab::Enhance, t_pub("ctx_tab_enhance"));
-                        g.item(CtxSubTab::Rules, t_pub("ctx_tab_rules"));
-                    }) {
-                        state.reset_scroll = true;
-                    }
-                });
-
-                let busy = state.ctx_mgr.op_busy;
-                ui.row().items_center().gap(6.0).body(|ui| {
-                    match state.ctx_tab {
-                        CtxSubTab::Manage => {
-                            let modified_count = count_modified_entries(state);
-                            if modified_count > 0 {
-                                let mut restore_btn = ui
-                                    .button(t_args(
-                                        "ctxm_restore_all",
-                                        &[&modified_count.to_string()],
-                                    ))
-                                    .outline()
-                                    .small();
-                                if busy {
-                                    restore_btn = restore_btn.disabled(true);
-                                }
-                                if restore_btn.clicked() && !busy {
-                                    state.open_confirm(ConfirmModal::RestoreAllManaged);
-                                }
+            let busy = state.ctx_mgr.op_busy;
+            ui.row().items_center().gap(6.0).body(|ui| {
+                match state.ctx_tab {
+                    CtxSubTab::Manage => {
+                        let modified_count = count_modified_entries(state);
+                        if modified_count > 0 {
+                            let mut restore_btn = ui
+                                .button(t_args("ctxm_restore_all", &[&modified_count.to_string()]))
+                                .outline()
+                                .small();
+                            if busy {
+                                restore_btn = restore_btn.disabled(true);
+                            }
+                            if restore_btn.clicked() && !busy {
+                                state.open_confirm(ConfirmModal::RestoreAllManaged);
                             }
                         }
-                        CtxSubTab::NewMenu => {
-                            let mut add_btn = ui
-                                .button(t_pub("ctx_new_add_btn"))
+                    }
+                    CtxSubTab::NewMenu => {
+                        let mut add_btn = ui
+                            .button(t_pub("ctx_new_add_btn"))
+                            .primary()
+                            .small()
+                            .icon(IconName::Plus);
+                        if busy {
+                            add_btn = add_btn.disabled(true);
+                        }
+                        if add_btn.clicked() && !busy {
+                            state.ctx_mgr.add_new_drawer = Some(AddNewMenuDrawer::default());
+                            state.open_dialog_queue.push("add_new_menu_drawer");
+                        }
+                    }
+                    CtxSubTab::Enhance => {}
+                    CtxSubTab::Rules => {
+                        let mut actions = ui.row().items_center().gap(6.0);
+                        if master_disabled {
+                            actions = actions.disabled(true);
+                        }
+                        actions.body(|ui| {
+                            let btn = ui
+                                .button(t_pub("ctx_add"))
                                 .primary()
                                 .small()
-                                .icon(IconName::Plus);
-                            if busy {
-                                add_btn = add_btn.disabled(true);
-                            }
-                            if add_btn.clicked() && !busy {
-                                state.ctx_mgr.add_new_drawer = Some(AddNewMenuDrawer::default());
-                                state.open_dialog_queue.push("add_new_menu_drawer");
-                            }
-                        }
-                        CtxSubTab::Enhance => {}
-                        CtxSubTab::Rules => {
-                            let mut actions = ui.row().items_center().gap(6.0);
-                            if master_disabled {
-                                actions = actions.disabled(true);
-                            }
-                            actions.body(|ui| {
-                                let btn = ui
-                                    .button(t_pub("ctx_add"))
-                                    .primary()
-                                    .small()
-                                    .icon(IconName::Plus)
-                                    .icon_end(IconName::ChevronDown)
-                                    .response();
-                                ui.dropdown_menu(&btn)
-                                    .side(Side::Bottom)
-                                    .align(Align::End)
-                                    .children(|ui| {
-                                        if ui.menu_item(t_pub("ctx_preset_open_with")).clicked() {
-                                            state.open_ctx_drawer(None, crate::ctx::preset_rule(0));
-                                        }
-                                        if ui.menu_item(t_pub("ctx_preset_terminal")).clicked() {
-                                            state.open_ctx_drawer(None, crate::ctx::preset_rule(1));
-                                        }
-                                        if ui.menu_item(t_pub("ctx_preset_blank")).clicked() {
-                                            state.open_ctx_drawer(None, crate::ctx::preset_rule(2));
-                                        }
-                                        ui.menu_separator();
-                                        if ui.menu_item(t_pub("ctx_add_separator")).clicked() {
-                                            let base =
-                                                crate::runtime::lock(&crate::ctx::exec::CTX_RULES)
-                                                    .clone();
-                                            if base.len() >= core_ctx::MAX_CTX_RULES {
-                                                state.toast(
-                                                    ToastKind::Error,
-                                                    t_args(
-                                                        "ctx_issue_limit",
-                                                        &[&core_ctx::MAX_CTX_RULES.to_string()],
-                                                    ),
-                                                );
-                                            } else {
-                                                let mut next = base.clone();
-                                                next.push(crate::ctx::new_separator());
-                                                if let Err(err) =
-                                                    crate::runtime::save_ctx_rules(&base, &next)
-                                                {
-                                                    state.toast(ToastKind::Error, err.message());
-                                                }
+                                .icon(IconName::Plus)
+                                .icon_end(IconName::ChevronDown)
+                                .response();
+                            ui.dropdown_menu(&btn)
+                                .side(Side::Bottom)
+                                .align(Align::End)
+                                .children(|ui| {
+                                    if ui.menu_item(t_pub("ctx_preset_open_with")).clicked() {
+                                        state.open_ctx_drawer(None, crate::ctx::preset_rule(0));
+                                    }
+                                    if ui.menu_item(t_pub("ctx_preset_terminal")).clicked() {
+                                        state.open_ctx_drawer(None, crate::ctx::preset_rule(1));
+                                    }
+                                    if ui.menu_item(t_pub("ctx_preset_blank")).clicked() {
+                                        state.open_ctx_drawer(None, crate::ctx::preset_rule(2));
+                                    }
+                                    ui.menu_separator();
+                                    if ui.menu_item(t_pub("ctx_add_separator")).clicked() {
+                                        let base =
+                                            crate::runtime::lock(&crate::ctx::exec::CTX_RULES)
+                                                .clone();
+                                        if base.len() >= core_ctx::MAX_CTX_RULES {
+                                            state.toast(
+                                                ToastKind::Error,
+                                                t_args(
+                                                    "ctx_issue_limit",
+                                                    &[&core_ctx::MAX_CTX_RULES.to_string()],
+                                                ),
+                                            );
+                                        } else {
+                                            let mut next = base.clone();
+                                            next.push(crate::ctx::new_separator());
+                                            if let Err(err) =
+                                                crate::runtime::save_ctx_rules(&base, &next)
+                                            {
+                                                state.toast(ToastKind::Error, err.message());
                                             }
                                         }
-                                    });
-                            });
-                        }
+                                    }
+                                });
+                        });
                     }
+                }
 
-                    // Options drawer icon button (fixed 28x28 square so flex never squashes it)
-                    if ui
-                        .button(t_pub("ctx_tab_options"))
-                        .outline()
-                        .small()
-                        .w(28.0)
-                        .icon(IconName::Gear)
-                        .icon_only()
-                        .tooltip(t_pub("ctx_tab_options"))
-                        .clicked()
-                    {
-                        state.ctx_mgr.options_drawer_open = true;
-                        state.open_dialog_queue.push("ctx_options_drawer");
-                    }
+                // Options drawer icon button (fixed 28x28 square so flex never squashes it)
+                if ui
+                    .button(t_pub("ctx_tab_options"))
+                    .outline()
+                    .small()
+                    .w(28.0)
+                    .icon(IconName::Gear)
+                    .icon_only()
+                    .tooltip(t_pub("ctx_tab_options"))
+                    .clicked()
+                {
+                    state.ctx_mgr.options_drawer_open = true;
+                    state.open_dialog_queue.push("ctx_options_drawer");
+                }
 
-                    // Permanently right-anchored Refresh button (fixed 28x28 square)
-                    let mut refresh_btn = ui
-                        .button(t_pub("ctxm_rescan"))
-                        .outline()
-                        .small()
-                        .w(28.0)
-                        .icon(IconName::Refresh)
-                        .icon_only()
-                        .tooltip(t_pub("ctxm_rescan"))
-                        .focusable_when_disabled(true);
-                    if state.ctx_mgr.scanning || busy {
-                        refresh_btn = refresh_btn.disabled(true);
-                    }
-                    if refresh_btn.clicked() && !state.ctx_mgr.scanning && !busy {
-                        start_async_scan(state, true);
-                    }
-                });
+                // Permanently right-anchored Refresh button (fixed 28x28 square)
+                let mut refresh_btn = ui
+                    .button(t_pub("ctxm_rescan"))
+                    .outline()
+                    .small()
+                    .w(28.0)
+                    .icon(IconName::Refresh)
+                    .icon_only()
+                    .tooltip(t_pub("ctxm_rescan"))
+                    .focusable_when_disabled(true);
+                if state.ctx_mgr.scanning || busy {
+                    refresh_btn = refresh_btn.disabled(true);
+                }
+                if refresh_btn.clicked() && !state.ctx_mgr.scanning && !busy {
+                    start_async_scan(state, true);
+                }
             });
-    });
+        });
 }
 
 fn render_paused_banner(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {

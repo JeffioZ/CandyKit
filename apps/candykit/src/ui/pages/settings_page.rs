@@ -11,8 +11,8 @@ use crate::ui::tokens::{
 };
 use crate::ui::widgets::{
     ContainerDynExt, SheetDynExt, TagTone, UiDynExt, draw_brand_logo, ghost_icon_btn, l1_card,
-    page_header, pill_tag, row_divider, section_label, section_label_first, select_index,
-    setting_row, setting_switch_row, sheet_canvas_theme, sheet_inner_theme,
+    pill_tag, row_divider, section_label, section_label_first, select_index, setting_row,
+    setting_switch_row, sheet_canvas_theme, sheet_inner_theme,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -87,10 +87,6 @@ const CORE_DEPS: &[OpenSourceDep] = &[
         url: "https://github.com/rust-windowing/winit",
     },
 ];
-
-pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette) {
-    page_header(ui, p, &t_pub("page_settings"), |_| {});
-}
 
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let cfg = cfg_map(Clone::clone);

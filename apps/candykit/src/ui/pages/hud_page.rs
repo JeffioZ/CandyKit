@@ -16,8 +16,8 @@ use crate::ui::tokens::{
     LIGHT, R_CARD, R_CTRL, R_SM, W_CTRL_LG, W_CTRL_SM, decel,
 };
 use crate::ui::widgets::{
-    ContainerDynExt, UiDynExt, chip_button, int_input_gated, l1_card, page_header, row_divider,
-    section_label, segmented_theme, select_index, setting_row, setting_switch_row,
+    ContainerDynExt, UiDynExt, chip_button, int_input_gated, l1_card, row_divider, section_label,
+    segmented_theme, select_index, setting_row, setting_switch_row,
 };
 use crate::{cfg_map, t_pub};
 
@@ -101,8 +101,21 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         HudSubTab::Keyboard => resolve_focus(&cfg, state).is_some(),
         HudSubTab::Mouse => cfg.find_mouse_enabled,
     };
-    ui.column().w_fill().gap(10.0).body(|ui| {
-        page_header(ui, p, &t_pub("page_hud"), |ui| {
+    ui.row()
+        .w_fill()
+        .justify_between()
+        .items_center()
+        .body(|ui| {
+            let seg_th = segmented_theme(ui, p);
+            ui.with_theme_body(seg_th, |ui| {
+                if ui.segmented(&mut state.hud_tab).small().children(|g| {
+                    g.item(HudSubTab::Keyboard, t_pub("hud_tab_keyboard"));
+                    g.item(HudSubTab::Mouse, t_pub("hud_tab_mouse"));
+                }) {
+                    state.reset_scroll = true;
+                }
+            });
+
             let mut row = ui.row().items_center().gap(6.0);
             if !can_test {
                 row = row.disabled(true);
@@ -134,17 +147,6 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 }
             });
         });
-
-        let seg_th = segmented_theme(ui, p);
-        ui.with_theme_body(seg_th, |ui| {
-            if ui.segmented(&mut state.hud_tab).small().children(|g| {
-                g.item(HudSubTab::Keyboard, t_pub("hud_tab_keyboard"));
-                g.item(HudSubTab::Mouse, t_pub("hud_tab_mouse"));
-            }) {
-                state.reset_scroll = true;
-            }
-        });
-    });
 }
 
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {

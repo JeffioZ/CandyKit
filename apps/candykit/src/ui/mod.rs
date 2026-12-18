@@ -31,7 +31,7 @@ use crate::ui::state::{
     ConfirmModal, Page, ToastKind, TrayMenuState, UiCmd, UiState, UndoPayload, UpdateModal,
 };
 use crate::ui::tokens::{
-    CandyPalette, DARK, FS_BODY, FS_CARD, FS_CTRL, FS_META, FS_MODAL, FS_SUB, LIGHT, R_CTRL,
+    CandyPalette, DARK, FS_CARD, FS_CTRL, FS_META, FS_MODAL, FS_PAGE, FS_SUB, LIGHT, R_CTRL,
     R_MENU, R_ROW, build_cpui_theme, candy_fonts, candy_locale, decel, high_contrast_palette,
     palette,
 };
@@ -45,7 +45,7 @@ cpui::actions! {
 }
 
 const WINDOW_W: u32 = 860;
-const WINDOW_H: u32 = 580;
+const WINDOW_H: u32 = 540;
 const SIDEBAR_W: f32 = 176.0;
 
 /// Keeps `WINDOW_H` untouched on standard displays, and clamps safely into the
@@ -648,7 +648,7 @@ impl App for CandyKitApp {
         ui.set_toast_position(ToastPosition::BottomRight);
         ui.set_toast_insets(Edges {
             left: SIDEBAR_W,
-            top: 40.0,
+            top: 48.0,
             ..Edges::default()
         });
         flush_toasts(ui, &mut self.state);
@@ -713,7 +713,7 @@ impl App for CandyKitApp {
         let p =
             high_contrast_palette().unwrap_or_else(|| CandyPalette::lerp(&LIGHT, &DARK, theme_t));
 
-        // ---- Root Layout: Full-Height 68px Left Rail + Main Column ---------
+        // ---- Root Layout: Full-Height 176px Sidebar + Main Column ----------
         // Poll async Context Menu Manager and Startup elevated operations.
         poll_ctx_mgr_op(ui, &mut self.state);
         pages::startup_page::poll_startup_op(&mut self.state);
@@ -733,28 +733,31 @@ impl App for CandyKitApp {
             // Native cpui vertical separator between rail and main column
             ui.vertical_separator();
 
-            // Main column: 40px custom draggable topbar + sticky page header + scrollable body
+            // Main column: 48px merged draggable topbar + optional sticky sub-toolbar + scrollable body
             ui.column().w(Sizing::FILL).h_fill().bg(p.l0).body(|ui| {
-                render_topbar(ui, &p, &mut self.state);
+                render_topbar(ui, &p, &mut self.state, lh);
 
-                // Sticky page header stays anchored while body scrolls
-                ui.column()
-                    .w_fill()
-                    .px(20.0)
-                    .pt(6.0)
-                    .pb(8.0)
-                    .body(|ui| match self.state.page {
-                        Page::Home => pages::home::render_header(ui, &p, &mut self.state, lh),
-                        Page::Power => pages::power::render_header(ui, &p),
-                        Page::Auto => pages::auto_page::render_header(ui, &p, &mut self.state),
-                        Page::Theme => pages::theme_page::render_header(ui, &p, &mut self.state),
-                        Page::Hud => pages::hud_page::render_header(ui, &p, &mut self.state),
-                        Page::Startup => {
-                            pages::startup_page::render_header(ui, &p, &mut self.state)
+                // Optional sticky sub-toolbar stays anchored while body scrolls
+                let has_sub_toolbar = matches!(
+                    self.state.page,
+                    Page::Auto | Page::Theme | Page::Hud | Page::Startup | Page::Ctx
+                );
+                if has_sub_toolbar {
+                    ui.column().w_fill().px(20.0).pt(2.0).pb(8.0).body(|ui| {
+                        match self.state.page {
+                            Page::Auto => pages::auto_page::render_header(ui, &p, &mut self.state),
+                            Page::Theme => {
+                                pages::theme_page::render_header(ui, &p, &mut self.state)
+                            }
+                            Page::Hud => pages::hud_page::render_header(ui, &p, &mut self.state),
+                            Page::Startup => {
+                                pages::startup_page::render_header(ui, &p, &mut self.state)
+                            }
+                            Page::Ctx => pages::ctx_page::render_header(ui, &p, &mut self.state),
+                            _ => {}
                         }
-                        Page::Ctx => pages::ctx_page::render_header(ui, &p, &mut self.state),
-                        Page::Settings => pages::settings_page::render_header(ui, &p),
                     });
+                }
 
                 // Unified window-level sticky UAC batch bar (stays visible across all tabs & pages)
                 render_unified_uac_bar(ui, &p, &mut self.state);
@@ -841,18 +844,17 @@ fn render_left_rail(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, wind
         .h_fill()
         .bg(p.l0)
         .px(10.0)
-        .pt(12.0)
         .pb(10.0)
         .body(|ui| {
-            // Brand header row (24px V3-B logo + CandyKit + version)
+            // 48px draggable brand header row aligned horizontally with the 48px merged topbar
             let brand_resp = ui
                 .row()
                 .w_fill()
+                .h(48.0)
                 .items_center()
                 .gap(9.0)
                 .px(8.0)
-                .pt(2.0)
-                .pb(10.0)
+                .drag_window()
                 .body_with_response(|ui| {
                     draw_brand_logo(ui, 24.0, state.theme_t);
                     ui.text("CandyKit")
@@ -1066,21 +1068,7 @@ fn topbar_pill(
     })
 }
 
-fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    let power = crate::effective_power_state();
-    let timed = crate::timed_nosleep_state();
-    let status_pill: Option<String> = if let Some((rem, _)) = timed {
-        let secs = rem.as_secs();
-        let mmss = format!("{:02}:{:02}", secs / 60, secs % 60);
-        Some(t_args("status_pill_timed", &[&mmss]))
-    } else if power.awake {
-        Some(t_pub("status_pill_awake"))
-    } else if power.idle_running() {
-        Some(t_pub("status_pill_idle"))
-    } else {
-        None
-    };
-
+fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: f32) {
     let downloading_update = match crate::selfupdate::phase() {
         Phase::Downloading { version, percent } => Some((version, percent)),
         _ => None,
@@ -1091,45 +1079,36 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         None
     };
 
+    let page_title = match state.page {
+        Page::Home => t_pub("home_title"),
+        Page::Power => t_pub("page_power"),
+        Page::Auto => t_pub("page_auto"),
+        Page::Theme => t_pub("page_theme"),
+        Page::Hud => t_pub("page_hud"),
+        Page::Startup => t_pub("page_startup"),
+        Page::Ctx => t_pub("page_ctx"),
+        Page::Settings => t_pub("page_settings"),
+    };
+
     ui.row()
         .w_fill()
-        .h(40.0)
+        .h(48.0)
         .pl(20.0)
-        .pr(8.0)
+        .pr(10.0)
         .justify_between()
         .items_center()
         .drag_window()
         .body(|ui| {
-            ui.row().items_center().gap(9.0).body(|ui| {
-                ui.text("CandyKit")
-                    .text_size(FS_BODY)
+            ui.row().items_center().gap(10.0).body(|ui| {
+                ui.text(&page_title)
+                    .text_size(FS_PAGE)
                     .font_semibold()
                     .text_color(p.text1);
 
-                if let Some(pill_text) = &status_pill {
-                    let can_jump = state.page != Page::Power;
-                    let resp = topbar_pill(ui, p, pill_text, can_jump, true);
-                    if can_jump {
-                        ui.tooltip_with(&resp, t_pub("tip_home_power_supply"));
-                        if resp.clicked() {
-                            let win_h = state.last_window_h;
-                            state.navigate_to(Page::Power, win_h);
-                        }
-                    }
-                }
-
-                if crate::cfg_map(|c| c.key_hud_enabled) {
-                    let can_jump =
-                        state.page != Page::Hud || state.hud_tab != state::HudSubTab::Keyboard;
-                    let resp = topbar_pill(ui, p, &t_pub("status_pill_key_hud"), can_jump, false);
-                    if can_jump {
-                        ui.tooltip_with(&resp, t_pub("tip_topbar_key_hud"));
-                        if resp.clicked() {
-                            let win_h = state.last_window_h;
-                            state.hud_tab = state::HudSubTab::Keyboard;
-                            state.navigate_to(Page::Hud, win_h);
-                        }
-                    }
+                match state.page {
+                    Page::Home => pages::home::render_topbar_pill(ui, p, state, window_h),
+                    Page::Power => pages::power::render_topbar_pill(ui, p),
+                    _ => {}
                 }
             });
 

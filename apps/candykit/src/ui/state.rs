@@ -638,7 +638,7 @@ impl UiState {
             chinese: crate::i18n_is_chinese(),
             toasts: Vec::new(),
             last_undo: None,
-            last_window_h: 580.0,
+            last_window_h: 540.0,
             auto_drawer: None,
             auto_filter_idx: 0,
             ctx_drawer: None,

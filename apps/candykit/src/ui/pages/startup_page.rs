@@ -24,9 +24,9 @@ use crate::ui::tokens::{
 };
 use crate::ui::widgets::{
     AppIconStyle, ContainerDynExt, SheetDynExt, TagTone, UiDynExt, chip_button, ghost_accent_btn,
-    ghost_icon_btn, l1_card, loading_state, page_header, pill_tag, render_app_icon,
-    render_mono_path_box, row_divider, segmented_theme, select_index, sheet_canvas_theme,
-    sheet_card, sheet_inner_theme, vertical_row_divider, wrap_win_path,
+    ghost_icon_btn, l1_card, loading_state, pill_tag, render_app_icon, render_mono_path_box,
+    row_divider, segmented_theme, select_index, sheet_canvas_theme, sheet_card, sheet_inner_theme,
+    vertical_row_divider, wrap_win_path,
 };
 use crate::{t_args, t_pub};
 
@@ -130,60 +130,56 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         start_async_scan(state, false);
     }
 
-    ui.column().w_fill().gap(10.0).body(|ui| {
-        page_header(ui, p, &t_pub("page_startup"), |_| {});
-
-        ui.row()
-            .w_fill()
-            .justify_between()
-            .items_center()
-            .body(|ui| {
-                let seg_th = segmented_theme(ui, p);
-                ui.with_theme_body(seg_th, |ui| {
-                    if ui.segmented(&mut state.startup.tab).small().children(|g| {
-                        g.item(StartupSubTab::Apps, t_pub("startup_tab_apps"));
-                        g.item(StartupSubTab::Tasks, t_pub("startup_tab_tasks"));
-                        g.item(StartupSubTab::Services, t_pub("startup_tab_services"));
-                    }) {
-                        state.reset_scroll = true;
-                    }
-                });
-
-                let busy = state.startup.op_busy;
-                ui.row().items_center().gap(6.0).body(|ui| {
-                    if state.startup.tab == StartupSubTab::Apps {
-                        let mut add_btn = ui
-                            .button(t_pub("startup_add_btn"))
-                            .primary()
-                            .small()
-                            .icon(IconName::Plus);
-                        if busy {
-                            add_btn = add_btn.disabled(true);
-                        }
-                        if add_btn.clicked() && !busy {
-                            state.startup.add_drawer = Some(AddStartupDrawer::default());
-                            state.open_dialog_queue.push("startup_add_drawer");
-                        }
-                    }
-
-                    let mut refresh_btn = ui
-                        .button(t_pub("ctxm_rescan"))
-                        .outline()
-                        .small()
-                        .w(28.0)
-                        .icon(IconName::Refresh)
-                        .icon_only()
-                        .tooltip(t_pub("ctxm_rescan"))
-                        .focusable_when_disabled(true);
-                    if state.startup.scanning || busy {
-                        refresh_btn = refresh_btn.disabled(true);
-                    }
-                    if refresh_btn.clicked() && !state.startup.scanning && !busy {
-                        start_async_scan(state, false);
-                    }
-                });
+    ui.row()
+        .w_fill()
+        .justify_between()
+        .items_center()
+        .body(|ui| {
+            let seg_th = segmented_theme(ui, p);
+            ui.with_theme_body(seg_th, |ui| {
+                if ui.segmented(&mut state.startup.tab).small().children(|g| {
+                    g.item(StartupSubTab::Apps, t_pub("startup_tab_apps"));
+                    g.item(StartupSubTab::Tasks, t_pub("startup_tab_tasks"));
+                    g.item(StartupSubTab::Services, t_pub("startup_tab_services"));
+                }) {
+                    state.reset_scroll = true;
+                }
             });
-    });
+
+            let busy = state.startup.op_busy;
+            ui.row().items_center().gap(6.0).body(|ui| {
+                if state.startup.tab == StartupSubTab::Apps {
+                    let mut add_btn = ui
+                        .button(t_pub("startup_add_btn"))
+                        .primary()
+                        .small()
+                        .icon(IconName::Plus);
+                    if busy {
+                        add_btn = add_btn.disabled(true);
+                    }
+                    if add_btn.clicked() && !busy {
+                        state.startup.add_drawer = Some(AddStartupDrawer::default());
+                        state.open_dialog_queue.push("startup_add_drawer");
+                    }
+                }
+
+                let mut refresh_btn = ui
+                    .button(t_pub("ctxm_rescan"))
+                    .outline()
+                    .small()
+                    .w(28.0)
+                    .icon(IconName::Refresh)
+                    .icon_only()
+                    .tooltip(t_pub("ctxm_rescan"))
+                    .focusable_when_disabled(true);
+                if state.startup.scanning || busy {
+                    refresh_btn = refresh_btn.disabled(true);
+                }
+                if refresh_btn.clicked() && !state.startup.scanning && !busy {
+                    start_async_scan(state, false);
+                }
+            });
+        });
 }
 
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {

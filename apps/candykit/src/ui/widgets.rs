@@ -12,7 +12,7 @@ use cpui::{
 };
 
 use super::tokens::{
-    CandyPalette, FS_BODY, FS_CTRL, FS_META, FS_PAGE, FS_SUB, R_CARD, R_CTRL, R_SHEET_CARD, decel,
+    CandyPalette, FS_BODY, FS_CTRL, FS_META, FS_SUB, R_CARD, R_CTRL, R_SHEET_CARD, decel,
 };
 
 /// Single non-generic instantiation of `Container::children` so hundreds of
@@ -416,42 +416,6 @@ pub fn draw_solar_micro_bar(
     });
 }
 
-/// Page header: 18px SemiBold title on left, optional right slot.
-#[inline]
-pub fn page_header(
-    ui: &mut Ui<'_>,
-    p: &CandyPalette,
-    title: &str,
-    right: impl FnOnce(&mut Ui<'_>),
-) {
-    let mut slot = Some(right);
-    page_header_inner(ui, p, title, &mut |ui| {
-        if let Some(f) = slot.take() {
-            f(ui);
-        }
-    });
-}
-
-#[inline(never)]
-fn page_header_inner(
-    ui: &mut Ui<'_>,
-    p: &CandyPalette,
-    title: &str,
-    right: &mut dyn FnMut(&mut Ui<'_>),
-) {
-    ui.row()
-        .w_fill()
-        .justify_between()
-        .items_center()
-        .body(|ui| {
-            ui.text(title)
-                .text_size(FS_PAGE)
-                .font_semibold()
-                .text_color(p.text1);
-            right(ui);
-        });
-}
-
 /// Group section label (`12px / 600 / Text3`).
 pub fn section_label(ui: &mut Ui<'_>, p: &CandyPalette, text: &str) {
     ui.text(text)
@@ -768,15 +732,13 @@ pub fn animated_paused_banner(
     }
     let x = ((t - 0.55) / 0.45).clamp(0.0, 1.0);
     let reveal = x * x * (3.0 - 2.0 * x);
-    ui.column()
-        .w_fill()
-        .h(42.0 * t)
-        .mb(10.0 * t)
-        .opacity(reveal)
-        .overflow_hidden()
-        .body(|ui| {
-            ui.alert(text);
-        });
+    let mut wrap = ui.column().w_fill().mb(10.0 * t).opacity(reveal);
+    if t < 0.999 {
+        wrap = wrap.h(36.0 * t).overflow_hidden();
+    }
+    wrap.body(|ui| {
+        ui.alert(text);
+    });
 }
 
 /// `30×30` icon badge using native `ui.icon(...)` with smooth `150ms` lit blend.

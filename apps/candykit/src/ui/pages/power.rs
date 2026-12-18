@@ -7,15 +7,15 @@ use crate::ui::pages::home::{toggle_idle, toggle_nosleep};
 use crate::ui::state::{ToastKind, UiState};
 use crate::ui::tokens::{CandyPalette, W_CTRL_SM};
 use crate::ui::widgets::{
-    MenuChoice, TagTone, int_input_gated, l1_card, menu_select, page_header, pill_tag, row_divider,
+    MenuChoice, TagTone, int_input_gated, l1_card, menu_select, pill_tag, row_divider,
     section_label, section_label_first, setting_row, setting_switch_row,
 };
 use crate::{cfg_map, t_args, t_pub};
 
-pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette) {
+pub fn render_topbar_pill(ui: &mut Ui<'_>, p: &CandyPalette) {
     let power = crate::effective_power_state();
-    // Only show a pause-reason warning pill here (running states already live
-    // in the global topbar badge — avoiding duplicate identical pills).
+    // Only show a pause-reason warning pill here; normal running states are
+    // directly visible on the Stay Awake switch row below.
     let pause_pill = if !power.awake && power.requested && power.paused {
         Some(t_pub("status_paused_by_automation"))
     } else if !power.awake && power.requested && power.lock_paused {
@@ -26,11 +26,9 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette) {
         None
     };
 
-    page_header(ui, p, &t_pub("page_power"), |ui| {
-        if let Some(ref lbl) = pause_pill {
-            pill_tag(ui, p, lbl, TagTone::Warning);
-        }
-    });
+    if let Some(ref lbl) = pause_pill {
+        pill_tag(ui, p, lbl, TagTone::Warning);
+    }
 }
 
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
