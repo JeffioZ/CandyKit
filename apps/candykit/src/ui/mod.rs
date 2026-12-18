@@ -46,7 +46,7 @@ cpui::actions! {
 
 const WINDOW_W: u32 = 860;
 const WINDOW_H: u32 = 580;
-const SIDEBAR_W: f32 = 184.0;
+const SIDEBAR_W: f32 = 176.0;
 
 /// Keeps `WINDOW_H` untouched on standard displays, and clamps safely into the
 /// primary monitor's logical work area (matching `cpui::Options::centered()`)
@@ -822,8 +822,15 @@ fn render_left_rail(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, wind
     let mut nav_page = state.page;
 
     // Map native cpui::sidebar_item geometry & selection surface to CandyKit tokens.
+    // cpui::sidebar_item paints selected at `muted.alpha(1.0)` and hover at `muted.alpha(0.5)`
+    // over `L0`. Use a dedicated Mineral Cobalt rail fill with enough separation from `L0`
+    // so both hover (50%) and selected (100%) stay clearly legible in Light and Dark modes.
     let mut sb_theme = ui.theme();
-    sb_theme.muted = p.primary_container;
+    sb_theme.muted = if crate::theme::contrast::active() {
+        p.primary_container
+    } else {
+        cpui::Color::hex(0xCFE0FC).mix(cpui::Color::hex(0x23355C), state.theme_t)
+    };
     sb_theme.foreground = p.text1;
     sb_theme.muted_foreground = p.text2;
     sb_theme.row_height = 32.0;
