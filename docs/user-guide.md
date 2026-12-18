@@ -78,28 +78,48 @@ Templates open in a slide-over right drawer and only take effect after you save.
 
 ## Explorer Context Menu
 
-The **Context Menu** page is organized into four tabs: **Manage**, **Enhanced**, **Custom**, and **Options**.
+The **Context Menu** page is organized into five tabs: **Manage**, **New Menu**, **Send To**, **Enhanced**, and **Custom**, plus a right-side **Options** drawer opened from the top-right gear button.
 
 ### Manage
 
-Scans Windows Explorer context-menu entries in the background as strictly read-only data—covering Win11 Modern items, classic verbs, shell extensions, the "New" menu, and "Send to"—without loading third-party COM DLLs or listing CandyKit's own entries:
+Scans Windows Explorer context-menu entries in the background as strictly read-only data—covering Win11 Modern items, classic verbs, and shell extensions—without loading third-party COM DLLs or listing CandyKit's own entries:
 
 - Automatically resolves localized display names and crisp app icons (monochrome light/dark glyphs get a contrasting backdrop so they stay legible in both themes).
-- Filter by 10 context-menu locations (All scenes / Files / Folders / Folder area / Desktop / All objects / Drives / This PC/Bin / New menu / Send to), source/status (All items / 3rd-party / Win11 Modern on Win11 / Disabled / Broken), and search keywords.
+- Filter by 8 general locations (All scenes / Files / Folders / Folder area / Desktop / All objects / Drives / This PC/Bin), or pick **By extension…** to scan any file type on demand (includes `.pdf`, `.zip`, `.jpg`, `.mp4`, `.txt`, and `.docx` presets; editing a shared `ProgID` or `PerceivedType` shows a scope warning in the detail drawer).
+- Narrow results further with source/status chips (All items / 3rd-party / Win11 Modern on Win11 / Disabled / Broken) and keyword search.
 - Click any row to open the right detail drawer to change visibility (**Normal** / **Shift+Click** / **Disabled**), customize the display title, open the target file location or jump straight to its registry key, or restore defaults.
-- Current-user (HKCU), shell-extension block, and SendTo changes apply immediately without UAC; system-wide (HKLM) and "New" menu edits queue for a single elevated batch write. **Restore (N)** appears in the toolbar whenever session changes exist.
-- Third-party classic items, shell-extension references, and SendTo shortcuts also support permanent **Delete** behind a confirmation dialog; built-in Windows items, "New" menu items, and Win11 Modern items remain protected and can only be disabled non-destructively.
+- Current-user (HKCU) and shell-extension block changes apply immediately without UAC; system-wide (HKLM) edits queue for a single elevated batch write, with a refresh banner when File Explorer needs to reload. **Restore (N)** appears in the toolbar whenever session changes exist.
+- Third-party classic items and shell-extension references also support permanent **Delete** behind a confirmation dialog; built-in Windows items and Win11 Modern items remain protected and can only be disabled non-destructively.
+
+### New Menu
+
+Manages Explorer's **New** submenu (`ShellNew`) in a dedicated tab, scanning registered formats (including nested entries) and resolving localized display names ("Folder" is always kept by Windows):
+
+- Toggle existing formats on or off non-destructively; system-wide (`HKLM`) edits queue for a single elevated batch write and show an Explorer refresh banner afterward.
+- Filter by All / System / Third-party / Custom / Disabled, or search by display name and extension.
+- Click **Add format** to add custom blank-file or template-file formats under the current user (`HKCU\Software\Classes\<ext>\ShellNew`)—immediate, zero UAC, and removable anytime.
+- Click **Restore defaults** to preview and restore Windows defaults (Windows 11 24H2+ omits `.rtf`; earlier builds include it) while disabling third-party items non-destructively (with a **Keep custom formats** option when custom entries exist), and clearing empty shadowing user keys and Explorer's `ShellNew` cache.
+
+### Send To
+
+Manages the current user's `%APPDATA%\Microsoft\Windows\SendTo` folder—all changes take effect immediately with zero UAC:
+
+- Toggle entries on or off non-destructively via the hidden file attribute, search by name or target path, and filter by All / System / Third-party / Custom / Disabled / Broken (shown when `.lnk` targets are missing).
+- Click **Add target** to create custom application, script, or folder shortcuts from the right drawer (with quick presets); custom shortcuts can be removed with confirmation.
+- Click **Restore defaults** to preview and restore missing or disabled Windows defaults (identified by system target type so localized filenames work across languages, including optional built-ins such as Bluetooth or Fax) while hiding third-party items non-destructively (with a **Keep custom targets** option when custom entries exist).
 
 ### Enhanced Rules
 
-Controlled by **Enable CandyKit context menu** under **Options** (independent of Manage). Provides nine built-in native enhancements grouped into three cards:
+Controlled by **Enable CandyKit context menu** under **Options** (independent of Manage, New Menu, and Send To). Provides eleven built-in native enhancements grouped into three cards:
 
 - **Files & Text**:
   - **Copy Path** — 6 formats (full path, `.lnk` target, parent folder, file name, stem, extension); preserves Explorer order with configurable quote & separator options right below.
   - **Copy file content** — auto-detects UTF-8 / UTF-16 / ANSI text (2 MB limit) and blocks binary files.
   - **Compute file hash** — calculates SHA-256 and MD5 checksums, displays them in a dialog, and copies them to the clipboard.
+  - **Unblock file** — clears the downloaded-file `Zone.Identifier` security mark on files, or recursively on folders (skips symlinks/junctions; 50,000-file safety cap).
   - **Permanently delete** — bypasses the Recycle Bin after a confirmation prompt.
 - **Folders & Terminal**:
+  - **Copy folder tree** — copies a Unicode directory tree to the clipboard, with configurable scope (folders & files / folders only), max depth (`2` / `3` / `4` / `6` / unlimited; 5,000-item safety cap), and skip hidden/cache folders (`.git`, `node_modules`, `target`, etc.) right below.
   - **Open Terminal here** — opens Windows Terminal (falls back to PowerShell).
   - **Open Admin Terminal here** — opens an elevated terminal via UAC.
 - **System & Permissions**:
@@ -123,7 +143,7 @@ Use `"%1"` (equivalent to `%L` / `%V`) for one path, or `%*` for all paths with 
 
 - Click any rule row to edit it in the right drawer; closing with unsaved changes asks for confirmation. Deleting a rule offers a one-click **Undo** toast.
 - Working folder (with native folder browse), icon (with file browse), and hidden-console toggle live under collapsible **Advanced options**.
-- **Options** saves immediately and controls **Enable CandyKit context menu**, **Group in a CandyKit submenu**, **Rewrite menu entries** (re-registers paths if the EXE moved or entries are missing), **Restart File Explorer**, and—on Windows 11—the classic context-menu switch (confirming restarts Explorer; turning it off removes the current-user classic-menu override, including one set by another tool; editing `ctx_win11_classic` in the file alone has no effect).
+- **Options** (opened from the top-right gear button) saves immediately and controls **Enable CandyKit context menu**, **Group in a CandyKit submenu**, **Rewrite menu entries** (re-registers paths if the EXE moved or entries are missing), **Restart File Explorer**, and—on Windows 11—the classic context-menu switch (confirming restarts Explorer; turning it off removes the current-user classic-menu override, including one set by another tool; editing `ctx_win11_classic` in the file alone has no effect).
 
 <details>
 <summary>Rule validation, limits, and relocation details</summary>
