@@ -728,8 +728,10 @@ unsafe extern "system" fn hidden_proc(
                 tray::refresh_theme_icon();
                 let prev = TRAY_DPI_RETRIES.load(Ordering::SeqCst);
                 if prev > 1 {
-                    TRAY_DPI_RETRIES.store(prev - 1, Ordering::SeqCst);
-                    let _ = SetTimer(Some(hwnd_), TRAY_DPI_TIMER, 1200, None);
+                    let next = prev - 1;
+                    TRAY_DPI_RETRIES.store(next, Ordering::SeqCst);
+                    let delay_ms = if next == 2 { 900 } else { 1500 };
+                    let _ = SetTimer(Some(hwnd_), TRAY_DPI_TIMER, delay_ms, None);
                 } else {
                     TRAY_DPI_RETRIES.store(0, Ordering::SeqCst);
                     let _ = KillTimer(Some(hwnd_), TRAY_DPI_TIMER);
@@ -737,6 +739,13 @@ unsafe extern "system" fn hidden_proc(
                 LRESULT(0)
             }
             WM_WTSSESSION_CHANGE => {
+                if matches!(wparam.0, 0x1 | 0x3) {
+                    // WTS_CONSOLE_CONNECT / WTS_REMOTE_CONNECT (e.g. RDP
+                    // reconnect at a different client DPI).
+                    tray::refresh_theme_icon();
+                    TRAY_DPI_RETRIES.store(3, Ordering::SeqCst);
+                    let _ = SetTimer(Some(hwnd_), TRAY_DPI_TIMER, 600, None);
+                }
                 let locked = match wparam.0 {
                     0x7 => Some(true),
                     0x8 => Some(false),
@@ -874,8 +883,8 @@ unsafe extern "system" fn hidden_proc(
                 tray::refresh_theme_icon();
                 // Explorer may finish relocating `Shell_TrayWnd` to the new
                 // primary monitor asynchronously after `WM_DISPLAYCHANGE`
-                // (re-check at 600ms and 1800ms, then stop).
-                TRAY_DPI_RETRIES.store(2, Ordering::SeqCst);
+                // (re-check at 600ms, 1500ms, and 3000ms, then stop).
+                TRAY_DPI_RETRIES.store(3, Ordering::SeqCst);
                 let _ = SetTimer(Some(hwnd_), TRAY_DPI_TIMER, 600, None);
                 LRESULT(0)
             }

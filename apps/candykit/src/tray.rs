@@ -219,25 +219,46 @@ pub fn refresh_theme_icon() {
     }
     let dark = crate::theme::is_system_dark();
     let size = tray_icon_size(host);
-    if dark == THEME_DARK.load(Ordering::SeqCst) && size == ICON_SIZE.load(Ordering::SeqCst) {
+    let old_dark = THEME_DARK.load(Ordering::SeqCst);
+    let old_size = ICON_SIZE.load(Ordering::SeqCst);
+    if dark == old_dark && size == old_size {
         return;
     }
-    if let Some(icon) = load_theme_hicon(dark, size) {
+    let Some(icon) = load_theme_hicon(dark, size) else {
+        return;
+    };
+    let size_changed = size != old_size;
+    let updated = if size_changed {
+        // On Windows 11's XAML taskbar & overflow flyout, `NIM_MODIFY` with a
+        // differently-sized `HICON` can leave Explorer's cached bitmap at the
+        // old DPI surface size. Recreating the registration via `NIM_DELETE` +
+        // `NIM_ADD` flushes the stale cache cleanly.
+        let del = nid_base(host, Default::default());
+        let _ = notify(NIM_DELETE, &del);
+        let mut add = nid_base(host, NIF_MESSAGE | NIF_ICON | NIF_TIP);
+        add.hIcon = icon;
+        add.szTip = make_tip(&runtime::lock(&TIP).clone());
+        notify(NIM_ADD, &add)
+    } else {
         let mut nid = nid_base(host, NIF_ICON);
         nid.hIcon = icon;
-        if notify(NIM_MODIFY, &nid) {
-            THEME_DARK.store(dark, Ordering::SeqCst);
-            ICON_SIZE.store(size, Ordering::SeqCst);
-            let old = HICON(ICON.swap(icon.0 as isize, Ordering::SeqCst) as *mut core::ffi::c_void);
-            if !old.is_invalid() {
-                unsafe {
-                    let _ = DestroyIcon(old);
-                }
-            }
-        } else {
+        notify(NIM_MODIFY, &nid)
+    };
+    if updated {
+        THEME_DARK.store(dark, Ordering::SeqCst);
+        ICON_SIZE.store(size, Ordering::SeqCst);
+        let old = HICON(ICON.swap(icon.0 as isize, Ordering::SeqCst) as *mut core::ffi::c_void);
+        if !old.is_invalid() {
             unsafe {
-                let _ = DestroyIcon(icon);
+                let _ = DestroyIcon(old);
             }
+        }
+        if size_changed {
+            crate::log_line(&format!("tray icon resized: {old_size}px -> {size}px"));
+        }
+    } else {
+        unsafe {
+            let _ = DestroyIcon(icon);
         }
     }
 }
