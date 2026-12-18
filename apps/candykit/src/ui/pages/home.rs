@@ -172,7 +172,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 // Timed preset chips (pure runtime overlay)
                 let timed_tip = t_pub("tip_nosleep_timed_presets");
                 let armed_mins = crate::timed_armed_minutes();
-                ui.row().w_fill().gap(5.0).body(|ui| {
+                ui.row().w_fill().items_center().gap(5.0).body(|ui| {
+                    ui.text(t_pub("home_timed_prefix"))
+                        .text_size(FS_META)
+                        .text_color(p.text3)
+                        .mr(1.0);
                     for (mins, key) in [
                         (30u64, "chip_30m_short"),
                         (60, "chip_1h_short"),
@@ -606,47 +610,64 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             let rules = crate::runtime::lock(&crate::automation::RULES);
             (rules.len(), rules.iter().filter(|r| r.enabled).count())
         };
-        let (auto_tag, auto_tone) = if cfg.automation_enabled {
-            (
-                t_args("status_automation_count", &[&auto_enabled.to_string()]),
-                TagTone::Primary,
-            )
-        } else if auto_total == 0 {
-            (t_pub("home_awake_off"), TagTone::Neutral)
-        } else {
-            (t_pub("home_auto_paused"), TagTone::Neutral)
-        };
-        let auto_sub = if auto_total == 0 {
-            t_pub("automation_overview_empty")
-        } else if !cfg.automation_enabled {
-            t_args("automation_overview_paused", &[&auto_total.to_string()])
-        } else if let Some(next) = crate::automation::next_scheduled() {
-            t_args("automation_next_format", &[&next])
-        } else {
-            t_pub("automation_no_upcoming")
-        };
-        let (nav, tog) = home_feature_row(
-            ui,
-            p,
-            "auto",
-            IconName::Clock,
-            &t_pub("menu_automation_section"),
-            &auto_tag,
-            auto_tone,
-            &auto_sub,
-            "",
-            cfg.automation_enabled,
-            reduced,
-        );
-        if nav {
-            state.navigate_to(Page::Auto, window_h);
-        }
-        if let Some(next) = tog {
-            if let Err(err) = crate::edit_config(|c| c.automation_enabled = next) {
-                state.toast(ToastKind::Error, err);
+        if auto_total == 0 {
+            let empty_tag = if cfg.automation_enabled {
+                t_pub("home_auto_empty_tag")
             } else {
-                crate::apply_stay_awake();
-                crate::refresh_status();
+                t_pub("home_auto_paused")
+            };
+            if home_nav_row(
+                ui,
+                p,
+                "auto",
+                IconName::Clock,
+                &t_pub("menu_automation_section"),
+                Some(&empty_tag),
+                TagTone::Neutral,
+                &t_pub("auto_enable_sub"),
+                reduced,
+            ) {
+                state.navigate_to(Page::Auto, window_h);
+            }
+        } else {
+            let (auto_tag, auto_tone) = if cfg.automation_enabled {
+                (
+                    t_args("status_automation_count", &[&auto_enabled.to_string()]),
+                    TagTone::Primary,
+                )
+            } else {
+                (t_pub("home_auto_paused"), TagTone::Neutral)
+            };
+            let auto_sub = if !cfg.automation_enabled {
+                t_args("automation_overview_paused", &[&auto_total.to_string()])
+            } else if let Some(next) = crate::automation::next_scheduled() {
+                t_args("automation_next_format", &[&next])
+            } else {
+                t_pub("automation_no_upcoming")
+            };
+            let (nav, tog) = home_feature_row(
+                ui,
+                p,
+                "auto",
+                IconName::Clock,
+                &t_pub("menu_automation_section"),
+                &auto_tag,
+                auto_tone,
+                &auto_sub,
+                "",
+                cfg.automation_enabled,
+                reduced,
+            );
+            if nav {
+                state.navigate_to(Page::Auto, window_h);
+            }
+            if let Some(next) = tog {
+                if let Err(err) = crate::edit_config(|c| c.automation_enabled = next) {
+                    state.toast(ToastKind::Error, err);
+                } else {
+                    crate::apply_stay_awake();
+                    crate::refresh_status();
+                }
             }
         }
 
@@ -662,8 +683,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             cfg.ctx_enh_copy_content,
             cfg.ctx_enh_file_hash,
             cfg.ctx_enh_perm_delete,
+            cfg.ctx_enh_unblock,
             cfg.ctx_enh_open_terminal,
             cfg.ctx_enh_open_admin_terminal,
+            cfg.ctx_enh_copy_tree,
             cfg.ctx_enh_take_ownership,
             cfg.ctx_enh_toggle_hidden,
             cfg.ctx_enh_reg_dll,
@@ -676,7 +699,9 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
         } else {
             (t_pub("home_awake_off"), TagTone::Neutral)
         };
-        let ctx_sub = if enh_cnt == 0 && ctx_rule_cnt == 0 {
+        let ctx_sub = if !cfg.ctx_menu_enabled {
+            t_pub("home_ctx_off_sub")
+        } else if enh_cnt == 0 && ctx_rule_cnt == 0 {
             t_pub("home_ctx_empty")
         } else if ctx_rule_cnt == 0 {
             t_args("home_ctx_enh_only", &[&enh_cnt.to_string()])
@@ -697,7 +722,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             &ctx_tag,
             ctx_tone,
             &ctx_sub,
-            "",
+            &t_pub("tip_home_ctx_switch"),
             cfg.ctx_menu_enabled,
             reduced,
         );
@@ -777,7 +802,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             "hud",
             IconName::Keyboard,
             &t_pub("page_hud"),
-            &hud_tag,
+            Some(&hud_tag),
             if any_hud_on {
                 TagTone::Primary
             } else {
@@ -798,7 +823,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             "startup",
             IconName::Power,
             &t_pub("page_startup"),
-            &t_pub("home_startup_tag"),
+            None,
             TagTone::Neutral,
             &t_pub("home_startup_sub"),
             reduced,
@@ -815,20 +840,24 @@ fn home_nav_row(
     id: &'static str,
     icon: IconName,
     title: &str,
-    tag_text: &str,
+    tag_text: Option<&str>,
     tag_tone: TagTone,
     sub: &str,
     reduced: bool,
 ) -> bool {
     let mut navigated = false;
-    let tag_active = !matches!(tag_tone, TagTone::Neutral);
-    let raw_pill = ui.animate_with(
-        ("home_pill", id),
-        if tag_active { 1.0 } else { 0.0 },
-        decel(0.14, reduced),
-    );
-    let pill_t = if tag_active { raw_pill } else { 1.0 - raw_pill };
-    let pill_op = 0.40 + 0.60 * pill_t;
+    let pill_op = if tag_text.is_some() {
+        let tag_active = !matches!(tag_tone, TagTone::Neutral);
+        let raw_pill = ui.animate_with(
+            ("home_pill", id),
+            if tag_active { 1.0 } else { 0.0 },
+            decel(0.14, reduced),
+        );
+        let pill_t = if tag_active { raw_pill } else { 1.0 - raw_pill };
+        0.40 + 0.60 * pill_t
+    } else {
+        1.0
+    };
     ui.row().w_fill().px(3.0).py(2.0).body(|ui| {
         let resp = ui
             .row()
@@ -847,9 +876,11 @@ fn home_nav_row(
                             .text_size(FS_BODY)
                             .font_medium()
                             .text_color(p.text1);
-                        ui.row().opacity(pill_op).body(|ui| {
-                            pill_tag(ui, p, tag_text, tag_tone);
-                        });
+                        if let Some(tag) = tag_text {
+                            ui.row().opacity(pill_op).body(|ui| {
+                                pill_tag(ui, p, tag, tag_tone);
+                            });
+                        }
                     });
                     ui.text(sub)
                         .text_size(FS_SUB)

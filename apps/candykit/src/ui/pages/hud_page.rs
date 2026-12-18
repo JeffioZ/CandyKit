@@ -16,8 +16,8 @@ use crate::ui::tokens::{
     LIGHT, R_CARD, R_CTRL, R_SM, W_CTRL_LG, W_CTRL_SM, decel,
 };
 use crate::ui::widgets::{
-    ContainerDynExt, UiDynExt, chip_button, int_input_gated, l1_card, row_divider, section_label,
-    segmented_theme, select_index, setting_row, setting_switch_row,
+    ContainerDynExt, TagTone, UiDynExt, chip_button, int_input_gated, l1_card, pill_tag,
+    row_divider, section_label, segmented_theme, select_index, setting_row, setting_switch_row,
 };
 use crate::{cfg_map, t_pub};
 
@@ -97,10 +97,6 @@ fn fire_sample_key(cfg: &candykit_core::config::Config, keys: &[(&str, bool)]) {
 
 pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let cfg = cfg_map(Clone::clone);
-    let can_test = match state.hud_tab {
-        HudSubTab::Keyboard => resolve_focus(&cfg, state).is_some(),
-        HudSubTab::Mouse => cfg.find_mouse_enabled,
-    };
     ui.row()
         .w_fill()
         .justify_between()
@@ -116,11 +112,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 }
             });
 
-            let mut row = ui.row().items_center().gap(6.0);
-            if !can_test {
-                row = row.disabled(true);
-            }
-            row.body(|ui| {
+            ui.row().items_center().gap(6.0).body(|ui| {
                 if ui
                     .button(t_pub("hud_test_desktop"))
                     .outline()
@@ -130,19 +122,20 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 {
                     match state.hud_tab {
                         HudSubTab::Mouse => crate::find_mouse::show_preview(),
-                        HudSubTab::Keyboard => match resolve_focus(&cfg, state) {
-                            Some(HudPreviewFocus::Lock) => {
-                                state.hud_preview_on = !state.hud_preview_on;
-                                crate::popups::show(state.hud_preview_vk, state.hud_preview_on);
+                        HudSubTab::Keyboard => {
+                            match resolve_focus(&cfg, state).unwrap_or(state.hud_preview_focus) {
+                                HudPreviewFocus::Lock => {
+                                    state.hud_preview_on = !state.hud_preview_on;
+                                    crate::popups::show(state.hud_preview_vk, state.hud_preview_on);
+                                }
+                                HudPreviewFocus::Key => {
+                                    fire_sample_key(
+                                        &cfg,
+                                        &[("Ctrl", true), ("Alt", true), ("T", false)],
+                                    );
+                                }
                             }
-                            Some(HudPreviewFocus::Key) => {
-                                fire_sample_key(
-                                    &cfg,
-                                    &[("Ctrl", true), ("Alt", true), ("T", false)],
-                                );
-                            }
-                            None => {}
-                        },
+                        }
                     }
                 }
             });
@@ -166,7 +159,7 @@ fn render_mouse_tab(
     let fmm_disabled = !cfg.find_mouse_enabled;
     let stage_op = ui.animate_with(
         "fmm_stage_op",
-        if cfg.find_mouse_enabled { 1.0 } else { 0.54 },
+        if cfg.find_mouse_enabled { 1.0 } else { 0.78 },
         decel(0.15, state.reduced_motion),
     );
     let mut stage = ui
@@ -187,11 +180,7 @@ fn render_mouse_tab(
             .items_center()
             .opacity(stage_op)
             .body(|ui| {
-                if cfg.find_mouse_enabled {
-                    render_find_mouse_specimen(ui, p, cfg);
-                } else {
-                    render_off_pill(ui, p);
-                }
+                render_find_mouse_specimen(ui, p, cfg);
             });
         ui.separator();
         let radius_px = match cfg.find_mouse_size.as_str() {
@@ -210,10 +199,15 @@ fn render_mouse_tab(
                 ui.text(t_pub("fmm_stage_hint"))
                     .text_size(FS_META)
                     .text_color(p.text3);
-                ui.text(radius_px)
-                    .text_size(FS_META)
-                    .tabular_nums(true)
-                    .text_color(p.text3);
+                ui.row().items_center().gap(6.0).body(|ui| {
+                    if !cfg.find_mouse_enabled {
+                        pill_tag(ui, p, &t_pub("hud_preview_inactive_tag"), TagTone::Neutral);
+                    }
+                    ui.text(radius_px)
+                        .text_size(FS_META)
+                        .tabular_nums(true)
+                        .text_color(p.text3);
+                });
             });
     });
 
@@ -352,9 +346,10 @@ fn render_keyboard_tab(
     // ---- Single-Focus Compact Live Preview Stage ---------------------------
     let stage_op = ui.animate_with(
         "hud_stage_op",
-        if focus.is_some() { 1.0 } else { 0.54 },
+        if focus.is_some() { 1.0 } else { 0.78 },
         decel(0.15, state.reduced_motion),
     );
+    let shown_focus = focus.unwrap_or(state.hud_preview_focus);
     let mut stage = ui
         .column()
         .w_fill()
@@ -365,8 +360,8 @@ fn render_keyboard_tab(
         stage = stage.shadow(4.0, 1.0, p.shadow_card);
     }
     stage.body(|ui| {
-        // Optically centered 100px specimen canvas (dim only the canvas so disabled
-        // footer try-chips don't suffer 0.54 × 0.44 double-dimming).
+        // Optically centered 100px specimen canvas (always shows a real specimen
+        // so first-time users can preview and test before enabling).
         ui.row()
             .w_fill()
             .h(100.0)
@@ -374,17 +369,19 @@ fn render_keyboard_tab(
             .justify_center()
             .items_center()
             .opacity(stage_op)
-            .body(|ui| match focus {
-                None => render_off_pill(ui, p),
-                Some(HudPreviewFocus::Lock) => render_lock_specimen(ui, p, state, cfg),
-                Some(HudPreviewFocus::Key) => render_key_specimen(ui, p, cfg),
+            .body(|ui| match shown_focus {
+                HudPreviewFocus::Lock => render_lock_specimen(ui, p, state, cfg),
+                HudPreviewFocus::Key => render_key_specimen(ui, p, cfg),
             });
 
         ui.separator();
 
-        // Compact test strip + sliding preview switcher
-        let caps_disabled =
-            !(cfg.key_hud_enabled || (cfg.lock_keys_enabled && cfg.lock_keys_caps_enabled));
+        // Compact test strip (always interactive for instant try-before-enable)
+        let prefix_key = if focus.is_some() {
+            "hud_test_prefix"
+        } else {
+            "hud_test_try_prefix"
+        };
         ui.row()
             .w_fill()
             .px(14.0)
@@ -394,7 +391,7 @@ fn render_keyboard_tab(
             .gap(8.0)
             .body(|ui| {
                 ui.row().items_center().gap(5.0).body(|ui| {
-                    ui.text(t_pub("hud_test_prefix"))
+                    ui.text(t_pub(prefix_key))
                         .text_size(FS_META)
                         .text_color(p.text3);
                     if chip_button(
@@ -404,17 +401,17 @@ fn render_keyboard_tab(
                         "Caps Lock",
                         false,
                         None,
-                        caps_disabled,
+                        false,
                         state.reduced_motion,
                     ) {
-                        if cfg.lock_keys_enabled && cfg.lock_keys_caps_enabled {
+                        if !cfg.lock_keys_enabled && cfg.key_hud_enabled {
+                            state.hud_preview_focus = HudPreviewFocus::Key;
+                            fire_sample_key(cfg, &[("Caps Lock", false)]);
+                        } else {
                             state.hud_preview_vk = crate::popups::VK_CAPITAL;
                             state.hud_preview_on = !state.hud_preview_on;
                             state.hud_preview_focus = HudPreviewFocus::Lock;
                             crate::popups::show(state.hud_preview_vk, state.hud_preview_on);
-                        } else if cfg.key_hud_enabled {
-                            state.hud_preview_focus = HudPreviewFocus::Key;
-                            fire_sample_key(cfg, &[("Caps Lock", false)]);
                         }
                     }
                     if chip_button(
@@ -424,7 +421,7 @@ fn render_keyboard_tab(
                         "Ctrl + C",
                         false,
                         None,
-                        !cfg.key_hud_enabled,
+                        false,
                         state.reduced_motion,
                     ) {
                         state.hud_preview_focus = HudPreviewFocus::Key;
@@ -437,7 +434,7 @@ fn render_keyboard_tab(
                         "Win + Shift + S",
                         false,
                         None,
-                        !cfg.key_hud_enabled,
+                        false,
                         state.reduced_motion,
                     ) {
                         state.hud_preview_focus = HudPreviewFocus::Key;
@@ -466,6 +463,13 @@ fn render_keyboard_tab(
                     ui.text(anchor_label(&cfg.hud_anchor))
                         .text_size(FS_META)
                         .text_color(p.text3);
+                } else {
+                    let inactive_key = if any_on {
+                        "hud_keys_none_tag"
+                    } else {
+                        "hud_preview_inactive_tag"
+                    };
+                    pill_tag(ui, p, &t_pub(inactive_key), TagTone::Neutral);
                 }
             });
     });
@@ -1018,22 +1022,6 @@ fn render_keyboard_tab(
             state.toast(ToastKind::Error, err);
         }
     });
-}
-
-fn render_off_pill(ui: &mut Ui<'_>, p: &CandyPalette) {
-    ui.row()
-        .h(34.0)
-        .px(14.0)
-        .rounded(99.0)
-        .bg(p.l3)
-        .border(1.0, p.outline)
-        .items_center()
-        .body(|ui| {
-            ui.text(t_pub("hud_preview_off"))
-                .text_size(FS_SUB)
-                .font_medium()
-                .text_color(p.text3);
-        });
 }
 
 fn render_lock_specimen(

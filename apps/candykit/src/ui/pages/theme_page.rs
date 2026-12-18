@@ -6,7 +6,7 @@ use cpui::{FileDialog, Sizing, Ui};
 
 use crate::settings::model::AppearanceChanges;
 use crate::ui::state::{ConfirmModal, ThemeSubTab, ToastKind, UiState, UndoPayload};
-use crate::ui::tokens::{CandyPalette, FS_CARD, FS_SUB, W_CTRL_LG, W_CTRL_SM, decel};
+use crate::ui::tokens::{CandyPalette, FS_CARD, FS_SUB, R_ROW, W_CTRL_LG, W_CTRL_SM, decel};
 use crate::ui::widgets::{
     ContainerDynExt, MenuChoice, UiDynExt, chip_button, draw_solar_timeline, l1_card, menu_select,
     row_divider, section_label, segmented_theme, select_index, setting_row, setting_switch_row,
@@ -451,6 +451,30 @@ fn render_appearance(
     let light_wall_choices = build_wallpaper_choices(cfg, &cfg.theme_light_wallpaper);
     let dark_wall_choices = build_wallpaper_choices(cfg, &cfg.theme_dark_wallpaper);
     let cursor_choices = build_cursor_choices(&state.cursor_schemes);
+
+    if disabled {
+        let hc = crate::theme::contrast::active();
+        let (bg, border, fg) = if hc {
+            (p.l0, p.outline, p.text1)
+        } else {
+            (p.l2, p.divider, p.text2)
+        };
+        ui.row()
+            .w_fill()
+            .items_center()
+            .bg(bg)
+            .border(1.0, border)
+            .rounded(R_ROW)
+            .px(12.0)
+            .py(8.0)
+            .mb(10.0)
+            .body(|ui| {
+                ui.text(t_pub("theme_appearance_off_hint"))
+                    .w(Sizing::FILL)
+                    .text_size(FS_SUB)
+                    .text_color(fg);
+            });
+    }
 
     l1_card(ui, p, |ui| {
         // Light wallpaper (grouped dropdown: None + library --- Browse / Remove)

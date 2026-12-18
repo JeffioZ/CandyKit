@@ -221,7 +221,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             ui,
             p,
             &t_pub("menu_autostart"),
-            None,
+            Some(&t_pub("settings_autostart_sub")),
             false,
             &mut autostart,
             None,
@@ -296,6 +296,21 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             |ui| {
                 if ui.button(t_pub("settings_reset_btn")).small().clicked() {
                     state.open_confirm(ConfirmModal::ResetSettings);
+                }
+            },
+        );
+
+        row_divider(ui, p);
+        // Explicit exit fallback (useful when Windows hides the tray icon in overflow)
+        setting_row(
+            ui,
+            p,
+            &t_pub("settings_exit_title"),
+            Some(&t_pub("settings_exit_sub")),
+            false,
+            |ui| {
+                if ui.button(t_pub("settings_exit_btn")).small().clicked() {
+                    crate::ui::request_quit();
                 }
             },
         );

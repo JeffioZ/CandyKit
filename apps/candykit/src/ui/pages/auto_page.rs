@@ -278,13 +278,6 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 let invalid = issues.iter().any(|i| i.rule_id == rule.id);
                 let title = crate::automation::display_name(rule);
                 let summary = rules::rule_summary(rule);
-                let (tag_lbl, tag_tone) = if invalid {
-                    (t_pub("automation_rule_invalid"), TagTone::Warning)
-                } else if rule.enabled && master_on {
-                    (t_pub("automation_enable"), TagTone::Success)
-                } else {
-                    (t_pub("automation_disable"), TagTone::Neutral)
-                };
 
                 ui.row()
                     .w_fill()
@@ -304,6 +297,9 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .rounded(R_ROW);
                         if master_on {
                             info_col = info_col.row_interactive(p);
+                            if !rule.enabled {
+                                info_col = info_col.opacity(0.54);
+                            }
                         }
                         let info_resp = info_col.body_with_response(|ui| {
                             ui.row().items_center().gap(7.0).body(|ui| {
@@ -312,7 +308,14 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     .font_medium()
                                     .text_color(p.text1)
                                     .truncate();
-                                pill_tag(ui, p, &tag_lbl, tag_tone);
+                                if invalid {
+                                    pill_tag(
+                                        ui,
+                                        p,
+                                        &t_pub("automation_rule_invalid"),
+                                        TagTone::Warning,
+                                    );
+                                }
                             });
                             ui.text(&summary)
                                 .text_size(FS_SUB)

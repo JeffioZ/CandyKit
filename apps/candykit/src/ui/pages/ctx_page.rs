@@ -318,7 +318,7 @@ fn render_paused_banner(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) 
                 .text_color(fg);
             if ui
                 .button(t_pub("ctx_quick_enable"))
-                .outline()
+                .primary()
                 .small()
                 .clicked()
             {
@@ -328,6 +328,56 @@ fn render_paused_banner(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) 
                     crate::ctx::menu::sync("quick-enable");
                     crate::refresh_status();
                 }
+            }
+        });
+}
+
+fn render_win11_classic_hint(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
+    if !crate::system::is_windows_11() {
+        return;
+    }
+    let classic_on = matches!(
+        crate::ctx::menu::classic_state(),
+        crate::ctx::menu::ClassicState::ByUs | crate::ctx::menu::ClassicState::ByOther
+    );
+    if classic_on {
+        return;
+    }
+    let hc = crate::theme::contrast::active();
+    let (bg, border, fg) = if hc {
+        (p.l0, p.primary, p.text1)
+    } else if p.dark {
+        (
+            p.l1.mix(p.primary, 0.14),
+            p.l1.mix(p.primary, 0.34),
+            p.on_primary_container,
+        )
+    } else {
+        (
+            p.primary_container,
+            p.primary_container.mix(p.primary, 0.24),
+            p.on_primary_container,
+        )
+    };
+    ui.row()
+        .w_fill()
+        .justify_between()
+        .items_center()
+        .gap(8.0)
+        .bg(bg)
+        .border(1.0, border)
+        .rounded(R_ROW)
+        .px(12.0)
+        .py(7.0)
+        .mb(10.0)
+        .body(|ui| {
+            ui.text(t_pub("ctx_win11_more_options_hint"))
+                .w(Sizing::FILL)
+                .text_size(FS_SUB)
+                .text_color(fg);
+            if ghost_accent_btn(ui, p, &t_pub("ctx_win11_open_options"), None) {
+                state.ctx_mgr.options_drawer_open = true;
+                state.open_dialog_queue.push("ctx_options_drawer");
             }
         });
 }
@@ -344,6 +394,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         CtxSubTab::Rules => {
             if master_disabled {
                 render_paused_banner(ui, p, state);
+            } else {
+                render_win11_classic_hint(ui, p, state);
             }
 
             let conflict = crate::ctx::conflict_text();
@@ -728,6 +780,8 @@ fn render_enhance_tab(
 ) {
     if master_disabled {
         render_paused_banner(ui, p, state);
+    } else {
+        render_win11_classic_hint(ui, p, state);
     }
 
     // ---- Card 1: Files & Text (4 items) ------------------------------------
@@ -3184,7 +3238,7 @@ fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                 .truncate();
                                             pill_tag(ui, p, &item.raw_key, TagTone::Neutral);
                                             let (src_lbl, src_tone) = if item.is_builtin {
-                                                (t_pub("ctx_new_filter_system"), TagTone::Primary)
+                                                (t_pub("ctx_new_filter_system"), TagTone::Neutral)
                                             } else if is_custom {
                                                 (t_pub("ctx_new_filter_custom"), TagTone::Success)
                                             } else {
@@ -4202,7 +4256,7 @@ fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                 .text_color(p.text1)
                                                 .truncate();
                                             let (src_lbl, src_tone) = if item.is_builtin {
-                                                (t_pub("ctx_new_filter_system"), TagTone::Primary)
+                                                (t_pub("ctx_new_filter_system"), TagTone::Neutral)
                                             } else if is_custom {
                                                 (t_pub("ctx_new_filter_custom"), TagTone::Success)
                                             } else {
