@@ -18,8 +18,8 @@ toml_edit = "0.25.21"
 tracing = { version = "0.1.44", default-features = false, features = ["release_max_level_off"] }
 # Align with `cpui 0.4.0` / `accesskit_windows 0.35.3` so only one copy of the
 # `windows*` crate family is compiled and linked.
-windows-core = "0.62.2"
-windows = { version = "0.62.2", default-features = false, features = [
+windows-core = "0.101.0"
+windows = { version = "0.101.0", default-features = false, features = [
     "Win32_Foundation",
     "Win32_Devices_Display",
     "Win32_UI_WindowsAndMessaging",
