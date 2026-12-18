@@ -724,8 +724,10 @@ impl App for CandyKitApp {
             || self.state.ctx_drawer.is_some()
             || self.state.ctx_mgr.selected_id.is_some()
             || self.state.ctx_mgr.add_new_drawer.is_some()
+            || self.state.ctx_mgr.add_sendto_drawer.is_some()
             || self.state.ctx_mgr.options_drawer_open
             || self.state.ctx_mgr.restore_new_modal_open
+            || self.state.ctx_mgr.restore_sendto_modal_open
             || self.state.startup.detail.is_some()
             || self.state.startup.add_drawer.is_some()
             || self.state.licenses_open;
@@ -875,6 +877,8 @@ impl App for CandyKitApp {
         pages::ctx_page::render_options_drawer(ui, &p, &mut self.state);
         pages::ctx_page::render_add_new_menu_drawer(ui, &p, &mut self.state);
         pages::ctx_page::render_restore_new_menu_modal(ui, &p, &mut self.state);
+        pages::ctx_page::render_add_sendto_drawer(ui, &p, &mut self.state);
+        pages::ctx_page::render_restore_sendto_modal(ui, &p, &mut self.state);
         pages::startup_page::render_detail_drawer(ui, &p, &mut self.state);
         pages::startup_page::render_add_drawer(ui, &p, &mut self.state);
         pages::settings_page::render_licenses_drawer(ui, &p, &mut self.state);
@@ -1292,6 +1296,7 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
         | ConfirmModal::DiscardCtxDrawer
         | ConfirmModal::DiscardCtxMgrDrawer
         | ConfirmModal::DiscardAddNewMenuDrawer
+        | ConfirmModal::DiscardAddSendToDrawer
         | ConfirmModal::DiscardAddStartupDrawer => (
             t_pub("drawer_discard_title"),
             t_pub("drawer_discard_body"),
@@ -1343,7 +1348,7 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                 .ctx_mgr
                 .pending_delete_id
                 .as_ref()
-                .and_then(|id| state.ctx_mgr.items.iter().find(|e| &e.id == id))
+                .and_then(|id| state.ctx_mgr.find_entry(id))
                 .map(|e| e.title.clone())
                 .unwrap_or_default();
             (
@@ -1359,13 +1364,28 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                 .ctx_mgr
                 .pending_delete_custom
                 .as_ref()
-                .map(|(_, e)| e.clone())
+                .map(|(_, e, _)| e.clone())
                 .unwrap_or_default();
             (
                 t_args("ctx_new_del_title", &[&ext]),
                 t_pub("ctx_new_del_desc"),
                 t_pub("common_cancel"),
                 t_pub("ctx_new_del_confirm"),
+                true,
+            )
+        }
+        ConfirmModal::DeleteCustomSendTo => {
+            let title = state
+                .ctx_mgr
+                .pending_delete_custom_sendto
+                .as_ref()
+                .map(|(_, t)| t.clone())
+                .unwrap_or_default();
+            (
+                t_args("ctx_sendto_del_title", &[&title]),
+                t_pub("ctx_sendto_del_desc"),
+                t_pub("common_cancel"),
+                t_pub("ctx_sendto_del_confirm"),
                 true,
             )
         }
@@ -1503,6 +1523,16 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                     ui.close_dialog("add_new_menu_drawer");
                 }
             }
+            ConfirmModal::DiscardAddSendToDrawer => {
+                if let Some((target, win_h)) = state.pending_nav.take() {
+                    state.force_navigate_to(target, win_h);
+                } else {
+                    if let Some(d) = state.ctx_mgr.add_sendto_drawer.as_mut() {
+                        d.closing = true;
+                    }
+                    ui.close_dialog("add_sendto_drawer");
+                }
+            }
             ConfirmModal::DiscardAddStartupDrawer => {
                 if let Some((target, win_h)) = state.pending_nav.take() {
                     state.force_navigate_to(target, win_h);
@@ -1563,7 +1593,7 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
             ConfirmModal::DeleteManagedEntry => {
                 if !state.ctx_mgr.op_busy
                     && let Some(id) = state.ctx_mgr.pending_delete_id.take()
-                    && let Some(entry) = state.ctx_mgr.items.iter().find(|e| e.id == id).cloned()
+                    && let Some(entry) = state.ctx_mgr.find_entry(&id).cloned()
                 {
                     let title = entry.title.clone();
                     let (tx, rx) = std::sync::mpsc::channel();
@@ -1640,23 +1670,56 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
             }
             ConfirmModal::DeleteCustomNewMenu => {
                 if !state.ctx_mgr.op_busy
-                    && let Some((parent_rel, ext)) = state.ctx_mgr.pending_delete_custom.take()
+                    && let Some((parent_rel, ext, is_hklm)) =
+                        state.ctx_mgr.pending_delete_custom.take()
                 {
-                    let (tx, rx) = std::sync::mpsc::channel();
-                    if std::thread::Builder::new()
-                        .name("ctx-new-del".into())
-                        .spawn(move || {
-                            let result = crate::ctx::manager::delete_custom_shellnew(&parent_rel);
-                            let _ = tx
-                                .send(state::CtxMgrOpResult::DeletedCustomNewMenu { ext, result });
-                            crate::ui::notify_refresh();
-                        })
-                        .is_ok()
-                    {
-                        state.ctx_mgr.op_busy = true;
-                        state.ctx_mgr.op_rx = Some(rx);
+                    if !is_hklm {
+                        match crate::ctx::manager::delete_custom_shellnew(&parent_rel, false) {
+                            Ok(()) => {
+                                pages::ctx_page::start_async_scan(state, false);
+                                state
+                                    .toast(ToastKind::Success, t_args("ctx_new_del_done", &[&ext]));
+                            }
+                            Err(err) => {
+                                state.toast(ToastKind::Error, err);
+                            }
+                        }
                     } else {
-                        state.toast(ToastKind::Warning, t_pub("ctxm_uac_failed"));
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        if std::thread::Builder::new()
+                            .name("ctx-new-del".into())
+                            .spawn(move || {
+                                let result =
+                                    crate::ctx::manager::delete_custom_shellnew(&parent_rel, true);
+                                let _ = tx.send(state::CtxMgrOpResult::DeletedCustomNewMenu {
+                                    ext,
+                                    result,
+                                });
+                                crate::ui::notify_refresh();
+                            })
+                            .is_ok()
+                        {
+                            state.ctx_mgr.op_busy = true;
+                            state.ctx_mgr.op_rx = Some(rx);
+                        } else {
+                            state.toast(ToastKind::Warning, t_pub("ctxm_uac_failed"));
+                        }
+                    }
+                }
+            }
+            ConfirmModal::DeleteCustomSendTo => {
+                if let Some((filename, title)) = state.ctx_mgr.pending_delete_custom_sendto.take() {
+                    match crate::ctx::manager::delete_custom_sendto(&filename) {
+                        Ok(()) => {
+                            pages::ctx_page::start_async_scan(state, false);
+                            state.toast(
+                                ToastKind::Success,
+                                t_args("ctx_sendto_del_done", &[&title]),
+                            );
+                        }
+                        Err(err) => {
+                            state.toast(ToastKind::Error, err);
+                        }
                     }
                 }
             }
@@ -1667,6 +1730,7 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
         state.ctx_mgr.pending_tab = None;
         state.ctx_mgr.pending_delete_id = None;
         state.ctx_mgr.pending_delete_custom = None;
+        state.ctx_mgr.pending_delete_custom_sendto = None;
         state.startup.pending_delete_app_id = None;
         state.startup.pending_ms_svc_op = None;
     }
@@ -1701,15 +1765,19 @@ fn poll_ctx_mgr_op(ui: &mut Ui<'_>, state: &mut UiState) {
                     let startup_cnt = startup_keys.len();
                     let count = patches.len() + startup_cnt;
                     for patch in &patches {
-                        if let Some(entry) = state.ctx_mgr.items.iter().find(|e| e.id == patch.id) {
+                        if let Some((entry_id, entry_mode, entry_title)) = state
+                            .ctx_mgr
+                            .find_entry(&patch.id)
+                            .map(|e| (e.id.clone(), e.mode, e.title.clone()))
+                        {
                             let orig = state
                                 .ctx_mgr
                                 .modified_originals
-                                .entry(entry.id.clone())
-                                .or_insert_with(|| (entry.mode, entry.title.clone()))
+                                .entry(entry_id.clone())
+                                .or_insert_with(|| (entry_mode, entry_title))
                                 .clone();
                             if patch.mode == orig.0 && patch.title == orig.1 {
-                                state.ctx_mgr.modified_originals.remove(&entry.id);
+                                state.ctx_mgr.modified_originals.remove(&entry_id);
                             }
                         }
                     }
@@ -1719,6 +1787,10 @@ fn poll_ctx_mgr_op(ui: &mut Ui<'_>, state: &mut UiState) {
                             .any(|a| a.id == p.id && a.mode == p.mode && a.title == p.title)
                     });
                     pages::ctx_page::start_async_scan(state, false);
+                    if !state.ctx_mgr.ext_scanned_for.is_empty() {
+                        let ext = state.ctx_mgr.ext_scanned_for.clone();
+                        pages::ctx_page::start_async_ext_scan(state, &ext);
+                    }
                     if startup_cnt > 0 {
                         for k in &startup_keys {
                             state.startup.pending_ops.remove(k);
@@ -1758,6 +1830,10 @@ fn poll_ctx_mgr_op(ui: &mut Ui<'_>, state: &mut UiState) {
                 state.ctx_mgr.sheet_closing = true;
                 ui.close_dialog("ctx_mgr_drawer");
                 pages::ctx_page::start_async_scan(state, false);
+                if !state.ctx_mgr.ext_scanned_for.is_empty() {
+                    let ext = state.ctx_mgr.ext_scanned_for.clone();
+                    pages::ctx_page::start_async_ext_scan(state, &ext);
+                }
                 if need_refresh {
                     state.ctx_mgr.needs_explorer_refresh = true;
                 }
@@ -1770,17 +1846,12 @@ fn poll_ctx_mgr_op(ui: &mut Ui<'_>, state: &mut UiState) {
         state::CtxMgrOpResult::RestoredDefaultNewMenu { result } => match result {
             Ok(()) => {
                 state.ctx_mgr.pending_hklm.retain(|p| !p.is_shell_new);
+                state
+                    .ctx_mgr
+                    .modified_originals
+                    .retain(|id, _| !id.starts_with("shellnew:"));
                 pages::ctx_page::start_async_scan(state, false);
                 state.toast(ToastKind::Success, t_pub("ctx_new_restore_done"));
-            }
-            Err(err) => {
-                state.toast(ToastKind::Warning, err);
-            }
-        },
-        state::CtxMgrOpResult::AddedCustomNewMenu { ext, result } => match result {
-            Ok(()) => {
-                pages::ctx_page::start_async_scan(state, false);
-                state.toast(ToastKind::Success, t_args("ctx_new_add_done", &[&ext]));
             }
             Err(err) => {
                 state.toast(ToastKind::Warning, err);

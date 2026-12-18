@@ -35,6 +35,7 @@ pub enum CtxSubTab {
     #[default]
     Manage,
     NewMenu,
+    SendTo,
     Enhance,
     Rules,
 }
@@ -47,6 +48,7 @@ pub enum NewMenuFilter {
     ThirdParty,
     Custom,
     Disabled,
+    Broken,
 }
 
 #[derive(Default)]
@@ -64,6 +66,24 @@ impl AddNewMenuDrawer {
         !self.ext.trim().is_empty()
             || !self.name.trim().is_empty()
             || !self.template_path.trim().is_empty()
+    }
+}
+
+#[derive(Default)]
+pub struct AddSendToDrawer {
+    pub name: String,
+    pub target_path: String,
+    pub args: String,
+    pub is_folder: bool,
+    pub error: Option<String>,
+    pub closing: bool,
+}
+
+impl AddSendToDrawer {
+    pub fn is_dirty(&self) -> bool {
+        !self.name.trim().is_empty()
+            || !self.target_path.trim().is_empty()
+            || !self.args.trim().is_empty()
     }
 }
 
@@ -89,10 +109,6 @@ pub enum CtxMgrOpResult {
         result: Result<bool, String>,
     },
     RestoredDefaultNewMenu {
-        result: Result<(), String>,
-    },
-    AddedCustomNewMenu {
-        ext: String,
         result: Result<(), String>,
     },
     DeletedCustomNewMenu {
@@ -127,8 +143,21 @@ pub struct CtxManagerState {
     pub new_filter: NewMenuFilter,
     pub keep_custom_on_restore: bool,
     pub restore_new_modal_open: bool,
-    pub pending_delete_custom: Option<(String, String)>,
+    pub pending_delete_custom: Option<(String, String, bool)>,
     pub add_new_drawer: Option<AddNewMenuDrawer>,
+    /// Dedicated Send To (`SendTo`) tab state.
+    pub sendto_query: String,
+    pub sendto_filter: NewMenuFilter,
+    pub keep_custom_sendto_on_restore: bool,
+    pub restore_sendto_modal_open: bool,
+    pub pending_delete_custom_sendto: Option<(String, String)>,
+    pub add_sendto_drawer: Option<AddSendToDrawer>,
+    /// On-demand extension-specific context menu scan (`ByExtension` scene).
+    pub ext_query: String,
+    pub ext_scanned_for: String,
+    pub ext_scanning: bool,
+    pub ext_scan_rx: Option<mpsc::Receiver<(String, Vec<crate::ctx::manager::ManagedEntry>)>>,
+    pub ext_items: Vec<crate::ctx::manager::ManagedEntry>,
     pub options_drawer_open: bool,
     /// Lazy icon cache for Custom Rules (`自定义规则`) keyed by icon spec or command.
     pub rule_icons: std::collections::HashMap<String, (Option<cpui::Bitmap>, bool, bool)>,
@@ -160,6 +189,17 @@ impl Default for CtxManagerState {
             restore_new_modal_open: false,
             pending_delete_custom: None,
             add_new_drawer: None,
+            sendto_query: String::new(),
+            sendto_filter: NewMenuFilter::All,
+            keep_custom_sendto_on_restore: true,
+            restore_sendto_modal_open: false,
+            pending_delete_custom_sendto: None,
+            add_sendto_drawer: None,
+            ext_query: String::new(),
+            ext_scanned_for: String::new(),
+            ext_scanning: false,
+            ext_scan_rx: None,
+            ext_items: Vec::new(),
             options_drawer_open: false,
             rule_icons: std::collections::HashMap::new(),
         }
@@ -167,6 +207,14 @@ impl Default for CtxManagerState {
 }
 
 impl CtxManagerState {
+    /// Looks up a managed entry across both global `items` and on-demand `ext_items`.
+    pub fn find_entry(&self, id: &str) -> Option<&crate::ctx::manager::ManagedEntry> {
+        self.items
+            .iter()
+            .find(|e| e.id == id)
+            .or_else(|| self.ext_items.iter().find(|e| e.id == id))
+    }
+
     /// Returns true if the Context Menu Manager detail drawer is open on a
     /// classic entry with an unapplied rename draft.
     pub fn has_dirty_rename(&self) -> bool {
@@ -176,7 +224,7 @@ impl CtxManagerState {
         let Some(sel_id) = self.selected_id.as_deref() else {
             return false;
         };
-        let Some(entry) = self.items.iter().find(|e| e.id == sel_id) else {
+        let Some(entry) = self.find_entry(sel_id) else {
             return false;
         };
         if entry.kind != candykit_core::ctx_catalog::EntryKind::Classic {
@@ -357,12 +405,14 @@ pub enum ConfirmModal {
     DiscardCtxDrawer,
     DiscardCtxMgrDrawer,
     DiscardAddNewMenuDrawer,
+    DiscardAddSendToDrawer,
     DiscardAddStartupDrawer,
     ApplyPendingHklm,
     ApplyPendingStartup,
     RestoreAllManaged,
     DeleteManagedEntry,
     DeleteCustomNewMenu,
+    DeleteCustomSendTo,
     DeleteStartupApp,
     ConfirmMsServiceOp,
 }
@@ -757,6 +807,14 @@ impl UiState {
             self.open_confirm(ConfirmModal::DiscardAddNewMenuDrawer);
             return;
         }
+        if let Some(d) = self.ctx_mgr.add_sendto_drawer.as_ref()
+            && !d.closing
+            && d.is_dirty()
+        {
+            self.pending_nav = Some((next, window_h));
+            self.open_confirm(ConfirmModal::DiscardAddSendToDrawer);
+            return;
+        }
         if let Some(d) = self.startup.add_drawer.as_ref()
             && !d.closing
             && d.is_dirty()
@@ -804,6 +862,12 @@ impl UiState {
             d.closing = true;
             self.close_dialog_queue.push("add_new_menu_drawer");
         }
+        if let Some(d) = self.ctx_mgr.add_sendto_drawer.as_mut()
+            && !d.closing
+        {
+            d.closing = true;
+            self.close_dialog_queue.push("add_sendto_drawer");
+        }
         if self.ctx_mgr.options_drawer_open {
             self.ctx_mgr.options_drawer_open = false;
             self.close_dialog_queue.push("ctx_options_drawer");
@@ -811,6 +875,10 @@ impl UiState {
         if self.ctx_mgr.restore_new_modal_open {
             self.ctx_mgr.restore_new_modal_open = false;
             self.close_dialog_queue.push("restore_new_menu_modal");
+        }
+        if self.ctx_mgr.restore_sendto_modal_open {
+            self.ctx_mgr.restore_sendto_modal_open = false;
+            self.close_dialog_queue.push("restore_sendto_modal");
         }
         if self.startup.detail.is_some() && !self.startup.detail_closing {
             self.startup.detail_closing = true;

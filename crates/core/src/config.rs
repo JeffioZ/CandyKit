@@ -58,6 +58,11 @@ pub struct Config {
     pub ctx_enh_take_ownership: bool,
     pub ctx_enh_toggle_hidden: bool,
     pub ctx_enh_reg_dll: bool,
+    pub ctx_enh_unblock: bool,
+    pub ctx_enh_copy_tree: bool,
+    pub ctx_enh_tree_dirs_only: bool,
+    pub ctx_enh_tree_max_depth: i32,
+    pub ctx_enh_tree_ignore_noise: bool,
     // Find My Mouse spotlight HUD (off by default)
     pub find_mouse_enabled: bool,
     pub find_mouse_trigger: String,
@@ -153,6 +158,11 @@ impl Default for Config {
             ctx_enh_take_ownership: false,
             ctx_enh_toggle_hidden: false,
             ctx_enh_reg_dll: false,
+            ctx_enh_unblock: false,
+            ctx_enh_copy_tree: false,
+            ctx_enh_tree_dirs_only: false,
+            ctx_enh_tree_max_depth: 4,
+            ctx_enh_tree_ignore_noise: true,
             find_mouse_enabled: false,
             find_mouse_trigger: "ctrl".to_string(),
             find_mouse_size: crate::key_hud::SIZE_MD.to_string(),
@@ -226,6 +236,9 @@ impl Config {
             crate::ctx_menu::SEPARATOR_NEWLINE | crate::ctx_menu::SEPARATOR_SPACE
         ) {
             self.ctx_copy_separator = crate::ctx_menu::SEPARATOR_NEWLINE.into();
+        }
+        if !matches!(self.ctx_enh_tree_max_depth, 0 | 2 | 3 | 4 | 6) {
+            self.ctx_enh_tree_max_depth = 4;
         }
         if !crate::key_hud::valid_filter(&self.key_hud_filter) {
             self.key_hud_filter = crate::key_hud::FILTER_HOTKEY.into();
@@ -500,6 +513,17 @@ fn read_config(
             .unwrap_or(defaults.ctx_enh_toggle_hidden),
         ctx_enh_reg_dll: as_bool(document, "ctx_enh_reg_dll", bad_fields)
             .unwrap_or(defaults.ctx_enh_reg_dll),
+        ctx_enh_unblock: as_bool(document, "ctx_enh_unblock", bad_fields)
+            .unwrap_or(defaults.ctx_enh_unblock),
+        ctx_enh_copy_tree: as_bool(document, "ctx_enh_copy_tree", bad_fields)
+            .unwrap_or(defaults.ctx_enh_copy_tree),
+        ctx_enh_tree_dirs_only: as_bool(document, "ctx_enh_tree_dirs_only", bad_fields)
+            .unwrap_or(defaults.ctx_enh_tree_dirs_only),
+        ctx_enh_tree_max_depth: as_int(document, "ctx_enh_tree_max_depth", bad_fields)
+            .map(|v| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32)
+            .unwrap_or(defaults.ctx_enh_tree_max_depth),
+        ctx_enh_tree_ignore_noise: as_bool(document, "ctx_enh_tree_ignore_noise", bad_fields)
+            .unwrap_or(defaults.ctx_enh_tree_ignore_noise),
         find_mouse_enabled: as_bool(document, "find_mouse_enabled", bad_fields)
             .unwrap_or(defaults.find_mouse_enabled),
         find_mouse_trigger: as_str(document, "find_mouse_trigger", bad_fields)
@@ -740,6 +764,23 @@ fn save_candidate(
         config.ctx_enh_toggle_hidden,
     );
     set_bool(document, "ctx_enh_reg_dll", config.ctx_enh_reg_dll);
+    set_bool(document, "ctx_enh_unblock", config.ctx_enh_unblock);
+    set_bool(document, "ctx_enh_copy_tree", config.ctx_enh_copy_tree);
+    set_bool(
+        document,
+        "ctx_enh_tree_dirs_only",
+        config.ctx_enh_tree_dirs_only,
+    );
+    set_int(
+        document,
+        "ctx_enh_tree_max_depth",
+        config.ctx_enh_tree_max_depth,
+    );
+    set_bool(
+        document,
+        "ctx_enh_tree_ignore_noise",
+        config.ctx_enh_tree_ignore_noise,
+    );
     set_bool(document, "find_mouse_enabled", config.find_mouse_enabled);
     set_str(document, "find_mouse_trigger", &config.find_mouse_trigger);
     set_str(document, "find_mouse_size", &config.find_mouse_size);
@@ -1090,6 +1131,11 @@ mod save_tests {
             ctx_enh_take_ownership: true,
             ctx_enh_toggle_hidden: true,
             ctx_enh_reg_dll: true,
+            ctx_enh_unblock: true,
+            ctx_enh_copy_tree: true,
+            ctx_enh_tree_dirs_only: true,
+            ctx_enh_tree_max_depth: 6,
+            ctx_enh_tree_ignore_noise: false,
             find_mouse_enabled: true,
             find_mouse_trigger: "both".into(),
             find_mouse_size: "lg".into(),

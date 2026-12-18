@@ -647,6 +647,8 @@ fn run_enhancement(action: &str, path: &str) -> bool {
         "toggle_hidden" => enh_toggle_hidden(),
         "reg_dll" => enh_regsvr32(path, false),
         "unreg_dll" => enh_regsvr32(path, true),
+        "unblock_file" => enh_unblock_file(path),
+        "copy_tree" => enh_copy_tree(path),
         _ => false,
     }
 }
@@ -1127,6 +1129,259 @@ fn enh_regsvr32(path: &str, unregister: bool) -> bool {
         )
     };
     res.0 as usize > 32
+}
+
+fn delete_zone_identifier(path: &Path) -> Result<bool, ()> {
+    use windows::Win32::Foundation::{
+        ERROR_FILE_NOT_FOUND, ERROR_INVALID_NAME, ERROR_PATH_NOT_FOUND, GetLastError,
+    };
+    use windows::Win32::Storage::FileSystem::DeleteFileW;
+
+    let raw = path.to_string_lossy();
+    let ads = if raw.starts_with("\\\\?\\") {
+        format!("{raw}:Zone.Identifier")
+    } else {
+        format!("\\\\?\\{raw}:Zone.Identifier")
+    };
+    let w = wide(&ads);
+    match unsafe { DeleteFileW(PCWSTR(w.as_ptr())) } {
+        Ok(()) => Ok(true),
+        Err(_) => {
+            let err = unsafe { GetLastError() };
+            if err == ERROR_FILE_NOT_FOUND
+                || err == ERROR_PATH_NOT_FOUND
+                || err == ERROR_INVALID_NAME
+            {
+                Ok(false)
+            } else {
+                Err(())
+            }
+        }
+    }
+}
+
+fn enh_unblock_file(path: &str) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MessageBoxW};
+
+    const MAX_FILES: usize = 50_000;
+    let root = Path::new(path);
+    let Ok(meta) = std::fs::symlink_metadata(root) else {
+        return false;
+    };
+
+    let mut visited = 0usize;
+    let mut unblocked = 0usize;
+    let mut failed = 0usize;
+
+    if meta.is_file() {
+        match delete_zone_identifier(root) {
+            Ok(true) => unblocked += 1,
+            Ok(false) => {}
+            Err(()) => failed += 1,
+        }
+    } else if meta.is_dir() {
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            let Ok(read) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in read.flatten() {
+                if visited >= MAX_FILES {
+                    break;
+                }
+                let ep = entry.path();
+                let Ok(em) = std::fs::symlink_metadata(&ep) else {
+                    continue;
+                };
+                if (em.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0 {
+                    continue;
+                }
+                if em.is_dir() {
+                    stack.push(ep);
+                } else if em.is_file() {
+                    visited += 1;
+                    match delete_zone_identifier(&ep) {
+                        Ok(true) => unblocked += 1,
+                        Ok(false) => {}
+                        Err(()) => failed += 1,
+                    }
+                }
+            }
+        }
+    } else {
+        return false;
+    }
+
+    let title = crate::t_pub("ctx_enh_unblock_title");
+    let body = if unblocked > 0 && failed > 0 {
+        crate::t_args(
+            "ctx_enh_unblock_partial",
+            &[&unblocked.to_string(), &failed.to_string()],
+        )
+    } else if unblocked > 0 {
+        crate::t_args("ctx_enh_unblock_done", &[&unblocked.to_string()])
+    } else if failed > 0 {
+        crate::t_args("ctx_enh_unblock_failed", &[&failed.to_string()])
+    } else {
+        crate::t_pub("ctx_enh_unblock_none")
+    };
+    unsafe {
+        let _ = MessageBoxW(
+            None,
+            PCWSTR(wide(&body).as_ptr()),
+            PCWSTR(wide(&title).as_ptr()),
+            MB_OK | MB_ICONINFORMATION,
+        );
+    }
+    true
+}
+
+fn is_tree_noise_dir(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        ".git"
+            | "node_modules"
+            | "target"
+            | "__pycache__"
+            | ".venv"
+            | "venv"
+            | ".vs"
+            | ".idea"
+            | ".next"
+            | ".nuxt"
+            | "dist"
+            | "build"
+            | "bin"
+            | "obj"
+    )
+}
+
+fn enh_copy_tree(path: &str) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    use windows::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SYSTEM,
+    };
+
+    const MAX_TREE_ITEMS: usize = 5_000;
+    let root = Path::new(path);
+    if !root.is_dir() {
+        return false;
+    }
+
+    let loaded = candykit_core::config::load(&crate::paths::read_config_path());
+    let cfg = if loaded.load_error.is_none() {
+        loaded.config
+    } else {
+        candykit_core::config::Config::default()
+    };
+    let dirs_only = cfg.ctx_enh_tree_dirs_only;
+    let max_depth = cfg.ctx_enh_tree_max_depth.max(0) as usize; // 0 = unlimited
+    let ignore_noise = cfg.ctx_enh_tree_ignore_noise;
+
+    let root_name = root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| path.trim_end_matches(['\\', '/']).to_string());
+    let mut lines = vec![format!("{root_name}/")];
+    let mut count = 0usize;
+    let mut truncated = false;
+
+    #[allow(clippy::too_many_arguments)]
+    fn walk(
+        dir: &Path,
+        prefix: &str,
+        depth: usize,
+        dirs_only: bool,
+        max_depth: usize,
+        ignore_noise: bool,
+        lines: &mut Vec<String>,
+        count: &mut usize,
+        truncated: &mut bool,
+    ) {
+        if *truncated || (max_depth > 0 && depth > max_depth) {
+            return;
+        }
+        let Ok(read) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut children: Vec<(String, PathBuf, bool, bool)> = Vec::new();
+        for entry in read.flatten() {
+            let ep = entry.path();
+            let Ok(meta) = std::fs::symlink_metadata(&ep) else {
+                continue;
+            };
+            let attrs = meta.file_attributes();
+            let is_reparse = (attrs & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0;
+            let is_dir = meta.is_dir();
+            if dirs_only && !is_dir {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if ignore_noise {
+                let is_hidden_or_sys =
+                    (attrs & (FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0)) != 0;
+                if is_hidden_or_sys || (is_dir && is_tree_noise_dir(&name)) {
+                    continue;
+                }
+            }
+            children.push((name, ep, is_dir, is_reparse));
+        }
+        children.sort_by(|a, b| {
+            b.2.cmp(&a.2)
+                .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+        });
+        let total = children.len();
+        for (idx, (name, ep, is_dir, is_reparse)) in children.into_iter().enumerate() {
+            if *count >= MAX_TREE_ITEMS {
+                *truncated = true;
+                return;
+            }
+            *count += 1;
+            let is_last = idx + 1 == total;
+            let branch = if is_last { "└── " } else { "├── " };
+            let suffix = if is_dir { "/" } else { "" };
+            lines.push(format!("{prefix}{branch}{name}{suffix}"));
+            if is_dir && !is_reparse && (max_depth == 0 || depth < max_depth) {
+                let next_prefix = format!("{prefix}{}", if is_last { "    " } else { "│   " });
+                walk(
+                    &ep,
+                    &next_prefix,
+                    depth + 1,
+                    dirs_only,
+                    max_depth,
+                    ignore_noise,
+                    lines,
+                    count,
+                    truncated,
+                );
+                if *truncated {
+                    return;
+                }
+            }
+        }
+    }
+
+    walk(
+        root,
+        "",
+        1,
+        dirs_only,
+        max_depth,
+        ignore_noise,
+        &mut lines,
+        &mut count,
+        &mut truncated,
+    );
+    if truncated {
+        lines.push(crate::t_args(
+            "ctx_enh_tree_truncated",
+            &[&MAX_TREE_ITEMS.to_string()],
+        ));
+    }
+    copy_to_clipboard(&lines.join("\r\n"))
 }
 
 #[cfg(test)]

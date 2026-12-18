@@ -8,12 +8,11 @@ use cpui::{Align, FileDialog, IconName, Side, Sizing, Ui};
 
 use crate::ctx::manager::{ManagedEntry, PendingHklmPatch};
 use crate::ui::state::{
-    AddNewMenuDrawer, ConfirmModal, CtxDrawer, CtxSubTab, CtxViewFilter, NewMenuFilter, ToastKind,
-    UiState, UndoPayload,
+    AddNewMenuDrawer, AddSendToDrawer, ConfirmModal, CtxDrawer, CtxSubTab, CtxViewFilter,
+    NewMenuFilter, ToastKind, UiState, UndoPayload,
 };
 use crate::ui::tokens::{
-    CandyPalette, FS_BODY, FS_CTRL, FS_META, FS_MODAL, FS_SUB, R_MENU, R_ROW, R_SHEET_CARD,
-    W_CTRL_SM,
+    CandyPalette, FS_BODY, FS_CTRL, FS_META, FS_MODAL, FS_SUB, R_ROW, R_SHEET_CARD, W_CTRL_SM,
 };
 use crate::ui::widgets::{
     AppIconStyle, ContainerDynExt, SheetDynExt, TagTone, UiDynExt, chip_button, ghost_accent_btn,
@@ -84,8 +83,46 @@ fn poll_async_scan(state: &mut UiState) {
     }
 }
 
+pub(crate) fn start_async_ext_scan(state: &mut UiState, raw_ext: &str) {
+    let Some(ext) = crate::ctx::manager::normalize_extension(raw_ext) else {
+        state.toast(ToastKind::Warning, t_pub("ctxm_ext_invalid"));
+        return;
+    };
+    state.ctx_mgr.ext_query = ext.clone();
+    state.ctx_mgr.ext_scanning = true;
+    let chinese = state.chinese;
+    let (tx, rx) = std::sync::mpsc::channel();
+    state.ctx_mgr.ext_scan_rx = Some(rx);
+    let _ = std::thread::Builder::new()
+        .name("ctx-ext-scan".into())
+        .spawn(move || {
+            let items = crate::ctx::manager::scan_extension(&ext, chinese);
+            let _ = tx.send((ext, items));
+            crate::ui::notify_refresh();
+        });
+}
+
+fn poll_async_ext_scan(state: &mut UiState) {
+    let received = match state.ctx_mgr.ext_scan_rx.as_ref().map(|rx| rx.try_recv()) {
+        Some(Ok(v)) => Some(v),
+        Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
+            state.ctx_mgr.ext_scanning = false;
+            state.ctx_mgr.ext_scan_rx = None;
+            return;
+        }
+        _ => None,
+    };
+    if let Some((ext, items)) = received {
+        state.ctx_mgr.ext_scanned_for = ext;
+        state.ctx_mgr.ext_items = items;
+        state.ctx_mgr.ext_scanning = false;
+        state.ctx_mgr.ext_scan_rx = None;
+    }
+}
+
 pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     poll_async_scan(state);
+    poll_async_ext_scan(state);
     let ctx_enabled = cfg_map(|c| c.ctx_menu_enabled);
     let master_disabled = !ctx_enabled;
 
@@ -100,6 +137,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 if ui.segmented(&mut state.ctx_tab).small().children(|g| {
                     g.item(CtxSubTab::Manage, t_pub("ctx_tab_manage"));
                     g.item(CtxSubTab::NewMenu, t_pub("ctx_tab_new_menu"));
+                    g.item(CtxSubTab::SendTo, t_pub("ctx_tab_sendto"));
                     g.item(CtxSubTab::Enhance, t_pub("ctx_tab_enhance"));
                     g.item(CtxSubTab::Rules, t_pub("ctx_tab_rules"));
                 }) {
@@ -137,6 +175,20 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         if add_btn.clicked() && !busy {
                             state.ctx_mgr.add_new_drawer = Some(AddNewMenuDrawer::default());
                             state.open_dialog_queue.push("add_new_menu_drawer");
+                        }
+                    }
+                    CtxSubTab::SendTo => {
+                        let mut add_btn = ui
+                            .button(t_pub("ctx_sendto_add_btn"))
+                            .primary()
+                            .small()
+                            .icon(IconName::Plus);
+                        if busy {
+                            add_btn = add_btn.disabled(true);
+                        }
+                        if add_btn.clicked() && !busy {
+                            state.ctx_mgr.add_sendto_drawer = Some(AddSendToDrawer::default());
+                            state.open_dialog_queue.push("add_sendto_drawer");
                         }
                     }
                     CtxSubTab::Enhance => {}
@@ -224,6 +276,13 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 }
                 if refresh_btn.clicked() && !state.ctx_mgr.scanning && !busy {
                     start_async_scan(state, true);
+                    if state.ctx_tab == CtxSubTab::Manage
+                        && state.ctx_mgr.scene == SceneFilter::ByExtension
+                        && !state.ctx_mgr.ext_scanned_for.is_empty()
+                    {
+                        let ext = state.ctx_mgr.ext_scanned_for.clone();
+                        start_async_ext_scan(state, &ext);
+                    }
                 }
             });
         });
@@ -280,6 +339,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     ui.column().w_fill().body(|ui| match state.ctx_tab {
         CtxSubTab::Manage => render_manage_tab(ui, p, state),
         CtxSubTab::NewMenu => render_new_menu_tab(ui, p, state),
+        CtxSubTab::SendTo => render_sendto_tab(ui, p, state),
         CtxSubTab::Enhance => render_enhance_tab(ui, p, state, &cfg, master_disabled),
         CtxSubTab::Rules => {
             if master_disabled {
@@ -727,6 +787,20 @@ fn render_enhance_tab(
         ) {
             toggle_enh_flag(state, |c| c.ctx_enh_perm_delete = perm_delete);
         }
+
+        row_divider(ui, p);
+        let mut unblock = cfg.ctx_enh_unblock;
+        if setting_switch_row(
+            ui,
+            p,
+            &t_pub("ctx_enh_unblock_title"),
+            Some(&t_pub("ctx_enh_unblock_sub")),
+            master_disabled,
+            &mut unblock,
+            None,
+        ) {
+            toggle_enh_flag(state, |c| c.ctx_enh_unblock = unblock);
+        }
     });
 
     // ---- Sub-card: Copy Path Format (dims when Copy Path is off) -----------
@@ -829,6 +903,106 @@ fn render_enhance_tab(
             None,
         ) {
             toggle_enh_flag(state, |c| c.ctx_enh_open_admin_terminal = open_admin);
+        }
+
+        row_divider(ui, p);
+        let mut copy_tree = cfg.ctx_enh_copy_tree;
+        if setting_switch_row(
+            ui,
+            p,
+            &t_pub("ctx_enh_copy_tree_title"),
+            Some(&t_pub("ctx_enh_copy_tree_sub")),
+            master_disabled,
+            &mut copy_tree,
+            None,
+        ) {
+            toggle_enh_flag(state, |c| c.ctx_enh_copy_tree = copy_tree);
+        }
+    });
+
+    // ---- Sub-card: Copy Directory Tree Options (dims when Copy Tree is off) -
+    let tree_sub_disabled = master_disabled || !cfg.ctx_enh_copy_tree;
+    section_label(ui, p, &t_pub("ctx_enh_sec_tree_opts"));
+    l1_card(ui, p, |ui| {
+        let scope_labels = [t_pub("ctx_tree_scope_all"), t_pub("ctx_tree_scope_dirs")];
+        let scope_refs = [scope_labels[0].as_str(), scope_labels[1].as_str()];
+        let scope_idx = usize::from(cfg.ctx_enh_tree_dirs_only);
+        setting_row(
+            ui,
+            p,
+            &t_pub("ctx_tree_scope_label"),
+            None,
+            tree_sub_disabled,
+            |ui| {
+                if let Some(next) = select_index(
+                    ui,
+                    scope_idx,
+                    &scope_refs,
+                    Sizing::Fixed(W_CTRL_SM),
+                    false,
+                    None,
+                ) && let Err(err) = crate::edit_config(|c| c.ctx_enh_tree_dirs_only = next == 1)
+                {
+                    state.toast(ToastKind::Error, err);
+                }
+            },
+        );
+
+        row_divider(ui, p);
+        const DEPTH_VALS: [i32; 5] = [2, 3, 4, 6, 0];
+        let depth_labels = [
+            t_args("ctx_tree_depth_n", &["2"]),
+            t_args("ctx_tree_depth_n", &["3"]),
+            t_args("ctx_tree_depth_n", &["4"]),
+            t_args("ctx_tree_depth_n", &["6"]),
+            t_pub("ctx_tree_depth_unlimited"),
+        ];
+        let depth_refs = [
+            depth_labels[0].as_str(),
+            depth_labels[1].as_str(),
+            depth_labels[2].as_str(),
+            depth_labels[3].as_str(),
+            depth_labels[4].as_str(),
+        ];
+        let depth_idx = DEPTH_VALS
+            .iter()
+            .position(|&v| v == cfg.ctx_enh_tree_max_depth)
+            .unwrap_or(2);
+        setting_row(
+            ui,
+            p,
+            &t_pub("ctx_tree_depth_label"),
+            None,
+            tree_sub_disabled,
+            |ui| {
+                if let Some(next) = select_index(
+                    ui,
+                    depth_idx,
+                    &depth_refs,
+                    Sizing::Fixed(W_CTRL_SM),
+                    false,
+                    None,
+                ) && let Err(err) =
+                    crate::edit_config(|c| c.ctx_enh_tree_max_depth = DEPTH_VALS[next])
+                {
+                    state.toast(ToastKind::Error, err);
+                }
+            },
+        );
+
+        row_divider(ui, p);
+        let mut ignore_noise = cfg.ctx_enh_tree_ignore_noise;
+        if setting_switch_row(
+            ui,
+            p,
+            &t_pub("ctx_tree_ignore_noise_label"),
+            Some(&t_pub("ctx_tree_ignore_noise_sub")),
+            tree_sub_disabled,
+            &mut ignore_noise,
+            None,
+        ) && let Err(err) = crate::edit_config(|c| c.ctx_enh_tree_ignore_noise = ignore_noise)
+        {
+            state.toast(ToastKind::Error, err);
         }
     });
 
@@ -1629,10 +1803,9 @@ fn apply_or_queue_entry(
     next_mode: DisplayMode,
     next_title: Option<String>,
 ) {
-    let Some(idx) = state.ctx_mgr.items.iter().position(|e| e.id == id) else {
+    let Some(entry) = state.ctx_mgr.find_entry(id).cloned() else {
         return;
     };
-    let entry = state.ctx_mgr.items[idx].clone();
     let target_title = next_title.unwrap_or_else(|| {
         state
             .ctx_mgr
@@ -1678,7 +1851,16 @@ fn apply_or_queue_entry(
             if next_mode == orig.0 && target_title == orig.1 {
                 state.ctx_mgr.modified_originals.remove(&entry.id);
             }
-            if let Some(slot) = state.ctx_mgr.items.get_mut(idx) {
+            if let Some(slot) = state.ctx_mgr.items.iter_mut().find(|e| e.id == entry.id) {
+                slot.mode = next_mode;
+                slot.title = target_title.clone();
+            }
+            if let Some(slot) = state
+                .ctx_mgr
+                .ext_items
+                .iter_mut()
+                .find(|e| e.id == entry.id)
+            {
                 slot.mode = next_mode;
                 slot.title = target_title;
             }
@@ -1711,7 +1893,7 @@ pub fn restore_all_managed(state: &mut UiState) {
         .collect();
     let mut need_refresh = false;
     for (id, (orig_mode, orig_title)) in orig_snapshot {
-        let Some(entry) = state.ctx_mgr.items.iter().find(|e| e.id == id).cloned() else {
+        let Some(entry) = state.ctx_mgr.find_entry(&id).cloned() else {
             state.ctx_mgr.modified_originals.remove(&id);
             continue;
         };
@@ -1849,14 +2031,17 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     }
 
     // ---- Compact Single-Row Filter Bar -------------------------------------
-    // ShellNew has its own dedicated "New Menu" tab; omit it from Manage's scene picker.
-    if state.ctx_mgr.scene == SceneFilter::ShellNew {
+    // ShellNew and SendTo each have their own dedicated tab; omit them from Manage's scene picker.
+    if matches!(
+        state.ctx_mgr.scene,
+        SceneFilter::ShellNew | SceneFilter::SendTo
+    ) {
         state.ctx_mgr.scene = SceneFilter::All;
     }
     let manage_scenes: Vec<SceneFilter> = SceneFilter::ALL
         .iter()
         .copied()
-        .filter(|&s| s != SceneFilter::ShellNew)
+        .filter(|&s| !matches!(s, SceneFilter::ShellNew | SceneFilter::SendTo))
         .collect();
     let scene_labels: Vec<String> = manage_scenes.iter().map(|&s| scene_label(s)).collect();
     let scene_refs: Vec<&str> = scene_labels.iter().map(String::as_str).collect();
@@ -1893,18 +2078,23 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         })
         .collect();
 
+    let is_by_ext = state.ctx_mgr.scene == SceneFilter::ByExtension;
+    let source_items = if is_by_ext {
+        &state.ctx_mgr.ext_items
+    } else {
+        &state.ctx_mgr.items
+    };
     let q_lower = state.ctx_mgr.query.trim().to_lowercase();
-    let scoped_indices: Vec<usize> = state
-        .ctx_mgr
-        .items
+    let scoped_indices: Vec<usize> = source_items
         .iter()
         .enumerate()
         .filter(|(_, item)| {
-            // ShellNew now has its own dedicated "New Menu" tab.
-            if item.kind == EntryKind::ShellNew {
+            // ShellNew and SendTo each have their own dedicated tab.
+            if matches!(item.kind, EntryKind::ShellNew | EntryKind::SendTo) {
                 return false;
             }
-            if state.ctx_mgr.scene != SceneFilter::All
+            if !is_by_ext
+                && state.ctx_mgr.scene != SceneFilter::All
                 && !item.scenes.contains(&state.ctx_mgr.scene)
             {
                 return false;
@@ -1932,7 +2122,7 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let mut disabled_cnt = 0usize;
     let mut broken_cnt = 0usize;
     for &i in &scoped_indices {
-        let item = &state.ctx_mgr.items[i];
+        let item = &source_items[i];
         let (eff_mode, _, _) = effective_entry_state(item, &state.ctx_mgr.pending_hklm);
         if !item.is_builtin {
             third_cnt += 1;
@@ -1952,7 +2142,7 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         .iter()
         .copied()
         .filter(|&i| {
-            let item = &state.ctx_mgr.items[i];
+            let item = &source_items[i];
             let (eff_mode, _, _) = effective_entry_state(item, &state.ctx_mgr.pending_hklm);
             match state.ctx_mgr.view_filter {
                 CtxViewFilter::ThirdParty => !item.is_builtin,
@@ -1998,6 +2188,50 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             }
         });
 
+    // On-demand extension picker bar when "By extension..." scene is active
+    let mut trigger_ext_scan: Option<String> = None;
+    if is_by_ext {
+        ui.row()
+            .w_fill()
+            .items_center()
+            .gap(6.0)
+            .mb(8.0)
+            .body(|ui| {
+                ui.text_input(&mut state.ctx_mgr.ext_query)
+                    .small()
+                    .w(Sizing::Fixed(116.0))
+                    .placeholder(t_pub("ctxm_ext_input_ph"));
+                let mut scan_btn = ui.button(t_pub("ctxm_ext_scan_btn")).outline().small();
+                if state.ctx_mgr.ext_scanning || state.ctx_mgr.ext_query.trim().is_empty() {
+                    scan_btn = scan_btn.disabled(true);
+                }
+                if scan_btn.clicked() && !state.ctx_mgr.ext_scanning {
+                    trigger_ext_scan = Some(state.ctx_mgr.ext_query.clone());
+                }
+                ui.row().items_center().gap(4.0).body(|ui| {
+                    for ext in [".pdf", ".zip", ".jpg", ".mp4", ".txt", ".docx"] {
+                        let active = state.ctx_mgr.ext_scanned_for.eq_ignore_ascii_case(ext);
+                        if chip_button(
+                            ui,
+                            ("ext_preset", ext),
+                            p,
+                            ext,
+                            active,
+                            None,
+                            false,
+                            state.reduced_motion,
+                        ) && !state.ctx_mgr.ext_scanning
+                        {
+                            trigger_ext_scan = Some(ext.to_string());
+                        }
+                    }
+                });
+            });
+    }
+    if let Some(ext) = trigger_ext_scan {
+        start_async_ext_scan(state, &ext);
+    }
+
     // Interactive status-count chips (replaces hidden view_filter dropdown + bare total count)
     ui.row()
         .w_fill()
@@ -2009,7 +2243,7 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 let (cnt, show) = match vf {
                     CtxViewFilter::All => (scoped_indices.len(), true),
                     CtxViewFilter::ThirdParty => (third_cnt, true),
-                    CtxViewFilter::Modern => (modern_cnt, is_win11),
+                    CtxViewFilter::Modern => (modern_cnt, is_win11 && !is_by_ext),
                     CtxViewFilter::Disabled => (
                         disabled_cnt,
                         disabled_cnt > 0 || state.ctx_mgr.view_filter == vf,
@@ -2042,13 +2276,32 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let mut to_toggle: Option<(String, DisplayMode)> = None;
 
     l1_card(ui, p, |ui| {
-        if state.ctx_mgr.scanning && state.ctx_mgr.items.is_empty() {
+        if is_by_ext && state.ctx_mgr.ext_scanning && state.ctx_mgr.ext_items.is_empty() {
             loading_state(ui, p, &t_pub("ctxm_scanning"));
+            return;
+        }
+        if !is_by_ext && state.ctx_mgr.scanning && state.ctx_mgr.items.is_empty() {
+            loading_state(ui, p, &t_pub("ctxm_scanning"));
+            return;
+        }
+        if is_by_ext && state.ctx_mgr.ext_scanned_for.is_empty() {
+            ui.column()
+                .w_fill()
+                .py(28.0)
+                .items_center()
+                .gap(8.0)
+                .body(|ui| {
+                    let e = ui
+                        .empty(t_pub("ctxm_ext_prompt_title"))
+                        .icon(IconName::Search)
+                        .description(t_pub("ctxm_ext_prompt_sub"));
+                    drop(e);
+                });
             return;
         }
         if filtered_indices.is_empty() {
             let only_search = !state.ctx_mgr.query.trim().is_empty()
-                && state.ctx_mgr.scene == SceneFilter::All
+                && (state.ctx_mgr.scene == SceneFilter::All || is_by_ext)
                 && state.ctx_mgr.view_filter == CtxViewFilter::All;
             let reset_lbl = if only_search {
                 t_pub("ctxm_clear_search")
@@ -2062,15 +2315,27 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 .gap(10.0)
                 .body(|ui| {
                     let e = ui
-                        .empty(t_pub("ctxm_empty_title"))
+                        .empty(if is_by_ext && state.ctx_mgr.ext_items.is_empty() {
+                            t_args("ctxm_ext_none_title", &[&state.ctx_mgr.ext_scanned_for])
+                        } else {
+                            t_pub("ctxm_empty_title")
+                        })
                         .icon(IconName::Search)
-                        .description(t_pub("ctxm_empty_sub"));
+                        .description(if is_by_ext && state.ctx_mgr.ext_items.is_empty() {
+                            t_pub("ctxm_ext_none_sub")
+                        } else {
+                            t_pub("ctxm_empty_sub")
+                        });
                     drop(e);
-                    if ui.button(reset_lbl).small().clicked() {
+                    if (!is_by_ext || !state.ctx_mgr.ext_items.is_empty())
+                        && ui.button(reset_lbl).small().clicked()
+                    {
                         if only_search {
                             state.ctx_mgr.query.clear();
                         } else {
-                            state.ctx_mgr.scene = SceneFilter::All;
+                            if !is_by_ext {
+                                state.ctx_mgr.scene = SceneFilter::All;
+                            }
                             state.ctx_mgr.view_filter = CtxViewFilter::All;
                             state.ctx_mgr.query.clear();
                         }
@@ -2079,19 +2344,29 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             return;
         }
 
+        let active_items = if is_by_ext {
+            &state.ctx_mgr.ext_items
+        } else {
+            &state.ctx_mgr.items
+        };
         for (pos, &idx) in filtered_indices.iter().enumerate() {
             if pos > 0 {
                 row_divider(ui, p);
             }
-            let item = &state.ctx_mgr.items[idx];
+            let item = &active_items[idx];
             let (eff_mode, eff_title, is_queued) =
                 effective_entry_state(item, &state.ctx_mgr.pending_hklm);
-            let scenes_txt: String = item
-                .scenes
-                .iter()
-                .map(|&s| scene_label(s))
-                .collect::<Vec<_>>()
-                .join(" / ");
+            let scenes_txt: String = if is_by_ext && !item.shared_scope_note.is_empty() {
+                item.shared_scope_note.clone()
+            } else if is_by_ext {
+                state.ctx_mgr.ext_scanned_for.clone()
+            } else {
+                item.scenes
+                    .iter()
+                    .map(|&s| scene_label(s))
+                    .collect::<Vec<_>>()
+                    .join(" / ")
+            };
             let generic_pub = matches!(
                 item.publisher.as_str(),
                 "" | "系统注册表" | "当前用户" | "System" | "Current user" | "COM Shell Extension"
@@ -2219,7 +2494,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
     let Some(sel_id) = state.ctx_mgr.selected_id.clone() else {
         return;
     };
-    let Some(entry) = state.ctx_mgr.items.iter().find(|e| e.id == sel_id).cloned() else {
+    let Some(entry) = state.ctx_mgr.find_entry(&sel_id).cloned() else {
         state.ctx_mgr.selected_id = None;
         return;
     };
@@ -2303,6 +2578,13 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                 // Alerts
                                 if entry.broken {
                                     ui.alert(t_pub("ctxm_broken_warn")).warning();
+                                }
+                                if !entry.shared_scope_note.is_empty() {
+                                    ui.alert(t_args(
+                                        "ctxm_shared_scope_warn",
+                                        &[&entry.shared_scope_note],
+                                    ))
+                                    .warning();
                                 }
                                 if entry.is_hklm {
                                     ui.alert(t_pub("ctxm_hklm_note"));
@@ -2836,7 +3118,7 @@ fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
     let mut open_id: Option<(String, String)> = None;
     let mut toggle_req: Option<(String, DisplayMode)> = None;
-    let mut delete_custom_req: Option<(String, String)> = None;
+    let mut delete_custom_req: Option<(String, String, bool)> = None;
 
     const ROW_H: f32 = 52.0;
     let uac_h = if !state.ctx_mgr.pending_hklm.is_empty() || !state.startup.pending_ops.is_empty() {
@@ -2935,8 +3217,11 @@ fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                         state.ctx_mgr.op_busy,
                                     )
                                 {
-                                    delete_custom_req =
-                                        Some((item.subkey_rel.clone(), item.raw_key.clone()));
+                                    delete_custom_req = Some((
+                                        item.subkey_rel.clone(),
+                                        item.raw_key.clone(),
+                                        item.is_hklm,
+                                    ));
                                 }
                                 vertical_row_divider(ui, p);
                                 let mut on = switch_on;
@@ -3309,30 +3594,16 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
             d.error = Some(t_pub("ctx_new_err_tpl_empty"));
         } else {
             let tpl_opt = if d.use_template { Some(tpl) } else { None };
-            d.closing = true;
-            ui.close_dialog("add_new_menu_drawer");
-            let (tx, rx) = std::sync::mpsc::channel();
-            let ext_clone = ext.clone();
-            if std::thread::Builder::new()
-                .name("ctx-new-add".into())
-                .spawn(move || {
-                    let result = crate::ctx::manager::add_custom_shellnew(
-                        &ext_clone,
-                        &name,
-                        tpl_opt.as_deref(),
-                    );
-                    let _ = tx.send(crate::ui::state::CtxMgrOpResult::AddedCustomNewMenu {
-                        ext: ext_clone,
-                        result,
-                    });
-                    crate::ui::notify_refresh();
-                })
-                .is_ok()
-            {
-                state.ctx_mgr.op_busy = true;
-                state.ctx_mgr.op_rx = Some(rx);
-            } else {
-                state.toast(ToastKind::Warning, t_pub("ctxm_uac_failed"));
+            match crate::ctx::manager::add_custom_shellnew(&ext, &name, tpl_opt.as_deref()) {
+                Ok(()) => {
+                    d.closing = true;
+                    ui.close_dialog("add_new_menu_drawer");
+                    start_async_scan(state, false);
+                    state.toast(ToastKind::Success, t_args("ctx_new_add_done", &[&ext]));
+                }
+                Err(err) => {
+                    d.error = Some(err);
+                }
             }
         }
     }
@@ -3362,6 +3633,235 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
     }
 }
 
+struct RestoreDefaultsDialogSpec<'a> {
+    dialog_id: &'a str,
+    title: String,
+    desc: String,
+    baseline_note: String,
+    missing_defaults: &'a [String],
+    defaults_ok_text: String,
+    default_pills_per_row: usize,
+    enabled_third: &'a [String],
+    already_default_text: String,
+    custom_checkbox_label: Option<String>,
+    confirm_btn_label: String,
+    has_changes: bool,
+    op_busy: bool,
+}
+
+/// Shared, full-width Restore System Defaults preview dialog for both New Menu and Send To.
+/// Returns `(close_requested, confirm_requested)`.
+fn render_restore_defaults_dialog(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    spec: &RestoreDefaultsDialogSpec<'_>,
+    keep_custom: &mut bool,
+) -> (bool, bool) {
+    let mut close_req = false;
+    let mut confirm_req = false;
+    let hc = crate::theme::contrast::active();
+    let card_bg = if hc {
+        p.l0
+    } else if p.dark {
+        p.l2
+    } else {
+        p.l0
+    };
+
+    ui.dialog(spec.dialog_id).children(|ui| {
+        ui.column().w_fill().gap(14.0).body(|ui| {
+            // Header: title + concise description
+            ui.column().w_fill().gap(4.0).body(|ui| {
+                ui.text(&spec.title)
+                    .text_size(FS_MODAL)
+                    .font_semibold()
+                    .text_color(p.text1);
+                ui.text(&spec.desc).text_size(FS_CTRL).text_color(p.text2);
+            });
+
+            if spec.has_changes {
+                ui.scroll().w_fill().max_h(260.0).body(|ui| {
+                    ui.column().w_fill().gap(10.0).body(|ui| {
+                        // Section 1: Windows defaults (prominent pills when restoring, compact check row when already OK)
+                        ui.column()
+                            .w_fill()
+                            .bg(card_bg)
+                            .border(1.0, p.outline)
+                            .rounded(R_SHEET_CARD)
+                            .px(12.0)
+                            .py(10.0)
+                            .gap(8.0)
+                            .body(|ui| {
+                                if !spec.missing_defaults.is_empty() {
+                                    ui.row()
+                                        .w_fill()
+                                        .justify_between()
+                                        .items_center()
+                                        .gap(8.0)
+                                        .body(|ui| {
+                                            ui.row().items_center().gap(6.0).body(|ui| {
+                                                ui.icon(IconName::Check)
+                                                    .size(14.0)
+                                                    .text_color(p.success);
+                                                ui.text(t_pub("ctx_restore_section_add"))
+                                                    .text_size(FS_CTRL)
+                                                    .font_semibold()
+                                                    .text_color(p.text1);
+                                            });
+                                            pill_tag(
+                                                ui,
+                                                p,
+                                                &t_args(
+                                                    "ctx_restore_count_badge",
+                                                    &[&spec.missing_defaults.len().to_string()],
+                                                ),
+                                                TagTone::Success,
+                                            );
+                                        });
+                                    let per_row = spec.default_pills_per_row.max(1);
+                                    ui.column().w_fill().gap(6.0).body(|ui| {
+                                        for chunk in spec.missing_defaults.chunks(per_row) {
+                                            ui.row().w_fill().items_center().gap(6.0).body(|ui| {
+                                                for item in chunk {
+                                                    pill_tag(ui, p, item, TagTone::Success);
+                                                }
+                                            });
+                                        }
+                                    });
+                                    ui.text(&spec.baseline_note)
+                                        .text_size(FS_META)
+                                        .text_color(p.text3);
+                                } else {
+                                    ui.row().w_fill().items_center().gap(8.0).body(|ui| {
+                                        ui.icon(IconName::Check).size(14.0).text_color(p.success);
+                                        ui.text(&spec.defaults_ok_text)
+                                            .text_size(FS_SUB)
+                                            .text_color(p.text2);
+                                    });
+                                }
+                            });
+
+                        // Section 2: Third-party items to non-destructively disable (only shown when non-empty)
+                        if !spec.enabled_third.is_empty() {
+                            ui.column()
+                                .w_fill()
+                                .bg(card_bg)
+                                .border(1.0, p.outline)
+                                .rounded(R_SHEET_CARD)
+                                .px(12.0)
+                                .py(10.0)
+                                .gap(8.0)
+                                .body(|ui| {
+                                    ui.row()
+                                        .w_fill()
+                                        .justify_between()
+                                        .items_center()
+                                        .gap(8.0)
+                                        .body(|ui| {
+                                            ui.row().items_center().gap(6.0).body(|ui| {
+                                                ui.icon(IconName::Info)
+                                                    .size(14.0)
+                                                    .text_color(p.warning);
+                                                ui.text(t_pub("ctx_restore_section_disable"))
+                                                    .text_size(FS_CTRL)
+                                                    .font_semibold()
+                                                    .text_color(p.text1);
+                                            });
+                                            pill_tag(
+                                                ui,
+                                                p,
+                                                &t_args(
+                                                    "ctx_restore_count_badge",
+                                                    &[&spec.enabled_third.len().to_string()],
+                                                ),
+                                                TagTone::Warning,
+                                            );
+                                        });
+                                    let preview_limit = 8usize;
+                                    let shown = &spec.enabled_third
+                                        [..spec.enabled_third.len().min(preview_limit)];
+                                    ui.column().w_fill().gap(6.0).body(|ui| {
+                                        for chunk in shown.chunks(2) {
+                                            ui.row().w_fill().items_center().gap(6.0).body(|ui| {
+                                                for item in chunk {
+                                                    pill_tag(ui, p, item, TagTone::Warning);
+                                                }
+                                            });
+                                        }
+                                        if spec.enabled_third.len() > preview_limit {
+                                            let rem = spec.enabled_third.len() - preview_limit;
+                                            ui.text(t_args(
+                                                "ctx_restore_more_items",
+                                                &[&rem.to_string()],
+                                            ))
+                                            .text_size(FS_META)
+                                            .text_color(p.text3);
+                                        }
+                                    });
+                                });
+                        }
+                    });
+                });
+            } else {
+                ui.column()
+                    .w_fill()
+                    .bg(card_bg)
+                    .border(1.0, p.outline)
+                    .rounded(R_SHEET_CARD)
+                    .px(14.0)
+                    .py(16.0)
+                    .items_center()
+                    .gap(6.0)
+                    .body(|ui| {
+                        ui.row().items_center().gap(6.0).body(|ui| {
+                            ui.icon(IconName::Check).size(15.0).text_color(p.success);
+                            ui.text(&spec.already_default_text)
+                                .text_size(FS_CTRL)
+                                .font_medium()
+                                .text_color(p.text1);
+                        });
+                        ui.text(&spec.baseline_note)
+                            .text_size(FS_META)
+                            .text_color(p.text3);
+                    });
+            }
+
+            if let Some(lbl) = &spec.custom_checkbox_label {
+                ui.checkbox(keep_custom, lbl);
+            }
+
+            ui.separator();
+
+            ui.row()
+                .w_fill()
+                .justify_end()
+                .items_center()
+                .gap(8.0)
+                .body(|ui| {
+                    let cancel_resp = ui.button(t_pub("common_cancel")).small().response();
+                    if cancel_resp.clicked() {
+                        close_req = true;
+                    }
+                    let mut ok_btn = ui.button(&spec.confirm_btn_label).primary().small();
+                    if !spec.has_changes || spec.op_busy {
+                        ok_btn = ok_btn.disabled(true);
+                    }
+                    let ok_resp = ok_btn.response();
+                    if ok_resp.clicked() && spec.has_changes && !spec.op_busy {
+                        confirm_req = true;
+                    }
+                    ui.focus_on_open(if spec.has_changes && !spec.op_busy {
+                        &ok_resp
+                    } else {
+                        &cancel_resp
+                    });
+                });
+        });
+    });
+
+    (close_req, confirm_req)
+}
+
 pub fn render_restore_new_menu_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     if !state.ctx_mgr.restore_new_modal_open {
         return;
@@ -3377,7 +3877,8 @@ pub fn render_restore_new_menu_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &
         .iter()
         .filter(|e| e.kind == EntryKind::ShellNew)
         .collect();
-    let missing_or_disabled_defaults: Vec<&str> = crate::ctx::manager::DEFAULT_SHELLNEW_EXTS
+    let default_exts = crate::ctx::manager::default_shellnew_exts();
+    let missing_or_disabled_defaults: Vec<String> = default_exts
         .iter()
         .copied()
         .filter(|ext| {
@@ -3386,6 +3887,7 @@ pub fn render_restore_new_menu_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &
                 .find(|e| e.raw_key.eq_ignore_ascii_case(ext))
                 .is_none_or(|e| e.mode == DisplayMode::Disabled)
         })
+        .map(str::to_string)
         .collect();
     let enabled_third: Vec<String> = shellnew_items
         .iter()
@@ -3402,127 +3904,28 @@ pub fn render_restore_new_menu_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &
         || !enabled_third.is_empty()
         || will_disable_custom;
 
-    let mut close_req = false;
-    let mut confirm_req = false;
+    let sep = t_pub("automation_days_separator");
+    let baseline_list = default_exts.join(&sep);
+    let custom_lbl = (!enabled_custom.is_empty())
+        .then(|| t_args("ctx_new_restore_keep_custom", &[&enabled_custom.join(&sep)]));
+    let spec = RestoreDefaultsDialogSpec {
+        dialog_id: "restore_new_menu_modal",
+        title: t_pub("ctx_new_restore_title"),
+        desc: t_pub("ctx_new_restore_desc"),
+        baseline_note: t_args("ctx_new_restore_baseline", &[&baseline_list]),
+        missing_defaults: &missing_or_disabled_defaults,
+        defaults_ok_text: t_args("ctx_new_restore_defaults_ok", &[&baseline_list]),
+        default_pills_per_row: 5,
+        enabled_third: &enabled_third,
+        already_default_text: t_pub("ctx_new_restore_already_default"),
+        custom_checkbox_label: custom_lbl,
+        confirm_btn_label: t_pub("ctx_new_restore_confirm_btn"),
+        has_changes,
+        op_busy: state.ctx_mgr.op_busy,
+    };
 
-    ui.dialog("restore_new_menu_modal").children(|ui| {
-        ui.column().w(440.0).gap(12.0).body(|ui| {
-            ui.column().w_fill().gap(4.0).body(|ui| {
-                ui.text(t_pub("ctx_new_restore_title"))
-                    .text_size(FS_MODAL)
-                    .font_semibold()
-                    .text_color(p.text1);
-                ui.text(t_pub("ctx_new_restore_desc"))
-                    .text_size(FS_CTRL)
-                    .text_color(p.text2);
-            });
-
-            let sep = t_pub("automation_days_separator");
-            if has_changes {
-                ui.scroll().w_fill().max_h(220.0).body(|ui| {
-                    ui.column().w_fill().gap(10.0).body(|ui| {
-                        // Card 1: Windows default items to keep / restore
-                        ui.column()
-                            .w_fill()
-                            .bg(p.l0)
-                            .border(1.0, p.outline)
-                            .rounded(R_MENU)
-                            .px(12.0)
-                            .py(10.0)
-                            .gap(6.0)
-                            .body(|ui| {
-                                ui.text(t_pub("ctx_new_restore_keep_hdr"))
-                                    .text_size(FS_CTRL)
-                                    .font_semibold()
-                                    .text_color(p.success);
-                                let summary = if missing_or_disabled_defaults.is_empty() {
-                                    t_pub("ctx_new_restore_defaults_ok")
-                                } else {
-                                    t_args(
-                                        "ctx_new_restore_defaults_add",
-                                        &[&missing_or_disabled_defaults.join(&sep)],
-                                    )
-                                };
-                                ui.text(summary).text_size(FS_SUB).text_color(p.text2);
-                            });
-
-                        // Card 2: Third-party items to non-destructively disable
-                        ui.column()
-                            .w_fill()
-                            .bg(p.l0)
-                            .border(1.0, p.outline)
-                            .rounded(R_MENU)
-                            .px(12.0)
-                            .py(10.0)
-                            .gap(6.0)
-                            .body(|ui| {
-                                ui.text(t_args(
-                                    "ctx_new_restore_disable_hdr",
-                                    &[&enabled_third.len().to_string()],
-                                ))
-                                .text_size(FS_CTRL)
-                                .font_semibold()
-                                .text_color(p.warning);
-                                let list_txt = if enabled_third.is_empty() {
-                                    t_pub("ctx_new_restore_no_third")
-                                } else {
-                                    enabled_third.join(" · ")
-                                };
-                                ui.text(list_txt).text_size(FS_SUB).text_color(p.text2);
-                            });
-                    });
-                });
-            } else {
-                ui.column()
-                    .w_fill()
-                    .bg(p.l0)
-                    .border(1.0, p.outline)
-                    .rounded(R_MENU)
-                    .px(12.0)
-                    .py(14.0)
-                    .items_center()
-                    .body(|ui| {
-                        ui.text(t_pub("ctx_new_restore_already_default"))
-                            .text_size(FS_CTRL)
-                            .text_color(p.text2);
-                    });
-            }
-
-            if !enabled_custom.is_empty() {
-                let lbl = t_args("ctx_new_restore_keep_custom", &[&enabled_custom.join(&sep)]);
-                ui.checkbox(&mut state.ctx_mgr.keep_custom_on_restore, &lbl);
-            }
-
-            ui.row()
-                .w_fill()
-                .justify_end()
-                .items_center()
-                .gap(8.0)
-                .pt(2.0)
-                .body(|ui| {
-                    let cancel_resp = ui.button(t_pub("common_cancel")).small().response();
-                    if cancel_resp.clicked() {
-                        close_req = true;
-                    }
-                    let mut ok_btn = ui
-                        .button(t_pub("ctx_new_restore_confirm_btn"))
-                        .primary()
-                        .small();
-                    if !has_changes || state.ctx_mgr.op_busy {
-                        ok_btn = ok_btn.disabled(true);
-                    }
-                    let ok_resp = ok_btn.response();
-                    if ok_resp.clicked() && has_changes && !state.ctx_mgr.op_busy {
-                        confirm_req = true;
-                    }
-                    ui.focus_on_open(if has_changes && !state.ctx_mgr.op_busy {
-                        &ok_resp
-                    } else {
-                        &cancel_resp
-                    });
-                });
-        });
-    });
+    let (close_req, confirm_req) =
+        render_restore_defaults_dialog(ui, p, &spec, &mut state.ctx_mgr.keep_custom_on_restore);
 
     if close_req {
         state.ctx_mgr.restore_new_modal_open = false;
@@ -3547,6 +3950,796 @@ pub fn render_restore_new_menu_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &
             state.ctx_mgr.op_rx = Some(rx);
         } else {
             state.toast(ToastKind::Warning, t_pub("ctxm_uac_failed"));
+        }
+    }
+}
+
+// ============================================================================
+// Dedicated "Send To" (`SendTo`) Tab, Add Target Drawer,
+// and Restore System Default Preview Modal (Zero UAC)
+// ============================================================================
+
+fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
+    if !state.ctx_mgr.loaded && !state.ctx_mgr.scanning {
+        start_async_scan(state, false);
+    }
+
+    // Search + Restore System Default row
+    ui.row()
+        .w_fill()
+        .items_center()
+        .gap(8.0)
+        .mb(8.0)
+        .body(|ui| {
+            ui.text_input(&mut state.ctx_mgr.sendto_query)
+                .placeholder(t_pub("ctx_sendto_search_ph"))
+                .small()
+                .w(Sizing::FILL);
+            let mut restore_btn = ui
+                .button(t_pub("ctx_new_restore_default_btn"))
+                .outline()
+                .small();
+            if state.ctx_mgr.op_busy || state.ctx_mgr.scanning {
+                restore_btn = restore_btn.disabled(true);
+            }
+            if restore_btn.clicked() && !state.ctx_mgr.op_busy {
+                state.ctx_mgr.restore_sendto_modal_open = true;
+                state.open_dialog_queue.push("restore_sendto_modal");
+            }
+        });
+
+    let all_sendto: Vec<usize> = state
+        .ctx_mgr
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, it)| it.kind == EntryKind::SendTo)
+        .map(|(i, _)| i)
+        .collect();
+    let sys_cnt = all_sendto
+        .iter()
+        .filter(|&&i| state.ctx_mgr.items[i].is_builtin)
+        .count();
+    let custom_cnt = all_sendto
+        .iter()
+        .filter(|&&i| state.ctx_mgr.items[i].is_custom_sendto())
+        .count();
+    let third_cnt = all_sendto.len().saturating_sub(sys_cnt + custom_cnt);
+    let dis_cnt = all_sendto
+        .iter()
+        .filter(|&&i| state.ctx_mgr.items[i].mode == DisplayMode::Disabled)
+        .count();
+    let broken_cnt = all_sendto
+        .iter()
+        .filter(|&&i| state.ctx_mgr.items[i].broken)
+        .count();
+
+    // Status & category breakdown chips + instant-apply note
+    ui.row()
+        .w_fill()
+        .justify_between()
+        .items_center()
+        .gap(8.0)
+        .mb(10.0)
+        .body(|ui| {
+            ui.row().items_center().gap(5.0).body(|ui| {
+                for (flt, label, show) in [
+                    (
+                        NewMenuFilter::All,
+                        format!("{} {}", t_pub("ctxm_filter_all"), all_sendto.len()),
+                        true,
+                    ),
+                    (
+                        NewMenuFilter::System,
+                        format!("{} {sys_cnt}", t_pub("ctx_new_filter_system")),
+                        true,
+                    ),
+                    (
+                        NewMenuFilter::ThirdParty,
+                        format!("{} {third_cnt}", t_pub("ctx_new_filter_third")),
+                        true,
+                    ),
+                    (
+                        NewMenuFilter::Custom,
+                        format!("{} {custom_cnt}", t_pub("ctx_new_filter_custom")),
+                        custom_cnt > 0 || state.ctx_mgr.sendto_filter == NewMenuFilter::Custom,
+                    ),
+                    (
+                        NewMenuFilter::Disabled,
+                        format!("{} {dis_cnt}", t_pub("ctxm_filter_disabled")),
+                        dis_cnt > 0 || state.ctx_mgr.sendto_filter == NewMenuFilter::Disabled,
+                    ),
+                    (
+                        NewMenuFilter::Broken,
+                        format!("{} {broken_cnt}", t_pub("ctxm_filter_broken")),
+                        broken_cnt > 0 || state.ctx_mgr.sendto_filter == NewMenuFilter::Broken,
+                    ),
+                ] {
+                    if show
+                        && chip_button(
+                            ui,
+                            ("sendto_flt", flt as usize),
+                            p,
+                            &label,
+                            state.ctx_mgr.sendto_filter == flt,
+                            None,
+                            false,
+                            state.reduced_motion,
+                        )
+                    {
+                        state.ctx_mgr.sendto_filter = flt;
+                    }
+                }
+            });
+            ui.text(t_pub("ctx_sendto_instant_note"))
+                .text_size(FS_META)
+                .text_color(p.text3)
+                .truncate();
+        });
+
+    if state.ctx_mgr.scanning && !state.ctx_mgr.loaded {
+        l1_card(ui, p, |ui| {
+            loading_state(ui, p, &t_pub("ctxm_scanning"));
+        });
+        return;
+    }
+
+    let q_low = state.ctx_mgr.sendto_query.trim().to_lowercase();
+    let filtered: Vec<usize> = all_sendto
+        .into_iter()
+        .filter(|&i| {
+            let it = &state.ctx_mgr.items[i];
+            match state.ctx_mgr.sendto_filter {
+                NewMenuFilter::All => {}
+                NewMenuFilter::System if !it.is_builtin => return false,
+                NewMenuFilter::ThirdParty if it.is_builtin || it.is_custom_sendto() => {
+                    return false;
+                }
+                NewMenuFilter::Custom if !it.is_custom_sendto() => return false,
+                NewMenuFilter::Disabled if it.mode != DisplayMode::Disabled => return false,
+                NewMenuFilter::Broken if !it.broken => return false,
+                _ => {}
+            }
+            if !q_low.is_empty() {
+                let hit = it.title.to_lowercase().contains(&q_low)
+                    || it.raw_key.to_lowercase().contains(&q_low)
+                    || it.publisher.to_lowercase().contains(&q_low)
+                    || it.file_desc.to_lowercase().contains(&q_low)
+                    || it.target_path.to_lowercase().contains(&q_low);
+                if !hit {
+                    return false;
+                }
+            }
+            true
+        })
+        .collect();
+
+    if filtered.is_empty() {
+        l1_card(ui, p, |ui| {
+            let has_flt = !state.ctx_mgr.sendto_query.is_empty()
+                || state.ctx_mgr.sendto_filter != NewMenuFilter::All;
+            let mut clear = false;
+            ui.empty(t_pub("ctx_sendto_empty"))
+                .icon(IconName::ArrowRight)
+                .children(|ui| {
+                    if has_flt && ui.button(t_pub("btn_clear_filters")).small().clicked() {
+                        clear = true;
+                    }
+                });
+            if clear {
+                state.ctx_mgr.sendto_query.clear();
+                state.ctx_mgr.sendto_filter = NewMenuFilter::All;
+            }
+        });
+        return;
+    }
+
+    let mut open_id: Option<(String, String)> = None;
+    let mut toggle_req: Option<(String, DisplayMode)> = None;
+    let mut delete_custom_req: Option<(String, String)> = None;
+
+    const ROW_H: f32 = 52.0;
+    let uac_h = if !state.ctx_mgr.pending_hklm.is_empty() || !state.startup.pending_ops.is_empty() {
+        48.0
+    } else {
+        0.0
+    };
+    let max_h = (state.last_window_h - 232.0 - uac_h).max(160.0);
+    let list_h = (filtered.len() as f32 * ROW_H).min(max_h);
+
+    l1_card(ui, p, |ui| {
+        ui.list(filtered.len())
+            .row_height(ROW_H)
+            .h(list_h)
+            .show(|ui, pos| {
+                let idx = filtered[pos];
+                let item = &state.ctx_mgr.items[idx];
+                let live_disabled = item.mode == DisplayMode::Disabled;
+                let switch_on = !live_disabled;
+                let is_custom = item.is_custom_sendto();
+
+                ui.column().w_fill().h(ROW_H).body(|ui| {
+                    if pos > 0 {
+                        row_divider(ui, p);
+                    }
+                    ui.row()
+                        .w_fill()
+                        .h(Sizing::FILL)
+                        .items_center()
+                        .gap(4.0)
+                        .px(3.0)
+                        .py(2.0)
+                        .body(|ui| {
+                            let row_resp = ui
+                                .row()
+                                .w(Sizing::FILL)
+                                .items_center()
+                                .gap(10.0)
+                                .px(9.0)
+                                .py(6.0)
+                                .rounded(R_ROW)
+                                .row_interactive(p)
+                                .body_with_response(|ui| {
+                                    render_entry_icon_well(ui, p, item, 26.0, 15.0);
+                                    let mut text_col = ui.column().w(Sizing::FILL).gap(1.0);
+                                    if live_disabled {
+                                        text_col = text_col.opacity(0.54);
+                                    }
+                                    text_col.body(|ui| {
+                                        ui.row().w_fill().items_center().gap(6.0).body(|ui| {
+                                            ui.text(&item.title)
+                                                .text_size(FS_BODY)
+                                                .font_medium()
+                                                .text_color(p.text1)
+                                                .truncate();
+                                            let (src_lbl, src_tone) = if item.is_builtin {
+                                                (t_pub("ctx_new_filter_system"), TagTone::Primary)
+                                            } else if is_custom {
+                                                (t_pub("ctx_new_filter_custom"), TagTone::Success)
+                                            } else {
+                                                (t_pub("ctx_new_filter_third"), TagTone::Neutral)
+                                            };
+                                            pill_tag(ui, p, &src_lbl, src_tone);
+                                            if item.broken {
+                                                pill_tag(
+                                                    ui,
+                                                    p,
+                                                    &t_pub("ctxm_broken_badge"),
+                                                    TagTone::Warning,
+                                                );
+                                            }
+                                        });
+                                        let sub = if !item.file_desc.is_empty() {
+                                            format!("{} · {}", item.publisher, item.file_desc)
+                                        } else {
+                                            item.publisher.clone()
+                                        };
+                                        ui.text(sub)
+                                            .text_size(FS_SUB)
+                                            .text_color(p.text3)
+                                            .truncate();
+                                    });
+                                });
+                            if row_resp.clicked() {
+                                open_id = Some((item.id.clone(), item.title.clone()));
+                            }
+
+                            ui.row().items_center().gap(6.0).pr(9.0).body(|ui| {
+                                if is_custom
+                                    && ghost_icon_btn(
+                                        ui,
+                                        p,
+                                        IconName::Trash,
+                                        &t_pub("ctx_sendto_del_custom_tip"),
+                                        true,
+                                        state.ctx_mgr.op_busy,
+                                    )
+                                {
+                                    delete_custom_req =
+                                        Some((item.subkey_rel.clone(), item.title.clone()));
+                                }
+                                vertical_row_divider(ui, p);
+                                let mut on = switch_on;
+                                let mut sw = ui.switch(&mut on, "").min_h(28.0);
+                                if state.ctx_mgr.op_busy {
+                                    sw = sw.disabled(true);
+                                }
+                                if sw.changed() && !state.ctx_mgr.op_busy {
+                                    toggle_req = Some((
+                                        item.id.clone(),
+                                        if on {
+                                            DisplayMode::Normal
+                                        } else {
+                                            DisplayMode::Disabled
+                                        },
+                                    ));
+                                }
+                            });
+                        });
+                });
+            });
+    });
+
+    if let Some((id, title)) = open_id {
+        state.ctx_mgr.selected_id = Some(id);
+        state.ctx_mgr.edit_title_buf = title;
+        state.ctx_mgr.sheet_closing = false;
+        state.open_dialog_queue.push("ctx_mgr_drawer");
+    }
+    if let Some((id, mode)) = toggle_req {
+        apply_or_queue_entry(state, &id, mode, None);
+    }
+    if let Some(pair) = delete_custom_req {
+        state.ctx_mgr.pending_delete_custom_sendto = Some(pair);
+        state.open_confirm(ConfirmModal::DeleteCustomSendTo);
+    }
+}
+
+pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
+    if state.ctx_mgr.add_sendto_drawer.is_none() {
+        return;
+    }
+    if let Some([path]) = ui.file_dialog_result("ctx_browse_sendto_target")
+        && let Some(d) = state.ctx_mgr.add_sendto_drawer.as_mut()
+    {
+        d.target_path = path.to_string_lossy().into_owned();
+        if d.name.trim().is_empty() {
+            let auto_name = if d.is_folder {
+                path.file_name()
+            } else {
+                path.file_stem()
+            }
+            .and_then(|s| s.to_str())
+            .unwrap_or("");
+            if !auto_name.is_empty() {
+                d.name = auto_name.to_string();
+            }
+        }
+        d.error = None;
+    }
+    if ui.dialog_dismissed("add_sendto_drawer") {
+        let dirty = state
+            .ctx_mgr
+            .add_sendto_drawer
+            .as_ref()
+            .is_some_and(|d| !d.closing && d.is_dirty());
+        if dirty {
+            ui.open_dialog("add_sendto_drawer");
+            state.open_confirm(ConfirmModal::DiscardAddSendToDrawer);
+        } else if let Some(d) = state.ctx_mgr.add_sendto_drawer.as_mut() {
+            d.closing = true;
+        }
+    }
+
+    let mut request_close = false;
+    let mut submit_req = false;
+    let mut browse_req: Option<bool> = None; // Some(is_folder)
+    let canvas_th = sheet_canvas_theme(ui, p);
+    let inner_th = sheet_inner_theme(ui, p);
+
+    let mut drawn = false;
+    ui.with_theme_body(canvas_th, |ui| {
+        drawn = ui
+            .sheet("add_sendto_drawer")
+            .side(Side::Right)
+            .size(404.0)
+            .body(|ui| {
+                let Some(drawer) = state.ctx_mgr.add_sendto_drawer.as_mut() else {
+                    return;
+                };
+                ui.with_theme_body(inner_th, |ui| {
+                    ui.column().fill().px(16.0).py(14.0).body(|ui| {
+                        ui.row()
+                            .w_fill()
+                            .justify_between()
+                            .items_center()
+                            .pb(10.0)
+                            .body(|ui| {
+                                ui.text(t_pub("ctx_sendto_add_title"))
+                                    .text_size(FS_MODAL)
+                                    .font_semibold()
+                                    .text_color(p.text1);
+                                if ghost_icon_btn(
+                                    ui,
+                                    p,
+                                    IconName::Close,
+                                    &t_pub("btn_close"),
+                                    false,
+                                    false,
+                                ) {
+                                    request_close = true;
+                                }
+                            });
+                        ui.separator();
+
+                        ui.scroll()
+                            .w_fill()
+                            .h(Sizing::FILL)
+                            .pt(12.0)
+                            .pr(8.0)
+                            .body(|ui| {
+                                ui.column().w_fill().gap(10.0).body(|ui| {
+                                    // Quick presets card
+                                    sheet_card(ui, p, &t_pub("ctx_sendto_presets_label"), |ui| {
+                                        let presets = [
+                                            (
+                                                "notepad",
+                                                "记事本",
+                                                "Notepad",
+                                                "%SystemRoot%\\System32\\notepad.exe",
+                                                false,
+                                            ),
+                                            (
+                                                "desktop",
+                                                "桌面",
+                                                "Desktop",
+                                                "%USERPROFILE%\\Desktop",
+                                                true,
+                                            ),
+                                            (
+                                                "downloads",
+                                                "下载",
+                                                "Downloads",
+                                                "%USERPROFILE%\\Downloads",
+                                                true,
+                                            ),
+                                            (
+                                                "documents",
+                                                "文档",
+                                                "Documents",
+                                                "%USERPROFILE%\\Documents",
+                                                true,
+                                            ),
+                                        ];
+                                        ui.row().w_fill().gap(6.0).body(|ui| {
+                                            for (key, zh, en, raw_target, is_folder) in presets {
+                                                let lbl = if state.chinese { zh } else { en };
+                                                let expanded =
+                                                    crate::reg::expand_env_vars(raw_target);
+                                                let active = drawer
+                                                    .target_path
+                                                    .eq_ignore_ascii_case(&expanded);
+                                                if chip_button(
+                                                    ui,
+                                                    ("st_preset", key),
+                                                    p,
+                                                    lbl,
+                                                    active,
+                                                    None,
+                                                    false,
+                                                    state.reduced_motion,
+                                                ) {
+                                                    drawer.is_folder = is_folder;
+                                                    drawer.target_path = expanded;
+                                                    drawer.name = lbl.to_string();
+                                                    drawer.args.clear();
+                                                    drawer.error = None;
+                                                }
+                                            }
+                                        });
+                                    });
+
+                                    // Form card
+                                    sheet_card(ui, p, "", |ui| {
+                                        ui.column().w_fill().gap(10.0).body(|ui| {
+                                            ui.column().w_fill().gap(4.0).body(|ui| {
+                                                ui.text(t_pub("ctx_sendto_field_type"))
+                                                    .text_size(FS_SUB)
+                                                    .font_medium()
+                                                    .text_color(p.text2);
+                                                let labels = [
+                                                    t_pub("ctx_sendto_type_app"),
+                                                    t_pub("ctx_sendto_type_folder"),
+                                                ];
+                                                let refs = [labels[0].as_str(), labels[1].as_str()];
+                                                let idx = usize::from(drawer.is_folder);
+                                                if let Some(next) = select_index(
+                                                    ui,
+                                                    idx,
+                                                    &refs,
+                                                    Sizing::FILL,
+                                                    false,
+                                                    None,
+                                                ) {
+                                                    drawer.is_folder = next == 1;
+                                                    if drawer.is_folder {
+                                                        drawer.args.clear();
+                                                    }
+                                                    drawer.error = None;
+                                                }
+                                            });
+                                            ui.column().w_fill().gap(4.0).body(|ui| {
+                                                ui.text(t_pub("ctx_sendto_field_target"))
+                                                    .text_size(FS_SUB)
+                                                    .font_medium()
+                                                    .text_color(p.text2);
+                                                ui.row().w_fill().gap(6.0).body(|ui| {
+                                                    let ph = if drawer.is_folder {
+                                                        t_pub("ctx_sendto_field_target_folder_ph")
+                                                    } else {
+                                                        t_pub("ctx_sendto_field_target_app_ph")
+                                                    };
+                                                    if ui
+                                                        .text_input(&mut drawer.target_path)
+                                                        .placeholder(ph)
+                                                        .small()
+                                                        .w(Sizing::FILL)
+                                                        .changed()
+                                                    {
+                                                        drawer.error = None;
+                                                    }
+                                                    if ui
+                                                        .button(t_pub("btn_browse"))
+                                                        .outline()
+                                                        .small()
+                                                        .clicked()
+                                                    {
+                                                        browse_req = Some(drawer.is_folder);
+                                                    }
+                                                });
+                                            });
+                                            ui.column().w_fill().gap(4.0).body(|ui| {
+                                                ui.text(t_pub("ctx_sendto_field_name"))
+                                                    .text_size(FS_SUB)
+                                                    .font_medium()
+                                                    .text_color(p.text2);
+                                                if ui
+                                                    .text_input(&mut drawer.name)
+                                                    .placeholder(t_pub("ctx_sendto_field_name_ph"))
+                                                    .small()
+                                                    .w_fill()
+                                                    .changed()
+                                                {
+                                                    drawer.error = None;
+                                                }
+                                            });
+                                            if !drawer.is_folder {
+                                                ui.column().w_fill().gap(4.0).body(|ui| {
+                                                    ui.text(t_pub("ctx_sendto_field_args"))
+                                                        .text_size(FS_SUB)
+                                                        .font_medium()
+                                                        .text_color(p.text2);
+                                                    if ui
+                                                        .text_input(&mut drawer.args)
+                                                        .placeholder(t_pub(
+                                                            "ctx_sendto_field_args_ph",
+                                                        ))
+                                                        .small()
+                                                        .w_fill()
+                                                        .changed()
+                                                    {
+                                                        drawer.error = None;
+                                                    }
+                                                });
+                                            }
+                                        });
+                                    });
+                                });
+                            });
+
+                        if let Some(err) = drawer.error.as_deref() {
+                            ui.column().w_fill().pb(8.0).body(|ui| {
+                                ui.alert(err).danger();
+                            });
+                        }
+
+                        ui.separator();
+                        ui.row()
+                            .w_fill()
+                            .justify_between()
+                            .items_center()
+                            .pt(10.0)
+                            .body(|ui| {
+                                if ui
+                                    .button(t_pub("common_cancel"))
+                                    .outline()
+                                    .small()
+                                    .clicked()
+                                {
+                                    request_close = true;
+                                }
+                                let mut save_btn =
+                                    ui.button(t_pub("ctx_sendto_add_submit")).primary().small();
+                                if state.ctx_mgr.op_busy {
+                                    save_btn = save_btn.disabled(true);
+                                }
+                                if save_btn.clicked() && !state.ctx_mgr.op_busy {
+                                    submit_req = true;
+                                }
+                            });
+                    });
+                });
+            });
+    });
+
+    if let Some(is_folder) = browse_req {
+        crate::ui::prepare_file_dialog(ui, state);
+        let dlg = if is_folder {
+            FileDialog::open_folder().title(t_pub("ctx_sendto_field_target"))
+        } else {
+            FileDialog::open_file()
+                .title(t_pub("ctx_sendto_field_target"))
+                .filter(
+                    t_pub("ctx_filter_programs"),
+                    &["exe", "bat", "cmd", "ps1", "lnk"],
+                )
+        };
+        ui.show_file_dialog("ctx_browse_sendto_target", dlg);
+    }
+
+    if submit_req && let Some(d) = state.ctx_mgr.add_sendto_drawer.as_mut() {
+        let name = d.name.trim().to_string();
+        let target = crate::reg::expand_env_vars(d.target_path.trim().trim_matches('"'));
+        let args = if d.is_folder {
+            String::new()
+        } else {
+            d.args.trim().to_string()
+        };
+        let target_p = std::path::Path::new(&target);
+        let expected_file = format!("{name}.lnk");
+        if target.is_empty() {
+            d.error = Some(t_pub("ctx_sendto_err_target_empty"));
+        } else if !target_p.exists() {
+            d.error = Some(t_pub("ctx_sendto_err_target_missing"));
+        } else if name.is_empty() {
+            d.error = Some(t_pub("ctx_sendto_err_name_empty"));
+        } else if !crate::ctx::manager::is_valid_sendto_name(&name) {
+            d.error = Some(t_pub("ctx_sendto_err_name_invalid"));
+        } else if state
+            .ctx_mgr
+            .items
+            .iter()
+            .any(|i| i.kind == EntryKind::SendTo && i.raw_key.eq_ignore_ascii_case(&expected_file))
+        {
+            d.error = Some(t_args("ctx_sendto_err_dup", &[&name]));
+        } else {
+            match crate::ctx::manager::add_custom_sendto(&name, &target, &args) {
+                Ok(_) => {
+                    d.closing = true;
+                    ui.close_dialog("add_sendto_drawer");
+                    start_async_scan(state, false);
+                    state.toast(ToastKind::Success, t_args("ctx_sendto_add_done", &[&name]));
+                }
+                Err(err) => {
+                    d.error = Some(err);
+                }
+            }
+        }
+    }
+
+    if request_close {
+        let dirty = state
+            .ctx_mgr
+            .add_sendto_drawer
+            .as_ref()
+            .is_some_and(|d| d.is_dirty());
+        if dirty {
+            state.open_confirm(ConfirmModal::DiscardAddSendToDrawer);
+        } else {
+            if let Some(d) = state.ctx_mgr.add_sendto_drawer.as_mut() {
+                d.closing = true;
+            }
+            ui.close_dialog("add_sendto_drawer");
+        }
+    } else if state
+        .ctx_mgr
+        .add_sendto_drawer
+        .as_ref()
+        .is_some_and(|d| d.closing)
+        && !drawn
+    {
+        state.ctx_mgr.add_sendto_drawer = None;
+    }
+}
+
+pub fn render_restore_sendto_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
+    if !state.ctx_mgr.restore_sendto_modal_open {
+        return;
+    }
+    if ui.dialog_dismissed("restore_sendto_modal") {
+        state.ctx_mgr.restore_sendto_modal_open = false;
+        return;
+    }
+
+    let sendto_items: Vec<&ManagedEntry> = state
+        .ctx_mgr
+        .items
+        .iter()
+        .filter(|e| e.kind == EntryKind::SendTo)
+        .collect();
+    let missing_or_disabled_defaults: Vec<String> = crate::ctx::manager::DEFAULT_SENDTO_ITEMS
+        .iter()
+        .filter(|spec| {
+            sendto_items
+                .iter()
+                .find(|e| crate::ctx::manager::matches_sendto_spec(&e.raw_key, spec))
+                .is_none_or(|e| e.mode == DisplayMode::Disabled)
+        })
+        .map(|spec| {
+            if state.chinese {
+                spec.label_zh.to_string()
+            } else {
+                spec.label_en.to_string()
+            }
+        })
+        .collect();
+    let enabled_third: Vec<String> = sendto_items
+        .iter()
+        .filter(|e| !e.is_builtin && !e.is_custom_sendto() && e.mode != DisplayMode::Disabled)
+        .map(|e| e.title.clone())
+        .collect();
+    let enabled_custom: Vec<String> = sendto_items
+        .iter()
+        .filter(|e| e.is_custom_sendto() && e.mode != DisplayMode::Disabled)
+        .map(|e| e.title.clone())
+        .collect();
+    let will_disable_custom =
+        !state.ctx_mgr.keep_custom_sendto_on_restore && !enabled_custom.is_empty();
+    let has_changes = !missing_or_disabled_defaults.is_empty()
+        || !enabled_third.is_empty()
+        || will_disable_custom;
+
+    let sep = t_pub("automation_days_separator");
+    let baseline_names: Vec<&str> = crate::ctx::manager::DEFAULT_SENDTO_ITEMS
+        .iter()
+        .map(|s| {
+            if state.chinese {
+                s.label_zh
+            } else {
+                s.label_en
+            }
+        })
+        .collect();
+    let baseline_list = baseline_names.join(&sep);
+    let custom_lbl = (!enabled_custom.is_empty()).then(|| {
+        t_args(
+            "ctx_sendto_restore_keep_custom",
+            &[&enabled_custom.join(&sep)],
+        )
+    });
+    let spec = RestoreDefaultsDialogSpec {
+        dialog_id: "restore_sendto_modal",
+        title: t_pub("ctx_sendto_restore_title"),
+        desc: t_pub("ctx_sendto_restore_desc"),
+        baseline_note: t_args("ctx_sendto_restore_baseline", &[&baseline_list]),
+        missing_defaults: &missing_or_disabled_defaults,
+        defaults_ok_text: t_pub("ctx_sendto_restore_defaults_ok"),
+        default_pills_per_row: 2,
+        enabled_third: &enabled_third,
+        already_default_text: t_pub("ctx_sendto_restore_already_default"),
+        custom_checkbox_label: custom_lbl,
+        confirm_btn_label: t_pub("ctx_sendto_restore_confirm_btn"),
+        has_changes,
+        op_busy: state.ctx_mgr.op_busy,
+    };
+
+    let (close_req, confirm_req) = render_restore_defaults_dialog(
+        ui,
+        p,
+        &spec,
+        &mut state.ctx_mgr.keep_custom_sendto_on_restore,
+    );
+
+    if close_req {
+        state.ctx_mgr.restore_sendto_modal_open = false;
+        ui.close_dialog("restore_sendto_modal");
+    } else if confirm_req {
+        state.ctx_mgr.restore_sendto_modal_open = false;
+        ui.close_dialog("restore_sendto_modal");
+        let items = state.ctx_mgr.items.clone();
+        let keep_custom = state.ctx_mgr.keep_custom_sendto_on_restore;
+        match crate::ctx::manager::restore_default_sendto(&items, keep_custom) {
+            Ok(()) => {
+                state
+                    .ctx_mgr
+                    .modified_originals
+                    .retain(|id, _| !id.starts_with("sendto:"));
+                start_async_scan(state, false);
+                state.toast(ToastKind::Success, t_pub("ctx_sendto_restore_done"));
+            }
+            Err(err) => {
+                state.toast(ToastKind::Error, err);
+            }
         }
     }
 }

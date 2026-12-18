@@ -346,6 +346,8 @@ struct EnhFlags {
     take_ownership: bool,
     toggle_hidden: bool,
     reg_dll: bool,
+    unblock: bool,
+    copy_tree: bool,
 }
 
 impl EnhFlags {
@@ -358,6 +360,8 @@ impl EnhFlags {
             || self.take_ownership
             || self.toggle_hidden
             || self.reg_dll
+            || self.unblock
+            || self.copy_tree
     }
 }
 
@@ -385,6 +389,8 @@ fn desired_entries() -> Result<BTreeMap<String, ValueMap>, String> {
                     take_ownership: c.ctx_enh_take_ownership,
                     toggle_hidden: c.ctx_enh_toggle_hidden,
                     reg_dll: c.ctx_enh_reg_dll,
+                    unblock: c.ctx_enh_unblock,
+                    copy_tree: c.ctx_enh_copy_tree,
                 },
             )
         })
@@ -694,6 +700,51 @@ fn append_enhancements(
                 uac_shield: true,
             },
         );
+    }
+    if enh.unblock {
+        insert_enh_verb(
+            desired,
+            grouped,
+            exe,
+            EnhVerbSpec {
+                root: "AllFilesystemObjects",
+                order: 10,
+                action: "unblock_file",
+                title: crate::t("ctx_enh_unblock_title"),
+                applies_to: None,
+                uac_shield: false,
+            },
+        );
+    }
+    if enh.copy_tree {
+        let targets: [(&str, Option<&str>); 3] = if grouped {
+            [
+                ("AllFilesystemObjects", dir_only),
+                ("Directory\\Background", None),
+                ("Drive", None),
+            ]
+        } else {
+            [
+                ("Directory", None),
+                ("Directory\\Background", None),
+                ("Drive", None),
+            ]
+        };
+        for (root, aqs) in targets {
+            insert_enh_verb(
+                desired,
+                grouped,
+                exe,
+                EnhVerbSpec {
+                    root,
+                    order: 11,
+                    action: "copy_tree",
+                    title: crate::t("ctx_enh_copy_tree_title"),
+                    applies_to: aqs,
+                    uac_shield: false,
+                },
+            );
+        }
     }
 }
 
@@ -2371,6 +2422,8 @@ mod selection_tests {
                 take_ownership: true,
                 toggle_hidden: true,
                 reg_dll: true,
+                unblock: true,
+                copy_tree: true,
             },
         );
         assert!(

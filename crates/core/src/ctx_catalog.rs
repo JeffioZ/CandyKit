@@ -16,10 +16,11 @@ pub enum SceneFilter {
     ThisPcRecycle,
     ShellNew,
     SendTo,
+    ByExtension,
 }
 
 impl SceneFilter {
-    pub const ALL: [SceneFilter; 10] = [
+    pub const ALL: [SceneFilter; 11] = [
         SceneFilter::All,
         SceneFilter::File,
         SceneFilter::Dir,
@@ -30,6 +31,7 @@ impl SceneFilter {
         SceneFilter::ThisPcRecycle,
         SceneFilter::ShellNew,
         SceneFilter::SendTo,
+        SceneFilter::ByExtension,
     ];
 
     pub fn label_key(self) -> &'static str {
@@ -44,6 +46,7 @@ impl SceneFilter {
             SceneFilter::ThisPcRecycle => "ctxm_scene_thispc",
             SceneFilter::ShellNew => "ctxm_scene_new",
             SceneFilter::SendTo => "ctxm_scene_sendto",
+            SceneFilter::ByExtension => "ctxm_scene_by_ext",
         }
     }
 }
