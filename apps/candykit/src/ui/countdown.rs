@@ -368,7 +368,6 @@ fn apply_countdown_chrome(ui: &Ui<'_>, dark: bool, first_frame: bool) {
     let hwnd = HWND(win32.hwnd.get() as *mut core::ffi::c_void);
     unsafe {
         if first_frame {
-            crate::ui::install_dpi_drag_subclass(hwnd);
             // Keep focus with the user's active app on show and button clicks.
             let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
             let _ = SetWindowLongW(hwnd, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE.0 as i32);

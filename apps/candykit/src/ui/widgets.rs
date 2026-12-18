@@ -949,7 +949,7 @@ pub fn int_input_gated(
         }
         was_focused = focused;
 
-        if ui
+        let dec_btn = ui
             .button(dec_lbl)
             .outline()
             .small()
@@ -957,9 +957,8 @@ pub fn int_input_gated(
             .icon_only()
             .tooltip(dec_lbl)
             .disabled(!parent_disabled && *value <= lo)
-            .clicked()
-            && !parent_disabled
-        {
+            .response();
+        if stepper_repeat(ui, ("int_dec", key), &dec_btn) && !parent_disabled {
             let next = value.saturating_sub(1).clamp(lo, hi);
             if next != *value {
                 *value = next;
@@ -968,7 +967,7 @@ pub fn int_input_gated(
             buf = value.to_string();
             last_synced = *value;
         }
-        if ui
+        let inc_btn = ui
             .button(inc_lbl)
             .outline()
             .small()
@@ -976,9 +975,8 @@ pub fn int_input_gated(
             .icon_only()
             .tooltip(inc_lbl)
             .disabled(!parent_disabled && *value >= hi)
-            .clicked()
-            && !parent_disabled
-        {
+            .response();
+        if stepper_repeat(ui, ("int_inc", key), &inc_btn) && !parent_disabled {
             let next = value.saturating_add(1).clamp(lo, hi);
             if next != *value {
                 *value = next;
@@ -997,6 +995,35 @@ pub fn int_input_gated(
         },
     );
     changed
+}
+
+/// Hold-to-repeat helper matching `cpui::NumberInput`'s cadence (step on press,
+/// repeat after 400ms every 80ms while pointer stays over the button, and still
+/// accept keyboard activation clicks).
+fn stepper_repeat(ui: &mut Ui<'_>, key: impl Hash + Copy, resp: &Response) -> bool {
+    const REPEAT_AFTER: std::time::Duration = std::time::Duration::from_millis(400);
+    const REPEAT_EVERY: std::time::Duration = std::time::Duration::from_millis(80);
+
+    let now = std::time::Instant::now();
+    let next: Option<std::time::Instant> = ui.local(key, || None);
+    let (steps, next) = match (resp.pressed(), next) {
+        (true, None) => (true, Some(now + REPEAT_AFTER)),
+        (true, Some(at)) if resp.hovered() && now >= at => {
+            let next_at = if at + REPEAT_EVERY > now {
+                at + REPEAT_EVERY
+            } else {
+                now + REPEAT_EVERY
+            };
+            (true, Some(next_at))
+        }
+        (true, Some(_)) => (false, next),
+        (false, _) => (resp.clicked() && next.is_none(), None),
+    };
+    if let Some(at) = next.filter(|_| resp.hovered()) {
+        ui.request_repaint_after(at.saturating_duration_since(now));
+    }
+    ui.local_mut(key, || None, |slot| *slot = next);
+    steps
 }
 
 /// Parses `"YYYY-MM-DD"` into `Option<cpui::Date>`.

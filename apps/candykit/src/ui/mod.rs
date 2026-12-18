@@ -2209,7 +2209,6 @@ fn sync_native_window_chrome(ui: &Ui<'_>, state: &mut UiState) {
         state.hwnd_configured = true;
         state.last_border_dark = Some(state.dark);
         if first_configure {
-            install_dpi_drag_subclass(hwnd);
             crate::request_update_refresh();
         }
         apply_frameless_dwm_chrome(hwnd, state.dark, crate::theme::bg_brush());
@@ -2317,16 +2316,6 @@ fn apply_window_pinned(ui: &Ui<'_>, state: &mut UiState) {
     }
 }
 
-const DPI_DRAG_SUBCLASS_ID: usize = 0x434B_4450; // "CKDP"
-
-thread_local! {
-    /// HWND currently inside a modal move/size loop (`WM_ENTERSIZEMOVE`..`WM_EXITSIZEMOVE`).
-    static DPI_MOVING_HWND: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
-    /// System-suggested outer top-left `(hwnd, x, y)` captured during `WM_DPICHANGED`.
-    static DPI_SUGGESTED_POS: std::cell::Cell<Option<(isize, i32, i32)>> =
-        const { std::cell::Cell::new(None) };
-}
-
 /// Unified Win11 `DWMWCP_ROUND` + `DWMWA_BORDER_COLOR` + Win10 1px drop-shadow
 /// fallback + pre-show class background brush shared by the main window,
 /// tray context menu, and countdown warning cards.
@@ -2381,81 +2370,4 @@ pub(crate) fn apply_frameless_dwm_chrome(
             std::mem::size_of::<u32>() as u32,
         );
     }
-}
-
-pub(crate) fn install_dpi_drag_subclass(hwnd: HWND) {
-    unsafe {
-        let _ = windows::Win32::UI::Shell::SetWindowSubclass(
-            hwnd,
-            Some(dpi_drag_subclass),
-            DPI_DRAG_SUBCLASS_ID,
-            0,
-        );
-    }
-}
-
-/// Preserves Windows' suggested outer window origin during mixed-DPI monitor
-/// drags (matching Winc's `windows/dpi.rs` fix for `winit 0.30`'s
-/// `WM_DPICHANGED` ping-pong / runaway window growth).
-unsafe extern "system" fn dpi_drag_subclass(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-    id: usize,
-    _data: usize,
-) -> windows::Win32::Foundation::LRESULT {
-    use windows::Win32::Foundation::RECT;
-    use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        SWP_NOMOVE, WINDOWPOS, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_NCDESTROY,
-        WM_WINDOWPOSCHANGING,
-    };
-
-    let raw = hwnd.0 as isize;
-    match msg {
-        WM_ENTERSIZEMOVE => {
-            DPI_MOVING_HWND.set(raw);
-        }
-        WM_EXITSIZEMOVE => {
-            if DPI_MOVING_HWND.get() == raw {
-                DPI_MOVING_HWND.set(0);
-            }
-        }
-        WM_WINDOWPOSCHANGING => {
-            if let Some((owner, x, y)) = DPI_SUGGESTED_POS.get()
-                && owner == raw
-                && lparam.0 != 0
-            {
-                let pos = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
-                if (pos.flags & SWP_NOMOVE).0 == 0 {
-                    pos.x = x;
-                    pos.y = y;
-                }
-            }
-        }
-        WM_DPICHANGED if DPI_MOVING_HWND.get() == raw && lparam.0 != 0 => {
-            let rect = unsafe { *(lparam.0 as *const RECT) };
-            let outer = DPI_SUGGESTED_POS.replace(Some((raw, rect.left, rect.top)));
-            let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
-            DPI_SUGGESTED_POS.set(outer);
-            return result;
-        }
-        WM_NCDESTROY => {
-            if DPI_MOVING_HWND.get() == raw {
-                DPI_MOVING_HWND.set(0);
-            }
-            if DPI_SUGGESTED_POS
-                .get()
-                .is_some_and(|(owner, _, _)| owner == raw)
-            {
-                DPI_SUGGESTED_POS.set(None);
-            }
-            unsafe {
-                let _ = RemoveWindowSubclass(hwnd, Some(dpi_drag_subclass), id);
-            }
-        }
-        _ => {}
-    }
-    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
 }
