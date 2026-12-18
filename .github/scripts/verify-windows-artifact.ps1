@@ -53,6 +53,9 @@ $systemDlls = @(
     # shlwapi.dll: SHLoadIndirectString for read-only MUI / ms-resource
     # resolution in Context Menu Manager; inbox Windows system DLL.
     'shlwapi.dll',
+    # wintrust.dll: WinVerifyTrust and CryptCATAdmin* for Authenticode and
+    # Windows Catalog signature checks in Startup Manager; inbox system DLL.
+    'wintrust.dll',
     'wtsapi32.dll',
     # cpui / winit / accesskit inbox Windows system DLLs (Windows 10 1607+):
     # UI Automation, Per-Monitor DPI scaling, and IME input handling.
