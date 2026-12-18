@@ -928,17 +928,19 @@ fn render_keyboard_tab(
                                     .rounded(5.0)
                                     .bg(bg)
                                     .items_center()
-                                    .justify_center()
-                                    .hover(move |s| {
+                                    .justify_center();
+                                cell = if hc {
+                                    cell.border(1.0, if active { p.primary } else { p.l0 })
+                                        .hover(move |s| s.border(1.0, p.primary))
+                                } else {
+                                    cell.hover(move |s| {
                                         s.bg(if active {
                                             p.primary_container
                                         } else {
                                             p.row_hover
                                         })
-                                    });
-                                if hc && active {
-                                    cell = cell.border(1.0, p.primary);
-                                }
+                                    })
+                                };
                                 let resp = cell.body_with_response(|ui| {
                                     ui.container(
                                         Style::default().w(7.0).h(7.0).rounded(99.0).bg(dot),

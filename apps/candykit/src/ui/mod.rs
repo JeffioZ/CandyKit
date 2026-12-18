@@ -273,11 +273,42 @@ impl CandyKitApp {
         self.state.dark = crate::theme::is_dark();
         self.state.reduced_motion = !crate::popups::client_area_animations();
         self.state.chinese = crate::i18n_is_chinese();
-        if app.windows().contains(&Window::MAIN) {
+        let main_exists = app.windows().contains(&Window::MAIN);
+        let hidden_theme_stale = main_exists
+            && !app.is_window_visible(Window::MAIN)
+            && self.state.last_border_dark != Some(self.state.dark);
+        let mut reopen_fresh = !main_exists;
+        if hidden_theme_stale && !self.state.has_dirty_drawer() {
+            // Drop stale-theme hidden window so it recreates cleanly under the
+            // 2-frame DWM cloak gate instead of flashing old-theme pixels.
+            app.close_window(Window::MAIN);
+            reopen_fresh = true;
+        }
+        if !reopen_fresh {
+            if hidden_theme_stale {
+                self.state.snap_theme_anim = true;
+                if let Some(raw) = self.state.main_hwnd {
+                    let hwnd = HWND(raw as *mut core::ffi::c_void);
+                    unsafe {
+                        let one: u32 = 1;
+                        let _ = DwmSetWindowAttribute(
+                            hwnd,
+                            windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(13), // DWMWA_CLOAK
+                            &one as *const u32 as *const core::ffi::c_void,
+                            std::mem::size_of::<u32>() as u32,
+                        );
+                    }
+                    apply_frameless_dwm_chrome(hwnd, self.state.dark, crate::theme::bg_brush());
+                    self.state.last_border_dark = Some(self.state.dark);
+                    self.state.cloak_stage = 1;
+                }
+            }
             self.state.last_applied_pinned = None;
             app.focus_window(Window::MAIN);
         } else {
             self.state.hwnd_configured = false;
+            self.state.main_hwnd = None;
+            self.state.snap_theme_anim = false;
             self.state.cloak_stage = 2;
             self.state.last_icon_sys_dark = None;
             self.state.last_icon_dpi = None;
@@ -475,13 +506,38 @@ impl App for CandyKitApp {
                     self.sync_passive_update_pill();
                 }
                 UiCmd::ThemeChanged => {
-                    self.state.dark = crate::theme::is_dark();
-                    self.state.reduced_motion = !crate::popups::client_area_animations();
+                    let next_dark = crate::theme::is_dark();
+                    let next_reduced = !crate::popups::client_area_animations();
+                    let desired = (next_dark, next_reduced, crate::theme::contrast::active());
+                    let main_changed = self.state.dark != next_dark
+                        || self.state.main_theme_synced != Some(desired);
+                    self.state.dark = next_dark;
+                    self.state.reduced_motion = next_reduced;
                     self.state.main_theme_synced = None;
                     self.state.tray_theme_synced = None;
                     self.state.idle_countdown_theme_synced = None;
                     self.state.action_countdown_theme_synced = None;
                     self.state.last_border_dark = None;
+                    if main_changed
+                        && !MAIN_VISIBLE.load(Ordering::SeqCst)
+                        && app.windows().contains(&Window::MAIN)
+                        && !self.state.has_dirty_drawer()
+                    {
+                        // Reclaim stale-theme hidden window immediately so the
+                        // next open starts fresh in the new theme without a
+                        // stale-framebuffer or 170ms palette-lerp flash.
+                        app.close_window(Window::MAIN);
+                        MAIN_HIDDEN_SINCE.store(0, Ordering::SeqCst);
+                        self.state.hwnd_configured = false;
+                        self.state.main_hwnd = None;
+                        self.state.snap_theme_anim = false;
+                        self.state.main_locale_synced = None;
+                        self.state.theme_t = if next_dark { 1.0 } else { 0.0 };
+                        self.state.release_transient_caches();
+                        if app.windows().is_empty() {
+                            trim_working_set();
+                        }
+                    }
                 }
                 UiCmd::OpenUpdateOffer(offer) => {
                     self.open_or_focus_main(app);
@@ -507,6 +563,8 @@ impl App for CandyKitApp {
                         } else {
                             app.close_window(Window::MAIN);
                             self.state.hwnd_configured = false;
+                            self.state.main_hwnd = None;
+                            self.state.snap_theme_anim = false;
                             self.state.main_theme_synced = None;
                             self.state.main_locale_synced = None;
                             self.state.release_transient_caches();
@@ -703,11 +761,17 @@ impl App for CandyKitApp {
             }
         }
 
-        // Synchronized 170ms Decelerate theme palette interpolation (or system High Contrast)
+        // Synchronized 170ms Decelerate theme palette interpolation (or system High Contrast).
+        // Snap immediately when unhiding a window whose theme flipped while hidden.
+        let snap_theme = std::mem::take(&mut self.state.snap_theme_anim);
         let theme_t = ui.animate_with(
             "candy_theme_mix",
             if self.state.dark { 1.0 } else { 0.0 },
-            decel(0.17, self.state.reduced_motion),
+            if snap_theme {
+                cpui::Motion::new(0.0)
+            } else {
+                decel(0.17, self.state.reduced_motion)
+            },
         );
         self.state.theme_t = theme_t;
         let p =
@@ -2023,6 +2087,7 @@ fn sync_native_window_chrome(ui: &Ui<'_>, state: &mut UiState) {
         return;
     };
     let hwnd = HWND(win32.hwnd.get() as *mut core::ffi::c_void);
+    state.main_hwnd = Some(hwnd.0 as isize);
 
     // 2-frame DWMWA_CLOAK cold-start gate: keeps the window invisible while
     // `winit` executes `ShowWindow` (preventing the 1-frame white DWM flash in

@@ -533,9 +533,7 @@ fn render_rules_list(
                             .py(7.0)
                             .rounded(R_ROW);
                         if !master_disabled {
-                            info_row = info_row
-                                .hover(move |s| s.bg(p.row_hover))
-                                .active(move |s| s.bg(p.row_active));
+                            info_row = info_row.row_interactive(p);
                         }
                         let info_resp = info_row.body_with_response(|ui| {
                             render_app_icon(
@@ -2123,8 +2121,7 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         .px(9.0)
                         .py(7.0)
                         .rounded(R_ROW)
-                        .hover(move |s| s.bg(p.row_hover))
-                        .active(move |s| s.bg(p.row_active))
+                        .row_interactive(p)
                         .body_with_response(|ui| {
                             render_entry_icon_well(ui, p, item, 26.0, 19.0);
                             ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
@@ -2883,8 +2880,7 @@ fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 .px(9.0)
                                 .py(6.0)
                                 .rounded(R_ROW)
-                                .hover(move |s| s.bg(p.row_hover))
-                                .active(move |s| s.bg(p.row_active))
+                                .row_interactive(p)
                                 .body_with_response(|ui| {
                                     render_entry_icon_well(ui, p, item, 26.0, 15.0);
                                     let mut text_col = ui.column().w(Sizing::FILL).gap(1.0);

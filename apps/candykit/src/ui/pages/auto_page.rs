@@ -303,9 +303,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .py(7.0)
                             .rounded(R_ROW);
                         if master_on {
-                            info_col = info_col
-                                .hover(move |s| s.bg(p.row_hover))
-                                .active(move |s| s.bg(p.row_active));
+                            info_col = info_col.row_interactive(p);
                         }
                         let info_resp = info_col.body_with_response(|ui| {
                             ui.row().items_center().gap(7.0).body(|ui| {
@@ -1469,8 +1467,7 @@ fn render_inline_process_picker(
                                 .gap(8.0)
                                 .px(8.0)
                                 .rounded(R_ROW)
-                                .hover(move |s| s.bg(p.row_hover))
-                                .active(move |s| s.bg(p.row_active))
+                                .row_interactive(p)
                                 .body_with_response(|ui| {
                                     render_app_icon(
                                         ui,

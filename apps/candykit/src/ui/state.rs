@@ -579,6 +579,12 @@ pub struct UiState {
     pub cursor_schemes_loaded: bool,
     /// Window HWND chrome tracking.
     pub hwnd_configured: bool,
+    /// Cached Win32 HWND for `Window::MAIN` while alive (used to pre-cloak
+    /// before re-showing a hidden window whose theme changed while hidden).
+    pub main_hwnd: Option<isize>,
+    /// Snaps `candy_theme_mix` to the target palette on the next frame without
+    /// playing the 170ms cross-dissolve (used when unhiding after a theme flip).
+    pub snap_theme_anim: bool,
     /// 2-frame DWM cloak gate on fresh window creation so Windows DWM never
     /// flashes an uninitialized white frame on dark-mode cold start.
     /// (`2` = cloak pre-show, `1` = force dark blit post-show, `0` = uncloak, `255` = idle)
@@ -659,6 +665,8 @@ impl UiState {
             cursor_schemes: Vec::new(),
             cursor_schemes_loaded: false,
             hwnd_configured: false,
+            main_hwnd: None,
+            snap_theme_anim: false,
             cloak_stage: 2,
             last_icon_sys_dark: None,
             last_icon_dpi: None,

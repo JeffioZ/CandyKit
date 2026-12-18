@@ -838,8 +838,7 @@ fn home_nav_row(
             .px(9.0)
             .py(5.5)
             .rounded(R_ROW)
-            .hover(move |s| s.bg(p.row_hover))
-            .active(move |s| s.bg(p.row_active))
+            .row_interactive(p)
             .body_with_response(|ui| {
                 row_icon_box(ui, p, icon);
                 ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
@@ -912,8 +911,7 @@ fn home_feature_row(
                 .px(9.0)
                 .py(5.5)
                 .rounded(R_ROW)
-                .hover(move |s| s.bg(p.row_hover))
-                .active(move |s| s.bg(p.row_active))
+                .row_interactive(p)
                 .body_with_response(|ui| {
                     row_icon_box(ui, p, icon);
                     ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {

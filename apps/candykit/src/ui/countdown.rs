@@ -162,21 +162,26 @@ pub fn render(
     }
 
     let (icon, destructive) = action_visual(&snap.action);
+    let hc = crate::theme::contrast::active();
+    let (danger_fg, danger_bg, _) = crate::ui::tokens::danger_surface_colors(p);
     let (tone_fg, tone_bg) = if destructive {
-        (p.error, p.error_bg)
+        (danger_fg, danger_bg)
     } else {
         (p.warning, p.warning_bg)
     };
     // Lift tinted surface and add a crisp 1px semantic rim on dark L3 so the
     // icon tile, countdown pill, and progress track never blend into #252A34.
-    let hc = crate::theme::contrast::active();
     let (chip_bg, chip_border, track_bg) = if hc {
         (p.l0, p.primary, p.l0)
     } else if dark {
         (
-            p.l3.mix(tone_fg, 0.16),
-            p.l3.mix(tone_fg, 0.36),
-            p.l3.mix(tone_fg, 0.22),
+            if destructive {
+                danger_bg
+            } else {
+                p.l3.mix(tone_fg, 0.16)
+            },
+            p.l3.mix(if destructive { p.error } else { tone_fg }, 0.36),
+            p.l3.mix(if destructive { p.error } else { tone_fg }, 0.22),
         )
     } else {
         (tone_bg, tone_bg.mix(tone_fg, 0.24), tone_bg)

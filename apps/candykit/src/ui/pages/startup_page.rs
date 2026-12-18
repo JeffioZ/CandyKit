@@ -419,8 +419,7 @@ fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 .px(9.0)
                                 .py(6.0)
                                 .rounded(R_ROW)
-                                .hover(move |s| s.bg(p.row_hover))
-                                .active(move |s| s.bg(p.row_active))
+                                .row_interactive(p)
                                 .body_with_response(|ui| {
                                     let icon_bg = if item.broken {
                                         p.warning_bg
@@ -776,8 +775,7 @@ fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 .px(9.0)
                                 .py(6.0)
                                 .rounded(R_ROW)
-                                .hover(move |s| s.bg(p.row_hover))
-                                .active(move |s| s.bg(p.row_active))
+                                .row_interactive(p)
                                 .body_with_response(|ui| {
                                     let icon_bg = if t.is_microsoft {
                                         p.l2
@@ -1088,8 +1086,7 @@ fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 .px(9.0)
                                 .py(6.0)
                                 .rounded(R_ROW)
-                                .hover(move |st| st.bg(p.row_hover))
-                                .active(move |st| st.bg(p.row_active))
+                                .row_interactive(p)
                                 .body_with_response(|ui| {
                                     let (icon_bg, icon_fg) = if s.running {
                                         (p.success_bg, p.success)

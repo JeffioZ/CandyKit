@@ -45,6 +45,9 @@ fn place_with_theme<'a>(ui: &mut Ui<'a>, theme: Theme, body: &mut dyn FnMut(&mut
 pub trait ContainerDynExt<'a>: Sized {
     fn body(self, f: impl FnOnce(&mut Ui<'a>));
     fn body_with_response(self, f: impl FnOnce(&mut Ui<'a>)) -> Response;
+    /// Applies unified hover/active styling for clickable `L1` card rows,
+    /// adding a zero-shift `1px` system highlight border in Windows High Contrast.
+    fn row_interactive(self, p: &CandyPalette) -> Self;
 }
 
 impl<'a> ContainerDynExt<'a> for Container<'_, 'a> {
@@ -66,6 +69,19 @@ impl<'a> ContainerDynExt<'a> for Container<'_, 'a> {
                 f(ui);
             }
         })
+    }
+
+    #[inline]
+    fn row_interactive(self, p: &CandyPalette) -> Self {
+        let p = *p;
+        if crate::theme::contrast::active() {
+            self.border(1.0, p.l1)
+                .hover(move |s| s.bg(p.row_hover).border(1.0, p.primary))
+                .active(move |s| s.bg(p.row_active).border(1.0, p.primary))
+        } else {
+            self.hover(move |s| s.bg(p.row_hover))
+                .active(move |s| s.bg(p.row_active))
+        }
     }
 }
 
@@ -1183,11 +1199,7 @@ pub fn ghost_icon_btn(
 ) -> bool {
     if danger && !disabled {
         let mut th = ui.theme();
-        th.muted = if p.dark {
-            Color::hex(0x452229)
-        } else {
-            p.error_bg
-        };
+        th.muted = p.error_bg;
         let mut clicked = false;
         ui.with_theme_body(th, |ui| {
             clicked = ui

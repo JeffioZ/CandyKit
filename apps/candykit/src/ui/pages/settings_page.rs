@@ -465,8 +465,7 @@ pub fn render_licenses_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                             .px(9.0)
                                             .py(7.0)
                                             .rounded(R_ROW)
-                                            .hover(move |s| s.bg(p.row_hover))
-                                            .active(move |s| s.bg(p.row_active))
+                                            .row_interactive(p)
                                             .body_with_response(|ui| {
                                                 draw_brand_logo(ui, 30.0, state.theme_t);
                                                 ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
@@ -513,8 +512,7 @@ pub fn render_licenses_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                                     .px(9.0)
                                                     .py(6.0)
                                                     .rounded(R_ROW)
-                                                    .hover(move |s| s.bg(p.row_hover))
-                                                    .active(move |s| s.bg(p.row_active))
+                                                    .row_interactive(p)
                                                     .body_with_response(|ui| {
                                                         ui.row()
                                                             .w_fill()
@@ -594,8 +592,7 @@ fn settings_nav_row(
             .px(9.0)
             .py(7.0)
             .rounded(R_ROW)
-            .hover(move |s| s.bg(p.row_hover))
-            .active(move |s| s.bg(p.row_active))
+            .row_interactive(p)
             .body_with_response(|ui| {
                 ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
                     ui.text(title)

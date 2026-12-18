@@ -192,7 +192,7 @@ pub const DARK: CandyPalette = CandyPalette {
     l1: Color::hex(0x171A20),
     l2: Color::hex(0x20242D),
     l3: Color::hex(0x252A34),
-    row_hover: Color::hex(0x20242D),
+    row_hover: Color::hex(0x222731),
     row_active: Color::hex(0x282E3A),
     menu_hover: Color::hex(0x313847),
     menu_active: Color::hex(0x3B4354),
@@ -213,7 +213,7 @@ pub const DARK: CandyPalette = CandyPalette {
     warning: Color::hex(0xF0B44C),
     warning_bg: Color::hex(0x2D2518),
     error: Color::hex(0xF57680),
-    error_bg: Color::hex(0x4E2028),
+    error_bg: Color::hex(0x4A252F),
     solar_night: Color::hex(0x252C3B),
     solar_dawn: Color::hex(0x6A5A4D),
     solar_day: Color::hex(0xB59150),
@@ -273,6 +273,25 @@ pub fn palette(dark: bool) -> CandyPalette {
         return hc;
     }
     if dark { DARK } else { LIGHT }
+}
+
+/// High-contrast `(foreground, hover_bg, active_bg)` for semantic danger
+/// surfaces (tray menu exit/cancel rows, destructive countdown pills).
+/// Keeps every state comfortably above WCAG AA (≥ 5:1 light, ≥ 6.6:1 dark)
+/// and avoids muddy red-on-red chromatic vibration in dark mode.
+pub fn danger_surface_colors(p: &CandyPalette) -> (Color, Color, Color) {
+    if crate::theme::contrast::active() {
+        return (p.error, p.error_bg, p.error_bg);
+    }
+    if p.dark {
+        (Color::hex(0xFFB5BB), p.error_bg, Color::hex(0x5C2D39))
+    } else {
+        (
+            Color::hex(0xB5212D),
+            p.error_bg,
+            p.error_bg.mix(p.error, 0.08),
+        )
+    }
 }
 
 /// CandyKit unified `Decelerate` curve (`cubic-bezier(0.0, 0.0, 0.2, 1.0)`),

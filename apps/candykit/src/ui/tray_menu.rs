@@ -308,6 +308,14 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
 
                                 let cancel_idx = loop_ctx.cursor;
                                 let highlighted = loop_ctx.active_idx == Some(cancel_idx);
+                                let hc = crate::theme::contrast::active();
+                                let (danger_fg, danger_hover_bg, danger_active_bg) = if hc {
+                                    (p.on_primary, p.primary, p.primary)
+                                } else if p.dark {
+                                    (cpui::Color::hex(0xFF949D), p.menu_hover, p.menu_active)
+                                } else {
+                                    crate::ui::tokens::danger_surface_colors(p)
+                                };
                                 let mut btn = ui
                                     .row()
                                     .w(22.0)
@@ -315,17 +323,14 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
                                     .rounded(5.0)
                                     .items_center()
                                     .justify_center()
-                                    .active({
-                                        let active_bg = p.error_bg.mix(p.error, 0.16);
-                                        move |s| s.bg(active_bg)
-                                    });
+                                    .active(move |s| s.bg(danger_active_bg));
                                 if highlighted {
-                                    btn = btn.bg(p.error_bg);
+                                    btn = btn.bg(danger_hover_bg);
                                 }
                                 let resp = btn.body_with_response(|ui| {
                                     ui.icon(IconName::Close)
                                         .size(11.0)
-                                        .text_color(if highlighted { p.error } else { p.text3 });
+                                        .text_color(if highlighted { danger_fg } else { p.text3 });
                                 });
                                 if resp.hovered() {
                                     loop_ctx.hovered_any = Some(cancel_idx);
@@ -373,24 +378,40 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
                         let pill_idx = loop_ctx.cursor;
                         let selected = timed_active && armed == Some(mins);
                         let highlighted = loop_ctx.active_idx == Some(pill_idx);
-                        let bg = if selected {
+                        let bg = if hc && highlighted {
+                            p.primary
+                        } else if selected {
                             if highlighted {
                                 sel_bg.mix(p.primary, 0.14)
                             } else {
                                 sel_bg
                             }
                         } else if highlighted {
-                            p.menu_hover
+                            if dark { p.menu_active } else { p.menu_hover }
                         } else {
                             idle_bg
                         };
-                        let active_bg = if selected {
+                        let active_bg = if hc {
+                            p.primary
+                        } else if selected {
                             sel_bg.mix(p.primary, 0.22)
                         } else {
                             p.menu_active
                         };
-                        let border = if selected { p.primary } else { idle_border };
-                        let fg = if selected {
+                        let border = if selected || (hc && highlighted) {
+                            p.primary
+                        } else if highlighted {
+                            if dark {
+                                cpui::Color::hex(0x556078)
+                            } else {
+                                p.outline_hover
+                            }
+                        } else {
+                            idle_border
+                        };
+                        let fg = if hc && highlighted {
+                            p.on_primary
+                        } else if selected {
                             sel_fg
                         } else if highlighted {
                             p.text1
@@ -694,16 +715,29 @@ fn menu_row(
     item: &MenuRow<'_>,
     highlighted: bool,
 ) -> (bool, bool) {
-    let fg = if item.danger { p.error } else { p.text1 };
-    let hover_bg = if item.danger {
-        p.error_bg
+    let hc = crate::theme::contrast::active();
+    let (fg, hover_bg, active_bg, check_fg) = if hc {
+        let fg = if highlighted {
+            p.on_primary
+        } else if item.danger {
+            p.error
+        } else {
+            p.text1
+        };
+        let check_fg = if highlighted { p.on_primary } else { p.primary };
+        (fg, p.primary, p.primary, check_fg)
+    } else if item.danger {
+        let (danger_fg, danger_hover_bg, danger_active_bg) = if p.dark {
+            // Match Win11 native dark menus: use the same neutral hover/active
+            // surface as sibling rows with lifted rose text (5.58:1 / 4.71:1).
+            (cpui::Color::hex(0xFF949D), p.menu_hover, p.menu_active)
+        } else {
+            crate::ui::tokens::danger_surface_colors(p)
+        };
+        let fg = if highlighted { danger_fg } else { p.error };
+        (fg, danger_hover_bg, danger_active_bg, p.primary)
     } else {
-        p.menu_hover
-    };
-    let active_bg = if item.danger {
-        p.error_bg.mix(p.error, 0.16)
-    } else {
-        p.menu_active
+        (p.text1, p.menu_hover, p.menu_active, p.primary)
     };
     let mut row = ui
         .row()
@@ -725,7 +759,7 @@ fn menu_row(
             .justify_center()
             .body(|ui| {
                 if item.checked {
-                    ui.icon(IconName::Check).size(12.0).text_color(p.primary);
+                    ui.icon(IconName::Check).size(12.0).text_color(check_fg);
                 }
             });
         let txt = ui
