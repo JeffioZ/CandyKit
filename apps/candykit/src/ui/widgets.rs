@@ -565,11 +565,42 @@ pub fn setting_row(
     right: impl FnOnce(&mut Ui<'_>),
 ) {
     let mut slot = Some(right);
-    setting_row_inner(ui, p, title, subtitle, disabled, &mut |ui| {
+    setting_row_inner(ui, p, title, subtitle, disabled, 10.0, &mut |ui| {
         if let Some(f) = slot.take() {
             f(ui);
         }
     });
+}
+
+/// Native `cpui::Switch`-backed setting row using `Switch::min_h(28.0)` for a
+/// taller click target while keeping pixel-identical row height and visual
+/// padding (`py(6.0)` without subtitle => `6 + 28 + 6 = 40px`, matching
+/// `py(10.0) + 20px`; `py(10.0)` with subtitle where text height >= 35px).
+pub fn setting_switch_row(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    title: &str,
+    subtitle: Option<&str>,
+    disabled: bool,
+    value: &mut bool,
+    tip: Option<&str>,
+) -> bool {
+    let py = if subtitle.is_some_and(|s| !s.is_empty()) {
+        10.0
+    } else {
+        6.0
+    };
+    let mut changed = false;
+    setting_row_inner(ui, p, title, subtitle, disabled, py, &mut |ui| {
+        let mut sw = ui.switch(value, "").min_h(28.0);
+        if let Some(t) = tip
+            && !t.is_empty()
+        {
+            sw = sw.tooltip(t);
+        }
+        changed = sw.changed();
+    });
+    changed
 }
 
 #[inline(never)]
@@ -579,6 +610,7 @@ fn setting_row_inner(
     title: &str,
     subtitle: Option<&str>,
     disabled: bool,
+    py: f32,
     right: &mut dyn FnMut(&mut Ui<'_>),
 ) {
     let reduced = ui.theme().motion == 0.0;
@@ -593,7 +625,7 @@ fn setting_row_inner(
         .items_center()
         .gap(12.0)
         .px(12.0)
-        .py(10.0)
+        .py(py)
         .body(|ui| {
             ui.column()
                 .w(Sizing::FILL)
@@ -657,7 +689,7 @@ pub fn pill_tag(ui: &mut Ui<'_>, p: &CandyPalette, text: &str, tone: TagTone) {
 /// weekdays. Uses `Outline` when inactive and `Secondary` scoped to Mineral
 /// Cobalt `primary_container` when active so BOTH active and inactive states
 /// keep full native Rest / Hover / Active (press-down) / Focus feedback
-/// (whereas `cpui 0.3.0`'s `Toggle` drops hover & press feedback once active).
+/// (whereas `cpui 0.4.0`'s `Toggle` still drops hover & press feedback once active).
 #[allow(clippy::too_many_arguments)]
 pub fn chip_button(
     ui: &mut Ui<'_>,
@@ -679,7 +711,7 @@ pub fn chip_button(
             if let Some(tip) = tip
                 && !tip.is_empty()
             {
-                el = el.tooltip(tip);
+                el = el.tooltip(tip).focusable_when_disabled(true);
             }
             clicked = el.clicked();
         });
@@ -694,7 +726,7 @@ pub fn chip_button(
             if let Some(tip) = tip
                 && !tip.is_empty()
             {
-                el = el.tooltip(tip);
+                el = el.tooltip(tip).focusable_when_disabled(true);
             }
             clicked = el.clicked();
         });
@@ -1126,7 +1158,7 @@ pub fn menu_select<V: PartialEq + Clone>(
 
 /// Scoped `cpui::Theme` for right-side `Sheet` drawer outer shell (`L0` canvas
 /// contrasting inner `L1` cards + crisp subtle border). Clears outer sheet
-/// shadow to avoid `cpui 0.3.0`'s `overflow_hidden` shadow-in-corner-tile
+/// shadow to avoid `cpui 0.4.0`'s `overflow_hidden` shadow-in-corner-tile
 /// square artifact; `sheet_inner_theme` restores `p.shadow_l3` for inner popups.
 pub fn sheet_canvas_theme(ui: &Ui<'_>, p: &CandyPalette) -> cpui::Theme {
     let mut t = ui.theme();
@@ -1214,6 +1246,7 @@ pub fn ghost_icon_btn(
             .icon_only()
             .tooltip(tip)
             .disabled(disabled)
+            .focusable_when_disabled(true)
             .clicked()
     }
 }
@@ -1238,4 +1271,195 @@ pub fn ghost_accent_btn(
         clicked = btn.clicked();
     });
     clicked
+}
+
+/// Visual slot options for [`render_app_icon`], allowing callers to reuse one
+/// icon renderer across list rows (`26×26`), detail headers (`34×34`), and
+/// filled vs. outlined fallback wells.
+pub struct AppIconStyle {
+    pub box_px: f32,
+    pub glyph_px: f32,
+    pub fallback: IconName,
+    pub fallback_bg: cpui::Color,
+    pub fallback_fg: cpui::Color,
+    pub fallback_border: Option<cpui::Color>,
+    pub fallback_radius: f32,
+    pub fallback_icon_px: f32,
+}
+
+impl AppIconStyle {
+    /// Standard `26×26` row icon with a filled rounded fallback slot.
+    pub fn filled(fallback: IconName, bg: cpui::Color, fg: cpui::Color) -> Self {
+        Self {
+            box_px: 26.0,
+            glyph_px: 15.0,
+            fallback,
+            fallback_bg: bg,
+            fallback_fg: fg,
+            fallback_border: None,
+            fallback_radius: 7.0,
+            fallback_icon_px: 14.0,
+        }
+    }
+
+    /// Outlined icon well (used by Context Menu lists, Custom Rules, and detail headers).
+    pub fn outlined(p: &CandyPalette, fallback: IconName, box_px: f32, glyph_px: f32) -> Self {
+        Self {
+            box_px,
+            glyph_px,
+            fallback,
+            fallback_bg: if p.dark { p.l2 } else { p.l1 },
+            fallback_fg: p.text3,
+            fallback_border: Some(p.outline),
+            fallback_radius: 6.0,
+            fallback_icon_px: glyph_px * 0.78,
+        }
+    }
+}
+
+/// Renders an extracted app icon following DESIGN.md §4 (borderless `box_px` for
+/// colorful icons, contrasting plate for monochrome glyphs, fallback icon slot).
+pub fn render_app_icon(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    icon: Option<&cpui::Bitmap>,
+    light_glyph: bool,
+    dark_glyph: bool,
+    style: AppIconStyle,
+) {
+    if let Some(bmp) = icon {
+        let need_dark_badge = !p.dark && light_glyph;
+        let need_light_badge = p.dark && dark_glyph;
+        if need_dark_badge || need_light_badge {
+            let bg = if need_dark_badge {
+                cpui::Color::hex(0x232B3A)
+            } else {
+                cpui::Color::hex(0xE6ECF5)
+            };
+            ui.row()
+                .w(style.box_px)
+                .h(style.box_px)
+                .items_center()
+                .justify_center()
+                .bg(bg)
+                .rounded(6.0)
+                .body(|ui| {
+                    ui.image(bmp).size(style.glyph_px, style.glyph_px);
+                });
+        } else {
+            ui.row()
+                .w(style.box_px)
+                .h(style.box_px)
+                .items_center()
+                .justify_center()
+                .body(|ui| {
+                    ui.image(bmp).size(style.box_px, style.box_px);
+                });
+        }
+    } else {
+        let mut slot = ui
+            .row()
+            .w(style.box_px)
+            .h(style.box_px)
+            .rounded(style.fallback_radius)
+            .bg(style.fallback_bg)
+            .items_center()
+            .justify_center();
+        if let Some(border) = style.fallback_border {
+            slot = slot.border(1.0, border);
+        }
+        slot.body(|ui| {
+            ui.icon(style.fallback)
+                .size(style.fallback_icon_px)
+                .text_color(style.fallback_fg);
+        });
+    }
+}
+
+/// Unified centered loading placeholder (`cpui::Spinner` + label) shared across
+/// all async scan views (Startup & Services, Context Menu, Process Picker).
+pub fn loading_state(ui: &mut Ui<'_>, p: &CandyPalette, label: &str) {
+    ui.column()
+        .w_fill()
+        .py(36.0)
+        .items_center()
+        .gap(10.0)
+        .body(|ui| {
+            ui.spinner().size(20.0);
+            ui.text(label).text_size(FS_CTRL).text_color(p.text2);
+        });
+}
+
+/// Renders a multi-line monospace path box where each wrapped line is its own
+/// `ui.text(...)` node so `cpui` measures exact multi-line height without vertical
+/// clipping or horizontal overflow.
+///
+/// NOTE: Do NOT add `.overflow_hidden()` on a height-less column in `cpui 0.4.0`:
+/// `overflow_hidden` stops the column from growing along its main axis and shrinks
+/// it down to its vertical padding. Horizontal bounds are guaranteed by `wrap_win_path`
+/// plus per-line `.w_fill().truncate()`.
+pub fn render_mono_path_box(ui: &mut Ui<'_>, p: &CandyPalette, wrapped: &str, radius: f32) {
+    ui.column()
+        .w_fill()
+        .bg(p.l2)
+        .border(1.0, p.outline)
+        .rounded(radius)
+        .px(10.0)
+        .py(8.0)
+        .gap(2.0)
+        .body(|ui| {
+            for line in wrapped.lines() {
+                ui.text(line)
+                    .w_fill()
+                    .mono()
+                    .text_size(FS_SUB)
+                    .text_color(p.text2)
+                    .truncate();
+            }
+        });
+}
+
+fn char_mono_cols(ch: char) -> usize {
+    if ch.is_ascii() { 1 } else { 2 }
+}
+
+/// Wraps long Windows registry paths or commands at `\`, `/`, or space boundaries
+/// so monospace path boxes never overflow horizontally inside narrow drawers.
+pub fn wrap_win_path(raw: &str, max_chars: usize) -> String {
+    let mut out = String::with_capacity(raw.len() + 8);
+    let mut line_len = 0usize;
+    let mut token = String::new();
+    let flush_token = |out: &mut String, line_len: &mut usize, tok: &mut String| {
+        if tok.is_empty() {
+            return;
+        }
+        let tlen: usize = tok.chars().map(char_mono_cols).sum();
+        if *line_len > 0 && *line_len + tlen > max_chars {
+            out.push('\n');
+            *line_len = 0;
+        }
+        if tlen > max_chars {
+            for ch in tok.chars() {
+                let cw = char_mono_cols(ch);
+                if *line_len > 0 && *line_len + cw > max_chars {
+                    out.push('\n');
+                    *line_len = 0;
+                }
+                out.push(ch);
+                *line_len += cw;
+            }
+        } else {
+            out.push_str(tok);
+            *line_len += tlen;
+        }
+        tok.clear();
+    };
+    for ch in raw.chars() {
+        token.push(ch);
+        if matches!(ch, '\\' | '/' | ' ') {
+            flush_token(&mut out, &mut line_len, &mut token);
+        }
+    }
+    flush_token(&mut out, &mut line_len, &mut token);
+    out
 }

@@ -14,10 +14,11 @@ use crate::ui::tokens::{
     CandyPalette, FS_BODY, FS_CTRL, FS_MODAL, FS_SUB, R_ROW, R_SHEET_CARD, W_CTRL_SM, decel,
 };
 use crate::ui::widgets::{
-    ContainerDynExt, MenuChoice, SheetDynExt, TagTone, UiDynExt, animated_paused_banner, day_chip,
-    format_cpui_date, ghost_accent_btn, ghost_icon_btn, int_input, l1_card, menu_select,
-    page_header, parse_cpui_date, pill_tag, row_divider, select_index, sheet_canvas_theme,
-    sheet_card, sheet_inner_theme, time_hhmm_input, vertical_row_divider,
+    AppIconStyle, ContainerDynExt, MenuChoice, SheetDynExt, TagTone, UiDynExt,
+    animated_paused_banner, chip_button, day_chip, format_cpui_date, ghost_accent_btn,
+    ghost_icon_btn, int_input, l1_card, loading_state, menu_select, page_header, parse_cpui_date,
+    pill_tag, render_app_icon, row_divider, select_index, sheet_canvas_theme, sheet_card,
+    sheet_inner_theme, time_hhmm_input, vertical_row_divider,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -47,7 +48,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         // ---- Top header: Title + Master switch -----------------------------
         page_header(ui, p, &t_pub("page_auto"), |ui| {
             let mut on = master_on;
-            if ui.switch(&mut on, "").changed() {
+            if ui.switch(&mut on, "").min_h(28.0).changed() {
                 if let Err(err) = crate::edit_config(|c| c.automation_enabled = on) {
                     state.toast(ToastKind::Error, err);
                 } else {
@@ -141,6 +142,61 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         list_wrap = list_wrap.disabled(true);
     }
     list_wrap.body(|ui| {
+        if !current_rules.is_empty() {
+            let total_cnt = current_rules.len();
+            let enabled_cnt = current_rules.iter().filter(|r| r.enabled).count();
+            let disabled_cnt = total_cnt.saturating_sub(enabled_cnt);
+            let invalid_cnt = current_rules
+                .iter()
+                .filter(|r| issues.iter().any(|i| i.rule_id == r.id))
+                .count();
+            ui.row()
+                .w_fill()
+                .items_center()
+                .gap(5.0)
+                .mb(10.0)
+                .body(|ui| {
+                    let chips = [
+                        (
+                            0usize,
+                            format!("{} {total_cnt}", t_pub("ctxm_filter_all")),
+                            true,
+                        ),
+                        (
+                            1,
+                            format!("{} {enabled_cnt}", t_pub("startup_status_enabled")),
+                            true,
+                        ),
+                        (
+                            2,
+                            format!("{} {disabled_cnt}", t_pub("startup_status_disabled")),
+                            disabled_cnt > 0 || state.auto_filter_idx == 2,
+                        ),
+                        (
+                            3,
+                            format!("{} {invalid_cnt}", t_pub("automation_rule_invalid")),
+                            invalid_cnt > 0 || state.auto_filter_idx == 3,
+                        ),
+                    ];
+                    for (idx, lbl, show) in chips {
+                        if show
+                            && chip_button(
+                                ui,
+                                ("auto_flt", idx),
+                                p,
+                                &lbl,
+                                state.auto_filter_idx == idx,
+                                None,
+                                false,
+                                state.reduced_motion,
+                            )
+                        {
+                            state.auto_filter_idx = idx;
+                        }
+                    }
+                });
+        }
+
         l1_card(ui, p, |ui| {
             if current_rules.is_empty() {
                 ui.column()
@@ -174,13 +230,41 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 return;
             }
 
+            let visible_indices: Vec<usize> = current_rules
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| match state.auto_filter_idx {
+                    1 => r.enabled,
+                    2 => !r.enabled,
+                    3 => issues.iter().any(|i| i.rule_id == r.id),
+                    _ => true,
+                })
+                .map(|(i, _)| i)
+                .collect();
+
+            if visible_indices.is_empty() {
+                let mut clear = false;
+                ui.empty(t_pub("auto_filter_empty"))
+                    .icon(IconName::Clock)
+                    .children(|ui| {
+                        if ui.button(t_pub("btn_clear_filters")).small().clicked() {
+                            clear = true;
+                        }
+                    });
+                if clear {
+                    state.auto_filter_idx = 0;
+                }
+                return;
+            }
+
             let mut to_edit: Option<auto::Rule> = None;
             let mut to_dup: Option<auto::Rule> = None;
             let mut to_del: Option<usize> = None;
             let mut to_toggle: Option<(usize, bool)> = None;
 
-            for (idx, rule) in current_rules.iter().enumerate() {
-                if idx > 0 {
+            for (pos, idx) in visible_indices.into_iter().enumerate() {
+                let rule = &current_rules[idx];
+                if pos > 0 {
                     row_divider(ui, p);
                 }
                 let invalid = issues.iter().any(|i| i.rule_id == rule.id);
@@ -258,7 +342,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 vertical_row_divider(ui, p);
                             });
                             let mut on = rule.enabled;
-                            if ui.switch(&mut on, "").changed() {
+                            if ui.switch(&mut on, "").min_h(28.0).changed() {
                                 to_toggle = Some((idx, on));
                             }
                         });
@@ -376,12 +460,18 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         .any(|i| i.target.key() == target.key())
                     {
                         let desc = processes::file_description(&target.path).unwrap_or_default();
+                        let mut tmp_cache = std::collections::HashMap::new();
+                        let (icon, icon_light_glyph, icon_dark_glyph) =
+                            crate::startup::extract_app_icon(&target.path, &mut tmp_cache);
                         drawer.picker_items.insert(
                             0,
                             processes::PickItem {
                                 name: target.path.clone(),
                                 description: desc,
                                 count: 0,
+                                icon,
+                                icon_light_glyph,
+                                icon_dark_glyph,
                                 target,
                             },
                         );
@@ -973,7 +1063,7 @@ fn render_auto_form(
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
-                                ui.switch(&mut d.keep_screen_on, "");
+                                ui.switch(&mut d.keep_screen_on, "").min_h(28.0);
                             });
                     }
                     if d.action == auto::ACTION_ENABLE_IDLE {
@@ -1340,11 +1430,7 @@ fn render_inline_process_picker(
         .body(|ui| {
             l1_card(ui, p, |ui| {
                 if drawer.picker_loading && drawer.picker_items.is_empty() {
-                    ui.row().w_fill().justify_center().py(24.0).body(|ui| {
-                        ui.text(t_pub("process_picker_loading"))
-                            .text_size(FS_CTRL)
-                            .text_color(p.text2);
-                    });
+                    loading_state(ui, p, &t_pub("process_picker_loading"));
                     return;
                 }
                 if drawer.picker_cached_indices.is_empty() {
@@ -1378,6 +1464,14 @@ fn render_inline_process_picker(
                                 .hover(move |s| s.bg(p.row_hover))
                                 .active(move |s| s.bg(p.row_active))
                                 .body_with_response(|ui| {
+                                    render_app_icon(
+                                        ui,
+                                        p,
+                                        item.icon.as_ref(),
+                                        item.icon_light_glyph,
+                                        item.icon_dark_glyph,
+                                        AppIconStyle::filled(IconName::Terminal, p.l2, p.text3),
+                                    );
                                     ui.column().w(Sizing::FILL).justify_center().gap(1.0).body(
                                         |ui| {
                                             ui.row().items_center().gap(6.0).body(|ui| {

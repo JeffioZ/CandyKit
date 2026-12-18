@@ -17,7 +17,7 @@ use crate::ui::tokens::{
 };
 use crate::ui::widgets::{
     ContainerDynExt, UiDynExt, chip_button, int_input_gated, l1_card, page_header, row_divider,
-    section_label, segmented_theme, select_index, setting_row,
+    section_label, segmented_theme, select_index, setting_row, setting_switch_row,
 };
 use crate::{cfg_map, t_pub};
 
@@ -218,25 +218,24 @@ fn render_mouse_tab(
     section_label(ui, p, &t_pub("fmm_section"));
     l1_card(ui, p, |ui| {
         let mut fmm_on = cfg.find_mouse_enabled;
-        setting_row(
+        if setting_switch_row(
             ui,
             p,
             &t_pub("fmm_enable"),
             Some(&t_pub("fmm_enable_sub")),
             false,
-            |ui| {
-                if ui.switch(&mut fmm_on, "").changed() {
-                    if let Err(err) = crate::edit_config(|c| c.find_mouse_enabled = fmm_on) {
-                        state.toast(ToastKind::Error, err);
-                    } else {
-                        if !fmm_on {
-                            crate::find_mouse::hide();
-                        }
-                        crate::request_update_refresh();
-                    }
+            &mut fmm_on,
+            None,
+        ) {
+            if let Err(err) = crate::edit_config(|c| c.find_mouse_enabled = fmm_on) {
+                state.toast(ToastKind::Error, err);
+            } else {
+                if !fmm_on {
+                    crate::find_mouse::hide();
                 }
-            },
-        );
+                crate::request_update_refresh();
+            }
+        }
 
         row_divider(ui, p);
         const TRIG_KEYS: [&str; 3] = ["ctrl", "shake", "both"];
@@ -315,20 +314,18 @@ fn render_mouse_tab(
 
         row_divider(ui, p);
         let mut skip_fs = cfg.find_mouse_skip_fullscreen;
-        setting_row(
+        if setting_switch_row(
             ui,
             p,
             &t_pub("settings_notification_fullscreen"),
             Some(&t_pub("fmm_fullscreen_sub")),
             fmm_disabled,
-            |ui| {
-                if ui.switch(&mut skip_fs, "").changed()
-                    && let Err(err) = crate::edit_config(|c| c.find_mouse_skip_fullscreen = skip_fs)
-                {
-                    state.toast(ToastKind::Error, err);
-                }
-            },
-        );
+            &mut skip_fs,
+            None,
+        ) && let Err(err) = crate::edit_config(|c| c.find_mouse_skip_fullscreen = skip_fs)
+        {
+            state.toast(ToastKind::Error, err);
+        }
     });
 }
 
@@ -476,25 +473,24 @@ fn render_keyboard_tab(
     let lock_disabled = !cfg.lock_keys_enabled;
     l1_card(ui, p, |ui| {
         let mut lock_on = cfg.lock_keys_enabled;
-        setting_row(
+        if setting_switch_row(
             ui,
             p,
             &t_pub("hud_lock_enable"),
             Some(&t_pub("hud_lock_enable_sub")),
             false,
-            |ui| {
-                if ui.switch(&mut lock_on, "").changed() {
-                    if let Err(err) = crate::edit_config(|c| c.lock_keys_enabled = lock_on) {
-                        state.toast(ToastKind::Error, err);
-                    } else {
-                        if lock_on {
-                            state.hud_preview_focus = HudPreviewFocus::Lock;
-                        }
-                        crate::request_update_refresh();
-                    }
+            &mut lock_on,
+            None,
+        ) {
+            if let Err(err) = crate::edit_config(|c| c.lock_keys_enabled = lock_on) {
+                state.toast(ToastKind::Error, err);
+            } else {
+                if lock_on {
+                    state.hud_preview_focus = HudPreviewFocus::Lock;
                 }
-            },
-        );
+                crate::request_update_refresh();
+            }
+        }
 
         row_divider(ui, p);
         setting_row(
@@ -552,25 +548,24 @@ fn render_keyboard_tab(
     let key_disabled = !cfg.key_hud_enabled;
     l1_card(ui, p, |ui| {
         let mut kh_on = cfg.key_hud_enabled;
-        setting_row(
+        if setting_switch_row(
             ui,
             p,
             &t_pub("hud_key_enable"),
             Some(&t_pub("hud_key_enable_sub")),
             false,
-            |ui| {
-                if ui.switch(&mut kh_on, "").changed() {
-                    if let Err(err) = crate::edit_config(|c| c.key_hud_enabled = kh_on) {
-                        state.toast(ToastKind::Error, err);
-                    } else {
-                        if kh_on {
-                            state.hud_preview_focus = HudPreviewFocus::Key;
-                        }
-                        crate::request_update_refresh();
-                    }
+            &mut kh_on,
+            None,
+        ) {
+            if let Err(err) = crate::edit_config(|c| c.key_hud_enabled = kh_on) {
+                state.toast(ToastKind::Error, err);
+            } else {
+                if kh_on {
+                    state.hud_preview_focus = HudPreviewFocus::Key;
                 }
-            },
-        );
+                crate::request_update_refresh();
+            }
+        }
 
         row_divider(ui, p);
         const FILTER_KEYS: [&str; 2] = [core_kh::FILTER_HOTKEY, core_kh::FILTER_ALL];
@@ -725,20 +720,18 @@ fn render_keyboard_tab(
 
         row_divider(ui, p);
         let mut pwd_safe = cfg.key_hud_password_safe;
-        setting_row(
+        if setting_switch_row(
             ui,
             p,
             &t_pub("hud_key_password"),
             Some(&t_pub("hud_key_password_sub")),
             key_disabled,
-            |ui| {
-                if ui.switch(&mut pwd_safe, "").changed()
-                    && let Err(err) = crate::edit_config(|c| c.key_hud_password_safe = pwd_safe)
-                {
-                    state.toast(ToastKind::Error, err);
-                }
-            },
-        );
+            &mut pwd_safe,
+            None,
+        ) && let Err(err) = crate::edit_config(|c| c.key_hud_password_safe = pwd_safe)
+        {
+            state.toast(ToastKind::Error, err);
+        }
 
         // Last row: Global toggle hotkey — always configurable even while KeyHUD is off!
         row_divider(ui, p);
@@ -1008,20 +1001,18 @@ fn render_keyboard_tab(
         // Unified Fullscreen Hide (applies to Lock Keys, Keystroke HUD, and Find My Mouse)
         row_divider(ui, p);
         let mut skip_fs = cfg.lock_keys_skip_fullscreen;
-        setting_row(
+        if setting_switch_row(
             ui,
             p,
             &t_pub("settings_notification_fullscreen"),
             Some(&t_pub("hud_fullscreen_common_sub")),
             !any_on,
-            |ui| {
-                if ui.switch(&mut skip_fs, "").changed()
-                    && let Err(err) = crate::edit_config(|c| c.lock_keys_skip_fullscreen = skip_fs)
-                {
-                    state.toast(ToastKind::Error, err);
-                }
-            },
-        );
+            &mut skip_fs,
+            None,
+        ) && let Err(err) = crate::edit_config(|c| c.lock_keys_skip_fullscreen = skip_fs)
+        {
+            state.toast(ToastKind::Error, err);
+        }
     });
 }
 

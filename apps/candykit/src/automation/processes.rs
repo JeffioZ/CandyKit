@@ -8,12 +8,15 @@ use candykit_core::automation as auto;
 use crate::wide;
 
 /// One row in the process picker list.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(crate) struct PickItem {
     pub(crate) target: auto::ProcessTarget,
     pub(crate) name: String,
     pub(crate) description: String,
     pub(crate) count: u32,
+    pub(crate) icon: Option<cpui::Bitmap>,
+    pub(crate) icon_light_glyph: bool,
+    pub(crate) icon_dark_glyph: bool,
 }
 
 /// Takes a snapshot of currently running user-space processes (excluding kernel
@@ -61,27 +64,38 @@ pub(crate) fn list_running_processes(
             name,
             description,
             count,
+            icon: None,
+            icon_light_glyph: false,
+            icon_dark_glyph: false,
         });
     }
     Ok(items)
 }
 
-/// Enriches a process list with PE `FileDescription` strings and caches them.
+/// Enriches a process list with PE `FileDescription` strings and app icons.
 pub(crate) fn enrich_descriptions(items: &mut [PickItem]) {
     let Some(snapshot) = crate::automation::Snapshot::take() else {
         return;
     };
+    let mut icon_cache = std::collections::HashMap::new();
     for item in items.iter_mut() {
-        if !item.description.is_empty() {
-            continue;
-        }
         let path = if item.target.kind == auto::MATCH_PATH {
             Some(item.target.path.clone())
         } else {
             snapshot.path_of(&item.target.executable.to_lowercase())
         };
-        if let Some(desc) = path.as_deref().and_then(file_description) {
-            item.description = desc;
+        if let Some(p) = path.as_deref() {
+            if item.description.is_empty()
+                && let Some(desc) = file_description(p)
+            {
+                item.description = desc;
+            }
+            if item.icon.is_none() {
+                let (bmp, light, dark) = crate::startup::extract_app_icon(p, &mut icon_cache);
+                item.icon = bmp;
+                item.icon_light_glyph = light;
+                item.icon_dark_glyph = dark;
+            }
         }
     }
     let mut cache = crate::runtime::lock(&crate::automation::rules::DESCRIPTIONS);

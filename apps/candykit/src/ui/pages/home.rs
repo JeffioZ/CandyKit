@@ -113,8 +113,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 .border(1.0, p.outline)
                 .rounded(R_CARD)
                 .px(14.0)
-                .py(12.0)
-                .gap(9.0);
+                .py(10.5)
+                .gap(7.5);
             if !p.dark {
                 card = card.shadow(4.0, 1.0, p.shadow_card);
             }
@@ -174,6 +174,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                         let mut on = cfg.nosleep_enabled;
                         if ui
                             .switch(&mut on, "")
+                            .min_h(28.0)
                             .tooltip(t_pub("tip_nosleep"))
                             .changed()
                         {
@@ -318,8 +319,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 .border(1.0, p.outline)
                 .rounded(R_CARD)
                 .px(14.0)
-                .py(12.0)
-                .gap(9.0);
+                .py(10.5)
+                .gap(7.5);
             if !p.dark {
                 card = card.shadow(4.0, 1.0, p.shadow_card);
             }
@@ -363,7 +364,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                             });
 
                         let mut auto_on = cfg.theme_switch_enabled;
-                        if ui.switch(&mut auto_on, "").changed() {
+                        if ui.switch(&mut auto_on, "").min_h(28.0).changed() {
                             crate::theme::engine::toggle_enabled();
                             crate::refresh_status();
                         }
@@ -551,13 +552,13 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
         }
     });
 
-    // ---- Section: More features (4 rows) -----------------------------------
+    // ---- Section: More features (5 rows) -----------------------------------
     ui.text(t_pub("section_more_features"))
         .text_size(FS_CTRL)
         .font_semibold()
         .text_color(p.text3)
-        .mt(11.0)
-        .mb(6.0)
+        .mt(10.0)
+        .mb(5.0)
         .ml(2.0);
     l1_card(ui, p, |ui| {
         // Row 1: Idle Monitoring
@@ -800,6 +801,23 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
         ) {
             state.navigate_to(Page::Hud, window_h);
         }
+
+        row_divider(ui, p);
+
+        // Row 5: Startup & Services (pure navigation row)
+        if home_nav_row(
+            ui,
+            p,
+            "startup",
+            IconName::Power,
+            &t_pub("page_startup"),
+            &t_pub("home_startup_tag"),
+            TagTone::Neutral,
+            &t_pub("home_startup_sub"),
+            reduced,
+        ) {
+            state.navigate_to(Page::Startup, window_h);
+        }
     });
 }
 
@@ -824,14 +842,14 @@ fn home_nav_row(
     );
     let pill_t = if tag_active { raw_pill } else { 1.0 - raw_pill };
     let pill_op = 0.40 + 0.60 * pill_t;
-    ui.row().w_fill().px(3.0).py(3.0).body(|ui| {
+    ui.row().w_fill().px(3.0).py(2.0).body(|ui| {
         let resp = ui
             .row()
             .w(Sizing::FILL)
             .items_center()
             .gap(11.0)
             .px(9.0)
-            .py(7.5)
+            .py(5.5)
             .rounded(R_ROW)
             .hover(move |s| s.bg(p.row_hover))
             .active(move |s| s.bg(p.row_active))
@@ -897,7 +915,7 @@ fn home_feature_row(
         .gap(8.0)
         .pl(3.0)
         .pr(12.0)
-        .py(3.0)
+        .py(2.0)
         .body(|ui| {
             let lead_resp = ui
                 .row()
@@ -905,7 +923,7 @@ fn home_feature_row(
                 .items_center()
                 .gap(11.0)
                 .px(9.0)
-                .py(7.5)
+                .py(5.5)
                 .rounded(R_ROW)
                 .hover(move |s| s.bg(p.row_hover))
                 .active(move |s| s.bg(p.row_active))
@@ -935,7 +953,7 @@ fn home_feature_row(
                 navigated = true;
             }
             vertical_row_divider(ui, p);
-            let mut sw = ui.switch(&mut checked, "");
+            let mut sw = ui.switch(&mut checked, "").min_h(28.0);
             if !tip.is_empty() {
                 sw = sw.tooltip(tip);
             }

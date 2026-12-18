@@ -10,13 +10,13 @@ license = "MIT"
 
 [workspace.dependencies]
 candykit-core = { path = "crates/core" }
-cpui = { version = "0.3.0", default-features = false }
+cpui = { version = "0.4.0", default-features = false }
 winresource = "0.1.34"
 toml_edit = "0.25.21"
 # Statically compile out winit/softbuffer tracing calls in release builds
 # (we do not attach a tracing subscriber).
 tracing = { version = "0.1.44", default-features = false, features = ["release_max_level_off"] }
-# Align with `cpui 0.3.0` / `accesskit_windows 0.35.3` so only one copy of the
+# Align with `cpui 0.4.0` / `accesskit_windows 0.35.3` so only one copy of the
 # `windows*` crate family is compiled and linked.
 windows-core = "0.62.2"
 windows = { version = "0.62.2", default-features = false, features = [
@@ -59,6 +59,11 @@ windows = { version = "0.62.2", default-features = false, features = [
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Security_Cryptography",
+    "Win32_Security_Cryptography_Catalog",
+    "Win32_Security_WinTrust",
+    "Win32_System_Services",
+    "Win32_System_TaskScheduler",
+    "Win32_System_Variant",
 ] }
 
 # Keep line numbers for panics while optimizing dependencies so `cpui-render`

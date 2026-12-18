@@ -4,7 +4,7 @@
 //! Safety redline: NEVER loads third-party COM DLLs in-process; all inspection
 //! is strictly read-only registry + filesystem path checks.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -16,9 +16,9 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE,
-    KEY_WOW64_64KEY, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey, RegCreateKeyExW,
-    RegDeleteTreeW, RegDeleteValueW, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryInfoKeyW,
-    RegQueryValueExW, RegRenameKey, RegSetValueExW,
+    KEY_WOW64_64KEY, KEY_WRITE, REG_BINARY, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey,
+    RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW,
+    RegQueryInfoKeyW, RegQueryValueExW, RegRenameKey, RegSetValueExW,
 };
 use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
 use windows::Win32::UI::Shell::{
@@ -63,6 +63,13 @@ pub struct ManagedEntry {
     pub risk: RiskLevel,
     pub mode: DisplayMode,
     pub default_mode: DisplayMode,
+}
+
+impl ManagedEntry {
+    /// Returns true if this `ShellNew` entry was created by CandyKit.
+    pub fn is_custom_shellnew(&self) -> bool {
+        self.kind == EntryKind::ShellNew && self.pkg_family == "candykit_custom"
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1228,9 +1235,70 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
         }
     }
 
-    // 5. ShellNew ("New" submenu) common extensions under HKLM\SOFTWARE\Classes
-    // Checks both `<ext>\ShellNew` and `<ext>\<ProgID>\ShellNew` (used by Office).
-    for ext in cat::SHELL_NEW_EXTENSIONS {
+    // 5. ShellNew ("New" submenu) — scan all `.ext` keys under HKLM\SOFTWARE\Classes
+    // (plus built-in baseline extensions) so third-party and user-added entries are
+    // never missed. Checks both `<ext>\ShellNew` and `<ext>\<ProgID>\ShellNew`.
+    let mut shellnew_exts: Vec<String> = Vec::new();
+    let mut seen_exts: BTreeSet<String> = BTreeSet::new();
+    for ext in [
+        ".txt", ".bmp", ".rtf", ".zip", ".lnk", ".docx", ".xlsx", ".pptx", ".rar", ".7z", ".md",
+        ".json", ".ps1",
+    ] {
+        if seen_exts.insert(ext.to_string()) {
+            shellnew_exts.push(ext.to_string());
+        }
+    }
+    for sub in enum_subkeys(HKEY_LOCAL_MACHINE, "SOFTWARE\\Classes") {
+        if sub.starts_with('.') && sub.len() <= 16 {
+            let low = sub.to_ascii_lowercase();
+            if seen_exts.insert(low.clone()) {
+                shellnew_exts.push(low);
+            }
+        }
+    }
+    // Fast-check `<ext>\ShellNew` first before opening UserChoice/ProgId keys on ~1,000+ extensions.
+    for ext in &shellnew_exts {
+        let ext = ext.as_str();
+        let direct_parent = format!("SOFTWARE\\Classes\\{ext}");
+        let direct_active = format!("{direct_parent}\\ShellNew");
+        let direct_disabled = format!("{direct_parent}\\ShellNew_CandyKitDisabled");
+        let mut found: Option<(String, String, bool)> = None;
+        if let Some(h) = open_key(HKEY_LOCAL_MACHINE, &direct_active, false) {
+            unsafe {
+                let _ = RegCloseKey(h);
+            }
+            found = Some((direct_parent, direct_active, false));
+        } else if let Some(h) = open_key(HKEY_LOCAL_MACHINE, &direct_disabled, false) {
+            unsafe {
+                let _ = RegCloseKey(h);
+            }
+            found = Some((direct_parent, direct_disabled, true));
+        }
+
+        let check_nested_progid = matches!(
+            ext,
+            ".docx"
+                | ".xlsx"
+                | ".pptx"
+                | ".doc"
+                | ".xls"
+                | ".ppt"
+                | ".rtf"
+                | ".txt"
+                | ".bmp"
+                | ".zip"
+                | ".lnk"
+                | ".rar"
+                | ".7z"
+                | ".psd"
+                | ".wps"
+                | ".et"
+                | ".dps"
+        );
+        if found.is_none() && !check_nested_progid {
+            continue;
+        }
+
         let user_choice_key = format!(
             "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\{ext}\\UserChoice"
         );
@@ -1239,59 +1307,92 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                 .filter(|s| !s.is_empty())
                 .or_else(|| crate::reg::read_sz(HKEY_CLASSES_ROOT, ext, None, true))
                 .unwrap_or_default();
-        let default_prog_id =
-            crate::reg::read_sz(HKEY_CLASSES_ROOT, ext, None, true).unwrap_or_default();
-
-        let mut candidate_parents = vec![format!("SOFTWARE\\Classes\\{ext}")];
-        if !default_prog_id.is_empty() {
-            candidate_parents.push(format!("SOFTWARE\\Classes\\{ext}\\{default_prog_id}"));
-        }
-        if !prog_id.is_empty() && !prog_id.eq_ignore_ascii_case(&default_prog_id) {
-            candidate_parents.push(format!("SOFTWARE\\Classes\\{ext}\\{prog_id}"));
-        }
-        let mut found: Option<(String, String, bool)> = None;
-        for parent_rel in &candidate_parents {
-            let active_rel = format!("{parent_rel}\\ShellNew");
-            let disabled_rel = format!("{parent_rel}\\ShellNew_CandyKitDisabled");
-            if let Some(h) = open_key(HKEY_LOCAL_MACHINE, &active_rel, false) {
-                unsafe {
-                    let _ = RegCloseKey(h);
+        if found.is_none() {
+            let default_prog_id =
+                crate::reg::read_sz(HKEY_CLASSES_ROOT, ext, None, true).unwrap_or_default();
+            let mut candidate_parents = Vec::new();
+            if !default_prog_id.is_empty() {
+                candidate_parents.push(format!("SOFTWARE\\Classes\\{ext}\\{default_prog_id}"));
+            }
+            if !prog_id.is_empty() && !prog_id.eq_ignore_ascii_case(&default_prog_id) {
+                candidate_parents.push(format!("SOFTWARE\\Classes\\{ext}\\{prog_id}"));
+            }
+            for parent_rel in &candidate_parents {
+                let active_rel = format!("{parent_rel}\\ShellNew");
+                let disabled_rel = format!("{parent_rel}\\ShellNew_CandyKitDisabled");
+                if let Some(h) = open_key(HKEY_LOCAL_MACHINE, &active_rel, false) {
+                    unsafe {
+                        let _ = RegCloseKey(h);
+                    }
+                    found = Some((parent_rel.clone(), active_rel, false));
+                    break;
+                } else if let Some(h) = open_key(HKEY_LOCAL_MACHINE, &disabled_rel, false) {
+                    unsafe {
+                        let _ = RegCloseKey(h);
+                    }
+                    found = Some((parent_rel.clone(), disabled_rel, true));
+                    break;
                 }
-                found = Some((parent_rel.clone(), active_rel, false));
-                break;
-            } else if let Some(h) = open_key(HKEY_LOCAL_MACHINE, &disabled_rel, false) {
-                unsafe {
-                    let _ = RegCloseKey(h);
-                }
-                found = Some((parent_rel.clone(), disabled_rel, true));
-                break;
             }
         }
         let Some((parent_rel, found_rel, is_disabled)) = found else {
             continue;
         };
-        let friendly = if !prog_id.is_empty() {
-            crate::reg::read_sz(HKEY_CLASSES_ROOT, &prog_id, None, true)
-                .and_then(|s| inspect::resolve_indirect_string(&s))
+        let is_custom = value_exists(HKEY_LOCAL_MACHINE, &found_rel, "CandyKitCustom");
+        let tpl_desc = if let Some(fname) =
+            crate::reg::read_sz(HKEY_LOCAL_MACHINE, &found_rel, Some("FileName"), true)
+                .filter(|s| !s.is_empty())
+        {
+            if chinese {
+                format!("模板文件 ({fname})")
+            } else {
+                format!("Template ({fname})")
+            }
+        } else if value_exists(HKEY_LOCAL_MACHINE, &found_rel, "Command") {
+            if chinese {
+                "系统向导".into()
+            } else {
+                "System wizard".into()
+            }
+        } else if value_exists(HKEY_LOCAL_MACHINE, &found_rel, "Data") {
+            if chinese {
+                "预设文件头".into()
+            } else {
+                "Preset header".into()
+            }
+        } else if chinese {
+            "空白文件".into()
         } else {
-            None
+            "Blank file".into()
         };
-        let title = match friendly {
-            Some(name) => format!("{name} ({ext})"),
-            None => ext.to_string(),
-        };
+        let custom_name =
+            crate::reg::read_sz(HKEY_LOCAL_MACHINE, &found_rel, Some("CandyKitLabel"), true)
+                .filter(|s| !s.is_empty());
+        let friendly = custom_name.or_else(|| {
+            if !prog_id.is_empty() {
+                crate::reg::read_sz(HKEY_CLASSES_ROOT, &prog_id, None, true)
+                    .and_then(|s| inspect::resolve_indirect_string(&s))
+            } else {
+                None
+            }
+        });
+        let title = friendly.unwrap_or_else(|| ext.to_string());
         let icon = inspect::extract_extension_icon(ext, &mut icon_cache);
         let (icon_light_glyph, icon_dark_glyph) = icon
             .as_ref()
             .map_or((false, false), inspect::classify_icon_luma);
-        let is_builtin = matches!(ext, ".txt" | ".rtf" | ".bmp" | ".zip");
+        let is_builtin = matches!(ext, ".txt" | ".rtf" | ".bmp" | ".zip" | ".lnk");
         entries.push(ManagedEntry {
             id: format!("shellnew:{ext}"),
             title: title.clone(),
             default_title: title,
             raw_key: ext.to_string(),
-            file_desc: prog_id,
-            pkg_family: String::new(),
+            file_desc: tpl_desc,
+            pkg_family: if is_custom {
+                "candykit_custom".into()
+            } else {
+                String::new()
+            },
             icon,
             icon_light_glyph,
             icon_dark_glyph,
@@ -1302,11 +1403,21 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
             broken: false,
             supports_shift: false,
             publisher: if is_builtin {
-                "Microsoft Windows".into()
+                if chinese {
+                    "Windows 默认".into()
+                } else {
+                    "Windows Default".into()
+                }
+            } else if is_custom {
+                if chinese {
+                    "CandyKit 自定义".into()
+                } else {
+                    "CandyKit Custom".into()
+                }
             } else if chinese {
-                "新建菜单项".into()
+                "第三方应用".into()
             } else {
-                "New Menu Item".into()
+                "Third-party".into()
             },
             clsid: String::new(),
             reg_path: format!("HKLM\\{found_rel}"),
@@ -1459,43 +1570,37 @@ fn code_to_mode(s: &str) -> Option<DisplayMode> {
     }
 }
 
-/// Writes queued HKLM patches to a temp file and launches one elevated
-/// `CandyKit.exe --ctx-elevated <file>` instance via UAC (`runas`).
-pub fn apply_hklm_batch(patches: &[PendingHklmPatch]) -> Result<(), String> {
-    if patches.is_empty() {
+fn set_binary(root: HKEY, path: &str, name: &str, bytes: &[u8]) -> Result<(), String> {
+    let hkey = create_key(root, path).ok_or_else(|| format!("CreateKey failed: {path}"))?;
+    let status = unsafe {
+        RegSetValueExW(
+            hkey,
+            PCWSTR(wide(name).as_ptr()),
+            None,
+            REG_BINARY,
+            Some(bytes),
+        )
+    };
+    unsafe {
+        let _ = RegCloseKey(hkey);
+    }
+    if status == ERROR_SUCCESS {
+        Ok(())
+    } else {
+        Err(format!("RegSetValueExW failed: {}", status.0))
+    }
+}
+
+/// Launches one elevated `CandyKit.exe --ctx-elevated <file>` instance via UAC (`runas`).
+pub fn run_elevated_script(body: &str) -> Result<(), String> {
+    if body.trim().is_empty() {
         return Ok(());
     }
+    static SCRIPT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SCRIPT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let temp_path =
-        std::env::temp_dir().join(format!("candykit-ctx-ops-{}.txt", std::process::id()));
-    let mut body = String::new();
-    for p in patches {
-        if p.is_shell_new {
-            body.push_str(&format!(
-                "shellnew\t{}\t{}\n",
-                p.subkey_rel,
-                mode_to_code(p.mode)
-            ));
-            continue;
-        }
-        if p.subkey_rel.starts_with('{') && p.subkey_rel.ends_with('}') {
-            body.push_str(&format!(
-                "block\t{}\t{}\n",
-                p.subkey_rel,
-                mode_to_code(p.mode)
-            ));
-            continue;
-        }
-        let safe_title = p.title.replace(['\t', '\r', '\n'], " ");
-        let safe_def = p.default_title.replace(['\t', '\r', '\n'], " ");
-        body.push_str(&format!(
-            "{}\t{}\t{}\t{}\n",
-            p.subkey_rel,
-            mode_to_code(p.mode),
-            safe_title,
-            safe_def
-        ));
-    }
+        std::env::temp_dir().join(format!("candykit-ctx-ops-{}-{seq}.txt", std::process::id()));
     std::fs::write(&temp_path, body).map_err(|e| e.to_string())?;
 
     let w_verb = wide("runas");
@@ -1529,23 +1634,133 @@ pub fn apply_hklm_batch(patches: &[PendingHklmPatch]) -> Result<(), String> {
     }
     let _ = std::fs::remove_file(&temp_path);
     if exit_code == 0 {
-        // Also clear any invoking-user HKCU Blocked entries when re-enabling
-        // HKLM-blocked CLSIDs (covers Over-the-Shoulder UAC where the elevated
-        // helper runs under a different admin HKCU hive).
-        for p in patches {
-            if !p.is_shell_new
-                && p.mode != DisplayMode::Disabled
-                && p.subkey_rel.starts_with('{')
-                && p.subkey_rel.ends_with('}')
-            {
-                let _ = delete_value(HKEY_CURRENT_USER, BLOCKED_KEY, &p.subkey_rel);
-            }
-        }
-        notify_assoc_changed();
         Ok(())
     } else {
         Err(crate::t_pub("ctxm_uac_failed"))
     }
+}
+
+/// Adds a custom `ShellNew` entry under `HKLM\SOFTWARE\Classes\<ext>\ShellNew`.
+pub fn add_custom_shellnew(
+    ext: &str,
+    name: &str,
+    template_path: Option<&str>,
+) -> Result<(), String> {
+    let clean_ext = ext.trim().to_ascii_lowercase();
+    let clean_name = name.trim().replace(['\t', '\r', '\n'], " ");
+    let clean_tpl = template_path
+        .unwrap_or("")
+        .trim()
+        .replace(['\t', '\r', '\n'], " ");
+    let body = format!("shellnew_add\t{clean_ext}\t{clean_name}\t{clean_tpl}\n");
+    run_elevated_script(&body)?;
+    notify_assoc_changed();
+    Ok(())
+}
+
+/// Removes a CandyKit-added custom `ShellNew` key.
+pub fn delete_custom_shellnew(parent_rel: &str) -> Result<(), String> {
+    let body = format!("shellnew_del\t{parent_rel}\n");
+    run_elevated_script(&body)?;
+    notify_assoc_changed();
+    Ok(())
+}
+
+/// Windows initial-install default `ShellNew` extensions.
+pub const DEFAULT_SHELLNEW_EXTS: [&str; 5] = [".txt", ".bmp", ".rtf", ".zip", ".lnk"];
+
+/// Restores Windows default "New" menu items and non-destructively disables
+/// third-party `ShellNew` entries in a single UAC batch.
+pub fn restore_default_shellnew(items: &[ManagedEntry], keep_custom: bool) -> Result<(), String> {
+    let mut body = String::new();
+    for ext in DEFAULT_SHELLNEW_EXTS {
+        if let Some(entry) = items
+            .iter()
+            .find(|e| e.kind == EntryKind::ShellNew && e.raw_key.eq_ignore_ascii_case(ext))
+        {
+            if entry.mode == DisplayMode::Disabled {
+                body.push_str(&format!("shellnew\t{}\tnormal\n", entry.subkey_rel));
+            }
+        } else {
+            body.push_str(&format!("shellnew_ensure_default\t{ext}\n"));
+        }
+    }
+    for entry in items.iter().filter(|e| e.kind == EntryKind::ShellNew) {
+        if entry.is_builtin {
+            continue;
+        }
+        if entry.is_custom_shellnew() && keep_custom {
+            continue;
+        }
+        if entry.mode != DisplayMode::Disabled {
+            body.push_str(&format!("shellnew\t{}\tdisabled\n", entry.subkey_rel));
+        }
+    }
+    if body.is_empty() {
+        return Ok(());
+    }
+    run_elevated_script(&body)?;
+    notify_assoc_changed();
+    Ok(())
+}
+
+/// Formats queued HKLM patches into `--ctx-elevated` script lines.
+pub fn hklm_batch_script(patches: &[PendingHklmPatch]) -> String {
+    let mut body = String::new();
+    for p in patches {
+        if p.is_shell_new {
+            body.push_str(&format!(
+                "shellnew\t{}\t{}\n",
+                p.subkey_rel,
+                mode_to_code(p.mode)
+            ));
+            continue;
+        }
+        if p.subkey_rel.starts_with('{') && p.subkey_rel.ends_with('}') {
+            body.push_str(&format!(
+                "block\t{}\t{}\n",
+                p.subkey_rel,
+                mode_to_code(p.mode)
+            ));
+            continue;
+        }
+        let safe_title = p.title.replace(['\t', '\r', '\n'], " ");
+        let safe_def = p.default_title.replace(['\t', '\r', '\n'], " ");
+        body.push_str(&format!(
+            "{}\t{}\t{}\t{}\n",
+            p.subkey_rel,
+            mode_to_code(p.mode),
+            safe_title,
+            safe_def
+        ));
+    }
+    body
+}
+
+/// Clears invoking-user HKCU Blocked entries for re-enabled HKLM CLSIDs and notifies Explorer.
+pub fn post_apply_hklm_patches(patches: &[PendingHklmPatch]) {
+    for p in patches {
+        if !p.is_shell_new
+            && p.mode != DisplayMode::Disabled
+            && p.subkey_rel.starts_with('{')
+            && p.subkey_rel.ends_with('}')
+        {
+            let _ = delete_value(HKEY_CURRENT_USER, BLOCKED_KEY, &p.subkey_rel);
+        }
+    }
+    notify_assoc_changed();
+}
+
+/// Writes queued HKLM patches to a temp file and launches one elevated
+/// `CandyKit.exe --ctx-elevated <file>` instance via UAC (`runas`).
+pub fn apply_hklm_batch(patches: &[PendingHklmPatch]) -> Result<(), String> {
+    if patches.is_empty() {
+        return Ok(());
+    }
+    let body = hklm_batch_script(patches);
+    run_elevated_script(&body)?;
+    post_apply_hklm_patches(patches);
+    Ok(())
 }
 
 /// Entry point for elevated single-shot `CandyKit.exe --ctx-elevated <file>`.
@@ -1560,6 +1775,12 @@ pub fn run_elevated_ops(args: &[OsString]) -> i32 {
     let mut ok = true;
     for line in content.lines() {
         let parts: Vec<&str> = line.split('\t').collect();
+        if let Some(handled_ok) = crate::startup::run_elevated_line(&parts) {
+            if !handled_ok {
+                ok = false;
+            }
+            continue;
+        }
         if parts.len() == 2 && parts[0] == "delete" {
             // Defense-in-depth: elevated delete is strictly scoped to SOFTWARE\Classes\.
             if !is_classes_key(parts[1]) {
@@ -1600,6 +1821,112 @@ pub fn run_elevated_ops(args: &[OsString]) -> i32 {
                 ("ShellNew_CandyKitDisabled", "ShellNew")
             };
             if rename_key_wow64(HKEY_LOCAL_MACHINE, parts[1], from_name, to_name).is_err() {
+                ok = false;
+            }
+            continue;
+        }
+        if parts.len() == 4 && parts[0] == "shellnew_add" {
+            let ext = parts[1];
+            let label = parts[2];
+            let tpl = parts[3];
+            let valid_ext = ext.starts_with('.')
+                && ext.len() >= 2
+                && ext.len() <= 16
+                && ext[1..]
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'+'));
+            if !valid_ext {
+                ok = false;
+                continue;
+            }
+            let ext_key = format!("SOFTWARE\\Classes\\{ext}");
+            let existing_prog = crate::reg::read_sz(HKEY_LOCAL_MACHINE, &ext_key, None, true)
+                .filter(|s| !s.is_empty());
+            if existing_prog.is_none() {
+                let prog_id = format!("CandyKit.NewFile.{}", ext.trim_start_matches('.'));
+                let _ = set_sz(HKEY_LOCAL_MACHINE, &ext_key, "", &prog_id);
+                let _ = set_sz(
+                    HKEY_LOCAL_MACHINE,
+                    &format!("SOFTWARE\\Classes\\{prog_id}"),
+                    "",
+                    label,
+                );
+            }
+            let _ = delete_tree_wow64(
+                HKEY_LOCAL_MACHINE,
+                &format!("{ext_key}\\ShellNew_CandyKitDisabled"),
+            );
+            let sn_key = format!("{ext_key}\\ShellNew");
+            let res = if tpl.is_empty() {
+                let _ = delete_value(HKEY_LOCAL_MACHINE, &sn_key, "FileName");
+                set_sz(HKEY_LOCAL_MACHINE, &sn_key, "NullFile", "")
+            } else {
+                let _ = delete_value(HKEY_LOCAL_MACHINE, &sn_key, "NullFile");
+                set_sz(HKEY_LOCAL_MACHINE, &sn_key, "FileName", tpl)
+            };
+            let _ = set_sz(HKEY_LOCAL_MACHINE, &sn_key, "CandyKitCustom", "1");
+            if !label.is_empty() {
+                let _ = set_sz(HKEY_LOCAL_MACHINE, &sn_key, "CandyKitLabel", label);
+            }
+            if res.is_err() {
+                ok = false;
+            }
+            continue;
+        }
+        if parts.len() == 2 && parts[0] == "shellnew_del" {
+            if !is_classes_key(parts[1]) || parts[1].contains("..") {
+                ok = false;
+                continue;
+            }
+            let active_key = format!("{}\\ShellNew", parts[1]);
+            let disabled_key = format!("{}\\ShellNew_CandyKitDisabled", parts[1]);
+            let is_custom = crate::reg::read_sz(
+                HKEY_LOCAL_MACHINE,
+                &active_key,
+                Some("CandyKitCustom"),
+                true,
+            )
+            .as_deref()
+                == Some("1")
+                || crate::reg::read_sz(
+                    HKEY_LOCAL_MACHINE,
+                    &disabled_key,
+                    Some("CandyKitCustom"),
+                    true,
+                )
+                .as_deref()
+                    == Some("1");
+            if !is_custom {
+                ok = false;
+                continue;
+            }
+            let r1 = delete_tree_wow64(HKEY_LOCAL_MACHINE, &active_key);
+            let r2 = delete_tree_wow64(HKEY_LOCAL_MACHINE, &disabled_key);
+            if r1.is_err() && r2.is_err() {
+                ok = false;
+            }
+            continue;
+        }
+        if parts.len() == 2 && parts[0] == "shellnew_ensure_default" {
+            let ext = parts[1];
+            let sn_key = format!("SOFTWARE\\Classes\\{ext}\\ShellNew");
+            // Standard 22-byte empty ZIP End-of-Central-Directory record.
+            const EMPTY_ZIP: [u8; 22] = [
+                0x50, 0x4B, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            ];
+            let res = match ext {
+                ".txt" | ".bmp" => set_sz(HKEY_LOCAL_MACHINE, &sn_key, "NullFile", ""),
+                ".rtf" => set_sz(HKEY_LOCAL_MACHINE, &sn_key, "Data", "{\\rtf1}"),
+                ".zip" => set_binary(HKEY_LOCAL_MACHINE, &sn_key, "Data", &EMPTY_ZIP),
+                ".lnk" => set_sz(
+                    HKEY_LOCAL_MACHINE,
+                    &sn_key,
+                    "Command",
+                    "rundll32.exe appwiz.cpl,NewLinkHere %1",
+                ),
+                _ => Ok(()),
+            };
+            if res.is_err() {
                 ok = false;
             }
             continue;

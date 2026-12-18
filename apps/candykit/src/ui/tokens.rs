@@ -309,6 +309,7 @@ pub fn build_cpui_theme(dark: bool, reduced_motion: bool) -> Theme {
             accent_hover: p.primary,
             accent_active: p.primary,
             accent_foreground: p.on_primary,
+            switch_thumb_off: p.text1,
             secondary: p.l0,
             secondary_foreground: p.text1,
             danger: p.primary,

@@ -671,7 +671,7 @@ pub fn load_png_icon(
 
 /// Derives `PackageFamilyName` (`Name_PubId`) from `PackageFullName`
 /// (`Name_Version_Arch_ResourceId_PubId`).
-fn package_family_from_full(full: &str) -> String {
+pub fn package_family_from_full(full: &str) -> String {
     let parts: Vec<&str> = full.split('_').collect();
     if parts.len() >= 2 {
         format!("{}_{}", parts[0], parts[parts.len() - 1])
@@ -714,6 +714,19 @@ pub fn resolve_appx_logo_for_package(root_folder: &str) -> Option<PathBuf> {
         .or_else(|| extract_xml_tag(&xml, "Logo"))
         .unwrap_or("");
     resolve_appx_logo(root_folder, logo_rel)
+}
+
+/// Extracts an MSIX/UWP package's PNG app icon with monochrome luma classification.
+pub fn extract_uwp_icon(
+    root_folder: &str,
+    cache: &mut HashMap<String, Option<cpui::Bitmap>>,
+) -> (Option<cpui::Bitmap>, bool, bool) {
+    let Some(logo_path) = resolve_appx_logo_for_package(root_folder) else {
+        return (None, false, false);
+    };
+    let bmp = load_png_icon(&logo_path, cache);
+    let (light, dark) = bmp.as_ref().map_or((false, false), classify_icon_luma);
+    (bmp, light, dark)
 }
 
 /// Scans installed MSIX packages under `HKCU\...\AppModel\Repository\Packages`

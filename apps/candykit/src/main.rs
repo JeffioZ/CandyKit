@@ -72,6 +72,7 @@ mod runtime;
 mod selfupdate;
 mod settings;
 mod single_instance;
+mod startup;
 mod system;
 mod theme;
 mod tray;

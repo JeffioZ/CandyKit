@@ -15,25 +15,12 @@ pub enum Page {
     #[default]
     Home,
     Power,
-    Theme,
     Auto,
-    Ctx,
+    Theme,
     Hud,
+    Startup,
+    Ctx,
     Settings,
-}
-
-impl Page {
-    pub fn order(self) -> usize {
-        match self {
-            Page::Home => 0,
-            Page::Power => 1,
-            Page::Theme => 2,
-            Page::Auto => 3,
-            Page::Ctx => 4,
-            Page::Hud => 5,
-            Page::Settings => 6,
-        }
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -47,9 +34,37 @@ pub enum ThemeSubTab {
 pub enum CtxSubTab {
     #[default]
     Manage,
+    NewMenu,
     Enhance,
     Rules,
-    Options,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum NewMenuFilter {
+    #[default]
+    All,
+    System,
+    ThirdParty,
+    Custom,
+    Disabled,
+}
+
+#[derive(Default)]
+pub struct AddNewMenuDrawer {
+    pub ext: String,
+    pub name: String,
+    pub use_template: bool,
+    pub template_path: String,
+    pub error: Option<String>,
+    pub closing: bool,
+}
+
+impl AddNewMenuDrawer {
+    pub fn is_dirty(&self) -> bool {
+        !self.ext.trim().is_empty()
+            || !self.name.trim().is_empty()
+            || !self.template_path.trim().is_empty()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -65,12 +80,24 @@ pub enum CtxViewFilter {
 pub enum CtxMgrOpResult {
     AppliedHklm {
         patches: Vec<crate::ctx::manager::PendingHklmPatch>,
+        startup_keys: Vec<String>,
         result: Result<(), String>,
     },
     DeletedEntry {
         id: String,
         title: String,
         result: Result<bool, String>,
+    },
+    RestoredDefaultNewMenu {
+        result: Result<(), String>,
+    },
+    AddedCustomNewMenu {
+        ext: String,
+        result: Result<(), String>,
+    },
+    DeletedCustomNewMenu {
+        ext: String,
+        result: Result<(), String>,
     },
 }
 
@@ -95,6 +122,16 @@ pub struct CtxManagerState {
     pub sheet_closing: bool,
     pub pending_tab: Option<CtxSubTab>,
     pub pending_delete_id: Option<String>,
+    /// Dedicated New Menu (`ShellNew`) tab state.
+    pub new_query: String,
+    pub new_filter: NewMenuFilter,
+    pub keep_custom_on_restore: bool,
+    pub restore_new_modal_open: bool,
+    pub pending_delete_custom: Option<(String, String)>,
+    pub add_new_drawer: Option<AddNewMenuDrawer>,
+    pub options_drawer_open: bool,
+    /// Lazy icon cache for Custom Rules (`自定义规则`) keyed by icon spec or command.
+    pub rule_icons: std::collections::HashMap<String, (Option<cpui::Bitmap>, bool, bool)>,
 }
 
 impl Default for CtxManagerState {
@@ -117,6 +154,14 @@ impl Default for CtxManagerState {
             sheet_closing: false,
             pending_tab: None,
             pending_delete_id: None,
+            new_query: String::new(),
+            new_filter: NewMenuFilter::All,
+            keep_custom_on_restore: true,
+            restore_new_modal_open: false,
+            pending_delete_custom: None,
+            add_new_drawer: None,
+            options_drawer_open: false,
+            rule_icons: std::collections::HashMap::new(),
         }
     }
 }
@@ -143,6 +188,107 @@ impl CtxManagerState {
             .find(|p| p.id == entry.id)
             .map_or(entry.title.as_str(), |p| p.title.as_str());
         self.edit_title_buf.trim() != eff_title
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum StartupSubTab {
+    #[default]
+    Apps,
+    Tasks,
+    Services,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum StartupDetailTarget {
+    App(String),
+    Task(String),
+    Service(String),
+}
+
+#[derive(Default)]
+pub struct AddStartupDrawer {
+    pub name: String,
+    pub command: String,
+    pub loc_idx: usize,
+    pub error: Option<String>,
+    pub closing: bool,
+}
+
+impl AddStartupDrawer {
+    pub fn is_dirty(&self) -> bool {
+        !self.name.trim().is_empty() || !self.command.trim().is_empty()
+    }
+}
+
+pub enum StartupOpResult {
+    AppliedBatch {
+        count: usize,
+        result: Result<(), String>,
+    },
+    RunTaskNow {
+        name: String,
+        result: Result<(), String>,
+    },
+}
+
+pub struct StartupUiState {
+    pub loaded: bool,
+    pub scanning: bool,
+    pub scan_rx: Option<mpsc::Receiver<(crate::startup::StartupSnapshot, bool)>>,
+    pub op_busy: bool,
+    pub op_rx: Option<mpsc::Receiver<StartupOpResult>>,
+    pub snapshot: crate::startup::StartupSnapshot,
+    pub tab: StartupSubTab,
+    pub app_query: String,
+    pub app_loc_idx: usize,
+    pub app_status_idx: usize,
+    pub task_query: String,
+    pub task_trigger_idx: usize,
+    pub task_status_idx: usize,
+    pub task_hide_ms: bool,
+    pub svc_query: String,
+    pub svc_state_idx: usize,
+    pub svc_start_type_idx: usize,
+    pub svc_hide_ms: bool,
+    pub pending_ops: BTreeMap<String, crate::startup::PendingStartupOp>,
+    pub detail: Option<StartupDetailTarget>,
+    pub detail_closing: bool,
+    pub add_drawer: Option<AddStartupDrawer>,
+    pub pending_delete_app_id: Option<String>,
+    pub pending_ms_svc_op: Option<(String, String, crate::startup::PendingStartupOp)>,
+    pub copied_until: Option<Instant>,
+}
+
+impl Default for StartupUiState {
+    fn default() -> Self {
+        Self {
+            loaded: false,
+            scanning: false,
+            scan_rx: None,
+            op_busy: false,
+            op_rx: None,
+            snapshot: crate::startup::StartupSnapshot::default(),
+            tab: StartupSubTab::Apps,
+            app_query: String::new(),
+            app_loc_idx: 0,
+            app_status_idx: 0,
+            task_query: String::new(),
+            task_trigger_idx: 0,
+            task_status_idx: 0,
+            task_hide_ms: true,
+            svc_query: String::new(),
+            svc_state_idx: 0,
+            svc_start_type_idx: 0,
+            svc_hide_ms: true,
+            pending_ops: BTreeMap::new(),
+            detail: None,
+            detail_closing: false,
+            add_drawer: None,
+            pending_delete_app_id: None,
+            pending_ms_svc_op: None,
+            copied_until: None,
+        }
     }
 }
 
@@ -210,9 +356,15 @@ pub enum ConfirmModal {
     DiscardAutoDrawer,
     DiscardCtxDrawer,
     DiscardCtxMgrDrawer,
+    DiscardAddNewMenuDrawer,
+    DiscardAddStartupDrawer,
     ApplyPendingHklm,
+    ApplyPendingStartup,
     RestoreAllManaged,
     DeleteManagedEntry,
+    DeleteCustomNewMenu,
+    DeleteStartupApp,
+    ConfirmMsServiceOp,
 }
 
 /// Automation rule editor drawer + inline process picker subview.
@@ -394,10 +546,14 @@ pub struct UiState {
     pub last_window_h: f32,
     /// Active automation drawer.
     pub auto_drawer: Option<AutoDrawer>,
+    pub auto_filter_idx: usize,
     /// Active context-menu drawer.
     pub ctx_drawer: Option<CtxDrawer>,
+    pub ctx_rules_filter_idx: usize,
     /// Context Menu Manager (`菜单管理`) tab state.
     pub ctx_mgr: CtxManagerState,
+    /// Startup Apps, Scheduled Tasks, and Windows Services page state.
+    pub startup: StartupUiState,
     /// Open-source licenses right-side sheet.
     pub licenses_open: bool,
     /// HUD page live preview key (VK_CAPITAL / VK_NUMLOCK / VK_SCROLL) and on/off state.
@@ -461,11 +617,6 @@ pub struct UiState {
     /// True when the active page's scroll container is scrolled past the top,
     /// driving the sticky-header divider and top fade scrim.
     pub page_scrolled: bool,
-    /// Left-rail sliding indicator state (`165ms Decelerate`).
-    pub rail_from_y: f32,
-    pub rail_to_y: f32,
-    pub rail_shown_y: f32,
-    pub rail_flip: bool,
     /// Custom `cpui` tray right-click menu state while open.
     pub tray_menu: Option<TrayMenuState>,
     /// Chrome theme sync state for active `cpui` countdown popup windows.
@@ -476,8 +627,6 @@ pub struct UiState {
 impl UiState {
     pub fn new(initial_pinned: bool) -> Self {
         let dark = crate::theme::is_dark();
-        // Top padding 12 + Logo 34 + mb 8 + column gap 3 = 57.0
-        let initial_rail_y = 57.0;
         Self {
             page: Page::Home,
             theme_tab: ThemeSubTab::Schedule,
@@ -488,10 +637,13 @@ impl UiState {
             chinese: crate::i18n_is_chinese(),
             toasts: Vec::new(),
             last_undo: None,
-            last_window_h: 540.0,
+            last_window_h: 580.0,
             auto_drawer: None,
+            auto_filter_idx: 0,
             ctx_drawer: None,
+            ctx_rules_filter_idx: 0,
             ctx_mgr: CtxManagerState::default(),
+            startup: StartupUiState::default(),
             licenses_open: false,
             hud_preview_vk: crate::popups::VK_CAPITAL,
             hud_preview_on: true,
@@ -526,28 +678,9 @@ impl UiState {
             theme_t: if dark { 1.0 } else { 0.0 },
             reset_scroll: false,
             page_scrolled: false,
-            rail_from_y: initial_rail_y,
-            rail_to_y: initial_rail_y,
-            rail_shown_y: initial_rail_y,
-            rail_flip: false,
             tray_menu: None,
             idle_countdown_chrome_dark: None,
             action_countdown_chrome_dark: None,
-        }
-    }
-
-    /// Computes the exact Y coordinate (in logical px) of a page's left-rail button.
-    pub fn rail_y_for(page: Page, window_h: f32) -> f32 {
-        // Win10 draws a 1px outer border inside the window bounds (2px total height).
-        let inner_h = if crate::system::is_windows_11() {
-            window_h
-        } else {
-            window_h - 2.0
-        };
-        // Top padding 12 + Logo 34 + mb 8 + gap 3 = 57; each nav btn is 46px + 3px gap = 49px.
-        match page {
-            Page::Settings => (inner_h - 12.0 - 46.0).max(57.0 + 6.0 * 49.0),
-            other => 57.0 + other.order() as f32 * 49.0,
         }
     }
 
@@ -562,8 +695,20 @@ impl UiState {
                 .as_ref()
                 .is_some_and(|d| !d.closing && d.is_dirty())
             || self.ctx_mgr.has_dirty_rename()
+            || self
+                .ctx_mgr
+                .add_new_drawer
+                .as_ref()
+                .is_some_and(|d| !d.closing && d.is_dirty())
+            || self
+                .startup
+                .add_drawer
+                .as_ref()
+                .is_some_and(|d| !d.closing && d.is_dirty())
             || !self.ctx_mgr.pending_hklm.is_empty()
+            || !self.startup.pending_ops.is_empty()
             || self.ctx_mgr.op_busy
+            || self.startup.op_busy
     }
 
     /// Switches active page with rail-indicator glide, scroll reset, and
@@ -594,6 +739,22 @@ impl UiState {
             self.open_confirm(ConfirmModal::DiscardCtxMgrDrawer);
             return;
         }
+        if let Some(d) = self.ctx_mgr.add_new_drawer.as_ref()
+            && !d.closing
+            && d.is_dirty()
+        {
+            self.pending_nav = Some((next, window_h));
+            self.open_confirm(ConfirmModal::DiscardAddNewMenuDrawer);
+            return;
+        }
+        if let Some(d) = self.startup.add_drawer.as_ref()
+            && !d.closing
+            && d.is_dirty()
+        {
+            self.pending_nav = Some((next, window_h));
+            self.open_confirm(ConfirmModal::DiscardAddStartupDrawer);
+            return;
+        }
         self.force_navigate_to(next, window_h);
     }
 
@@ -610,9 +771,7 @@ impl UiState {
         if next == Page::Settings {
             self.autostart_enabled = None;
         }
-        self.rail_from_y = self.rail_shown_y;
-        self.rail_to_y = Self::rail_y_for(next, window_h);
-        self.rail_flip = !self.rail_flip;
+        let _ = window_h;
         if let Some(d) = self.auto_drawer.as_mut()
             && !d.closing
         {
@@ -628,6 +787,30 @@ impl UiState {
         if self.ctx_mgr.selected_id.is_some() && !self.ctx_mgr.sheet_closing {
             self.ctx_mgr.sheet_closing = true;
             self.close_dialog_queue.push("ctx_mgr_drawer");
+        }
+        if let Some(d) = self.ctx_mgr.add_new_drawer.as_mut()
+            && !d.closing
+        {
+            d.closing = true;
+            self.close_dialog_queue.push("add_new_menu_drawer");
+        }
+        if self.ctx_mgr.options_drawer_open {
+            self.ctx_mgr.options_drawer_open = false;
+            self.close_dialog_queue.push("ctx_options_drawer");
+        }
+        if self.ctx_mgr.restore_new_modal_open {
+            self.ctx_mgr.restore_new_modal_open = false;
+            self.close_dialog_queue.push("restore_new_menu_modal");
+        }
+        if self.startup.detail.is_some() && !self.startup.detail_closing {
+            self.startup.detail_closing = true;
+            self.close_dialog_queue.push("startup_detail_drawer");
+        }
+        if let Some(d) = self.startup.add_drawer.as_mut()
+            && !d.closing
+        {
+            d.closing = true;
+            self.close_dialog_queue.push("startup_add_drawer");
         }
         if self.licenses_open {
             self.licenses_open = false;
@@ -649,12 +832,30 @@ impl UiState {
         self.ctx_drawer = None;
         self.ctx_mgr.selected_id = None;
         self.ctx_mgr.sheet_closing = false;
+        self.ctx_mgr.add_new_drawer = None;
+        self.ctx_mgr.options_drawer_open = false;
+        self.ctx_mgr.restore_new_modal_open = false;
+        self.ctx_mgr.pending_delete_id = None;
+        self.ctx_mgr.pending_delete_custom = None;
+        self.ctx_mgr.rule_icons.clear();
+        self.ctx_mgr.rule_icons.shrink_to_fit();
         if self.ctx_mgr.pending_hklm.is_empty() {
             self.ctx_mgr.items.clear();
             self.ctx_mgr.items.shrink_to_fit();
             self.ctx_mgr.loaded = false;
             self.ctx_mgr.scanning = false;
             self.ctx_mgr.scan_rx = None;
+        }
+        self.startup.detail = None;
+        self.startup.detail_closing = false;
+        self.startup.add_drawer = None;
+        self.startup.pending_delete_app_id = None;
+        self.startup.pending_ms_svc_op = None;
+        if self.startup.pending_ops.is_empty() {
+            self.startup.snapshot = crate::startup::StartupSnapshot::default();
+            self.startup.loaded = false;
+            self.startup.scanning = false;
+            self.startup.scan_rx = None;
         }
         self.licenses_open = false;
     }

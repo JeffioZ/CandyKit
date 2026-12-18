@@ -10,7 +10,7 @@ use crate::ui::tokens::{CandyPalette, FS_CARD, FS_SUB, W_CTRL_LG, W_CTRL_SM, dec
 use crate::ui::widgets::{
     ContainerDynExt, MenuChoice, UiDynExt, chip_button, draw_solar_timeline, l1_card, menu_select,
     page_header, row_divider, section_label, segmented_theme, select_index, setting_row,
-    time_hhmm_input,
+    setting_switch_row, time_hhmm_input,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -29,7 +29,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         // ---- Top header: Title + Master switch -----------------------------
         page_header(ui, p, &t_pub("page_theme"), |ui| {
             let mut enabled = enabled_now;
-            if ui.switch(&mut enabled, "").changed() {
+            if ui.switch(&mut enabled, "").min_h(28.0).changed() {
                 crate::theme::engine::toggle_enabled();
                 crate::refresh_status();
             }
@@ -62,6 +62,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         .outline()
                         .small()
                         .disabled(repairing)
+                        .focusable_when_disabled(true)
                         .tooltip(t_pub("tip_theme_repair"))
                         .clicked()
                     {
@@ -349,40 +350,33 @@ fn render_schedule(
 
         row_divider(ui, p);
         let mut dark_bat = cfg.theme_dark_on_battery;
-        setting_row(
+        if setting_switch_row(
             ui,
             p,
             &t_pub("menu_theme_battery_dark"),
             None,
             disabled,
-            |ui| {
-                if ui
-                    .switch(&mut dark_bat, "")
-                    .tooltip(t_pub("tip_battery_theme"))
-                    .changed()
-                    && let Err(err) = crate::edit_config(|c| c.theme_dark_on_battery = dark_bat)
-                {
-                    state.toast(ToastKind::Error, err);
-                }
-            },
-        );
+            &mut dark_bat,
+            Some(&t_pub("tip_battery_theme")),
+        ) && let Err(err) = crate::edit_config(|c| c.theme_dark_on_battery = dark_bat)
+        {
+            state.toast(ToastKind::Error, err);
+        }
 
         row_divider(ui, p);
         let mut skip_fs = cfg.theme_skip_fullscreen;
-        setting_row(
+        if setting_switch_row(
             ui,
             p,
             &t_pub("menu_theme_skip_fullscreen"),
             None,
             disabled,
-            |ui| {
-                if ui.switch(&mut skip_fs, "").changed()
-                    && let Err(err) = crate::edit_config(|c| c.theme_skip_fullscreen = skip_fs)
-                {
-                    state.toast(ToastKind::Error, err);
-                }
-            },
-        );
+            &mut skip_fs,
+            None,
+        ) && let Err(err) = crate::edit_config(|c| c.theme_skip_fullscreen = skip_fs)
+        {
+            state.toast(ToastKind::Error, err);
+        }
     });
 }
 
@@ -588,6 +582,7 @@ fn render_appearance(
                     .button(t_pub("btn_restore"))
                     .small()
                     .disabled(restore_busy || !has_snap)
+                    .focusable_when_disabled(true)
                     .tooltip(t_pub("tip_theme_restore_prev"))
                     .clicked()
                     && crate::theme::engine::restore_appearance(false, 1)

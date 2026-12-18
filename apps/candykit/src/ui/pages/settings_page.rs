@@ -12,7 +12,7 @@ use crate::ui::tokens::{
 use crate::ui::widgets::{
     ContainerDynExt, SheetDynExt, TagTone, UiDynExt, draw_brand_logo, ghost_icon_btn, l1_card,
     page_header, pill_tag, row_divider, section_label, section_label_first, select_index,
-    setting_row, sheet_canvas_theme, sheet_inner_theme,
+    setting_row, setting_switch_row, sheet_canvas_theme, sheet_inner_theme,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -39,7 +39,7 @@ const CORE_DEPS: &[OpenSourceDep] = &[
     },
     OpenSourceDep {
         name: "cpui",
-        version: "0.3.0",
+        version: "0.4.0",
         license: "Apache-2.0",
         desc_key: "lic_desc_cpui",
         url: "https://github.com/DEEIX-AI/cpui",
@@ -136,39 +136,30 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         row_divider(ui, p);
         // Global hotkeys
         let mut hotkeys = cfg.hotkeys_enabled;
-        setting_row(
+        if setting_switch_row(
             ui,
             p,
             &t_pub("menu_hotkeys"),
             Some(&t_pub("settings_hotkeys_sub")),
             false,
-            |ui| {
-                if ui
-                    .switch(&mut hotkeys, "")
-                    .tooltip(t_pub("tip_hotkeys"))
-                    .changed()
-                {
-                    if let Err(err) = crate::edit_config(|c| c.hotkeys_enabled = hotkeys) {
-                        state.toast(ToastKind::Error, err);
-                    } else {
-                        crate::system::unregister_all();
-                        if hotkeys {
-                            let failed = crate::system::register_all();
-                            if !failed.is_empty() {
-                                state.toast(
-                                    ToastKind::Warning,
-                                    format!(
-                                        "{} {}",
-                                        t_pub("msg_hotkey_conflict"),
-                                        failed.join(", ")
-                                    ),
-                                );
-                            }
-                        }
+            &mut hotkeys,
+            Some(&t_pub("tip_hotkeys")),
+        ) {
+            if let Err(err) = crate::edit_config(|c| c.hotkeys_enabled = hotkeys) {
+                state.toast(ToastKind::Error, err);
+            } else {
+                crate::system::unregister_all();
+                if hotkeys {
+                    let failed = crate::system::register_all();
+                    if !failed.is_empty() {
+                        state.toast(
+                            ToastKind::Warning,
+                            format!("{} {}", t_pub("msg_hotkey_conflict"), failed.join(", ")),
+                        );
                     }
                 }
-            },
-        );
+            }
+        }
         if hotkeys {
             let tip = t_pub("tip_hotkeys");
             let pairs: Vec<(&str, &str)> = tip
@@ -230,51 +221,52 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         let mut autostart = *state
             .autostart_enabled
             .get_or_insert_with(crate::system::autostart_is_enabled);
-        setting_row(ui, p, &t_pub("menu_autostart"), None, false, |ui| {
-            if ui.switch(&mut autostart, "").changed() {
-                let ok = if autostart {
-                    std::env::current_exe()
-                        .ok()
-                        .is_some_and(|exe| crate::system::autostart_enable(&exe.to_string_lossy()))
-                } else {
-                    crate::system::autostart_disable()
-                };
-                if ok {
-                    state.autostart_enabled = Some(autostart);
-                } else {
-                    state.autostart_enabled = Some(crate::system::autostart_is_enabled());
-                    state.toast(
-                        ToastKind::Error,
-                        t_pub(if autostart {
-                            "cli_autostart_enable_failed"
-                        } else {
-                            "cli_autostart_disable_failed"
-                        }),
-                    );
-                }
+        if setting_switch_row(
+            ui,
+            p,
+            &t_pub("menu_autostart"),
+            None,
+            false,
+            &mut autostart,
+            None,
+        ) {
+            let ok = if autostart {
+                std::env::current_exe()
+                    .ok()
+                    .is_some_and(|exe| crate::system::autostart_enable(&exe.to_string_lossy()))
+            } else {
+                crate::system::autostart_disable()
+            };
+            if ok {
+                state.autostart_enabled = Some(autostart);
+            } else {
+                state.autostart_enabled = Some(crate::system::autostart_is_enabled());
+                state.toast(
+                    ToastKind::Error,
+                    t_pub(if autostart {
+                        "cli_autostart_enable_failed"
+                    } else {
+                        "cli_autostart_disable_failed"
+                    }),
+                );
             }
-        });
+        }
 
         row_divider(ui, p);
         // Debug logging (concise subtitle, distinct tooltip)
         let mut logging = cfg.logging_enabled;
-        setting_row(
+        if setting_switch_row(
             ui,
             p,
             &t_pub("menu_logging"),
             Some(&t_pub("settings_logging_sub")),
             false,
-            |ui| {
-                if ui
-                    .switch(&mut logging, "")
-                    .tooltip(t_pub("tip_logging"))
-                    .changed()
-                    && let Err(err) = crate::edit_config(|c| c.logging_enabled = logging)
-                {
-                    state.toast(ToastKind::Error, err);
-                }
-            },
-        );
+            &mut logging,
+            Some(&t_pub("tip_logging")),
+        ) && let Err(err) = crate::edit_config(|c| c.logging_enabled = logging)
+        {
+            state.toast(ToastKind::Error, err);
+        }
 
         row_divider(ui, p);
         // Data directory (matches Reset row's outline button rhythm)
@@ -347,20 +339,18 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
         row_divider(ui, p);
         let mut auto_upd = cfg.update_check_enabled;
-        setting_row(
+        if setting_switch_row(
             ui,
             p,
             &t_pub("settings_update_auto_stable"),
             Some(&t_pub("settings_update_auto_sub")),
             false,
-            |ui| {
-                if ui.switch(&mut auto_upd, "").changed()
-                    && let Err(err) = crate::edit_config(|c| c.update_check_enabled = auto_upd)
-                {
-                    state.toast(ToastKind::Error, err);
-                }
-            },
-        );
+            &mut auto_upd,
+            None,
+        ) && let Err(err) = crate::edit_config(|c| c.update_check_enabled = auto_upd)
+        {
+            state.toast(ToastKind::Error, err);
+        }
 
         row_divider(ui, p);
         if settings_nav_row(
