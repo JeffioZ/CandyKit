@@ -280,6 +280,7 @@ impl CandyKitApp {
             self.state.hwnd_configured = false;
             self.state.cloak_stage = 2;
             self.state.last_icon_sys_dark = None;
+            self.state.last_icon_dpi = None;
             self.state.last_border_dark = None;
             self.state.last_applied_pinned = Some(self.state.pinned);
             self.state.main_theme_synced = None;
@@ -2106,12 +2107,27 @@ fn sync_native_window_chrome(ui: &Ui<'_>, state: &mut UiState) {
     }
 
     let sys_dark = crate::theme::is_system_dark();
-    if state.last_icon_sys_dark != Some(sys_dark) {
+    let icon_dpi = unsafe {
+        let d = windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd);
+        if d >= 96 { d } else { 96 }
+    };
+    if state.last_icon_sys_dark != Some(sys_dark) || state.last_icon_dpi != Some(icon_dpi) {
         state.last_icon_sys_dark = Some(sys_dark);
+        state.last_icon_dpi = Some(icon_dpi);
         let res_id: usize = if sys_dark { 5 } else { 1 };
         unsafe {
             if let Ok(module) = windows::Win32::System::LibraryLoader::GetModuleHandleW(None) {
-                for (kind, size) in [(0usize, 16i32), (1usize, 32i32)] {
+                let sm = windows::Win32::UI::HiDpi::GetSystemMetricsForDpi(
+                    windows::Win32::UI::WindowsAndMessaging::SM_CXSMICON,
+                    icon_dpi,
+                )
+                .clamp(16, 64);
+                let big = windows::Win32::UI::HiDpi::GetSystemMetricsForDpi(
+                    windows::Win32::UI::WindowsAndMessaging::SM_CXICON,
+                    icon_dpi,
+                )
+                .clamp(32, 128);
+                for (kind, size) in [(0usize, sm), (1usize, big)] {
                     if let Ok(icon) = LoadImageW(
                         Some(module.into()),
                         PCWSTR(res_id as *const u16),

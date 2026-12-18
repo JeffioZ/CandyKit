@@ -41,7 +41,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINF
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, IDC_ARROW, KillTimer, LoadCursorW, LoadIconW, PostMessageW,
     RegisterClassW, RegisterWindowMessageW, SC_MONITORPOWER, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
-    SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE, WM_DISPLAYCHANGE, WM_HOTKEY, WM_INPUT,
+    SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_INPUT,
     WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_SYSCOMMAND, WM_THEMECHANGED,
     WM_TIMECHANGE, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_OVERLAPPED,
 };
@@ -154,6 +154,8 @@ static LOCK_POLL_ACTIVE: AtomicBool = AtomicBool::new(false);
 const NOSLEEP_TIMED_TIMER: usize = 5;
 pub(crate) const IDLE_WARN_TIMER: usize = 6;
 pub(crate) const ACTION_WARN_TIMER: usize = 7;
+const TRAY_DPI_TIMER: usize = 8;
+static TRAY_DPI_RETRIES: AtomicU8 = AtomicU8::new(0);
 
 #[cfg(debug_assertions)]
 const SHOW_PANEL_MSG_NAME: &str = "CandyKitShowPanelDebug";
@@ -722,6 +724,18 @@ unsafe extern "system" fn hidden_proc(
                 popups::tick_action();
                 LRESULT(0)
             }
+            WM_TIMER if wparam.0 == TRAY_DPI_TIMER => {
+                tray::refresh_theme_icon();
+                let prev = TRAY_DPI_RETRIES.load(Ordering::SeqCst);
+                if prev > 1 {
+                    TRAY_DPI_RETRIES.store(prev - 1, Ordering::SeqCst);
+                    let _ = SetTimer(Some(hwnd_), TRAY_DPI_TIMER, 1200, None);
+                } else {
+                    TRAY_DPI_RETRIES.store(0, Ordering::SeqCst);
+                    let _ = KillTimer(Some(hwnd_), TRAY_DPI_TIMER);
+                }
+                LRESULT(0)
+            }
             WM_WTSSESSION_CHANGE => {
                 let locked = match wparam.0 {
                     0x7 => Some(true),
@@ -857,6 +871,16 @@ unsafe extern "system" fn hidden_proc(
             }
             WM_DISPLAYCHANGE => {
                 display_recovery::environment_changed(true, false);
+                tray::refresh_theme_icon();
+                // Explorer may finish relocating `Shell_TrayWnd` to the new
+                // primary monitor asynchronously after `WM_DISPLAYCHANGE`
+                // (re-check at 600ms and 1800ms, then stop).
+                TRAY_DPI_RETRIES.store(2, Ordering::SeqCst);
+                let _ = SetTimer(Some(hwnd_), TRAY_DPI_TIMER, 600, None);
+                LRESULT(0)
+            }
+            WM_DPICHANGED => {
+                tray::refresh_theme_icon();
                 LRESULT(0)
             }
             WM_TIMECHANGE => {
@@ -865,6 +889,7 @@ unsafe extern "system" fn hidden_proc(
             }
             WM_SETTINGCHANGE => {
                 dpi::refresh_text_scale();
+                tray::refresh_theme_icon();
                 if theme::contrast::refresh() || theme::is_color_set_change(lparam.0) {
                     request_theme_refresh();
                 }

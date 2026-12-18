@@ -6,24 +6,27 @@
 //! (`Window::named("candykit_tray_menu")`) anchored at the cursor's monitor and DPI.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU32, Ordering};
 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
+    MonitorFromPoint, MonitorFromWindow,
 };
 use windows::Win32::System::SystemInformation::GetTickCount;
-use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForSystem, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::HiDpi::{
+    GetDpiForMonitor, GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi, MDT_EFFECTIVE_DPI,
+};
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
     Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, GetCursorPos, GetSystemMetrics, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW,
-    RegisterWindowMessageW, SM_CXSCREEN, SM_CXSMICON, SM_CYSCREEN, WM_CONTEXTMENU,
+    DestroyIcon, FindWindowW, GetCursorPos, GetSystemMetrics, HICON, IMAGE_ICON, LR_DEFAULTCOLOR,
+    LoadImageW, RegisterWindowMessageW, SM_CXSCREEN, SM_CXSMICON, SM_CYSCREEN, WM_CONTEXTMENU,
     WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP,
 };
-use windows::core::PCWSTR;
+use windows::core::{PCWSTR, w};
 
 use crate::runtime;
 use crate::wide;
@@ -41,13 +44,17 @@ static HOST: AtomicIsize = AtomicIsize::new(0);
 static ICON: AtomicIsize = AtomicIsize::new(0);
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static THEME_DARK: AtomicBool = AtomicBool::new(false);
+static ICON_SIZE: AtomicI32 = AtomicI32::new(0);
 static TIP: Mutex<String> = Mutex::new(String::new());
 static DOUBLE_CLICK_AT: AtomicU32 = AtomicU32::new(0);
 
-/// Adds the tray icon matching `SystemUsesLightTheme`. Call on the UI thread.
+/// Adds the tray icon matching `SystemUsesLightTheme` and live taskbar DPI.
+/// Call on the UI thread.
 pub fn add(host: HWND) -> bool {
     register_taskbar_created();
-    let Some(icon) = load_theme_hicon() else {
+    let dark = crate::theme::is_system_dark();
+    let size = tray_icon_size(host);
+    let Some(icon) = load_theme_hicon(dark, size) else {
         return false;
     };
     let mut nid = nid_base(host, NIF_MESSAGE | NIF_ICON | NIF_TIP);
@@ -61,7 +68,8 @@ pub fn add(host: HWND) -> bool {
     }
     HOST.store(host.0 as isize, Ordering::SeqCst);
     ICON.store(icon.0 as isize, Ordering::SeqCst);
-    THEME_DARK.store(crate::theme::is_system_dark(), Ordering::SeqCst);
+    THEME_DARK.store(dark, Ordering::SeqCst);
+    ICON_SIZE.store(size, Ordering::SeqCst);
     *runtime::lock(&TIP) = TIP_DEFAULT.to_string();
     true
 }
@@ -70,6 +78,7 @@ pub fn add(host: HWND) -> bool {
 pub fn remove() {
     let host = HWND(HOST.swap(0, Ordering::SeqCst) as *mut core::ffi::c_void);
     let icon = HICON(ICON.swap(0, Ordering::SeqCst) as *mut core::ffi::c_void);
+    ICON_SIZE.store(0, Ordering::SeqCst);
     if host.is_invalid() {
         if !icon.is_invalid() {
             unsafe {
@@ -95,8 +104,28 @@ pub fn is_taskbar_created(msg: u32) -> bool {
 
 pub fn on_taskbar_created() {
     let host = HWND(HOST.load(Ordering::SeqCst) as *mut core::ffi::c_void);
-    let icon = HICON(ICON.load(Ordering::SeqCst) as *mut core::ffi::c_void);
-    if host.is_invalid() || icon.is_invalid() {
+    if host.is_invalid() {
+        return;
+    }
+    let dark = crate::theme::is_system_dark();
+    let size = tray_icon_size(host);
+    let mut icon = HICON(ICON.load(Ordering::SeqCst) as *mut core::ffi::c_void);
+    if (icon.is_invalid()
+        || dark != THEME_DARK.load(Ordering::SeqCst)
+        || size != ICON_SIZE.load(Ordering::SeqCst))
+        && let Some(fresh) = load_theme_hicon(dark, size)
+    {
+        let old = HICON(ICON.swap(fresh.0 as isize, Ordering::SeqCst) as *mut core::ffi::c_void);
+        if !old.is_invalid() {
+            unsafe {
+                let _ = DestroyIcon(old);
+            }
+        }
+        THEME_DARK.store(dark, Ordering::SeqCst);
+        ICON_SIZE.store(size, Ordering::SeqCst);
+        icon = fresh;
+    }
+    if icon.is_invalid() {
         return;
     }
     let mut nid = nid_base(host, NIF_MESSAGE | NIF_ICON | NIF_TIP);
@@ -180,21 +209,25 @@ pub fn set_tooltip(text: &str) -> bool {
     }
 }
 
-/// Swaps the tray icon when `SystemUsesLightTheme` flips. Call on UI thread.
+/// Swaps the tray icon when `SystemUsesLightTheme` flips or the taskbar's
+/// effective DPI changes (e.g. plugging/unplugging a mixed-DPI external monitor
+/// or changing Windows display scale). Call on the UI thread.
 pub fn refresh_theme_icon() {
-    let dark = crate::theme::is_system_dark();
-    if dark == THEME_DARK.load(Ordering::SeqCst) {
-        return;
-    }
     let host = host();
     if host.is_invalid() {
         return;
     }
-    if let Some(icon) = load_theme_hicon() {
+    let dark = crate::theme::is_system_dark();
+    let size = tray_icon_size(host);
+    if dark == THEME_DARK.load(Ordering::SeqCst) && size == ICON_SIZE.load(Ordering::SeqCst) {
+        return;
+    }
+    if let Some(icon) = load_theme_hicon(dark, size) {
         let mut nid = nid_base(host, NIF_ICON);
         nid.hIcon = icon;
         if notify(NIM_MODIFY, &nid) {
             THEME_DARK.store(dark, Ordering::SeqCst);
+            ICON_SIZE.store(size, Ordering::SeqCst);
             let old = HICON(ICON.swap(icon.0 as isize, Ordering::SeqCst) as *mut core::ffi::c_void);
             if !old.is_invalid() {
                 unsafe {
@@ -213,19 +246,56 @@ fn host() -> HWND {
     HWND(HOST.load(Ordering::SeqCst) as *mut core::ffi::c_void)
 }
 
-fn load_theme_hicon() -> Option<HICON> {
-    let id = if crate::theme::is_system_dark() {
+fn tray_dpi(host: HWND) -> u32 {
+    unsafe {
+        // Query the live effective DPI of the monitor currently hosting
+        // `Shell_TrayWnd` (falling back to the primary monitor at (0, 0)),
+        // because `GetSystemMetrics(SM_CXSMICON)` is frozen to the process's
+        // initial system DPI and never updates after monitor hot-unplug.
+        let tray_hwnd = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok();
+        let monitor = match tray_hwnd {
+            Some(hwnd) if !hwnd.is_invalid() => MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY),
+            _ => MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY),
+        };
+        let mut dpi_x = 0u32;
+        let mut dpi_y = 0u32;
+        if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y).is_ok()
+            && dpi_x >= 96
+        {
+            return dpi_x;
+        }
+        if !host.is_invalid() {
+            let win_dpi = GetDpiForWindow(host);
+            if win_dpi >= 96 {
+                return win_dpi;
+            }
+        }
+        GetDpiForSystem().max(96)
+    }
+}
+
+fn tray_icon_size(host: HWND) -> i32 {
+    let dpi = tray_dpi(host);
+    let size = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, dpi) };
+    if size > 0 {
+        size.clamp(16, 64)
+    } else {
+        unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64)
+    }
+}
+
+fn load_theme_hicon(dark: bool, size: i32) -> Option<HICON> {
+    let id = if dark {
         RES_LIGHT_STROKES
     } else {
         RES_DARK_STROKES
     };
-    load_resource_hicon(id).or_else(|| load_resource_hicon(1))
+    load_resource_hicon(id, size).or_else(|| load_resource_hicon(1, size))
 }
 
-fn load_resource_hicon(resource_id: i32) -> Option<HICON> {
+fn load_resource_hicon(resource_id: i32, size: i32) -> Option<HICON> {
     unsafe {
         let module = windows::Win32::System::LibraryLoader::GetModuleHandleW(None).ok()?;
-        let size = GetSystemMetrics(SM_CXSMICON).clamp(16, 64);
         let handle = LoadImageW(
             Some(module.into()),
             PCWSTR(resource_id as usize as *const u16),

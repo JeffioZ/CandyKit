@@ -584,6 +584,7 @@ pub struct UiState {
     /// (`2` = cloak pre-show, `1` = force dark blit post-show, `0` = uncloak, `255` = idle)
     pub cloak_stage: u8,
     pub last_icon_sys_dark: Option<bool>,
+    pub last_icon_dpi: Option<u32>,
     pub last_border_dark: Option<bool>,
     pub last_applied_pinned: Option<bool>,
     /// Whether the main window is pinned always-on-top.
@@ -660,6 +661,7 @@ impl UiState {
             hwnd_configured: false,
             cloak_stage: 2,
             last_icon_sys_dark: None,
+            last_icon_dpi: None,
             last_border_dark: None,
             last_applied_pinned: Some(initial_pinned),
             pinned: initial_pinned,

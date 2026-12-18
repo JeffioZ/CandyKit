@@ -241,8 +241,8 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
 承接 CandyTick V3-B 海蓝宝石釉底 / 炭墨夜底与霜白几何语言，采用 **方圆缺口框 + 居中冰玻方核 + 右上冰蓝触点**：
 - `docs/images/logo-light.svg` / `docs/images/logo-dark.svg`：浅色为海蓝宝石斜向渐变底（`#4585FF → #295EE0 → #1C44BA`），深色为炭墨夜渐变底（`#222836 → #151922 → #0D1017`，外圈 10% 白色细描边）；前景统一使用霜白缺口框（`#FFFFFF → #DCEBFF`）、冰玻居中方核（`#FFFFFF → #E4F3FF → #9BC9FF`）、冰蓝触点（`#F7FCFF → #C9E9FF → #85C5FA`）与 S1 下向浮影。
 - `build/windows/icons/app.ico`（资源 ID 1）：9 帧（`16, 20, 24, 32, 40, 48, 64, 128, 256`），浅色海蓝宝石釉底；`≤24px` 光学加粗并去影以保证小尺寸锐度，`≥32px` 保留 S1 浮影。
-- `build/windows/icons/app-dark.ico`（资源 ID 5）：6 帧（`16, 20, 24, 32, 40, 48`），炭墨夜底，与 ID 1 随 `SystemUsesLightTheme` 通过 `WM_SETICON` 热切换。
-- `build/windows/icons/tray-dark.ico`（ID 3，浅色任务栏 `#111622`）与 `tray-light.ico`（ID 4，深色任务栏 `#EEF1F6`）：各 7 帧（`16..64`），透明底单色剪影，`16×16` 按 `1+2+3+4+3+2+1=16px` 整像素落格。
+- `build/windows/icons/app-dark.ico`（资源 ID 5）：8 帧（`16, 20, 24, 32, 40, 48, 64, 128`），炭墨夜底，与 ID 1 随 `SystemUsesLightTheme` 与窗口 DPI 通过 `WM_SETICON` 热切换。
+- `build/windows/icons/tray-dark.ico`（ID 3，浅色任务栏 `#111622`）与 `tray-light.ico`（ID 4，深色任务栏 `#EEF1F6`）：各 8 帧（`16, 20, 24, 28, 32, 40, 48, 64`，覆盖 100%–300% 含 175% 缩放），透明底单色剪影，`16×16` 按 `1+2+3+4+3+2+1=16px` 整像素落格。
 - 应用内矢量直绘（`widgets.rs::draw_brand_logo`）：用于左导轨顶部（`28×28`）、开源许可抽屉品牌卡（`30×30`）与设置页底部版权行（`16×16`），随 `theme_t` 实时插值过渡。
 
 ---
