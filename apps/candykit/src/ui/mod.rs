@@ -1786,6 +1786,9 @@ fn poll_ctx_mgr_op(ui: &mut Ui<'_>, state: &mut UiState) {
                             .iter()
                             .any(|a| a.id == p.id && a.mode == p.mode && a.title == p.title)
                     });
+                    if patches.iter().any(|p| p.is_shell_new) {
+                        state.ctx_mgr.needs_explorer_refresh = true;
+                    }
                     pages::ctx_page::start_async_scan(state, false);
                     if !state.ctx_mgr.ext_scanned_for.is_empty() {
                         let ext = state.ctx_mgr.ext_scanned_for.clone();
@@ -1850,6 +1853,7 @@ fn poll_ctx_mgr_op(ui: &mut Ui<'_>, state: &mut UiState) {
                     .ctx_mgr
                     .modified_originals
                     .retain(|id, _| !id.starts_with("shellnew:"));
+                state.ctx_mgr.needs_explorer_refresh = true;
                 pages::ctx_page::start_async_scan(state, false);
                 state.toast(ToastKind::Success, t_pub("ctx_new_restore_done"));
             }

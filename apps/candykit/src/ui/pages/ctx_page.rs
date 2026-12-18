@@ -1960,12 +1960,7 @@ fn render_entry_icon_well(
     );
 }
 
-fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    if !state.ctx_mgr.loaded && !state.ctx_mgr.scanning {
-        start_async_scan(state, false);
-    }
-
-    // ---- Explorer Refresh Notice Banner ------------------------------------
+fn render_explorer_refresh_banner(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let show_exp = state.ctx_mgr.needs_explorer_refresh;
     let exp_t = ui.animate_with(
         "ctxm_explorer_banner_t",
@@ -2029,6 +2024,15 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 });
         });
     }
+}
+
+fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
+    if !state.ctx_mgr.loaded && !state.ctx_mgr.scanning {
+        start_async_scan(state, false);
+    }
+
+    // ---- Explorer Refresh Notice Banner ------------------------------------
+    render_explorer_refresh_banner(ui, p, state);
 
     // ---- Compact Single-Row Filter Bar -------------------------------------
     // ShellNew and SendTo each have their own dedicated tab; omit them from Manage's scene picker.
@@ -2947,6 +2951,8 @@ fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     if !state.ctx_mgr.loaded && !state.ctx_mgr.scanning {
         start_async_scan(state, false);
     }
+
+    render_explorer_refresh_banner(ui, p, state);
 
     // Search + Restore System Default row
     ui.row()
@@ -3878,14 +3884,17 @@ pub fn render_restore_new_menu_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &
         .filter(|e| e.kind == EntryKind::ShellNew)
         .collect();
     let default_exts = crate::ctx::manager::default_shellnew_exts();
+    let zip_needs_repair = crate::ctx::manager::zip_shellnew_needs_item_name();
     let missing_or_disabled_defaults: Vec<String> = default_exts
         .iter()
         .copied()
         .filter(|ext| {
-            shellnew_items
-                .iter()
-                .find(|e| e.raw_key.eq_ignore_ascii_case(ext))
-                .is_none_or(|e| e.mode == DisplayMode::Disabled)
+            (*ext == ".zip" && zip_needs_repair)
+                || crate::ctx::manager::hkcu_empty_default_shadows_hklm(ext)
+                || shellnew_items
+                    .iter()
+                    .find(|e| e.raw_key.eq_ignore_ascii_case(ext))
+                    .is_none_or(|e| e.mode == DisplayMode::Disabled)
         })
         .map(str::to_string)
         .collect();
@@ -4647,22 +4656,35 @@ pub fn render_restore_sendto_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mu
         .iter()
         .filter(|e| e.kind == EntryKind::SendTo)
         .collect();
-    let missing_or_disabled_defaults: Vec<String> = crate::ctx::manager::DEFAULT_SENDTO_ITEMS
+    let mut missing_or_disabled_defaults: Vec<String> = crate::ctx::manager::DEFAULT_SENDTO_ITEMS
         .iter()
-        .filter(|spec| {
-            sendto_items
+        .filter_map(|spec| {
+            match sendto_items
                 .iter()
                 .find(|e| crate::ctx::manager::matches_sendto_spec(&e.raw_key, spec))
-                .is_none_or(|e| e.mode == DisplayMode::Disabled)
-        })
-        .map(|spec| {
-            if state.chinese {
-                spec.label_zh.to_string()
-            } else {
-                spec.label_en.to_string()
+            {
+                Some(e) if e.mode == DisplayMode::Disabled => Some(e.title.clone()),
+                Some(_) => None,
+                None => Some(if state.chinese {
+                    spec.label_zh.to_string()
+                } else {
+                    spec.label_en.to_string()
+                }),
             }
         })
         .collect();
+    // Include any optional built-in SendTo items on this machine (e.g. Bluetooth / Fax)
+    // that are currently disabled so `系统默认` status and Restore Defaults stay consistent.
+    for e in &sendto_items {
+        if e.is_builtin
+            && e.mode == DisplayMode::Disabled
+            && !crate::ctx::manager::DEFAULT_SENDTO_ITEMS
+                .iter()
+                .any(|spec| crate::ctx::manager::matches_sendto_spec(&e.raw_key, spec))
+        {
+            missing_or_disabled_defaults.push(e.title.clone());
+        }
+    }
     let enabled_third: Vec<String> = sendto_items
         .iter()
         .filter(|e| !e.is_builtin && !e.is_custom_sendto() && e.mode != DisplayMode::Disabled)
@@ -4680,16 +4702,31 @@ pub fn render_restore_sendto_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mu
         || will_disable_custom;
 
     let sep = t_pub("automation_days_separator");
-    let baseline_names: Vec<&str> = crate::ctx::manager::DEFAULT_SENDTO_ITEMS
+    let mut baseline_names: Vec<String> = crate::ctx::manager::DEFAULT_SENDTO_ITEMS
         .iter()
         .map(|s| {
-            if state.chinese {
-                s.label_zh
-            } else {
-                s.label_en
-            }
+            sendto_items
+                .iter()
+                .find(|e| crate::ctx::manager::matches_sendto_spec(&e.raw_key, s))
+                .map(|e| e.title.clone())
+                .unwrap_or_else(|| {
+                    if state.chinese {
+                        s.label_zh.to_string()
+                    } else {
+                        s.label_en.to_string()
+                    }
+                })
         })
         .collect();
+    for e in &sendto_items {
+        if e.is_builtin
+            && !crate::ctx::manager::DEFAULT_SENDTO_ITEMS
+                .iter()
+                .any(|spec| crate::ctx::manager::matches_sendto_spec(&e.raw_key, spec))
+        {
+            baseline_names.push(e.title.clone());
+        }
+    }
     let baseline_list = baseline_names.join(&sep);
     let custom_lbl = (!enabled_custom.is_empty()).then(|| {
         t_args(
