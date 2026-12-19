@@ -2,7 +2,6 @@
 //! compile-time-verified O(1) i18n, and OS-independent business logic.
 
 pub mod automation;
-pub mod config;
 pub mod ctx_catalog;
 pub mod ctx_menu;
 pub mod encoding;

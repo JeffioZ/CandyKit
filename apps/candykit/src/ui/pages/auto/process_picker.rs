@@ -1,4 +1,5 @@
 use super::*;
+use processes::PickItem;
 
 pub(super) fn render_selected_process_chips(
     ui: &mut Ui<'_>,
@@ -16,6 +17,8 @@ pub(super) fn render_selected_process_chips(
     });
 }
 
+pub(crate) const SLOT_AUTO_PICKER: &str = "auto.picker";
+
 pub(super) fn open_inline_picker(drawer: &mut AutoDrawer) {
     drawer.picker_backup = drawer.draft.processes.clone();
     drawer.picker_query.clear();
@@ -28,26 +31,45 @@ pub(super) fn open_inline_picker(drawer: &mut AutoDrawer) {
 fn spawn_process_refresh(drawer: &mut AutoDrawer) {
     drawer.picker_loading = true;
     let selected = drawer.draft.processes.clone();
-    let (tx, rx) = mpsc::channel();
-    drawer.picker_rx = Some(rx);
-    let _ = std::thread::Builder::new()
-        .name("proc-picker".into())
-        .spawn(move || {
-            let res = processes::list_running_processes(&selected);
-            match res {
-                Ok(mut items) => {
-                    let _ = tx.send(Ok(items.clone()));
-                    crate::ui::notify_refresh();
+    let rt = crate::app::AppRuntime::global();
+    rt.tasks().spawn_latest(SLOT_AUTO_PICKER, move |token| {
+        let res = processes::list_running_processes(&selected);
+        match res {
+            Ok(mut items) => {
+                if !token.is_cancelled() {
+                    crate::app::AppRuntime::global().bus().publish(
+                        crate::app::AppEvent::TaskFinished {
+                            slot: SLOT_AUTO_PICKER.to_string(),
+                            generation: token.generation(),
+                            payload: Box::new(Ok::<Vec<PickItem>, String>(items.clone())),
+                        },
+                    );
+                }
+                if !token.is_cancelled() {
                     processes::enrich_descriptions(&mut items);
-                    let _ = tx.send(Ok(items));
-                    crate::ui::notify_refresh();
                 }
-                Err(err) => {
-                    let _ = tx.send(Err(err));
-                    crate::ui::notify_refresh();
-                }
+                Ok::<Vec<PickItem>, String>(items)
             }
-        });
+            Err(err) => Err(err),
+        }
+    });
+}
+
+pub(crate) fn on_picker_finished(state: &mut UiState, res: Result<Vec<PickItem>, String>) {
+    let Some(drawer) = state.auto_drawer.as_mut() else {
+        return;
+    };
+    drawer.picker_loading = false;
+    match res {
+        Ok(items) => {
+            drawer.picker_items = items;
+            drawer.picker_cache_dirty = true;
+            drawer.picker_error = None;
+        }
+        Err(err) => {
+            drawer.picker_error = Some(err);
+        }
+    }
 }
 
 pub(super) fn render_inline_process_picker(
@@ -218,7 +240,9 @@ pub(super) fn render_inline_process_picker(
                     drawer.draft.processes = drawer.picker_backup.clone();
                     drawer.picker_open = false;
                     drawer.picker_flip = !drawer.picker_flip;
-                    drawer.picker_rx = None;
+                    crate::app::AppRuntime::global()
+                        .tasks()
+                        .cancel(SLOT_AUTO_PICKER);
                 }
                 let confirm_lbl = if sel_count > 0 {
                     t_args("process_picker_confirm_count", &[&sel_count.to_string()])
@@ -228,7 +252,9 @@ pub(super) fn render_inline_process_picker(
                 if ui.button(confirm_lbl).primary().small().clicked() {
                     drawer.picker_open = false;
                     drawer.picker_flip = !drawer.picker_flip;
-                    drawer.picker_rx = None;
+                    crate::app::AppRuntime::global()
+                        .tasks()
+                        .cancel(SLOT_AUTO_PICKER);
                 }
             });
         });

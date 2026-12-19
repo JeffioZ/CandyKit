@@ -83,17 +83,18 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         let path_str = path.to_string_lossy().to_string();
         let dark_side = state.browse_wallpaper_dark;
         let result = crate::edit_config(|c| {
-            c.theme_wallpapers
+            c.theme
+                .wallpapers
                 .retain(|p| !p.eq_ignore_ascii_case(&path_str));
-            c.theme_wallpapers.push(path_str.clone());
-            if c.theme_wallpapers.len() > 8 {
-                let extra = c.theme_wallpapers.len() - 8;
-                c.theme_wallpapers.drain(..extra);
+            c.theme.wallpapers.push(path_str.clone());
+            if c.theme.wallpapers.len() > 8 {
+                let extra = c.theme.wallpapers.len() - 8;
+                c.theme.wallpapers.drain(..extra);
             }
             if dark_side {
-                c.theme_dark_wallpaper = path_str.clone();
+                c.theme.dark_wallpaper = path_str.clone();
             } else {
-                c.theme_light_wallpaper = path_str.clone();
+                c.theme.light_wallpaper = path_str.clone();
             }
         });
         match result {
@@ -115,7 +116,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         // ---- Master toggle card (shared across Schedule & Appearance tabs) -
         ui.column().w_fill().mb(10.0).body(|ui| {
             l1_card(ui, p, |ui| {
-                let mut enabled = cfg.theme_switch_enabled;
+                let mut enabled = cfg.theme.enabled;
                 if setting_switch_row(
                     ui,
                     p,
@@ -142,23 +143,23 @@ fn render_schedule(
     ui: &mut Ui<'_>,
     p: &CandyPalette,
     state: &mut UiState,
-    cfg: &candykit_core::config::Config,
+    cfg: &candykit_core::schema::AppConfig,
 ) {
-    let disabled = !cfg.theme_switch_enabled;
-    let is_sunrise = cfg.theme_mode == "sunrise";
+    let disabled = !cfg.theme.enabled;
+    let is_sunrise = cfg.theme.mode == candykit_core::schema::ThemeMode::Sunrise;
 
     // Compute light/dark boundary minutes for headline + solar timeline
     let (rise_min, set_min) = if is_sunrise {
-        crate::theme::engine::solar_window(cfg.theme_ip_location_enabled).unwrap_or_else(|| {
+        crate::theme::engine::solar_window(cfg.theme.ip_location).unwrap_or_else(|| {
             (
-                candykit_core::automation::parse_hhmm(&cfg.theme_light_time).unwrap_or(420),
-                candykit_core::automation::parse_hhmm(&cfg.theme_dark_time).unwrap_or(1140),
+                candykit_core::automation::parse_hhmm(&cfg.theme.light_time).unwrap_or(420),
+                candykit_core::automation::parse_hhmm(&cfg.theme.dark_time).unwrap_or(1140),
             )
         })
     } else {
         (
-            candykit_core::automation::parse_hhmm(&cfg.theme_light_time).unwrap_or(420),
-            candykit_core::automation::parse_hhmm(&cfg.theme_dark_time).unwrap_or(1140),
+            candykit_core::automation::parse_hhmm(&cfg.theme.light_time).unwrap_or(420),
+            candykit_core::automation::parse_hhmm(&cfg.theme.dark_time).unwrap_or(1140),
         )
     };
     let rise_hhmm = format!("{:02}:{:02}", rise_min / 60, rise_min % 60);
@@ -287,7 +288,9 @@ fn render_schedule(
                     g.item(1u8, t_pub("settings_theme_fixed"));
                 }) {
                     let next_mode = if mode_idx == 0 { "sunrise" } else { "fixed" };
-                    if let Err(err) = crate::edit_config(|c| c.theme_mode = next_mode.into()) {
+                    if let Err(err) = crate::edit_config(|c| {
+                        c.theme.mode = candykit_core::schema::ThemeMode::from_str_lossy(next_mode)
+                    }) {
                         state.toast(ToastKind::Error, err);
                     } else {
                         crate::refresh_status();
@@ -303,7 +306,7 @@ fn render_schedule(
                 t_pub("settings_location_ip"),
             ];
             let loc_refs = [loc_labels[0].as_str(), loc_labels[1].as_str()];
-            let loc_idx = usize::from(cfg.theme_ip_location_enabled);
+            let loc_idx = usize::from(cfg.theme.ip_location);
             setting_row(
                 ui,
                 p,
@@ -320,9 +323,7 @@ fn render_schedule(
                         Some(&t_pub("tip_theme_location_source")),
                     ) {
                         let ip_on = next == 1;
-                        if let Err(err) =
-                            crate::edit_config(|c| c.theme_ip_location_enabled = ip_on)
-                        {
+                        if let Err(err) = crate::edit_config(|c| c.theme.ip_location = ip_on) {
                             state.toast(ToastKind::Error, err);
                         } else {
                             if ip_on {
@@ -334,8 +335,8 @@ fn render_schedule(
                 },
             );
         } else {
-            let mut light_time = cfg.theme_light_time.clone();
-            let mut dark_time = cfg.theme_dark_time.clone();
+            let mut light_time = cfg.theme.light_time.clone();
+            let mut dark_time = cfg.theme.dark_time.clone();
             setting_row(ui, p, &t_pub("theme_fixed_times"), None, disabled, |ui| {
                 ui.row().items_center().gap(6.0).body(|ui| {
                     let c1 = time_hhmm_input(ui, &mut light_time, "07:00", None);
@@ -345,8 +346,8 @@ fn render_schedule(
                         if light_time == dark_time {
                             state.toast(ToastKind::Error, t_pub("settings_error_same_time"));
                         } else if let Err(err) = crate::edit_config(|c| {
-                            c.theme_light_time = light_time.clone();
-                            c.theme_dark_time = dark_time.clone();
+                            c.theme.light_time = light_time.clone();
+                            c.theme.dark_time = dark_time.clone();
                         }) {
                             state.toast(ToastKind::Error, err);
                         } else {
@@ -358,7 +359,7 @@ fn render_schedule(
         }
 
         row_divider(ui, p);
-        let mut dark_bat = cfg.theme_dark_on_battery;
+        let mut dark_bat = cfg.theme.dark_on_battery;
         if setting_switch_row(
             ui,
             p,
@@ -367,13 +368,13 @@ fn render_schedule(
             disabled,
             &mut dark_bat,
             Some(&t_pub("tip_battery_theme")),
-        ) && let Err(err) = crate::edit_config(|c| c.theme_dark_on_battery = dark_bat)
+        ) && let Err(err) = crate::edit_config(|c| c.theme.dark_on_battery = dark_bat)
         {
             state.toast(ToastKind::Error, err);
         }
 
         row_divider(ui, p);
-        let mut skip_fs = cfg.theme_skip_fullscreen;
+        let mut skip_fs = cfg.theme.skip_fullscreen;
         if setting_switch_row(
             ui,
             p,
@@ -382,7 +383,7 @@ fn render_schedule(
             disabled,
             &mut skip_fs,
             None,
-        ) && let Err(err) = crate::edit_config(|c| c.theme_skip_fullscreen = skip_fs)
+        ) && let Err(err) = crate::edit_config(|c| c.theme.skip_fullscreen = skip_fs)
         {
             state.toast(ToastKind::Error, err);
         }
@@ -410,17 +411,17 @@ fn cursor_label(scheme: &str) -> String {
 fn remove_wallpaper_from_library(state: &mut UiState, path: &str) {
     let (light_was, dark_was) = cfg_map(|c| {
         (
-            c.theme_light_wallpaper.eq_ignore_ascii_case(path),
-            c.theme_dark_wallpaper.eq_ignore_ascii_case(path),
+            c.theme.light_wallpaper.eq_ignore_ascii_case(path),
+            c.theme.dark_wallpaper.eq_ignore_ascii_case(path),
         )
     });
     if let Err(err) = crate::edit_config(|c| {
-        c.theme_wallpapers.retain(|p| !p.eq_ignore_ascii_case(path));
-        if c.theme_light_wallpaper.eq_ignore_ascii_case(path) {
-            c.theme_light_wallpaper.clear();
+        c.theme.wallpapers.retain(|p| !p.eq_ignore_ascii_case(path));
+        if c.theme.light_wallpaper.eq_ignore_ascii_case(path) {
+            c.theme.light_wallpaper.clear();
         }
-        if c.theme_dark_wallpaper.eq_ignore_ascii_case(path) {
-            c.theme_dark_wallpaper.clear();
+        if c.theme.dark_wallpaper.eq_ignore_ascii_case(path) {
+            c.theme.dark_wallpaper.clear();
         }
     }) {
         state.toast(ToastKind::Error, err);
@@ -440,16 +441,16 @@ fn render_appearance(
     ui: &mut Ui<'_>,
     p: &CandyPalette,
     state: &mut UiState,
-    cfg: &candykit_core::config::Config,
+    cfg: &candykit_core::schema::AppConfig,
 ) {
     if !state.cursor_schemes_loaded {
         state.cursor_schemes = crate::appearance::cursor_schemes();
         state.cursor_schemes_loaded = true;
     }
 
-    let disabled = !cfg.theme_switch_enabled;
-    let light_wall_choices = build_wallpaper_choices(cfg, &cfg.theme_light_wallpaper);
-    let dark_wall_choices = build_wallpaper_choices(cfg, &cfg.theme_dark_wallpaper);
+    let disabled = !cfg.theme.enabled;
+    let light_wall_choices = build_wallpaper_choices(cfg, &cfg.theme.light_wallpaper);
+    let dark_wall_choices = build_wallpaper_choices(cfg, &cfg.theme.dark_wallpaper);
     let cursor_choices = build_cursor_choices(&state.cursor_schemes);
 
     if disabled {
@@ -478,7 +479,7 @@ fn render_appearance(
 
     l1_card(ui, p, |ui| {
         // Light wallpaper (grouped dropdown: None + library --- Browse / Remove)
-        let cur_lw = cfg.theme_light_wallpaper.clone();
+        let cur_lw = cfg.theme.light_wallpaper.clone();
         setting_row(ui, p, &t_pub("theme_light_wall"), None, disabled, |ui| {
             if let Some(picked) = menu_select(
                 ui,
@@ -496,7 +497,7 @@ fn render_appearance(
                 } else if picked == ACTION_REMOVE_WALL {
                     remove_wallpaper_from_library(state, &cur_lw);
                 } else if let Err(err) =
-                    crate::edit_config(|c| c.theme_light_wallpaper = picked.clone())
+                    crate::edit_config(|c| c.theme.light_wallpaper = picked.clone())
                 {
                     state.toast(ToastKind::Error, err);
                 } else {
@@ -509,7 +510,7 @@ fn render_appearance(
 
         row_divider(ui, p);
         // Dark wallpaper
-        let cur_dw = cfg.theme_dark_wallpaper.clone();
+        let cur_dw = cfg.theme.dark_wallpaper.clone();
         setting_row(ui, p, &t_pub("theme_dark_wall"), None, disabled, |ui| {
             if let Some(picked) = menu_select(
                 ui,
@@ -527,7 +528,7 @@ fn render_appearance(
                 } else if picked == ACTION_REMOVE_WALL {
                     remove_wallpaper_from_library(state, &cur_dw);
                 } else if let Err(err) =
-                    crate::edit_config(|c| c.theme_dark_wallpaper = picked.clone())
+                    crate::edit_config(|c| c.theme.dark_wallpaper = picked.clone())
                 {
                     state.toast(ToastKind::Error, err);
                 } else {
@@ -540,7 +541,7 @@ fn render_appearance(
 
         row_divider(ui, p);
         // Light cursor
-        let cur_lc = cfg.theme_light_cursor_scheme.clone();
+        let cur_lc = cfg.theme.light_cursor_scheme.clone();
         setting_row(ui, p, &t_pub("theme_light_cursor"), None, disabled, |ui| {
             if let Some(picked) = menu_select(
                 ui,
@@ -555,7 +556,7 @@ fn render_appearance(
                 if picked == ACTION_INSTALL_INF {
                     open_inf_dialog(ui, state);
                 } else if let Err(err) =
-                    crate::edit_config(|c| c.theme_light_cursor_scheme = picked.clone())
+                    crate::edit_config(|c| c.theme.light_cursor_scheme = picked.clone())
                 {
                     state.toast(ToastKind::Error, err);
                 } else {
@@ -568,7 +569,7 @@ fn render_appearance(
 
         row_divider(ui, p);
         // Dark cursor
-        let cur_dc = cfg.theme_dark_cursor_scheme.clone();
+        let cur_dc = cfg.theme.dark_cursor_scheme.clone();
         setting_row(ui, p, &t_pub("theme_dark_cursor"), None, disabled, |ui| {
             if let Some(picked) = menu_select(
                 ui,
@@ -583,7 +584,7 @@ fn render_appearance(
                 if picked == ACTION_INSTALL_INF {
                     open_inf_dialog(ui, state);
                 } else if let Err(err) =
-                    crate::edit_config(|c| c.theme_dark_cursor_scheme = picked.clone())
+                    crate::edit_config(|c| c.theme.dark_cursor_scheme = picked.clone())
                 {
                     state.toast(ToastKind::Error, err);
                 } else {
@@ -668,7 +669,7 @@ fn open_inf_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
 }
 
 fn build_wallpaper_choices(
-    cfg: &candykit_core::config::Config,
+    cfg: &candykit_core::schema::AppConfig,
     current: &str,
 ) -> Vec<MenuChoice<String>> {
     let mut opts = vec![MenuChoice::Option {
@@ -677,10 +678,11 @@ fn build_wallpaper_choices(
     }];
     let mut seen: Vec<String> = Vec::new();
     for path in cfg
-        .theme_wallpapers
+        .theme
+        .wallpapers
         .iter()
-        .chain(std::iter::once(&cfg.theme_light_wallpaper))
-        .chain(std::iter::once(&cfg.theme_dark_wallpaper))
+        .chain(std::iter::once(&cfg.theme.light_wallpaper))
+        .chain(std::iter::once(&cfg.theme.dark_wallpaper))
     {
         let trimmed = path.trim();
         if trimmed.is_empty() || seen.iter().any(|s| s.eq_ignore_ascii_case(trimmed)) {
@@ -728,12 +730,12 @@ fn build_cursor_choices(schemes: &[String]) -> Vec<MenuChoice<String>> {
     opts
 }
 
-fn location_status_text(cfg: &candykit_core::config::Config) -> String {
-    if cfg.theme_mode != "sunrise" {
+fn location_status_text(cfg: &candykit_core::schema::AppConfig) -> String {
+    if cfg.theme.mode != candykit_core::schema::ThemeMode::Sunrise {
         return t_pub("settings_theme_fixed");
     }
     let fallback = t_pub(crate::theme::engine::location(false).2);
-    if !cfg.theme_ip_location_enabled {
+    if !cfg.theme.ip_location {
         return t_args("settings_location_auto_status", &[&fallback]);
     }
     match crate::iplocate::status() {

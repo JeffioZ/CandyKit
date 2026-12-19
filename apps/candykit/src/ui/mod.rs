@@ -428,6 +428,13 @@ impl App for CandyKitApp {
                             pages::startup::on_op_finished(&mut self.state, *res);
                         }
                     }
+                    pages::auto::SLOT_AUTO_PICKER => {
+                        if let Ok(res) =
+                            payload.downcast::<Result<Vec<crate::automation::processes::PickItem>, String>>()
+                        {
+                            pages::auto::on_picker_finished(&mut self.state, *res);
+                        }
+                    }
                     _ => {}
                 },
                 crate::app::AppEvent::System(_) | crate::app::AppEvent::ModuleMessage { .. } => {}

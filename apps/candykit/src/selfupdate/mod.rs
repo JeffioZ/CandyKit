@@ -199,7 +199,7 @@ pub(crate) fn on_panel_shown() {
     #[cfg(not(feature = "devtools"))]
     let preview = false;
     if !preview
-        && (!crate::cfg_map(|c| c.update_check_enabled)
+        && (!crate::cfg_map(|c| c.app.update_check)
             || is_busy()
             || APPLY_REQUESTED.load(Ordering::SeqCst)
             || MANUAL_REQUESTED.load(Ordering::SeqCst))

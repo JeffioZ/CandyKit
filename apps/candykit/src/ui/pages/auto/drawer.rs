@@ -1,40 +1,6 @@
 use super::*;
 
 pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    // Poll async process-list worker if running
-    if let Some(drawer) = state.auto_drawer.as_mut()
-        && let Some(rx) = &drawer.picker_rx
-    {
-        let mut done = false;
-        loop {
-            match rx.try_recv() {
-                Ok(res) => {
-                    drawer.picker_loading = false;
-                    match res {
-                        Ok(items) => {
-                            drawer.picker_items = items;
-                            drawer.picker_cache_dirty = true;
-                            drawer.picker_error = None;
-                        }
-                        Err(err) => {
-                            drawer.picker_error = Some(err);
-                            done = true;
-                        }
-                    }
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    drawer.picker_loading = false;
-                    done = true;
-                    break;
-                }
-            }
-        }
-        if done {
-            drawer.picker_rx = None;
-        }
-    }
-
     // Handle Browse EXE FileDialog result
     if let Some([path]) = ui.file_dialog_result("browse_process_exe")
         && let Some(drawer) = state.auto_drawer.as_mut()
@@ -95,7 +61,9 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 d.draft.processes = d.picker_backup.clone();
                 d.picker_open = false;
                 d.picker_flip = !d.picker_flip;
-                d.picker_rx = None;
+                crate::app::AppRuntime::global()
+                    .tasks()
+                    .cancel(SLOT_AUTO_PICKER);
             }
             ui.open_dialog("auto_drawer");
         } else if dirty {
@@ -151,7 +119,9 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                             drawer.draft.processes = drawer.picker_backup.clone();
                                             drawer.picker_open = false;
                                             drawer.picker_flip = !drawer.picker_flip;
-                                            drawer.picker_rx = None;
+                                            crate::app::AppRuntime::global()
+                                                .tasks()
+                                                .cancel(SLOT_AUTO_PICKER);
                                         }
                                         ui.text(t_pub("process_picker_heading"))
                                             .text_size(FS_MODAL)

@@ -144,19 +144,19 @@ fn handle_request(request: &str) -> String {
                 target = match request {
                     "nosleep:on" | "nosleep:on:screen" => true,
                     "nosleep:off" => false,
-                    _ => !c.nosleep_enabled,
+                    _ => !c.power.stay_awake,
                 };
-                c.nosleep_enabled = target;
+                c.power.stay_awake = target;
                 if request == "nosleep:on" {
-                    c.keep_screen_on = false;
+                    c.power.keep_screen_on = false;
                 }
                 // Only an enabled request carries the screen flag; turning
                 // Stay Awake off must not leave keep_screen_on latched.
                 if request.ends_with(":screen") && target {
-                    c.keep_screen_on = true;
+                    c.power.keep_screen_on = true;
                 }
                 if target {
-                    c.idle_enabled = false;
+                    c.idle.enabled = false;
                 }
             }) {
                 return format!("err: {err}");
@@ -189,11 +189,11 @@ fn handle_request(request: &str) -> String {
                 target = match request {
                     "monitor:on" => true,
                     "monitor:off" => false,
-                    _ => !c.idle_enabled,
+                    _ => !c.idle.enabled,
                 };
-                c.idle_enabled = target;
+                c.idle.enabled = target;
                 if target {
-                    c.nosleep_enabled = false;
+                    c.power.stay_awake = false;
                 }
             }) {
                 return format!("err: {err}");
@@ -207,7 +207,7 @@ fn handle_request(request: &str) -> String {
         }
         "status" | "nosleep:status" | "monitor:status" => {
             let (nosleep, idle, automation) =
-                crate::cfg_map(|c| (c.nosleep_enabled, c.idle_enabled, c.automation_enabled));
+                crate::cfg_map(|c| (c.power.stay_awake, c.idle.enabled, c.automation.enabled));
             let seconds = crate::IDLE_MS.load(Ordering::SeqCst) / 1000;
             let awake_running = crate::NOSLEEP_EXECUTION_ON.load(Ordering::SeqCst);
             let monitor_running = crate::idle_settings().enabled;

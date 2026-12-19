@@ -245,13 +245,13 @@ fn resolve_lnk(path: &str) -> Option<String> {
 /// local fallback path runs before (or without) the tray instance, so it
 /// only reads and never migrates.
 fn local_copy_settings() -> (String, String) {
-    let loaded = candykit_core::config::load(&crate::paths::read_config_path());
-    let config = if loaded.load_error.is_none() {
-        loaded.config
-    } else {
-        candykit_core::config::Config::default()
-    };
-    (config.ctx_copy_quote, config.ctx_copy_separator)
+    let config = candykit_core::schema::load_config(&crate::paths::read_config_path())
+        .map(|l| l.config)
+        .unwrap_or_default();
+    (
+        config.ctx.copy.quote.as_str().to_string(),
+        config.ctx.copy.separator.as_str().to_string(),
+    )
 }
 
 fn selection_copy_settings() -> Option<(String, String)> {
@@ -296,10 +296,10 @@ pub(crate) fn copy_selection(format: &str, paths: &[String]) -> bool {
 /// Registry entry point. Failure is visible and returns nonzero; an
 /// ambiguous IPC reply is never replayed locally.
 pub fn run_ctx(args: &[OsString]) -> i32 {
-    let language = candykit_core::config::load(&crate::paths::read_config_path())
-        .config
-        .language;
-    crate::apply_language(&language);
+    let language = candykit_core::schema::load_config(&crate::paths::read_config_path())
+        .map(|l| l.config.app.language)
+        .unwrap_or_default();
+    crate::apply_language(language.as_str());
     let Some(kind) = args.first().and_then(|value| value.to_str()) else {
         return 1;
     };
@@ -361,14 +361,11 @@ fn valid_copy_format(format: &str) -> bool {
 }
 
 fn local_rule(id: &str) -> Option<core_ctx::CtxRule> {
-    let loaded = candykit_core::config::load(&crate::paths::read_config_path());
-    if loaded.load_error.is_some()
-        || loaded.field_errors.is_some()
-        || !loaded.config.ctx_menu_enabled
-    {
+    let loaded = candykit_core::schema::load_config(&crate::paths::read_config_path()).ok()?;
+    if !loaded.config.ctx.enabled {
         return None;
     }
-    let (rules, issues) = core_ctx::prepare_rules(loaded.app.ctx.rules);
+    let (rules, issues) = core_ctx::prepare_rules(loaded.config.ctx.rules);
     rules
         .into_iter()
         .enumerate()
@@ -464,7 +461,7 @@ pub(crate) fn handle_ipc(request: &str) -> Option<String> {
         return Some(crate::cfg_map(|config| {
             format!(
                 "{COPY_SETTINGS_REPLY}{}:{}",
-                config.ctx_copy_quote, config.ctx_copy_separator
+                config.ctx.copy.quote, config.ctx.copy.separator
             )
         }));
     }
@@ -473,7 +470,7 @@ pub(crate) fn handle_ipc(request: &str) -> Option<String> {
         Some(("rule-settings", tail)) => {
             let (offset, id) = tail.split_once(':')?;
             let offset = offset.parse::<usize>().ok()?;
-            if !crate::cfg_map(|config| config.ctx_menu_enabled) {
+            if !crate::cfg_map(|config| config.ctx.enabled) {
                 return Some("err: context menu disabled".into());
             }
             let rules = crate::runtime::lock(&CTX_RULES);
@@ -489,9 +486,12 @@ pub(crate) fn handle_ipc(request: &str) -> Option<String> {
                 return Some("err: bad copy format".into());
             }
             let path = pct_decode(encoded);
-            let (quote, separator) =
-                crate::cfg_map(|c| (c.ctx_copy_quote.clone(), c.ctx_copy_separator.clone()));
-            let text = core_ctx::format_paths(&[formatted(format, &path)], &quote, &separator);
+            let (quote, separator) = crate::cfg_map(|c| (c.ctx.copy.quote, c.ctx.copy.separator));
+            let text = core_ctx::format_paths(
+                &[formatted(format, &path)],
+                quote.as_str(),
+                separator.as_str(),
+            );
             Some(
                 if copy_to_clipboard(&text) {
                     "ok ctx"
@@ -505,7 +505,7 @@ pub(crate) fn handle_ipc(request: &str) -> Option<String> {
             let (id, encoded) = tail.split_once(':')?;
             let path = pct_decode(encoded);
             let rules = crate::runtime::lock(&CTX_RULES).clone();
-            let executed = crate::cfg_map(|config| config.ctx_menu_enabled)
+            let executed = crate::cfg_map(|config| config.ctx.enabled)
                 && rules
                     .iter()
                     .find(|rule| rule.id == id)
@@ -1271,15 +1271,12 @@ fn enh_copy_tree(path: &str) -> bool {
         return false;
     }
 
-    let loaded = candykit_core::config::load(&crate::paths::read_config_path());
-    let cfg = if loaded.load_error.is_none() {
-        loaded.config
-    } else {
-        candykit_core::config::Config::default()
-    };
-    let dirs_only = cfg.ctx_enh_tree_dirs_only;
-    let max_depth = cfg.ctx_enh_tree_max_depth.max(0) as usize; // 0 = unlimited
-    let ignore_noise = cfg.ctx_enh_tree_ignore_noise;
+    let cfg = candykit_core::schema::load_config(&crate::paths::read_config_path())
+        .map(|l| l.config)
+        .unwrap_or_default();
+    let dirs_only = cfg.ctx.enhance.tree_dirs_only;
+    let max_depth = cfg.ctx.enhance.tree_max_depth.max(0) as usize; // 0 = unlimited
+    let ignore_noise = cfg.ctx.enhance.tree_ignore_noise;
 
     let root_name = root
         .file_name()
@@ -1473,13 +1470,12 @@ mod tests {
     #[test]
     fn copy_settings_use_runtime_snapshot_and_never_mask_ipc_errors() {
         let _test = crate::runtime::lock(&crate::CONFIG_TEST_LOCK);
-        let old = crate::runtime::lock(&crate::CONFIG).replace(candykit_core::config::Config {
-            ctx_copy_quote: "none".into(),
-            ctx_copy_separator: "space".into(),
-            ..Default::default()
-        });
+        let mut custom = candykit_core::schema::AppConfig::default();
+        custom.ctx.copy.quote = candykit_core::schema::CopyQuote::None;
+        custom.ctx.copy.separator = candykit_core::schema::CopySeparator::Space;
+        let old = crate::runtime::lock(&crate::CONFIG_APP).replace(custom);
         let reply = handle_ipc(COPY_SETTINGS_REQUEST).unwrap();
-        *crate::runtime::lock(&crate::CONFIG) = old;
+        *crate::runtime::lock(&crate::CONFIG_APP) = old;
         let must_not_read_disk = || panic!("connected instance must not fall back to disk");
         assert_eq!(
             copy_settings_reply(Some(&reply), must_not_read_disk),

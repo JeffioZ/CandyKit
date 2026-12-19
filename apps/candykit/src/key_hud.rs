@@ -87,10 +87,10 @@ fn sync_capture_inner(force: bool) {
     }
     let (enabled, mouse_combo, fmm_enabled, fmm_trigger) = crate::cfg_map(|c| {
         (
-            c.key_hud_enabled,
-            c.key_hud_mouse_combo,
-            c.find_mouse_enabled,
-            c.find_mouse_trigger.clone(),
+            c.hud.key_cast.enabled,
+            c.hud.key_cast.mouse_combo,
+            c.hud.find_mouse.enabled,
+            c.hud.find_mouse.trigger,
         )
     });
     let fmm_kb = fmm_enabled && matches!(fmm_trigger.as_str(), "ctrl" | "both");
@@ -153,7 +153,7 @@ pub fn sync_hotkey() -> Result<(), String> {
     if hwnd.is_invalid() {
         return Ok(());
     }
-    let spec = crate::cfg_map(|c| c.key_hud_hotkey.clone());
+    let spec = crate::cfg_map(|c| c.hud.key_cast.hotkey.clone());
     if HOTKEY_REGISTERED.load(Ordering::SeqCst)
         && *crate::runtime::lock(&LAST_REGISTERED_HOTKEY) == spec
     {
@@ -220,8 +220,8 @@ pub fn reset_input_state() {
 
 /// Toggles Keystroke HUD on/off (invoked from the optional global hotkey).
 pub fn toggle_from_hotkey() {
-    let next = !crate::cfg_map(|c| c.key_hud_enabled);
-    if let Err(err) = crate::edit_config(|c| c.key_hud_enabled = next) {
+    let next = !crate::cfg_map(|c| c.hud.key_cast.enabled);
+    if let Err(err) = crate::edit_config(|c| c.hud.key_cast.enabled = next) {
         crate::ui::push_toast(crate::ui::state::ToastKind::Error, err);
         return;
     }
@@ -486,7 +486,7 @@ fn translate_layout_char(vk: u16, scan: u16, shift_down: bool) -> Option<String>
 /// Processes a `WM_INPUT` message on the hidden window thread.
 pub fn handle_raw_input(lparam: LPARAM) {
     let cfg = crate::cfg_map(Clone::clone);
-    if !cfg.key_hud_enabled && !cfg.find_mouse_enabled {
+    if !cfg.hud.key_cast.enabled && !cfg.hud.find_mouse.enabled {
         return;
     }
 
@@ -505,10 +505,10 @@ pub fn handle_raw_input(lparam: LPARAM) {
         return;
     }
 
-    if cfg.find_mouse_enabled {
+    if cfg.hud.find_mouse.enabled {
         crate::find_mouse::on_raw_input(&raw, &cfg);
     }
-    if !cfg.key_hud_enabled {
+    if !cfg.hud.key_cast.enabled {
         return;
     }
 
@@ -559,18 +559,18 @@ pub fn handle_raw_input(lparam: LPARAM) {
         // Lock-key deduplication: hand off standalone lock keys to Lock Key HUD
         // whenever Lock Key HUD is enabled for that specific key.
         let mods = active_modifiers();
-        if mods == 0 && core_kh::is_lock_vk(vk) && cfg.lock_keys_enabled {
+        if mods == 0 && core_kh::is_lock_vk(vk) && cfg.hud.lock_keys.enabled {
             let handled_by_lock = match i32::from(vk) {
-                crate::popups::VK_CAPITAL => cfg.lock_keys_caps_enabled,
-                crate::popups::VK_NUMLOCK => cfg.lock_keys_num_enabled,
-                crate::popups::VK_SCROLL => cfg.lock_keys_scroll_enabled,
+                crate::popups::VK_CAPITAL => cfg.hud.lock_keys.caps,
+                crate::popups::VK_NUMLOCK => cfg.hud.lock_keys.num,
+                crate::popups::VK_SCROLL => cfg.hud.lock_keys.scroll,
                 _ => false,
             };
             if handled_by_lock {
                 return;
             }
         }
-        if cfg.key_hud_filter == core_kh::FILTER_HOTKEY
+        if cfg.hud.key_cast.filter == candykit_core::schema::KeyHudFilter::Hotkey
             && mods == 0
             && !core_kh::is_standalone_hotkey_vk(vk)
         {
@@ -585,14 +585,14 @@ pub fn handle_raw_input(lparam: LPARAM) {
             Some("Num ↵".to_string())
         } else if no_cmd_mods {
             translate_layout_char(vk, kb.MakeCode, false)
-                .or_else(|| core_kh::vk_to_label(vk, cfg.key_hud_icon_symbols))
+                .or_else(|| core_kh::vk_to_label(vk, cfg.hud.key_cast.icon_symbols))
         } else {
-            core_kh::vk_to_label(vk, cfg.key_hud_icon_symbols)
+            core_kh::vk_to_label(vk, cfg.hud.key_cast.icon_symbols)
         };
         let Some(label) = label else {
             return;
         };
-        let mut row = modifier_chips(mods, cfg.key_hud_icon_symbols);
+        let mut row = modifier_chips(mods, cfg.hud.key_cast.icon_symbols);
         row.push(KeyChip {
             label,
             is_mod: false,
@@ -609,7 +609,7 @@ pub fn handle_raw_input(lparam: LPARAM) {
         {
             invalidate_uia_password_cache();
         }
-        if cfg.key_hud_mouse_combo {
+        if cfg.hud.key_cast.mouse_combo {
             let mods = active_modifiers();
             if mods == 0 {
                 return;
@@ -633,7 +633,7 @@ pub fn handle_raw_input(lparam: LPARAM) {
                 None
             };
             if let Some(lbl) = mouse_label {
-                let mut row = modifier_chips(mods, cfg.key_hud_icon_symbols);
+                let mut row = modifier_chips(mods, cfg.hud.key_cast.icon_symbols);
                 row.push(KeyChip {
                     label: lbl,
                     is_mod: false,
@@ -647,10 +647,10 @@ pub fn handle_raw_input(lparam: LPARAM) {
         return;
     };
 
-    if cfg.lock_keys_skip_fullscreen && crate::display::foreground_is_fullscreen() {
+    if cfg.hud.lock_keys.skip_fullscreen && crate::display::foreground_is_fullscreen() {
         return;
     }
-    if cfg.key_hud_password_safe && foreground_is_password_context(force_uia_refresh) {
+    if cfg.hud.key_cast.password_safe && foreground_is_password_context(force_uia_refresh) {
         return;
     }
 
@@ -659,13 +659,17 @@ pub fn handle_raw_input(lparam: LPARAM) {
 
 /// Pushes a keystroke entry (merging consecutive repeats within 900ms) and
 /// presents the desktop Keystroke HUD. Also called from the preview button.
-pub fn push_and_show(chips: Vec<KeyChip>, cfg: &candykit_core::config::Config) {
+pub fn push_and_show(chips: Vec<KeyChip>, cfg: &candykit_core::schema::AppConfig) {
     let now = Instant::now();
     let max_hist = cfg
-        .key_hud_max_history
+        .hud
+        .key_cast
+        .max_history
         .clamp(core_kh::MAX_HISTORY_MIN, core_kh::MAX_HISTORY_MAX) as usize;
     let duration_ms = cfg
-        .key_hud_duration_ms
+        .hud
+        .key_cast
+        .duration_ms
         .clamp(core_kh::DURATION_MS_MIN, core_kh::DURATION_MS_MAX) as u128;
 
     let snapshot: Vec<KeyEntry> = {

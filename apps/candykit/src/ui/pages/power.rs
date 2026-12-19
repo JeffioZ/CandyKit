@@ -42,12 +42,12 @@ pub fn render_topbar_pill(ui: &mut Ui<'_>, p: &CandyPalette) {
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let cfg = cfg_map(Clone::clone);
     let timed = crate::timed_nosleep_state();
-    let awake = cfg.nosleep_enabled || timed.is_some();
+    let awake = cfg.power.stay_awake || timed.is_some();
 
     // ---- Section 1: Stay Awake ---------------------------------------------
     section_label_first(ui, p, &t_pub("settings_power_title"));
     l1_card(ui, p, |ui| {
-        let mut nosleep = cfg.nosleep_enabled;
+        let mut nosleep = cfg.power.stay_awake;
         if setting_switch_row(
             ui,
             p,
@@ -61,7 +61,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         }
 
         row_divider(ui, p);
-        let mut keep_screen = cfg.keep_screen_on;
+        let mut keep_screen = cfg.power.keep_screen_on;
         if setting_switch_row(
             ui,
             p,
@@ -71,7 +71,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             &mut keep_screen,
             None,
         ) {
-            if let Err(err) = crate::edit_config(|c| c.keep_screen_on = keep_screen) {
+            if let Err(err) = crate::edit_config(|c| c.power.keep_screen_on = keep_screen) {
                 state.toast(ToastKind::Error, err);
             } else {
                 crate::apply_stay_awake();
@@ -80,7 +80,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         }
 
         row_divider(ui, p);
-        let mut pause_lock = cfg.nosleep_pause_on_lock;
+        let mut pause_lock = cfg.power.pause_on_lock;
         if setting_switch_row(
             ui,
             p,
@@ -90,7 +90,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             &mut pause_lock,
             None,
         ) {
-            if let Err(err) = crate::edit_config(|c| c.nosleep_pause_on_lock = pause_lock) {
+            if let Err(err) = crate::edit_config(|c| c.power.pause_on_lock = pause_lock) {
                 state.toast(ToastKind::Error, err);
             } else {
                 crate::apply_stay_awake();
@@ -99,7 +99,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         }
 
         row_divider(ui, p);
-        let mut on_battery = cfg.nosleep_on_battery;
+        let mut on_battery = cfg.power.allow_on_battery;
         if setting_switch_row(
             ui,
             p,
@@ -109,7 +109,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             &mut on_battery,
             None,
         ) {
-            if let Err(err) = crate::edit_config(|c| c.nosleep_on_battery = on_battery) {
+            if let Err(err) = crate::edit_config(|c| c.power.allow_on_battery = on_battery) {
                 state.toast(ToastKind::Error, err);
             } else {
                 crate::apply_stay_awake();
@@ -118,8 +118,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         }
 
         row_divider(ui, p);
-        let mut threshold = cfg.nosleep_battery_threshold;
-        let threshold_disabled = !awake || !cfg.nosleep_on_battery;
+        let mut threshold = cfg.power.battery_threshold;
+        let threshold_disabled = !awake || !cfg.power.allow_on_battery;
         setting_row(
             ui,
             p,
@@ -136,8 +136,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     None,
                     threshold_disabled,
                 ) {
-                    if let Err(err) =
-                        crate::edit_config(|c| c.nosleep_battery_threshold = threshold)
+                    if let Err(err) = crate::edit_config(|c| c.power.battery_threshold = threshold)
                     {
                         state.toast(ToastKind::Error, err);
                     } else {
@@ -152,7 +151,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     // ---- Section 2: Idle Monitoring ----------------------------------------
     section_label(ui, p, &t_pub("settings_idle_title"));
     l1_card(ui, p, |ui| {
-        let mut idle_on = cfg.idle_enabled;
+        let mut idle_on = cfg.idle.enabled;
         if setting_switch_row(
             ui,
             p,
@@ -165,9 +164,9 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             toggle_idle(state, idle_on);
         }
 
-        let idle_disabled = !cfg.idle_enabled;
+        let idle_disabled = !cfg.idle.enabled;
         row_divider(ui, p);
-        let mut enhanced = cfg.idle_enhanced_monitor;
+        let mut enhanced = cfg.idle.enhanced_monitor;
         if setting_switch_row(
             ui,
             p,
@@ -176,13 +175,13 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             idle_disabled,
             &mut enhanced,
             Some(&t_pub("tip_idle_enhanced")),
-        ) && let Err(err) = crate::edit_config(|c| c.idle_enhanced_monitor = enhanced)
+        ) && let Err(err) = crate::edit_config(|c| c.idle.enhanced_monitor = enhanced)
         {
             state.toast(ToastKind::Error, err);
         }
 
         row_divider(ui, p);
-        let mut pause_fs = cfg.idle_pause_fullscreen;
+        let mut pause_fs = cfg.idle.pause_fullscreen;
         if setting_switch_row(
             ui,
             p,
@@ -191,14 +190,14 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             idle_disabled,
             &mut pause_fs,
             None,
-        ) && let Err(err) = crate::edit_config(|c| c.idle_pause_fullscreen = pause_fs)
+        ) && let Err(err) = crate::edit_config(|c| c.idle.pause_fullscreen = pause_fs)
         {
             state.toast(ToastKind::Error, err);
         }
 
         row_divider(ui, p);
-        let mut timeout_min = cfg.idle_timeout_minutes;
-        let mut warn_sec = cfg.idle_warning_seconds;
+        let mut timeout_min = cfg.idle.timeout_minutes;
+        let mut warn_sec = cfg.idle.warning_seconds;
         let mut t_changed = false;
         let mut w_changed = false;
         setting_row(
@@ -250,8 +249,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 );
             }
             if let Err(err) = crate::edit_config(|c| {
-                c.idle_timeout_minutes = timeout_min;
-                c.idle_warning_seconds = warn_sec;
+                c.idle.timeout_minutes = timeout_min;
+                c.idle.warning_seconds = warn_sec;
             }) {
                 state.toast(ToastKind::Error, err);
             } else {
@@ -271,8 +270,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 label: t_pub(&format!("menu_action_{key}")),
             });
         }
-        let cur_action = if IDLE_ACTIONS.contains(&cfg.idle_action.as_str()) {
-            cfg.idle_action.clone()
+        let cur_action = if IDLE_ACTIONS.contains(&cfg.idle.action.as_str()) {
+            cfg.idle.action.as_str().to_string()
         } else {
             IDLE_ACTIONS[0].to_string()
         };
@@ -294,7 +293,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     idle_disabled,
                     None,
                 ) {
-                    if let Err(err) = crate::edit_config(|c| c.idle_action = next_action) {
+                    if let Err(err) = crate::edit_config(|c| {
+                        c.idle.action =
+                            candykit_core::schema::SystemAction::from_str_lossy(&next_action)
+                    }) {
                         state.toast(ToastKind::Error, err);
                     } else {
                         crate::refresh_status();

@@ -20,8 +20,8 @@ use std::sync::atomic::{
 };
 use std::time::Duration;
 
-use candykit_core::config;
 use candykit_core::i18n;
+use candykit_core::schema;
 use candykit_platform::overlay::text as paint;
 use candykit_platform::{display, dpi, gpu_activity, net, reg, single_instance};
 use runtime::*;
@@ -58,7 +58,11 @@ mod ctx;
 mod devtools;
 mod display_recovery;
 mod find_mouse;
+mod host_window;
 mod idle_monitor;
+mod power_ctrl;
+use host_window::*;
+use power_ctrl::*;
 mod ipc;
 mod iplocate;
 mod key_hud;
@@ -188,7 +192,7 @@ pub(crate) fn i18n_is_chinese() -> bool {
     if lang != 0 {
         return lang == i18n::LANG_ZH_CN;
     }
-    cfg_map(|c| match c.language.as_str() {
+    cfg_map(|c| match c.app.language.as_str() {
         "en" => false,
         "zh-CN" => true,
         _ => unsafe { GetUserDefaultUILanguage() == 0x0804 },
@@ -304,8 +308,10 @@ fn main() {
 
     let (start_minimized, startup_delay, cli_args) = parse_startup_args(&raw_args);
     if !cli_args.is_empty() {
-        let language = config::load(&paths::read_config_path()).config.language;
-        apply_language(&language);
+        let language = schema::load_config(&paths::read_config_path())
+            .map(|l| l.config.app.language)
+            .unwrap_or_default();
+        apply_language(language.as_str());
         #[cfg(feature = "devtools")]
         let _ = devtools::load();
         ipc::attach_console();
@@ -325,7 +331,10 @@ fn main() {
             return;
         }
         Err(err) => {
-            apply_language(&config::load(&paths::read_config_path()).config.language);
+            let language = schema::load_config(&paths::read_config_path())
+                .map(|l| l.config.app.language)
+                .unwrap_or_default();
+            apply_language(language.as_str());
             warn_dialog("", &crate::t_args("error_single_instance", &[&err]));
             return;
         }
@@ -334,27 +343,46 @@ fn main() {
     let (data_location, relocate_notes) = paths::establish(&exe_dir);
     let _runtime = app::AppRuntime::init(
         data_location.clone(),
-        candykit_core::schema::AppConfig::default(),
-        candykit_core::schema::AppState::default(),
+        schema::AppConfig::default(),
+        schema::AppState::default(),
     );
     let config_path = data_location.config_file();
-    let loaded = config::load(&config_path);
+    let (loaded_app, source_text, load_error, migrated_from_v3) =
+        match schema::load_config(&config_path) {
+            Ok(loaded) => (
+                loaded.config,
+                loaded.source_text,
+                None,
+                loaded.migrated_from_v3,
+            ),
+            Err(err) => (
+                schema::AppConfig::default(),
+                None,
+                Some(err.to_string()),
+                false,
+            ),
+        };
 
-    let effective_config = loaded.config.clone();
     #[cfg(feature = "devtools")]
     let _ = devtools::load();
 
-    runtime::initialize_config(config_path.clone(), &loaded);
-    apply_language(&effective_config.language);
+    let effective_lang = loaded_app.app.language;
+    runtime::initialize_config(
+        config_path.clone(),
+        loaded_app,
+        source_text,
+        load_error.is_some(),
+    );
+    apply_language(effective_lang.as_str());
 
-    if cfg_map(|c| c.logging_enabled) {
+    if cfg_map(|c| c.app.logging) {
         init_log();
     }
     for note in &relocate_notes {
         log_line(note);
     }
     log_line(&format!("data location: {}", config_path.display()));
-    if loaded.migrated_from_v3 {
+    if migrated_from_v3 {
         log_line(
             "migrated v3 flat config.toml to v4 sectioned schema (backup saved to config.v3.bak)",
         );
@@ -362,7 +390,7 @@ fn main() {
     log_line("CandyKit starting");
 
     ctx::exec::reload_rules();
-    if loaded.load_error.is_none() && loaded.field_errors.is_none() {
+    if load_error.is_none() {
         ctx::menu::sync("startup");
     }
 
@@ -377,7 +405,7 @@ fn main() {
     {
         log_line(&format!("autostart registration repair failed: {error}"));
     }
-    if let Some(err) = &loaded.load_error {
+    if let Some(err) = &load_error {
         log_line(&format!("config load failed, defaults used: {err}"));
         let body = format!(
             "{}\n{}\n\n{}",
@@ -386,9 +414,6 @@ fn main() {
             err
         );
         warn_dialog("", &body);
-    } else if let Some(fields) = &loaded.field_errors {
-        log_line(&format!("config fields reset to defaults: {fields}"));
-        warn_dialog("", &t_args("warning_config_fields", &[fields]));
     }
 
     if startup_delay > 0 {
@@ -426,7 +451,7 @@ fn main() {
         log_line("tray creation failed; keeping main window visible");
     }
 
-    if crate::cfg_map(|c| c.hotkeys_enabled) {
+    if crate::cfg_map(|c| c.app.hotkeys_enabled) {
         let failed = system::register_all();
         if failed.is_empty() {
             log_line("global hotkeys registered");
@@ -520,557 +545,6 @@ fn request_show_from_second_instance() {
     }
 }
 
-// ---- Retained Win32 hidden message host & popup cards --------------------
-
-fn create_system_windows() {
-    if runtime::config_path().is_none() {
-        let path = std::env::temp_dir().join(format!("candykit-ui-{}.toml", std::process::id()));
-        runtime::ensure_config_path(path);
-    }
-    unsafe {
-        let instance = GetModuleHandleW(None).expect("module handle");
-        register_class(
-            instance,
-            w!("CandyKitHiddenWindow"),
-            hidden_proc,
-            windows::Win32::UI::WindowsAndMessaging::WNDCLASS_STYLES(0),
-        );
-
-        let hidden = CreateWindowExW(
-            WINDOW_EX_STYLE(0),
-            w!("CandyKitHiddenWindow"),
-            w!("CandyKitHidden"),
-            WINDOW_STYLE(WS_OVERLAPPED.0),
-            0,
-            0,
-            0,
-            0,
-            None,
-            None,
-            Some(instance.into()),
-            None,
-        )
-        .expect("hidden window");
-        HIDDEN.store(hidden.0 as isize, Ordering::SeqCst);
-
-        // Start 50ms lock-key polling only when Lock-Key HUD is enabled (zero
-        // 20Hz wakeups in default pure-tray idle).
-        sync_lock_poll_timer();
-        // 1s status ticker keeping tray tooltip & timed overlay countdown live.
-        let _ = SetTimer(Some(hidden), STATUS_TIMER, 1000, None);
-
-        if windows::Win32::System::RemoteDesktop::WTSRegisterSessionNotification(
-            hidden,
-            windows::Win32::System::RemoteDesktop::NOTIFY_FOR_THIS_SESSION,
-        )
-        .is_err()
-        {
-            log_line("WTSRegisterSessionNotification failed; lock triggers disabled");
-        }
-
-        popups::lock_create();
-        popups::key_hud_create();
-        find_mouse::create();
-        key_hud::sync_capture();
-        if let Err(spec) = key_hud::sync_hotkey() {
-            ui::push_toast(
-                ui::state::ToastKind::Warning,
-                t_args("hud_key_hotkey_conflict", &[&spec]),
-            );
-        }
-    }
-}
-
-fn register_class(
-    instance: windows::Win32::Foundation::HMODULE,
-    name: PCWSTR,
-    proc: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT,
-    style: windows::Win32::UI::WindowsAndMessaging::WNDCLASS_STYLES,
-) {
-    unsafe {
-        #[allow(clippy::manual_dangling_ptr)]
-        let icon =
-            LoadIconW(Some(instance.into()), PCWSTR(1usize as *const u16)).unwrap_or_default();
-        let wc = WNDCLASSW {
-            style,
-            lpfnWndProc: Some(proc),
-            hInstance: instance.into(),
-            lpszClassName: name,
-            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            hIcon: icon,
-            hbrBackground: theme::bg_brush(),
-            ..Default::default()
-        };
-        let atom = RegisterClassW(&wc);
-        assert!(atom != 0, "RegisterClassW failed");
-    }
-}
-
-unsafe extern "system" fn hidden_proc(
-    hwnd_: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    guarded_proc("hidden", hwnd_, msg, wparam, lparam, move || unsafe {
-        if EXITING.load(Ordering::SeqCst) {
-            return DefWindowProcW(hwnd_, msg, wparam, lparam);
-        }
-        let registered = REGISTERED_SHOW_PANEL.load(Ordering::SeqCst);
-        if registered != 0 && msg == registered {
-            show_panel();
-            return LRESULT(0);
-        }
-        if tray::is_taskbar_created(msg) {
-            tray::on_taskbar_created();
-            return LRESULT(0);
-        }
-        match msg {
-            WM_REFRESH_THEME => {
-                let _force = THEME_REFRESH.begin();
-                if theme::refresh_from_registry() {
-                    log_line("system theme changed");
-                }
-                #[cfg(feature = "devtools")]
-                devtools::apply_theme_override();
-                theme::apply_to_all();
-                refresh_status();
-                if THEME_REFRESH.finish() {
-                    post_theme_refresh();
-                }
-                LRESULT(0)
-            }
-            WM_TIMER if wparam.0 == STATUS_TIMER => {
-                static LAST_MIN: AtomicI32 = AtomicI32::new(-1);
-                static AWAKE_REASSERT_TICKS: AtomicU32 = AtomicU32::new(0);
-                sync_lock_poll_timer();
-                let has_timed = timed_nosleep_state().is_some();
-                let timed_just_expired =
-                    TIMED_ARMED_MINS.load(Ordering::Relaxed) != 0 && !has_timed;
-                let snooze_expired = SNOOZE_ARMED_KIND.load(Ordering::Relaxed) != 0
-                    && theme::engine::snooze_deadline().is_none();
-                if timed_just_expired {
-                    apply_stay_awake();
-                } else if NOSLEEP_EXECUTION_ON.load(Ordering::Relaxed)
-                    && AWAKE_REASSERT_TICKS
-                        .fetch_add(1, Ordering::Relaxed)
-                        .is_multiple_of(30)
-                {
-                    // Periodically re-assert SetThreadExecutionState so Modern
-                    // Standby / UAC transitions cannot silently drop ES_CONTINUOUS.
-                    apply_stay_awake();
-                }
-                if has_timed || timed_just_expired || snooze_expired {
-                    refresh_status();
-                }
-                let ui_open = ui::is_main_visible() || ui::is_tray_menu_open();
-                if ui_open {
-                    let st = windows::Win32::System::SystemInformation::GetLocalTime();
-                    let cur_min = st.wHour as i32 * 60 + st.wMinute as i32;
-                    let minute_flipped = LAST_MIN.swap(cur_min, Ordering::SeqCst) != cur_min;
-                    if has_timed || (minute_flipped && ui::is_main_visible()) {
-                        ui::notify_refresh();
-                    }
-                }
-                if ui::take_idle_reclaim_due() {
-                    ui::request_reclaim_idle();
-                }
-                LRESULT(0)
-            }
-            WM_TIMER if wparam.0 == POWER_STATUS_TIMER => {
-                let _ = KillTimer(Some(hwnd_), POWER_STATUS_TIMER);
-                refresh_battery();
-                apply_stay_awake();
-                refresh_status();
-                LRESULT(0)
-            }
-            WM_TIMER if wparam.0 == NOSLEEP_TIMED_TIMER => {
-                let _ = KillTimer(Some(hwnd_), NOSLEEP_TIMED_TIMER);
-                if crate::runtime::lock(&NOSLEEP_TIMED).take().is_some() {
-                    TIMED_ARMED_MINS.store(0, Ordering::SeqCst);
-                    apply_stay_awake();
-                    refresh_status();
-                    ui::push_toast(ui::state::ToastKind::Info, t_pub("toast_timed_ended"));
-                }
-                LRESULT(0)
-            }
-            WM_TIMER if wparam.0 == LOCK_POLL_TIMER => {
-                popups::poll();
-                LRESULT(0)
-            }
-            WM_TIMER if wparam.0 == IDLE_WARN_TIMER => {
-                warning::tick_warning();
-                LRESULT(0)
-            }
-            WM_TIMER if wparam.0 == ACTION_WARN_TIMER => {
-                popups::tick_action();
-                LRESULT(0)
-            }
-            WM_TIMER if wparam.0 == TRAY_DPI_TIMER => {
-                tray::refresh_theme_icon();
-                let prev = TRAY_DPI_RETRIES.load(Ordering::SeqCst);
-                if prev > 1 {
-                    let next = prev - 1;
-                    TRAY_DPI_RETRIES.store(next, Ordering::SeqCst);
-                    let delay_ms = if next == 2 { 900 } else { 1500 };
-                    let _ = SetTimer(Some(hwnd_), TRAY_DPI_TIMER, delay_ms, None);
-                } else {
-                    TRAY_DPI_RETRIES.store(0, Ordering::SeqCst);
-                    let _ = KillTimer(Some(hwnd_), TRAY_DPI_TIMER);
-                }
-                LRESULT(0)
-            }
-            WM_WTSSESSION_CHANGE => {
-                if matches!(wparam.0, 0x1 | 0x3) {
-                    // WTS_CONSOLE_CONNECT / WTS_REMOTE_CONNECT (e.g. RDP
-                    // reconnect at a different client DPI).
-                    tray::refresh_theme_icon();
-                    TRAY_DPI_RETRIES.store(3, Ordering::SeqCst);
-                    let _ = SetTimer(Some(hwnd_), TRAY_DPI_TIMER, 600, None);
-                }
-                let locked = match wparam.0 {
-                    0x7 => Some(true),
-                    0x8 => Some(false),
-                    _ => None,
-                };
-                if let Some(locked) = locked {
-                    SESSION_LOCKED.store(locked, Ordering::SeqCst);
-                    key_hud::reset_input_state();
-                    if locked {
-                        find_mouse::hide();
-                        popups::hide_all_huds();
-                    } else {
-                        popups::reseed_lock_keys();
-                        crate::runtime::lock(&IDLE_CLOCK).restart(std::time::Instant::now());
-                        warning::hide_warning("session unlocked");
-                    }
-                    log_line(&format!(
-                        "session {}",
-                        if locked { "locked" } else { "unlocked" }
-                    ));
-                    automation::on_session_event(locked);
-                    apply_stay_awake();
-                    refresh_status();
-                }
-                LRESULT(0)
-            }
-            tray::CALLBACK_MSG => {
-                tray::handle_callback(wparam, lparam);
-                LRESULT(0)
-            }
-            WM_IDLE_WARN => {
-                warning::show_warning();
-                LRESULT(0)
-            }
-            WM_IDLE_CANCEL => {
-                let cancelled = crate::runtime::lock(&IDLE_CLOCK)
-                    .countdown(std::time::Instant::now())
-                    .is_none();
-                if cancelled && !warning::WARNING_PREVIEW_SESSION.load(Ordering::SeqCst) {
-                    warning::hide_warning("session changed");
-                }
-                LRESULT(0)
-            }
-            WM_IPC_REQUEST => {
-                ipc::process_requests();
-                LRESULT(0)
-            }
-            WM_REFRESH_UI => {
-                if selfupdate::take_exit_request() {
-                    log_line("exit via self-update");
-                    request_app_quit();
-                    return LRESULT(0);
-                }
-                drain_classic_restart_result();
-                sync_lock_poll_timer();
-                key_hud::reassert_capture();
-                if let Err(spec) = key_hud::sync_hotkey() {
-                    ui::push_toast(
-                        ui::state::ToastKind::Warning,
-                        t_args("hud_key_hotkey_conflict", &[&spec]),
-                    );
-                }
-                apply_stay_awake();
-                refresh_status();
-                if let Some(error) = selfupdate::take_error() {
-                    ui::push_toast(ui::state::ToastKind::Error, error);
-                }
-                if let Some(message) = selfupdate::take_feedback() {
-                    ui::push_toast(ui::state::ToastKind::Success, message);
-                }
-                if let Some(offer) = selfupdate::take_update_prompt() {
-                    ui::open_update_offer(offer);
-                }
-                finish_theme_requests();
-                automation::show_save_errors();
-                ui::notify_refresh();
-                LRESULT(0)
-            }
-            WM_POWERBROADCAST if wparam.0 == 0x8013 => {
-                let _ = SetTimer(Some(hwnd_), POWER_STATUS_TIMER, 1000, None);
-                LRESULT(1)
-            }
-            WM_POWERBROADCAST => {
-                if wparam.0 == 4 {
-                    // PBT_APMSUSPEND: cancel any in-flight idle warning before sleep.
-                    warning::hide_warning("power suspend");
-                    find_mouse::hide();
-                    key_hud::reset_input_state();
-                } else if wparam.0 == 18 || wparam.0 == 7 {
-                    log_line("power resume detected");
-                    key_hud::reset_input_state();
-                    if wparam.0 == 18 {
-                        automation::on_resume();
-                        crate::runtime::lock(&IDLE_CLOCK).restart(std::time::Instant::now());
-                        warning::hide_warning("power resume");
-                        popups::restart_after_resume();
-                        popups::reseed_lock_keys();
-                    }
-                    retire_expired_timed_nosleep();
-                    refresh_battery();
-                    apply_stay_awake();
-                    display_recovery::environment_changed(false, true);
-                    theme::refresh_from_registry();
-                    theme::apply_to_all();
-                }
-                LRESULT(1)
-            }
-            WM_ACTION_SHOW => {
-                popups::show_pending();
-                LRESULT(0)
-            }
-            WM_LOCK_NOTIFY => {
-                popups::show(wparam.0 as i32, lparam.0 != 0);
-                LRESULT(0)
-            }
-            WM_EXTERNAL_RELOAD => {
-                static ANNOUNCED: Mutex<Option<String>> = Mutex::new(None);
-                if let Err(error) = hot_reload_config() {
-                    let first_time = runtime::lock(&ANNOUNCED).as_deref() != Some(error.as_str());
-                    if first_time {
-                        *runtime::lock(&ANNOUNCED) = Some(error.clone());
-                        log_line(&format!("external config reload failed: {error}"));
-                        ui::push_toast(
-                            ui::state::ToastKind::Error,
-                            t_args("warning_config_reload_rejected", &[&error]),
-                        );
-                    }
-                } else {
-                    *runtime::lock(&ANNOUNCED) = None;
-                }
-                LRESULT(0)
-            }
-            WM_DISPLAYCHANGE => {
-                display_recovery::environment_changed(true, false);
-                tray::refresh_theme_icon();
-                // Explorer may finish relocating `Shell_TrayWnd` to the new
-                // primary monitor asynchronously after `WM_DISPLAYCHANGE`
-                // (re-check at 600ms, 1500ms, and 3000ms, then stop).
-                TRAY_DPI_RETRIES.store(3, Ordering::SeqCst);
-                let _ = SetTimer(Some(hwnd_), TRAY_DPI_TIMER, 600, None);
-                LRESULT(0)
-            }
-            WM_DPICHANGED => {
-                tray::refresh_theme_icon();
-                LRESULT(0)
-            }
-            WM_TIMECHANGE => {
-                theme::engine::wake();
-                LRESULT(0)
-            }
-            WM_SETTINGCHANGE => {
-                dpi::refresh_text_scale();
-                tray::refresh_theme_icon();
-                if theme::contrast::refresh() || theme::is_color_set_change(lparam.0) {
-                    request_theme_refresh();
-                }
-                ui::notify_refresh();
-                LRESULT(0)
-            }
-            WM_SYSCOLORCHANGE | WM_THEMECHANGED => {
-                request_theme_refresh();
-                LRESULT(0)
-            }
-            WM_INPUT => {
-                key_hud::handle_raw_input(lparam);
-                LRESULT(0)
-            }
-            WM_HOTKEY => {
-                let id = wparam.0 as u32;
-                if id == system::HOTKEY_IDS[0] {
-                    log_line("hotkey: sleep");
-                    execute_system_action("sleep");
-                } else if id == system::HOTKEY_IDS[1] {
-                    log_line("hotkey: lock");
-                    execute_system_action("lock");
-                } else if id == system::HOTKEY_IDS[2] {
-                    log_line("hotkey: toggle stay awake");
-                    toggle_nosleep_from_outside();
-                } else if id == system::HOTKEY_IDS[3] {
-                    log_line("hotkey: manual theme switch");
-                    theme::engine::manual_switch();
-                } else if id == key_hud::KEY_HUD_HOTKEY_ID {
-                    log_line("hotkey: toggle key hud");
-                    key_hud::toggle_from_hotkey();
-                }
-                LRESULT(0)
-            }
-            _ => DefWindowProcW(hwnd_, msg, wparam, lparam),
-        }
-    })
-}
-
-fn drain_classic_restart_result() {
-    if let Some(res) = ctx::take_classic_result() {
-        match res {
-            Ok(enabled) => {
-                ui::push_toast(
-                    ui::state::ToastKind::Success,
-                    t_pub(if enabled {
-                        "toast_win11_classic_on"
-                    } else {
-                        "toast_win11_classic_off"
-                    }),
-                );
-            }
-            Err(err) => {
-                ui::push_toast(ui::state::ToastKind::Error, err);
-            }
-        }
-        ui::notify_refresh();
-    }
-}
-
-fn finish_theme_requests() {
-    use theme::engine::Completion;
-    let completions = theme::engine::take_completions();
-    for completion in completions {
-        match completion {
-            Completion::Switch(Err(error)) => {
-                log_line(&format!("manual theme switch failed: {error}"));
-                ui::push_toast(
-                    ui::state::ToastKind::Error,
-                    t_args("theme_switch_failed", &[&error]),
-                );
-            }
-            Completion::Switch(Ok(())) => {}
-            Completion::Appearance(Err(error)) => {
-                ui::push_toast(
-                    ui::state::ToastKind::Error,
-                    t_args("theme_appearance_failed", &[&error]),
-                );
-            }
-            Completion::Appearance(Ok(())) => {}
-            Completion::Restore(_id, (wall_res, cur_res)) => {
-                let wall_ok = matches!(wall_res, Some(Ok(())));
-                let cur_ok = matches!(cur_res, Some(Ok(())));
-                // When restoring appearance (either pre-CandyKit snapshot or
-                // system defaults), clear the restored light/dark wallpaper &
-                // cursor bindings back to "Unchanged" so the next scheduled
-                // day/night switch does not re-apply old choices.
-                if wall_ok || cur_ok {
-                    let _ = edit_config(|c| {
-                        if wall_ok {
-                            c.theme_light_wallpaper.clear();
-                            c.theme_dark_wallpaper.clear();
-                        }
-                        if cur_ok {
-                            c.theme_light_cursor_scheme.clear();
-                            c.theme_dark_cursor_scheme.clear();
-                        }
-                    });
-                    ui::notify_refresh();
-                }
-                let mut ok_parts = Vec::new();
-                let mut err_parts = Vec::new();
-                if let Some(res) = wall_res {
-                    match res {
-                        Ok(()) => ok_parts.push(t_pub("settings_row_wallpaper")),
-                        Err(e) => {
-                            err_parts.push(format!("{}: {e}", t_pub("settings_row_wallpaper")))
-                        }
-                    }
-                }
-                if let Some(res) = cur_res {
-                    match res {
-                        Ok(()) => ok_parts.push(t_pub("settings_row_cursor")),
-                        Err(e) => err_parts.push(format!("{}: {e}", t_pub("settings_row_cursor"))),
-                    }
-                }
-                if err_parts.is_empty() && !ok_parts.is_empty() {
-                    ui::push_toast(
-                        ui::state::ToastKind::Success,
-                        t_args("settings_restore_done", &[&ok_parts.join(" / ")]),
-                    );
-                } else if !ok_parts.is_empty() {
-                    ui::push_toast(
-                        ui::state::ToastKind::Warning,
-                        t_args(
-                            "settings_restore_partial",
-                            &[&ok_parts.join(" / "), &err_parts.join("; ")],
-                        ),
-                    );
-                } else if !err_parts.is_empty() {
-                    ui::push_toast(
-                        ui::state::ToastKind::Error,
-                        t_args("settings_restore_failed", &[&err_parts.join("; ")]),
-                    );
-                }
-            }
-            Completion::Repair(result) => {
-                request_theme_repair_refresh();
-                match result {
-                    Ok(()) => {
-                        log_line("theme repair completed");
-                        ui::push_toast(ui::state::ToastKind::Success, t_pub("theme_repair_done"));
-                    }
-                    Err(error) => {
-                        log_line(&format!("theme repair failed: {error}"));
-                        ui::push_toast(
-                            ui::state::ToastKind::Error,
-                            t_args("theme_repair_failed", &[&error]),
-                        );
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[cfg(panic = "unwind")]
-pub(crate) fn guarded_proc(
-    name: &str,
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-    body: impl FnOnce() -> LRESULT,
-) -> LRESULT {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)) {
-        Ok(result) => result,
-        Err(payload) => {
-            log_line(&format!(
-                "panic in {name} proc (msg 0x{msg:04X}): {}",
-                runtime::panic_message(payload)
-            ));
-            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-        }
-    }
-}
-
-#[cfg(not(panic = "unwind"))]
-#[inline]
-pub(crate) fn guarded_proc(
-    _name: &str,
-    _hwnd: HWND,
-    _msg: u32,
-    _wparam: WPARAM,
-    _lparam: LPARAM,
-    body: impl FnOnce() -> LRESULT,
-) -> LRESULT {
-    body()
-}
-
 // ---- Window & Tray commands ----------------------------------------------
 
 pub fn show_panel() {
@@ -1106,7 +580,7 @@ pub(crate) fn sync_lock_poll_timer() {
     if h.is_invalid() {
         return;
     }
-    let enabled = cfg_map(|c| c.lock_keys_enabled);
+    let enabled = cfg_map(|c| c.hud.lock_keys.enabled);
     unsafe {
         if enabled {
             if !LOCK_POLL_ACTIVE.swap(true, Ordering::SeqCst) {
@@ -1121,12 +595,12 @@ pub(crate) fn sync_lock_poll_timer() {
 }
 
 pub fn toggle_nosleep_from_outside() {
-    let was_idle = cfg_map(|c| c.idle_enabled);
-    let next = !cfg_map(|c| c.nosleep_enabled);
+    let was_idle = cfg_map(|c| c.idle.enabled);
+    let next = !cfg_map(|c| c.power.stay_awake);
     if let Err(err) = edit_config(|c| {
-        c.nosleep_enabled = next;
+        c.power.stay_awake = next;
         if next {
-            c.idle_enabled = false;
+            c.idle.enabled = false;
         }
     }) {
         ui::push_toast(ui::state::ToastKind::Error, err);
@@ -1147,12 +621,12 @@ pub fn toggle_nosleep_from_outside() {
 }
 
 pub fn toggle_idle_from_outside() {
-    let was_awake = cfg_map(|c| c.nosleep_enabled) || timed_nosleep_state().is_some();
-    let next = !cfg_map(|c| c.idle_enabled);
+    let was_awake = cfg_map(|c| c.power.stay_awake) || timed_nosleep_state().is_some();
+    let next = !cfg_map(|c| c.idle.enabled);
     if let Err(err) = edit_config(|c| {
-        c.idle_enabled = next;
+        c.idle.enabled = next;
         if next {
-            c.nosleep_enabled = false;
+            c.power.stay_awake = false;
         }
     }) {
         ui::push_toast(ui::state::ToastKind::Error, err);
@@ -1180,8 +654,8 @@ pub(crate) fn timed_armed_minutes() -> Option<u64> {
 pub(crate) fn set_timed_nosleep_preset(mins: u64) {
     // If permanent Stay Awake is currently ON, transition cleanly into timed
     // mode so Stay Awake actually stops when the countdown expires.
-    if cfg_map(|c| c.nosleep_enabled) {
-        let _ = edit_config(|c| c.nosleep_enabled = false);
+    if cfg_map(|c| c.power.stay_awake) {
+        let _ = edit_config(|c| c.power.stay_awake = false);
     }
     set_timed_nosleep(mins * 60, false);
     TIMED_ARMED_MINS.store(mins, Ordering::SeqCst);
@@ -1234,13 +708,13 @@ fn hot_reload_config() -> Result<(), String> {
     if stay_awake_turned_off {
         sync_timed_with_manual();
     }
-    apply_language(&config.language);
+    apply_language(config.app.language.as_str());
     ctx::menu::sync("reload");
     theme::engine::wake();
     sync_logging();
     system::unregister_all();
     key_hud::unregister_hotkey();
-    if config.hotkeys_enabled {
+    if config.app.hotkeys_enabled {
         let failed = system::register_all();
         if !failed.is_empty() {
             log_line(&format!("hotkeys failed: {}", failed.join(", ")));
@@ -1305,619 +779,6 @@ fn spawn_config_watcher() {
             }
         })
         .expect("spawn config watcher");
-}
-
-// ---- Effective Power State & Tray Tooltip --------------------------------
-
-pub(crate) struct EffectivePowerState {
-    pub requested: bool,
-    pub paused: bool,
-    pub lock_paused: bool,
-    pub battery_allowed: bool,
-    pub awake: bool,
-    pub keep_screen: bool,
-    pub idle_requested: bool,
-    pub idle_paused: bool,
-    pub idle_minutes: i32,
-}
-
-impl EffectivePowerState {
-    pub fn idle_running(&self) -> bool {
-        self.idle_requested && !self.idle_paused && !self.awake
-    }
-}
-
-pub(crate) fn effective_power_state() -> EffectivePowerState {
-    let overrides = automation::overrides();
-    let (
-        nosleep_enabled,
-        nosleep_on_battery,
-        nosleep_battery_threshold,
-        nosleep_pause_on_lock,
-        keep_screen_on,
-        idle_enabled,
-        idle_timeout_minutes,
-    ) = cfg_map(|c| {
-        (
-            c.nosleep_enabled,
-            c.nosleep_on_battery,
-            c.nosleep_battery_threshold,
-            c.nosleep_pause_on_lock,
-            c.keep_screen_on,
-            c.idle_enabled,
-            c.idle_timeout_minutes,
-        )
-    });
-    let timed = timed_nosleep_state();
-    let requested = nosleep_enabled || overrides.stay_awake || timed.is_some();
-    let battery_allowed = ON_AC.load(Ordering::SeqCst)
-        || (nosleep_on_battery
-            && BATTERY_PERCENT.load(Ordering::SeqCst) >= nosleep_battery_threshold);
-    let lock_paused = nosleep_pause_on_lock && SESSION_LOCKED.load(Ordering::SeqCst);
-    EffectivePowerState {
-        requested,
-        paused: overrides.pause_stay_awake,
-        lock_paused,
-        battery_allowed,
-        awake: requested && !overrides.pause_stay_awake && !lock_paused && battery_allowed,
-        keep_screen: (nosleep_enabled && keep_screen_on)
-            || (overrides.stay_awake && overrides.keep_screen_on)
-            || timed.is_some_and(|(_, keep_screen)| keep_screen),
-        idle_requested: idle_enabled || overrides.enable_idle,
-        idle_paused: overrides.pause_idle,
-        idle_minutes: if overrides.enable_idle {
-            overrides.idle_minutes
-        } else {
-            idle_timeout_minutes
-        },
-    }
-}
-
-pub(crate) fn refresh_status() {
-    if timed_nosleep_state().is_none() {
-        TIMED_ARMED_MINS.store(0, Ordering::SeqCst);
-    }
-    if theme::engine::snooze_deadline().is_none() {
-        SNOOZE_ARMED_KIND.store(0, Ordering::SeqCst);
-    }
-    let power = effective_power_state();
-    let effective_nosleep = NOSLEEP_EXECUTION_ON.load(Ordering::SeqCst);
-    let idle_running = power.idle_requested && !power.idle_paused && !effective_nosleep;
-    tray_update_tooltip(&build_tray_tooltip(effective_nosleep, idle_running, &power));
-    tray::refresh_theme_icon();
-}
-
-fn tray_update_tooltip(lines: &[(u8, String)]) {
-    static LAST: Mutex<Option<String>> = Mutex::new(None);
-    let utf16_len = |text: &str| text.encode_utf16().count();
-    let mut text = lines
-        .iter()
-        .map(|(_, l)| l.as_str())
-        .collect::<Vec<_>>()
-        .join("\n");
-    if utf16_len(&text) > 118
-        && let Some((first, rest)) = text.split_once('\n')
-        && let Some((bare_name, _)) = first.split_once(" v")
-    {
-        let candidate = format!("{bare_name}\n{rest}");
-        if utf16_len(&candidate) <= 118 {
-            text = candidate;
-        }
-    }
-    if utf16_len(&text) > 118 {
-        let mut drop_rank = lines.iter().filter(|(r, _)| *r > 0).map(|(r, _)| *r).max();
-        while let Some(rank) = drop_rank {
-            text = lines
-                .iter()
-                .filter(|(r, _)| *r < rank)
-                .map(|(_, l)| l.as_str())
-                .collect::<Vec<_>>()
-                .join("\n");
-            if utf16_len(&text) <= 118 {
-                break;
-            }
-            drop_rank = lines
-                .iter()
-                .filter(|(r, _)| *r > 0 && *r < rank)
-                .map(|(r, _)| *r)
-                .max();
-        }
-    }
-    let text = if utf16_len(&text) > 118 {
-        let mut wide: Vec<u16> = text.encode_utf16().collect();
-        let mut cut = 118;
-        if (0xD800..0xDC00).contains(&wide[cut - 1]) {
-            cut -= 1;
-        }
-        wide.truncate(cut);
-        wide.push('…' as u16);
-        String::from_utf16_lossy(&wide)
-    } else {
-        text
-    };
-    let mut last = runtime::lock(&LAST);
-    if last.as_deref() == Some(text.as_str()) {
-        return;
-    }
-    if tray::set_tooltip(&text) {
-        *last = Some(text);
-    }
-}
-
-fn build_tray_tooltip(
-    effective_nosleep: bool,
-    idle_running: bool,
-    power: &EffectivePowerState,
-) -> Vec<(u8, String)> {
-    let line = |key: &str, value: String| t_args("status_line", &[&t(key), &value]);
-    let mut lines = vec![(
-        0u8,
-        if APP_VERSION.is_empty() || APP_VERSION == "dev" {
-            "CandyKit".to_string()
-        } else {
-            format!("CandyKit v{APP_VERSION}")
-        },
-    )];
-    let manual_on = cfg_map(|c| c.nosleep_enabled);
-    let task_awake = !automation::overrides().stay_awake_sources.is_empty();
-    let timed = timed_nosleep_state();
-    let stay_awake = if effective_nosleep {
-        if !manual_on
-            && !task_awake
-            && let Some((remaining, _)) = timed
-        {
-            t_args("status_short_timed", &[&format_remaining(remaining)])
-        } else {
-            t("home_awake_on")
-        }
-    } else if power.requested && !power.awake {
-        t("status_paused")
-    } else {
-        t("home_awake_off")
-    };
-    lines.push((0, line("tooltip_nosleep", stay_awake)));
-
-    if effective_nosleep
-        && (manual_on || task_awake)
-        && let Some((remaining, _)) = timed
-    {
-        lines.push((
-            3,
-            line("tooltip_nosleep_timed", format_remaining(remaining)),
-        ));
-    }
-
-    if idle_running {
-        let action_label = t(&format!(
-            "menu_action_{}",
-            cfg_map(|c| c.idle_action.clone())
-        ));
-        lines.push((
-            1,
-            line(
-                "tooltip_idle",
-                t_args(
-                    "tray_idle_format",
-                    &[&power.idle_minutes.to_string(), &action_label],
-                ),
-            ),
-        ));
-    } else if power.idle_requested && (effective_nosleep || power.idle_paused) {
-        lines.push((1, line("tooltip_idle", t("status_paused"))));
-    } else {
-        lines.push((1, line("tooltip_idle", t("home_awake_off"))));
-    }
-
-    let enabled_count = runtime::lock(&automation::RULES)
-        .iter()
-        .filter(|r| r.enabled)
-        .count();
-    if enabled_count > 0 {
-        lines.push((
-            2,
-            line(
-                "tooltip_automation",
-                t_args("status_automation_count", &[&enabled_count.to_string()]),
-            ),
-        ));
-    }
-    lines
-}
-
-fn format_remaining(duration: Duration) -> String {
-    let secs = duration.as_secs();
-    let chinese = i18n_is_chinese();
-    if secs >= 3600 {
-        let hours = secs / 3600;
-        let minutes = (secs % 3600) / 60;
-        if minutes == 0 {
-            format!("{} {}", hours, if chinese { "小时" } else { "h" })
-        } else {
-            format!(
-                "{} {} {} {}",
-                hours,
-                if chinese { "小时" } else { "h" },
-                minutes,
-                if chinese { "分钟" } else { "min" }
-            )
-        }
-    } else if secs >= 60 {
-        format!("{} {}", secs / 60, if chinese { "分钟" } else { "min" })
-    } else {
-        format!("{} {}", secs, if chinese { "秒" } else { "s" })
-    }
-}
-
-// ---- Stay Awake & Timed Overlay ------------------------------------------
-
-pub(crate) fn timed_nosleep_state() -> Option<(Duration, bool)> {
-    let guard = runtime::lock(&NOSLEEP_TIMED);
-    let timed = guard.as_ref()?;
-    let now = std::time::Instant::now();
-    (now < timed.until).then(|| (timed.until - now, timed.keep_screen))
-}
-
-pub(crate) fn timed_nosleep_total_secs() -> u64 {
-    let guard = runtime::lock(&NOSLEEP_TIMED);
-    guard
-        .as_ref()
-        .filter(|timed| std::time::Instant::now() < timed.until)
-        .map_or(0, |timed| timed.total_secs)
-}
-
-pub(crate) fn set_timed_nosleep(seconds: u64, keep_screen: bool) {
-    let seconds = seconds.clamp(1, NOSLEEP_TIMED_MAX_SECS);
-    TIMED_ARMED_MINS.store(0, Ordering::SeqCst);
-    *runtime::lock(&NOSLEEP_TIMED) = Some(TimedNosleep {
-        until: std::time::Instant::now() + Duration::from_secs(seconds),
-        total_secs: seconds,
-        keep_screen,
-    });
-    unsafe {
-        let _ = KillTimer(Some(hwnd(&HIDDEN)), NOSLEEP_TIMED_TIMER);
-        let _ = SetTimer(
-            Some(hwnd(&HIDDEN)),
-            NOSLEEP_TIMED_TIMER,
-            u32::try_from(seconds * 1000).unwrap_or(u32::MAX),
-            None,
-        );
-    }
-    apply_stay_awake();
-    refresh_status();
-    ui::notify_refresh();
-}
-
-pub(crate) fn clear_timed_nosleep() {
-    TIMED_ARMED_MINS.store(0, Ordering::SeqCst);
-    if runtime::lock(&NOSLEEP_TIMED).take().is_some() {
-        unsafe {
-            let _ = KillTimer(Some(hwnd(&HIDDEN)), NOSLEEP_TIMED_TIMER);
-        }
-        apply_stay_awake();
-        refresh_status();
-        ui::notify_refresh();
-    }
-}
-
-fn retire_expired_timed_nosleep() {
-    let expired = runtime::lock(&NOSLEEP_TIMED)
-        .as_ref()
-        .is_some_and(|timed| std::time::Instant::now() >= timed.until);
-    if expired {
-        clear_timed_nosleep();
-    }
-}
-
-pub(crate) fn sync_timed_with_manual() {
-    if !cfg_map(|c| c.nosleep_enabled) {
-        clear_timed_nosleep();
-    }
-}
-
-pub(crate) fn apply_stay_awake() {
-    let power = effective_power_state();
-    let effective = power.awake;
-    let keep_screen = power.keep_screen;
-
-    unsafe {
-        let mut flags = ES_CONTINUOUS.0;
-        if effective {
-            flags |= ES_SYSTEM_REQUIRED.0;
-            if keep_screen {
-                flags |= ES_DISPLAY_REQUIRED.0;
-            }
-        }
-        if SetThreadExecutionState(EXECUTION_STATE(flags)).0 == 0 {
-            log_line("SetThreadExecutionState failed; retaining previous execution status");
-            return;
-        }
-    }
-    let previous = NOSLEEP_EXECUTION_ON.swap(effective, Ordering::SeqCst);
-    if previous != effective {
-        log_line(&format!("stay awake effective={effective}"));
-    }
-}
-
-// ---- Idle Monitor & Battery Polling --------------------------------------
-
-fn idle_settings() -> idle_monitor::Settings {
-    let power = effective_power_state();
-    if !power.idle_running() {
-        return idle_monitor::Settings {
-            enabled: false,
-            threshold: Duration::from_secs(power.idle_minutes as u64 * 60),
-            warning: Duration::ZERO,
-            action: String::new(),
-            enhanced: false,
-        };
-    }
-    let (warning, action, enhanced, pause_fullscreen) = cfg_map(|c| {
-        (
-            c.idle_warning_seconds,
-            c.idle_action.clone(),
-            c.idle_enhanced_monitor,
-            c.idle_pause_fullscreen,
-        )
-    });
-    let threshold = Duration::from_secs(power.idle_minutes as u64 * 60);
-    #[cfg(feature = "devtools")]
-    let threshold = if devtools::IDLE_MONITOR_TEST.load(Ordering::SeqCst) {
-        Duration::from_secs(devtools::IDLE_TEST_SECONDS.load(Ordering::SeqCst) as u64)
-    } else {
-        threshold
-    };
-    let min_warning = Duration::from_secs(candykit_core::automation::MIN_WARNING_SECONDS as u64);
-    let warn_ceiling = threshold
-        .saturating_sub(min_warning)
-        .max(min_warning)
-        .as_secs() as i32;
-    let warning = warning.min(warn_ceiling);
-    let fullscreen_paused = pause_fullscreen && display::foreground_is_fullscreen();
-    idle_monitor::Settings {
-        enabled: !fullscreen_paused,
-        threshold,
-        warning: Duration::from_secs(warning as u64),
-        action,
-        enhanced,
-    }
-}
-
-fn input_sample() -> Option<(u32, Duration)> {
-    unsafe {
-        let mut info = LASTINPUTINFO {
-            cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
-            dwTime: 0,
-        };
-        if !GetLastInputInfo(&mut info).as_bool() {
-            return None;
-        }
-        let delta = GetTickCount().wrapping_sub(info.dwTime);
-        let delta = if delta > i32::MAX as u32 { 0 } else { delta };
-        Some((info.dwTime, Duration::from_millis(u64::from(delta))))
-    }
-}
-
-pub(crate) fn sample_idle_clock() -> idle_monitor::Update {
-    let settings = idle_settings();
-    let input = input_sample();
-    #[cfg(feature = "devtools")]
-    devtools::trace_idle_sample(input.map(|(tick, _)| tick));
-    IDLE_MS.store(
-        input.map_or(0, |(_, idle)| idle.as_millis() as i64),
-        Ordering::SeqCst,
-    );
-    runtime::lock(&IDLE_CLOCK).sample(std::time::Instant::now(), input, settings)
-}
-
-fn spawn_idle_thread() {
-    std::thread::Builder::new()
-        .name("idle-monitor".into())
-        .spawn(|| {
-            let mut last_battery = std::time::Instant::now();
-            while !EXITING.load(Ordering::SeqCst) {
-                let mut sleep_ms = 2000u64;
-                runtime::catch_and_log("idle-monitor", || {
-                    let update = sample_idle_clock();
-                    unsafe {
-                        if update.cancel {
-                            let _ = PostMessageW(
-                                Some(hwnd(&HIDDEN)),
-                                WM_IDLE_CANCEL,
-                                WPARAM(0),
-                                LPARAM(0),
-                            );
-                        }
-                        if update.show
-                            && PostMessageW(Some(hwnd(&HIDDEN)), WM_IDLE_WARN, WPARAM(0), LPARAM(0))
-                                .is_err()
-                        {
-                            runtime::lock(&IDLE_CLOCK).restart(std::time::Instant::now());
-                        }
-                    }
-                    if last_battery.elapsed() >= Duration::from_secs(30) {
-                        last_battery = std::time::Instant::now();
-                        refresh_battery();
-                    }
-                    // Adaptive cadence: 250ms while warning countdown is active
-                    // (or in devtools fast-test mode), 1000ms while idle
-                    // monitoring is armed, and 2000ms when monitoring is off.
-                    let in_warning = runtime::lock(&IDLE_CLOCK).is_warning();
-                    #[cfg(feature = "devtools")]
-                    let fast_test = devtools::IDLE_MONITOR_TEST.load(Ordering::SeqCst);
-                    #[cfg(not(feature = "devtools"))]
-                    let fast_test = false;
-                    if in_warning || fast_test {
-                        sleep_ms = 250;
-                    } else if effective_power_state().idle_running() {
-                        sleep_ms = 1000;
-                    }
-                });
-                std::thread::sleep(Duration::from_millis(sleep_ms));
-            }
-        })
-        .expect("spawn idle monitor");
-}
-
-fn refresh_battery() {
-    unsafe {
-        let mut status = SYSTEM_POWER_STATUS::default();
-        if GetSystemPowerStatus(&mut status).is_ok() {
-            let old_ac = ON_AC.swap(status.ACLineStatus != 0, Ordering::SeqCst);
-            if old_ac != (status.ACLineStatus != 0) {
-                theme::engine::wake();
-            }
-            let percent = if status.BatteryLifePercent <= 100 {
-                status.BatteryLifePercent as i32
-            } else {
-                100
-            };
-            let old_percent = BATTERY_PERCENT.swap(percent, Ordering::SeqCst);
-            let was_blocked = BATTERY_BLOCKED.load(Ordering::SeqCst);
-            let blocked = status.ACLineStatus == 0
-                && cfg_map(|c| c.nosleep_enabled && c.nosleep_on_battery)
-                && percent < cfg_map(|c| c.nosleep_battery_threshold);
-            if blocked != was_blocked {
-                BATTERY_BLOCKED.store(blocked, Ordering::SeqCst);
-                log_line(&format!(
-                    "stay awake {} by low battery (runtime pause)",
-                    if blocked { "paused" } else { "resumed" }
-                ));
-            }
-            let ac_known = status.ACLineStatus == 0 || status.ACLineStatus == 1;
-            let has_battery = status.BatteryFlag & 128 == 0;
-            HAS_BATTERY.store(
-                has_battery && status.BatteryLifePercent <= 100,
-                Ordering::SeqCst,
-            );
-            if ac_known && has_battery && status.BatteryLifePercent <= 100 {
-                automation::on_battery(status.ACLineStatus == 1, status.BatteryLifePercent as i32);
-            }
-            if blocked != was_blocked
-                || old_ac != (status.ACLineStatus != 0)
-                || old_percent != percent
-            {
-                let _ = PostMessageW(Some(hwnd(&HIDDEN)), WM_REFRESH_UI, WPARAM(0), LPARAM(0));
-            }
-        }
-    }
-}
-
-// ---- System Actions ------------------------------------------------------
-
-pub fn execute_system_action(action: &str) {
-    if let Err(error) = try_system_action(action) {
-        log_line(&format!("{action} failed: {error}"));
-        ui::push_toast(
-            ui::state::ToastKind::Error,
-            t_args(
-                "msg_action_failed",
-                &[&t(&format!("menu_action_{action}")), &error],
-            ),
-        );
-    }
-}
-
-fn try_system_action(action: &str) -> Result<(), String> {
-    if !system::SYSTEM_ACTIONS.contains(&action) {
-        return Err(format!("unsupported system action: {action}"));
-    }
-    #[cfg(feature = "devtools")]
-    if devtools::preview_only() {
-        log_line(&format!("preview: suppressed system action {action}"));
-        return Ok(());
-    }
-    unsafe {
-        match action {
-            "lock" => LockWorkStation().map_err(|error| error.to_string()),
-            "screen_off" => {
-                SendMessageTimeoutW(
-                    windows::Win32::UI::WindowsAndMessaging::HWND_BROADCAST,
-                    WM_SYSCOMMAND,
-                    WPARAM(SC_MONITORPOWER as usize),
-                    LPARAM(2),
-                    SMTO_ABORTIFHUNG,
-                    1000,
-                    None,
-                );
-                Ok(())
-            }
-            "logoff" => {
-                ExitWindowsEx(EWX_LOGOFF, Default::default()).map_err(|error| error.to_string())
-            }
-            "sleep" | "hibernate" => {
-                if !ipc::suspend_available(action == "hibernate") {
-                    return Err(t_pub(if action == "hibernate" {
-                        "cli_error_hibernate_unavailable"
-                    } else {
-                        "cli_error_sleep_unavailable"
-                    }));
-                }
-                if SetSuspendState(action == "hibernate", false, false) {
-                    Ok(())
-                } else {
-                    let error = windows::core::Error::from_thread();
-                    Err(if error.code().0 == 0 {
-                        "suspend request was rejected".to_string()
-                    } else {
-                        error.to_string()
-                    })
-                }
-            }
-            _ => {
-                enable_shutdown_privilege()?;
-                let flags = if action == "shutdown" {
-                    EWX_POWEROFF | EWX_FORCEIFHUNG
-                } else {
-                    EWX_REBOOT | EWX_FORCEIFHUNG
-                };
-                ExitWindowsEx(flags, Default::default()).map_err(|error| error.to_string())
-            }
-        }
-    }
-}
-
-unsafe fn enable_shutdown_privilege() -> Result<(), String> {
-    use windows::Win32::Foundation::LUID;
-    use windows::Win32::Security::{
-        AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED,
-        TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY,
-    };
-    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
-
-    unsafe {
-        let mut token = windows::Win32::Foundation::HANDLE::default();
-        if OpenProcessToken(
-            GetCurrentProcess(),
-            TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
-            &mut token,
-        )
-        .is_err()
-        {
-            return Err(windows::core::Error::from_thread().to_string());
-        }
-        let name = wide("SeShutdownPrivilege");
-        let mut luid = LUID::default();
-        if LookupPrivilegeValueW(None, PCWSTR(name.as_ptr()), &mut luid).is_err() {
-            let error = windows::core::Error::from_thread().to_string();
-            let _ = windows::Win32::Foundation::CloseHandle(token);
-            return Err(error);
-        }
-        let tp = TOKEN_PRIVILEGES {
-            PrivilegeCount: 1,
-            Privileges: [LUID_AND_ATTRIBUTES {
-                Luid: luid,
-                Attributes: SE_PRIVILEGE_ENABLED,
-            }],
-        };
-        let result = AdjustTokenPrivileges(token, false, Some(&tp), 0, None, None);
-        let last_error = windows::Win32::Foundation::GetLastError();
-        let _ = windows::Win32::Foundation::CloseHandle(token);
-        result.map_err(|error| error.to_string())?;
-        if last_error == windows::Win32::Foundation::ERROR_NOT_ALL_ASSIGNED {
-            return Err(last_error.to_hresult().message().to_string());
-        }
-        Ok(())
-    }
 }
 
 // ---- Module-facing helpers -----------------------------------------------

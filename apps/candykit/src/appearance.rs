@@ -58,14 +58,14 @@ pub fn apply(dark: bool, changes: crate::theme::AppearanceChanges) -> Result<(),
     let (wallpaper, scheme) = crate::cfg_map(|c| {
         (
             if dark {
-                c.theme_dark_wallpaper.clone()
+                c.theme.dark_wallpaper.clone()
             } else {
-                c.theme_light_wallpaper.clone()
+                c.theme.light_wallpaper.clone()
             },
             if dark {
-                c.theme_dark_cursor_scheme.clone()
+                c.theme.dark_cursor_scheme.clone()
             } else {
-                c.theme_light_cursor_scheme.clone()
+                c.theme.light_cursor_scheme.clone()
             },
         )
     });
@@ -685,7 +685,7 @@ fn read_registry_string(hkey: HKEY, name: &str) -> Result<String, String> {
 
 /// True when at least one pre-change snapshot exists (UI enable state).
 pub fn has_restore_snapshot() -> bool {
-    crate::cfg_map(|c| !c.theme_restore_wallpaper.is_empty() || !c.theme_restore_cursor.is_empty())
+    crate::cfg_map(|c| !c.theme.restore_wallpaper.is_empty() || !c.theme.restore_cursor.is_empty())
 }
 
 /// Per-side restore outcome: None = that side has no snapshot (nothing was
@@ -696,8 +696,8 @@ pub type RestoreSides = (Option<Result<(), String>>, Option<Result<(), String>>)
 pub fn restore_previous() -> RestoreSides {
     let (wallpaper, cursor) = crate::cfg_map(|c| {
         (
-            c.theme_restore_wallpaper.clone(),
-            c.theme_restore_cursor.clone(),
+            c.theme.restore_wallpaper.clone(),
+            c.theme.restore_cursor.clone(),
         )
     });
     let wallpaper = (!wallpaper.is_empty()).then(|| {
@@ -772,8 +772,8 @@ fn ensure_restore_snapshot(
 ) -> (Result<(), String>, Result<(), String>) {
     let (wallpaper_exists, original_cursor) = crate::cfg_map(|c| {
         (
-            !c.theme_restore_wallpaper.is_empty(),
-            c.theme_restore_cursor.clone(),
+            !c.theme.restore_wallpaper.is_empty(),
+            c.theme.restore_cursor.clone(),
         )
     });
     let legacy_cursor = parse_cursor_snapshot(&original_cursor)
@@ -808,15 +808,15 @@ fn ensure_restore_snapshot(
     }
     let saved = if matches!(wallpaper, Ok(Some(_))) || matches!(cursor, Ok(Some(_))) {
         crate::edit_config(|c| {
-            if c.theme_restore_wallpaper.is_empty()
+            if c.theme.restore_wallpaper.is_empty()
                 && let Ok(Some(value)) = &wallpaper
             {
-                c.theme_restore_wallpaper = value.clone();
+                c.theme.restore_wallpaper = value.clone();
             }
-            if (c.theme_restore_cursor.is_empty() || c.theme_restore_cursor == original_cursor)
+            if (c.theme.restore_cursor.is_empty() || c.theme.restore_cursor == original_cursor)
                 && let Ok(Some(value)) = &cursor
             {
-                c.theme_restore_cursor = value.clone();
+                c.theme.restore_cursor = value.clone();
             }
         })
         .map_err(|error| format!("restore snapshot save failed: {error}"))

@@ -1,5 +1,64 @@
 use super::*;
 
+fn ensure_service_cache(state: &mut UiState) {
+    let cache_hit = state.startup.svc_cache.valid
+        && state.startup.svc_cache.version == state.startup.snapshot_version
+        && state.startup.svc_cache.start_type_idx == state.startup.svc_start_type_idx
+        && state.startup.svc_cache.hide_ms == state.startup.svc_hide_ms
+        && state.startup.svc_cache.state_idx == state.startup.svc_state_idx
+        && state.startup.svc_cache.query == state.startup.svc_query;
+    if cache_hit {
+        return;
+    }
+    let q_low = state.startup.svc_query.trim().to_lowercase();
+    let mut scoped_total = 0usize;
+    let mut run_cnt = 0usize;
+    let mut filtered = Vec::new();
+    for (i, s) in state.startup.snapshot.services.iter().enumerate() {
+        if state.startup.svc_hide_ms && s.is_microsoft {
+            continue;
+        }
+        match state.startup.svc_start_type_idx {
+            1 if s.start_type != ServiceStartType::Auto => continue,
+            2 if s.start_type != ServiceStartType::DelayedAuto => continue,
+            3 if s.start_type != ServiceStartType::Manual => continue,
+            4 if s.start_type != ServiceStartType::Disabled => continue,
+            _ => {}
+        }
+        if !q_low.is_empty() {
+            let hit = s.display_name.to_lowercase().contains(&q_low)
+                || s.service_name.to_lowercase().contains(&q_low)
+                || s.publisher.to_lowercase().contains(&q_low)
+                || s.description.to_lowercase().contains(&q_low);
+            if !hit {
+                continue;
+            }
+        }
+        scoped_total += 1;
+        if s.running {
+            run_cnt += 1;
+        }
+        let state_ok = match state.startup.svc_state_idx {
+            1 => s.running,
+            2 => !s.running,
+            _ => true,
+        };
+        if state_ok {
+            filtered.push(i);
+        }
+    }
+    let cache = &mut state.startup.svc_cache;
+    cache.version = state.startup.snapshot_version;
+    cache.query.clone_from(&state.startup.svc_query);
+    cache.start_type_idx = state.startup.svc_start_type_idx;
+    cache.hide_ms = state.startup.svc_hide_ms;
+    cache.state_idx = state.startup.svc_state_idx;
+    cache.total_cnt = scoped_total;
+    cache.run_cnt = run_cnt;
+    cache.filtered = filtered;
+    cache.valid = true;
+}
+
 pub(super) fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let type_labels = [
         t_pub("startup_svc_type_all"),
@@ -32,43 +91,10 @@ pub(super) fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
             }
         });
 
-    let q_low = state.startup.svc_query.trim().to_lowercase();
-    let scoped: Vec<usize> = state
-        .startup
-        .snapshot
-        .services
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| {
-            if state.startup.svc_hide_ms && s.is_microsoft {
-                return false;
-            }
-            match state.startup.svc_start_type_idx {
-                1 if s.start_type != ServiceStartType::Auto => return false,
-                2 if s.start_type != ServiceStartType::DelayedAuto => return false,
-                3 if s.start_type != ServiceStartType::Manual => return false,
-                4 if s.start_type != ServiceStartType::Disabled => return false,
-                _ => {}
-            }
-            if !q_low.is_empty() {
-                let hit = s.display_name.to_lowercase().contains(&q_low)
-                    || s.service_name.to_lowercase().contains(&q_low)
-                    || s.publisher.to_lowercase().contains(&q_low)
-                    || s.description.to_lowercase().contains(&q_low);
-                if !hit {
-                    return false;
-                }
-            }
-            true
-        })
-        .map(|(i, _)| i)
-        .collect();
+    ensure_service_cache(state);
 
-    let total_cnt = scoped.len();
-    let run_cnt = scoped
-        .iter()
-        .filter(|&&i| state.startup.snapshot.services[i].running)
-        .count();
+    let total_cnt = state.startup.svc_cache.total_cnt;
+    let run_cnt = state.startup.svc_cache.run_cnt;
     let stop_cnt = total_cnt.saturating_sub(run_cnt);
 
     ui.row()
@@ -104,17 +130,9 @@ pub(super) fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
             );
         });
 
-    let filtered: Vec<usize> = scoped
-        .into_iter()
-        .filter(|&i| {
-            let s = &state.startup.snapshot.services[i];
-            match state.startup.svc_state_idx {
-                1 => s.running,
-                2 => !s.running,
-                _ => true,
-            }
-        })
-        .collect();
+    // Re-sync in the same frame if the user just clicked a state chip or checkbox.
+    ensure_service_cache(state);
+    let filtered = state.startup.svc_cache.filtered.clone();
 
     if filtered.is_empty() {
         l1_card(ui, p, |ui| {

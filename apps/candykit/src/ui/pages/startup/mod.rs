@@ -55,6 +55,8 @@ pub(crate) fn start_async_scan(state: &mut UiState, show_toast: bool) {
 
 pub(crate) fn on_scan_finished(state: &mut UiState, snap: crate::startup::StartupSnapshot) {
     state.startup.snapshot = snap;
+    state.startup.snapshot_version = state.startup.snapshot_version.wrapping_add(1);
+    state.startup.svc_cache.valid = false;
     state.startup.loaded = true;
     state.startup.scanning = false;
 }

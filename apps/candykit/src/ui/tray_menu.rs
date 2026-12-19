@@ -165,7 +165,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
         return true;
     }
 
-    let (nosleep_on, idle_on) = cfg_map(|c| (c.nosleep_enabled, c.idle_enabled));
+    let (nosleep_on, idle_on) = cfg_map(|c| (c.power.stay_awake, c.idle.enabled));
     let timed = crate::timed_nosleep_state();
     let timed_active = timed.is_some();
     let timed_label = timed.map(|(rem, _)| format_remaining_compact(rem.as_secs()));

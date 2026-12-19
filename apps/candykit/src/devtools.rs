@@ -85,7 +85,7 @@ pub fn apply_theme_override() {
     }
 }
 
-pub fn apply_config_overrides(config: &mut candykit_core::config::Config) {
+pub fn apply_config_overrides(config: &mut candykit_core::schema::AppConfig) {
     for pair in env_var("_CONFIG_KV")
         .unwrap_or_default()
         .split(';')
@@ -95,26 +95,28 @@ pub fn apply_config_overrides(config: &mut candykit_core::config::Config) {
             continue;
         };
         match key {
-            "theme_mode" => config.theme_mode = value.to_string(),
-            "theme_ip_location_enabled" => {
-                config.theme_ip_location_enabled = value == "1" || value == "true"
+            "theme_mode" => {
+                config.theme.mode = candykit_core::schema::ThemeMode::from_str_lossy(value)
             }
-            "lock_keys_enabled" => config.lock_keys_enabled = value == "1" || value == "true",
+            "theme_ip_location_enabled" => {
+                config.theme.ip_location = value == "1" || value == "true"
+            }
+            "lock_keys_enabled" => config.hud.lock_keys.enabled = value == "1" || value == "true",
             _ => {}
         }
     }
 }
 
-pub fn apply_idle_test(config: &mut candykit_core::config::Config) {
+pub fn apply_idle_test(config: &mut candykit_core::schema::AppConfig) {
     if IDLE_MONITOR_TEST.load(Ordering::SeqCst) {
-        config.idle_enabled = true;
-        config.idle_timeout_minutes =
+        config.idle.enabled = true;
+        config.idle.timeout_minutes =
             ((IDLE_TEST_SECONDS.load(Ordering::SeqCst) / 60) as i32).max(1);
-        config.idle_action = "lock".into();
-        config.idle_warning_seconds = 5;
+        config.idle.action = candykit_core::schema::SystemAction::Lock;
+        config.idle.warning_seconds = 5;
     }
     if FORCE_LOG.load(Ordering::SeqCst) {
-        config.logging_enabled = true;
+        config.app.logging = true;
     }
 }
 

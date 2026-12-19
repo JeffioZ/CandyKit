@@ -33,23 +33,23 @@ const ANCHOR_LIST: [(&str, &str); 9] = [
     (core_kh::ANCHOR_BR, "hud_anchor_br"),
 ];
 
-fn first_enabled_vk(cfg: &candykit_core::config::Config) -> Option<i32> {
-    if cfg.lock_keys_caps_enabled {
+fn first_enabled_vk(cfg: &candykit_core::schema::AppConfig) -> Option<i32> {
+    if cfg.hud.lock_keys.caps {
         Some(crate::popups::VK_CAPITAL)
-    } else if cfg.lock_keys_num_enabled {
+    } else if cfg.hud.lock_keys.num {
         Some(crate::popups::VK_NUMLOCK)
-    } else if cfg.lock_keys_scroll_enabled {
+    } else if cfg.hud.lock_keys.scroll {
         Some(crate::popups::VK_SCROLL)
     } else {
         None
     }
 }
 
-fn vk_is_enabled(cfg: &candykit_core::config::Config, vk: i32) -> bool {
+fn vk_is_enabled(cfg: &candykit_core::schema::AppConfig, vk: i32) -> bool {
     match vk {
-        crate::popups::VK_CAPITAL => cfg.lock_keys_caps_enabled,
-        crate::popups::VK_NUMLOCK => cfg.lock_keys_num_enabled,
-        crate::popups::VK_SCROLL => cfg.lock_keys_scroll_enabled,
+        crate::popups::VK_CAPITAL => cfg.hud.lock_keys.caps,
+        crate::popups::VK_NUMLOCK => cfg.hud.lock_keys.num,
+        crate::popups::VK_SCROLL => cfg.hud.lock_keys.scroll,
         _ => false,
     }
 }
@@ -70,9 +70,12 @@ fn anchor_label(anchor: &str) -> String {
         .unwrap_or_else(|| t_pub("hud_anchor_bc"))
 }
 
-fn resolve_focus(cfg: &candykit_core::config::Config, state: &UiState) -> Option<HudPreviewFocus> {
-    let lock_ready = cfg.lock_keys_enabled && first_enabled_vk(cfg).is_some();
-    let key_ready = cfg.key_hud_enabled;
+fn resolve_focus(
+    cfg: &candykit_core::schema::AppConfig,
+    state: &UiState,
+) -> Option<HudPreviewFocus> {
+    let lock_ready = cfg.hud.lock_keys.enabled && first_enabled_vk(cfg).is_some();
+    let key_ready = cfg.hud.key_cast.enabled;
     if !lock_ready && !key_ready {
         return None;
     }
@@ -84,7 +87,7 @@ fn resolve_focus(cfg: &candykit_core::config::Config, state: &UiState) -> Option
     }
 }
 
-fn fire_sample_key(cfg: &candykit_core::config::Config, keys: &[(&str, bool)]) {
+fn fire_sample_key(cfg: &candykit_core::schema::AppConfig, keys: &[(&str, bool)]) {
     let chips: Vec<KeyChip> = keys
         .iter()
         .map(|(lbl, is_mod)| KeyChip {
@@ -154,12 +157,16 @@ fn render_mouse_tab(
     ui: &mut Ui<'_>,
     p: &CandyPalette,
     state: &mut UiState,
-    cfg: &candykit_core::config::Config,
+    cfg: &candykit_core::schema::AppConfig,
 ) {
-    let fmm_disabled = !cfg.find_mouse_enabled;
+    let fmm_disabled = !cfg.hud.find_mouse.enabled;
     let stage_op = ui.animate_with(
         "fmm_stage_op",
-        if cfg.find_mouse_enabled { 1.0 } else { 0.78 },
+        if cfg.hud.find_mouse.enabled {
+            1.0
+        } else {
+            0.78
+        },
         decel(0.15, state.reduced_motion),
     );
     let mut stage = ui
@@ -183,7 +190,7 @@ fn render_mouse_tab(
                 render_find_mouse_specimen(ui, p, cfg);
             });
         ui.separator();
-        let radius_px = match cfg.find_mouse_size.as_str() {
+        let radius_px = match cfg.hud.find_mouse.size.as_str() {
             "sm" => "84 px",
             "lg" => "156 px",
             _ => "116 px",
@@ -200,7 +207,7 @@ fn render_mouse_tab(
                     .text_size(FS_META)
                     .text_color(p.text3);
                 ui.row().items_center().gap(6.0).body(|ui| {
-                    if !cfg.find_mouse_enabled {
+                    if !cfg.hud.find_mouse.enabled {
                         pill_tag(ui, p, &t_pub("hud_preview_inactive_tag"), TagTone::Neutral);
                     }
                     ui.text(radius_px)
@@ -213,7 +220,7 @@ fn render_mouse_tab(
 
     section_label(ui, p, &t_pub("fmm_section"));
     l1_card(ui, p, |ui| {
-        let mut fmm_on = cfg.find_mouse_enabled;
+        let mut fmm_on = cfg.hud.find_mouse.enabled;
         if setting_switch_row(
             ui,
             p,
@@ -223,7 +230,7 @@ fn render_mouse_tab(
             &mut fmm_on,
             None,
         ) {
-            if let Err(err) = crate::edit_config(|c| c.find_mouse_enabled = fmm_on) {
+            if let Err(err) = crate::edit_config(|c| c.hud.find_mouse.enabled = fmm_on) {
                 state.toast(ToastKind::Error, err);
             } else {
                 if !fmm_on {
@@ -247,7 +254,7 @@ fn render_mouse_tab(
         ];
         let trig_idx = TRIG_KEYS
             .iter()
-            .position(|k| *k == cfg.find_mouse_trigger)
+            .position(|k| *k == cfg.hud.find_mouse.trigger.as_str())
             .unwrap_or(0);
         setting_row(
             ui,
@@ -265,7 +272,10 @@ fn render_mouse_tab(
                     None,
                 ) {
                     if let Err(err) = crate::edit_config(|c| {
-                        c.find_mouse_trigger = TRIG_KEYS[next].to_string();
+                        c.hud.find_mouse.trigger =
+                            candykit_core::schema::FindMouseTrigger::from_str_lossy(
+                                TRIG_KEYS[next],
+                            );
                     }) {
                         state.toast(ToastKind::Error, err);
                     } else {
@@ -294,13 +304,14 @@ fn render_mouse_tab(
                             id,
                             p,
                             &t_pub(lk),
-                            cfg.find_mouse_size == key,
+                            cfg.hud.find_mouse.size.as_str() == key,
                             None,
                             false,
                             state.reduced_motion,
-                        ) && let Err(err) =
-                            crate::edit_config(|c| c.find_mouse_size = key.to_string())
-                        {
+                        ) && let Err(err) = crate::edit_config(|c| {
+                            c.hud.find_mouse.size =
+                                candykit_core::schema::HudSize::from_str_lossy(key)
+                        }) {
                             state.toast(ToastKind::Error, err);
                         }
                     }
@@ -309,7 +320,7 @@ fn render_mouse_tab(
         );
 
         row_divider(ui, p);
-        let mut skip_fs = cfg.find_mouse_skip_fullscreen;
+        let mut skip_fs = cfg.hud.find_mouse.skip_fullscreen;
         if setting_switch_row(
             ui,
             p,
@@ -318,7 +329,7 @@ fn render_mouse_tab(
             fmm_disabled,
             &mut skip_fs,
             None,
-        ) && let Err(err) = crate::edit_config(|c| c.find_mouse_skip_fullscreen = skip_fs)
+        ) && let Err(err) = crate::edit_config(|c| c.hud.find_mouse.skip_fullscreen = skip_fs)
         {
             state.toast(ToastKind::Error, err);
         }
@@ -329,7 +340,7 @@ fn render_keyboard_tab(
     ui: &mut Ui<'_>,
     p: &CandyPalette,
     state: &mut UiState,
-    cfg: &candykit_core::config::Config,
+    cfg: &candykit_core::schema::AppConfig,
 ) {
     let any_lock_key = first_enabled_vk(cfg);
     if !vk_is_enabled(cfg, state.hud_preview_vk)
@@ -338,9 +349,9 @@ fn render_keyboard_tab(
         state.hud_preview_vk = vk;
     }
     let focus = resolve_focus(cfg, state);
-    let lock_ready = cfg.lock_keys_enabled && any_lock_key.is_some();
-    let key_ready = cfg.key_hud_enabled;
-    let any_on = cfg.lock_keys_enabled || cfg.key_hud_enabled;
+    let lock_ready = cfg.hud.lock_keys.enabled && any_lock_key.is_some();
+    let key_ready = cfg.hud.key_cast.enabled;
+    let any_on = cfg.hud.lock_keys.enabled || cfg.hud.key_cast.enabled;
     let both_ready = lock_ready && key_ready;
 
     // ---- Single-Focus Compact Live Preview Stage ---------------------------
@@ -404,7 +415,7 @@ fn render_keyboard_tab(
                         false,
                         state.reduced_motion,
                     ) {
-                        if !cfg.lock_keys_enabled && cfg.key_hud_enabled {
+                        if !cfg.hud.lock_keys.enabled && cfg.hud.key_cast.enabled {
                             state.hud_preview_focus = HudPreviewFocus::Key;
                             fire_sample_key(cfg, &[("Caps Lock", false)]);
                         } else {
@@ -438,11 +449,13 @@ fn render_keyboard_tab(
                         state.reduced_motion,
                     ) {
                         state.hud_preview_focus = HudPreviewFocus::Key;
-                        let win_lbl =
-                            core_kh::modifier_label(core_kh::MOD_BIT_WIN, cfg.key_hud_icon_symbols);
+                        let win_lbl = core_kh::modifier_label(
+                            core_kh::MOD_BIT_WIN,
+                            cfg.hud.key_cast.icon_symbols,
+                        );
                         let sh_lbl = core_kh::modifier_label(
                             core_kh::MOD_BIT_SHIFT,
-                            cfg.key_hud_icon_symbols,
+                            cfg.hud.key_cast.icon_symbols,
                         );
                         fire_sample_key(cfg, &[(win_lbl, true), (sh_lbl, true), ("S", false)]);
                     }
@@ -460,7 +473,7 @@ fn render_keyboard_tab(
                             });
                     });
                 } else if focus.is_some() {
-                    ui.text(anchor_label(&cfg.hud_anchor))
+                    ui.text(anchor_label(cfg.hud.anchor.as_str()))
                         .text_size(FS_META)
                         .text_color(p.text3);
                 } else {
@@ -476,9 +489,9 @@ fn render_keyboard_tab(
 
     // ---- Card 1: Lock Key Notice (2 crisp rows) ----------------------------
     section_label(ui, p, &t_pub("hud_section_lock"));
-    let lock_disabled = !cfg.lock_keys_enabled;
+    let lock_disabled = !cfg.hud.lock_keys.enabled;
     l1_card(ui, p, |ui| {
-        let mut lock_on = cfg.lock_keys_enabled;
+        let mut lock_on = cfg.hud.lock_keys.enabled;
         if setting_switch_row(
             ui,
             p,
@@ -488,7 +501,7 @@ fn render_keyboard_tab(
             &mut lock_on,
             None,
         ) {
-            if let Err(err) = crate::edit_config(|c| c.lock_keys_enabled = lock_on) {
+            if let Err(err) = crate::edit_config(|c| c.hud.lock_keys.enabled = lock_on) {
                 state.toast(ToastKind::Error, err);
             } else {
                 if lock_on {
@@ -512,28 +525,28 @@ fn render_keyboard_tab(
                             "lock_caps",
                             "Caps Lock",
                             crate::popups::VK_CAPITAL,
-                            cfg.lock_keys_caps_enabled,
+                            cfg.hud.lock_keys.caps,
                         ),
                         (
                             "lock_num",
                             "Num Lock",
                             crate::popups::VK_NUMLOCK,
-                            cfg.lock_keys_num_enabled,
+                            cfg.hud.lock_keys.num,
                         ),
                         (
                             "lock_scroll",
                             "Scroll Lock",
                             crate::popups::VK_SCROLL,
-                            cfg.lock_keys_scroll_enabled,
+                            cfg.hud.lock_keys.scroll,
                         ),
                     ] {
                         if chip_button(ui, id, p, label, active, None, false, state.reduced_motion)
                         {
                             let next = !active;
                             let res = crate::edit_config(|c| match vk {
-                                crate::popups::VK_CAPITAL => c.lock_keys_caps_enabled = next,
-                                crate::popups::VK_NUMLOCK => c.lock_keys_num_enabled = next,
-                                _ => c.lock_keys_scroll_enabled = next,
+                                crate::popups::VK_CAPITAL => c.hud.lock_keys.caps = next,
+                                crate::popups::VK_NUMLOCK => c.hud.lock_keys.num = next,
+                                _ => c.hud.lock_keys.scroll = next,
                             });
                             if let Err(err) = res {
                                 state.toast(ToastKind::Error, err);
@@ -551,9 +564,9 @@ fn render_keyboard_tab(
 
     // ---- Card 2: Keystroke HUD (Toggle → Trigger → Content → Timing → Privacy → Hotkey)
     section_label(ui, p, &t_pub("hud_section_key"));
-    let key_disabled = !cfg.key_hud_enabled;
+    let key_disabled = !cfg.hud.key_cast.enabled;
     l1_card(ui, p, |ui| {
-        let mut kh_on = cfg.key_hud_enabled;
+        let mut kh_on = cfg.hud.key_cast.enabled;
         if setting_switch_row(
             ui,
             p,
@@ -563,7 +576,7 @@ fn render_keyboard_tab(
             &mut kh_on,
             None,
         ) {
-            if let Err(err) = crate::edit_config(|c| c.key_hud_enabled = kh_on) {
+            if let Err(err) = crate::edit_config(|c| c.hud.key_cast.enabled = kh_on) {
                 state.toast(ToastKind::Error, err);
             } else {
                 if kh_on {
@@ -579,7 +592,7 @@ fn render_keyboard_tab(
         let filter_refs = [filter_labels[0].as_str(), filter_labels[1].as_str()];
         let filter_idx = FILTER_KEYS
             .iter()
-            .position(|k| *k == cfg.key_hud_filter)
+            .position(|k| *k == cfg.hud.key_cast.filter.as_str())
             .unwrap_or(0);
         setting_row(
             ui,
@@ -595,9 +608,10 @@ fn render_keyboard_tab(
                     Sizing::Fixed(W_CTRL_SM),
                     false,
                     None,
-                ) && let Err(err) =
-                    crate::edit_config(|c| c.key_hud_filter = FILTER_KEYS[next].to_string())
-                {
+                ) && let Err(err) = crate::edit_config(|c| {
+                    c.hud.key_cast.filter =
+                        candykit_core::schema::KeyHudFilter::from_str_lossy(FILTER_KEYS[next])
+                }) {
                     state.toast(ToastKind::Error, err);
                 }
             },
@@ -617,13 +631,13 @@ fn render_keyboard_tab(
                         "kh_mod_accent",
                         p,
                         &t_pub("hud_chip_mod_accent"),
-                        cfg.key_hud_mod_accent,
+                        cfg.hud.key_cast.mod_accent,
                         None,
                         false,
                         state.reduced_motion,
                     ) {
-                        let next = !cfg.key_hud_mod_accent;
-                        if let Err(err) = crate::edit_config(|c| c.key_hud_mod_accent = next) {
+                        let next = !cfg.hud.key_cast.mod_accent;
+                        if let Err(err) = crate::edit_config(|c| c.hud.key_cast.mod_accent = next) {
                             state.toast(ToastKind::Error, err);
                         } else {
                             state.hud_preview_focus = HudPreviewFocus::Key;
@@ -634,13 +648,14 @@ fn render_keyboard_tab(
                         "kh_icon_sym",
                         p,
                         &t_pub("hud_chip_icon_sym"),
-                        cfg.key_hud_icon_symbols,
+                        cfg.hud.key_cast.icon_symbols,
                         None,
                         false,
                         state.reduced_motion,
                     ) {
-                        let next = !cfg.key_hud_icon_symbols;
-                        if let Err(err) = crate::edit_config(|c| c.key_hud_icon_symbols = next) {
+                        let next = !cfg.hud.key_cast.icon_symbols;
+                        if let Err(err) = crate::edit_config(|c| c.hud.key_cast.icon_symbols = next)
+                        {
                             state.toast(ToastKind::Error, err);
                         } else {
                             state.hud_preview_focus = HudPreviewFocus::Key;
@@ -651,13 +666,14 @@ fn render_keyboard_tab(
                         "kh_mouse_combo",
                         p,
                         &t_pub("hud_chip_mouse"),
-                        cfg.key_hud_mouse_combo,
+                        cfg.hud.key_cast.mouse_combo,
                         None,
                         false,
                         state.reduced_motion,
                     ) {
-                        let next = !cfg.key_hud_mouse_combo;
-                        if let Err(err) = crate::edit_config(|c| c.key_hud_mouse_combo = next) {
+                        let next = !cfg.hud.key_cast.mouse_combo;
+                        if let Err(err) = crate::edit_config(|c| c.hud.key_cast.mouse_combo = next)
+                        {
                             state.toast(ToastKind::Error, err);
                         } else {
                             crate::request_update_refresh();
@@ -668,7 +684,7 @@ fn render_keyboard_tab(
         );
 
         row_divider(ui, p);
-        let mut max_hist = cfg.key_hud_max_history;
+        let mut max_hist = cfg.hud.key_cast.max_history;
         setting_row(
             ui,
             p,
@@ -684,7 +700,7 @@ fn render_keyboard_tab(
                     core_kh::MAX_HISTORY_MAX,
                     None,
                     key_disabled,
-                ) && let Err(err) = crate::edit_config(|c| c.key_hud_max_history = max_hist)
+                ) && let Err(err) = crate::edit_config(|c| c.hud.key_cast.max_history = max_hist)
                 {
                     state.toast(ToastKind::Error, err);
                 }
@@ -700,7 +716,7 @@ fn render_keyboard_tab(
         ];
         let mut dur_preset = DUR_PRESETS
             .iter()
-            .min_by_key(|(ms, _)| ms.abs_diff(cfg.key_hud_duration_ms))
+            .min_by_key(|(ms, _)| ms.abs_diff(cfg.hud.key_cast.duration_ms))
             .map_or(1600, |(ms, _)| *ms);
         setting_row(
             ui,
@@ -716,7 +732,8 @@ fn render_keyboard_tab(
                             g.item(ms, lbl);
                         }
                     }) && !key_disabled
-                        && let Err(err) = crate::edit_config(|c| c.key_hud_duration_ms = dur_preset)
+                        && let Err(err) =
+                            crate::edit_config(|c| c.hud.key_cast.duration_ms = dur_preset)
                     {
                         state.toast(ToastKind::Error, err);
                     }
@@ -725,7 +742,7 @@ fn render_keyboard_tab(
         );
 
         row_divider(ui, p);
-        let mut pwd_safe = cfg.key_hud_password_safe;
+        let mut pwd_safe = cfg.hud.key_cast.password_safe;
         if setting_switch_row(
             ui,
             p,
@@ -734,7 +751,7 @@ fn render_keyboard_tab(
             key_disabled,
             &mut pwd_safe,
             None,
-        ) && let Err(err) = crate::edit_config(|c| c.key_hud_password_safe = pwd_safe)
+        ) && let Err(err) = crate::edit_config(|c| c.hud.key_cast.password_safe = pwd_safe)
         {
             state.toast(ToastKind::Error, err);
         }
@@ -750,7 +767,7 @@ fn render_keyboard_tab(
         ];
         let hk_idx = core_kh::HOTKEY_PRESETS
             .iter()
-            .position(|k| *k == cfg.key_hud_hotkey)
+            .position(|k| *k == cfg.hud.key_cast.hotkey)
             .unwrap_or(0);
         setting_row(
             ui,
@@ -768,7 +785,7 @@ fn render_keyboard_tab(
                     None,
                 ) {
                     if let Err(err) = crate::edit_config(|c| {
-                        c.key_hud_hotkey = core_kh::HOTKEY_PRESETS[next].to_string();
+                        c.hud.key_cast.hotkey = core_kh::HOTKEY_PRESETS[next].to_string();
                     }) {
                         state.toast(ToastKind::Error, err);
                     } else {
@@ -781,7 +798,7 @@ fn render_keyboard_tab(
 
     // ---- Card 3: Shared Appearance & General -------------------------------
     section_label(ui, p, &t_pub("hud_section_common"));
-    let common_disabled = !cfg.lock_keys_enabled && !cfg.key_hud_enabled;
+    let common_disabled = !cfg.hud.lock_keys.enabled && !cfg.hud.key_cast.enabled;
     l1_card(ui, p, |ui| {
         // Style
         const STYLE_KEYS: [&str; 4] = [
@@ -804,7 +821,7 @@ fn render_keyboard_tab(
         ];
         let style_idx = STYLE_KEYS
             .iter()
-            .position(|k| *k == cfg.hud_style)
+            .position(|k| *k == cfg.hud.style.as_str())
             .unwrap_or(0);
         setting_row(
             ui,
@@ -820,9 +837,9 @@ fn render_keyboard_tab(
                     Sizing::Fixed(W_CTRL_LG),
                     false,
                     None,
-                ) && let Err(err) =
-                    crate::edit_config(|c| c.hud_style = STYLE_KEYS[next].to_string())
-                {
+                ) && let Err(err) = crate::edit_config(|c| {
+                    c.hud.style = candykit_core::schema::HudStyle::from_str_lossy(STYLE_KEYS[next])
+                }) {
                     state.toast(ToastKind::Error, err);
                 }
             },
@@ -843,7 +860,7 @@ fn render_keyboard_tab(
         ];
         let anim_idx = ANIM_KEYS
             .iter()
-            .position(|k| *k == cfg.hud_animation)
+            .position(|k| *k == cfg.hud.animation.as_str())
             .unwrap_or(0);
         setting_row(
             ui,
@@ -859,9 +876,10 @@ fn render_keyboard_tab(
                     Sizing::Fixed(W_CTRL_LG),
                     false,
                     None,
-                ) && let Err(err) =
-                    crate::edit_config(|c| c.hud_animation = ANIM_KEYS[next].to_string())
-                {
+                ) && let Err(err) = crate::edit_config(|c| {
+                    c.hud.animation =
+                        candykit_core::schema::HudAnimation::from_str_lossy(ANIM_KEYS[next])
+                }) {
                     state.toast(ToastKind::Error, err);
                 }
             },
@@ -887,12 +905,13 @@ fn render_keyboard_tab(
                             id,
                             p,
                             &t_pub(lk),
-                            cfg.hud_size == key,
+                            cfg.hud.size.as_str() == key,
                             None,
                             false,
                             state.reduced_motion,
-                        ) && let Err(err) = crate::edit_config(|c| c.hud_size = key.to_string())
-                        {
+                        ) && let Err(err) = crate::edit_config(|c| {
+                            c.hud.size = candykit_core::schema::HudSize::from_str_lossy(key)
+                        }) {
                             state.toast(ToastKind::Error, err);
                         }
                     }
@@ -910,7 +929,7 @@ fn render_keyboard_tab(
             common_disabled,
             |ui| {
                 ui.row().items_center().gap(10.0).body(|ui| {
-                    ui.text(anchor_label(&cfg.hud_anchor))
+                    ui.text(anchor_label(cfg.hud.anchor.as_str()))
                         .text_size(FS_SUB)
                         .text_color(p.text2);
                     ui.grid_cols(3)
@@ -922,7 +941,7 @@ fn render_keyboard_tab(
                         .body(|ui| {
                             let hc = crate::theme::contrast::active();
                             for (code, lk) in ANCHOR_LIST {
-                                let active = cfg.hud_anchor == code;
+                                let active = cfg.hud.anchor.as_str() == code;
                                 let bg = if active { p.primary_container } else { p.l0 };
                                 let dot = if active { p.primary } else { p.text3 };
                                 let mut cell = ui
@@ -952,8 +971,10 @@ fn render_keyboard_tab(
                                 });
                                 ui.tooltip_with(&resp, t_pub(lk));
                                 if resp.clicked()
-                                    && let Err(err) =
-                                        crate::edit_config(|c| c.hud_anchor = code.to_string())
+                                    && let Err(err) = crate::edit_config(|c| {
+                                        c.hud.anchor =
+                                            candykit_core::schema::HudAnchor::from_str_lossy(code)
+                                    })
                                 {
                                     state.toast(ToastKind::Error, err);
                                 }
@@ -982,7 +1003,7 @@ fn render_keyboard_tab(
         ];
         let mon_idx = MON_KEYS
             .iter()
-            .position(|k| *k == cfg.hud_monitor)
+            .position(|k| *k == cfg.hud.monitor.as_str())
             .unwrap_or(0);
         setting_row(
             ui,
@@ -998,9 +1019,10 @@ fn render_keyboard_tab(
                     Sizing::Fixed(W_CTRL_LG),
                     false,
                     None,
-                ) && let Err(err) =
-                    crate::edit_config(|c| c.hud_monitor = MON_KEYS[next].to_string())
-                {
+                ) && let Err(err) = crate::edit_config(|c| {
+                    c.hud.monitor =
+                        candykit_core::schema::HudMonitor::from_str_lossy(MON_KEYS[next])
+                }) {
                     state.toast(ToastKind::Error, err);
                 }
             },
@@ -1008,7 +1030,7 @@ fn render_keyboard_tab(
 
         // Unified Fullscreen Hide (applies to Lock Keys, Keystroke HUD, and Find My Mouse)
         row_divider(ui, p);
-        let mut skip_fs = cfg.lock_keys_skip_fullscreen;
+        let mut skip_fs = cfg.hud.lock_keys.skip_fullscreen;
         if setting_switch_row(
             ui,
             p,
@@ -1017,7 +1039,7 @@ fn render_keyboard_tab(
             !any_on,
             &mut skip_fs,
             None,
-        ) && let Err(err) = crate::edit_config(|c| c.lock_keys_skip_fullscreen = skip_fs)
+        ) && let Err(err) = crate::edit_config(|c| c.hud.lock_keys.skip_fullscreen = skip_fs)
         {
             state.toast(ToastKind::Error, err);
         }
@@ -1028,13 +1050,13 @@ fn render_lock_specimen(
     ui: &mut Ui<'_>,
     p: &CandyPalette,
     state: &UiState,
-    cfg: &candykit_core::config::Config,
+    cfg: &candykit_core::schema::AppConfig,
 ) {
     let hc = crate::theme::contrast::active();
     let t = state.theme_t.clamp(0.0, 1.0);
-    let is_elev = cfg.hud_style == core_kh::STYLE_ELEVATED;
-    let is_flat = cfg.hud_style == core_kh::STYLE_FLAT;
-    let is_mech = cfg.hud_style == core_kh::STYLE_MECHANICAL;
+    let is_elev = cfg.hud.style.as_str() == core_kh::STYLE_ELEVATED;
+    let is_flat = cfg.hud.style.as_str() == core_kh::STYLE_FLAT;
+    let is_mech = cfg.hud.style.as_str() == core_kh::STYLE_MECHANICAL;
     let rim = if hc {
         p.outline
     } else if is_flat {
@@ -1042,13 +1064,13 @@ fn render_lock_specimen(
     } else {
         LIGHT.outline.mix(Color::hex(HUD_RIM_DARK_RGB), t)
     };
-    let radius: f32 = match cfg.hud_style.as_str() {
+    let radius: f32 = match cfg.hud.style.as_str() {
         core_kh::STYLE_ELEVATED => 8.0,
         core_kh::STYLE_FLAT => R_SM,
         core_kh::STYLE_MECHANICAL => 9.0,
         _ => 99.0,
     };
-    let h: f32 = match cfg.hud_size.as_str() {
+    let h: f32 = match cfg.hud.size.as_str() {
         core_kh::SIZE_SM => 32.0,
         core_kh::SIZE_LG => 42.0,
         _ => 38.0,
@@ -1096,7 +1118,7 @@ fn render_lock_specimen(
         ui.row()
             .h(22.0)
             .px(8.0)
-            .rounded(if cfg.hud_style == core_kh::STYLE_CAPSULE {
+            .rounded(if cfg.hud.style.as_str() == core_kh::STYLE_CAPSULE {
                 99.0
             } else {
                 5.0
@@ -1181,18 +1203,18 @@ fn render_lock_specimen(
     }
 }
 
-fn render_key_specimen(ui: &mut Ui<'_>, p: &CandyPalette, cfg: &candykit_core::config::Config) {
-    let shift_lbl = core_kh::modifier_label(core_kh::MOD_BIT_SHIFT, cfg.key_hud_icon_symbols);
+fn render_key_specimen(ui: &mut Ui<'_>, p: &CandyPalette, cfg: &candykit_core::schema::AppConfig) {
+    let shift_lbl = core_kh::modifier_label(core_kh::MOD_BIT_SHIFT, cfg.hud.key_cast.icon_symbols);
     let rows: [&[(&str, bool)]; 2] = [
         &[("Ctrl", true), (shift_lbl, true), ("P", false)],
         &[("Ctrl", true), ("S", false)],
     ];
-    let count = (cfg.key_hud_max_history as usize).clamp(1, 2);
-    let is_capsule = cfg.hud_style == core_kh::STYLE_CAPSULE;
-    let is_elev = cfg.hud_style == core_kh::STYLE_ELEVATED;
-    let is_flat = cfg.hud_style == core_kh::STYLE_FLAT;
-    let is_mech = cfg.hud_style == core_kh::STYLE_MECHANICAL;
-    let chip_h: f32 = match cfg.hud_size.as_str() {
+    let count = (cfg.hud.key_cast.max_history as usize).clamp(1, 2);
+    let is_capsule = cfg.hud.style.as_str() == core_kh::STYLE_CAPSULE;
+    let is_elev = cfg.hud.style.as_str() == core_kh::STYLE_ELEVATED;
+    let is_flat = cfg.hud.style.as_str() == core_kh::STYLE_FLAT;
+    let is_mech = cfg.hud.style.as_str() == core_kh::STYLE_MECHANICAL;
+    let chip_h: f32 = match cfg.hud.size.as_str() {
         core_kh::SIZE_SM => 22.0,
         core_kh::SIZE_LG => 30.0,
         _ => 26.0,
@@ -1233,7 +1255,7 @@ fn render_key_specimen(ui: &mut Ui<'_>, p: &CandyPalette, cfg: &candykit_core::c
                     if idx > 0 {
                         ui.text("+").text_size(FS_META).text_color(p.text3);
                     }
-                    let (bg, fg, border) = if *is_mod && cfg.key_hud_mod_accent {
+                    let (bg, fg, border) = if *is_mod && cfg.hud.key_cast.mod_accent {
                         if hc || is_elev {
                             (p.primary, p.on_primary, p.primary)
                         } else if p.dark {
@@ -1277,7 +1299,7 @@ fn render_key_specimen(ui: &mut Ui<'_>, p: &CandyPalette, cfg: &candykit_core::c
                     if is_mech {
                         let housing = if hc {
                             p.l2
-                        } else if *is_mod && cfg.key_hud_mod_accent {
+                        } else if *is_mod && cfg.hud.key_cast.mod_accent {
                             Color::hex(if p.dark {
                                 HUD_MOD_MECH_HOUSING_DARK_RGB
                             } else {
@@ -1316,7 +1338,7 @@ fn render_key_specimen(ui: &mut Ui<'_>, p: &CandyPalette, cfg: &candykit_core::c
                     } else if is_elev {
                         let skirt = if hc {
                             p.l2
-                        } else if *is_mod && cfg.key_hud_mod_accent {
+                        } else if *is_mod && cfg.hud.key_cast.mod_accent {
                             Color::hex(if p.dark { 0x3E6CE0 } else { 0x183D9E })
                         } else {
                             Color::hex(if p.dark { 0x12151C } else { 0xCED8E6 })
@@ -1374,14 +1396,14 @@ fn render_key_specimen(ui: &mut Ui<'_>, p: &CandyPalette, cfg: &candykit_core::c
 fn render_find_mouse_specimen(
     ui: &mut Ui<'_>,
     p: &CandyPalette,
-    cfg: &candykit_core::config::Config,
+    cfg: &candykit_core::schema::AppConfig,
 ) {
-    let ring_d = match cfg.find_mouse_size.as_str() {
+    let ring_d = match cfg.hud.find_mouse.size.as_str() {
         "sm" => 42.0,
         "lg" => 62.0,
         _ => 52.0,
     };
-    let trig_txt = match cfg.find_mouse_trigger.as_str() {
+    let trig_txt = match cfg.hud.find_mouse.trigger.as_str() {
         "shake" => t_pub("fmm_trigger_shake"),
         "both" => t_pub("fmm_trigger_both"),
         _ => t_pub("fmm_trigger_ctrl"),

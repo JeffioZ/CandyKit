@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::time::Instant;
 
-use candykit_core::config::Config;
+use candykit_core::schema::AppConfig;
 use windows::Win32::Foundation::{
     COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
 };
@@ -258,12 +258,12 @@ pub fn create() {
 }
 
 /// Processes Raw Input from `key_hud::handle_raw_input` on the hidden UI thread.
-pub fn on_raw_input(raw: &RAWINPUT, cfg: &Config) {
-    if !cfg.find_mouse_enabled {
+pub fn on_raw_input(raw: &RAWINPUT, cfg: &AppConfig) {
+    if !cfg.hud.find_mouse.enabled {
         return;
     }
     let header_type = raw.header.dwType;
-    let trigger = cfg.find_mouse_trigger.as_str();
+    let trigger = cfg.hud.find_mouse.trigger.as_str();
     let want_ctrl = matches!(trigger, "ctrl" | "both");
     let want_shake = matches!(trigger, "shake" | "both");
 
@@ -514,8 +514,11 @@ fn any_non_ctrl_key_down() -> bool {
     false
 }
 
-fn trigger_spotlight(cfg: &Config, is_preview: bool) {
-    if !is_preview && cfg.find_mouse_skip_fullscreen && crate::display::foreground_is_fullscreen() {
+fn trigger_spotlight(cfg: &AppConfig, is_preview: bool) {
+    if !is_preview
+        && cfg.hud.find_mouse.skip_fullscreen
+        && crate::display::foreground_is_fullscreen()
+    {
         return;
     }
     let hwnd = overlay_hwnd();
@@ -538,7 +541,7 @@ fn trigger_spotlight(cfg: &Config, is_preview: bool) {
         unsafe { GetDpiForWindow(hwnd) }.max(96) as f32
     };
     let scale = dpi / 96.0;
-    let base_radius = match cfg.find_mouse_size.as_str() {
+    let base_radius = match cfg.hud.find_mouse.size.as_str() {
         "sm" => 84.0,
         "lg" => 156.0,
         _ => 116.0,

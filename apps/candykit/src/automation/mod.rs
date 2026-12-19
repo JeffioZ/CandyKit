@@ -9,6 +9,12 @@
 
 pub(crate) mod processes;
 pub(crate) mod rules;
+mod scanner;
+mod schedule;
+
+use scanner::*;
+pub use schedule::next_scheduled;
+use schedule::*;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -155,7 +161,7 @@ impl PendingAction {
         if self.rule.is_none() && crate::devtools::preview_only() {
             return true;
         }
-        crate::cfg_map(|c| c.automation_enabled)
+        crate::cfg_map(|c| c.automation.enabled)
             && self.rule.as_ref().is_some_and(|expected| {
                 crate::runtime::lock(&RULES)
                     .iter()
@@ -336,7 +342,7 @@ pub fn reload_rules() {
     let runtime = auto::runtime_rules(normalized, &issues);
     let issue_count = issues.len();
     *crate::runtime::lock(&ISSUES) = issues;
-    let enabled = crate::cfg_map(|c| c.automation_enabled);
+    let enabled = crate::cfg_map(|c| c.automation.enabled);
     let mut active = crate::runtime::lock(&ACTIVE_RULES);
     active.retain(|rule| {
         enabled
@@ -445,7 +451,7 @@ pub fn spawn(state_path: PathBuf) {
                     }
                 });
                 first_tick = false;
-                let automation_on = crate::cfg_map(|c| c.automation_enabled);
+                let automation_on = crate::cfg_map(|c| c.automation.enabled);
                 let pending = crate::runtime::lock(&INCOMING_EVENTS.0);
                 if automation_on {
                     let _ = INCOMING_EVENTS
@@ -479,7 +485,7 @@ fn tick(first_tick: bool) -> Result<(), String> {
     let observed_at = std::time::Instant::now();
     // Skip enumerating all OS processes every 5s when automation is off or
     // when no enabled rule references any process condition.
-    let need_processes = crate::cfg_map(|c| c.automation_enabled)
+    let need_processes = crate::cfg_map(|c| c.automation.enabled)
         && crate::runtime::lock(&RULES)
             .iter()
             .any(|r| r.enabled && !r.processes.is_empty());
@@ -508,7 +514,7 @@ fn tick_with_snapshot(
     // Reload publishes config/rules under the same writer lock. A scan may
     // not publish obsolete overrides or queue an event after a rule edit.
     let _configuration = crate::runtime::config_writer();
-    let enabled = crate::cfg_map(|c| c.automation_enabled);
+    let enabled = crate::cfg_map(|c| c.automation.enabled);
     let rules = crate::runtime::lock(&RULES).clone();
     if !enabled {
         crate::runtime::lock(&WAITING_EVENTS).clear();
@@ -667,7 +673,7 @@ fn receive_events(trigger: &str, battery: Option<(bool, i32)>) {
     // Match rules, merge events and reload under the same lock, so disable /
     // re-enable or an edit cannot revive an event from an earlier rule version.
     let _configuration = crate::runtime::config_writer();
-    if !crate::cfg_map(|c| c.automation_enabled) {
+    if !crate::cfg_map(|c| c.automation.enabled) {
         return;
     }
     let rules = crate::runtime::lock(&RULES).clone();
@@ -896,393 +902,6 @@ pub fn disable_rule_after_cancel(rule_id: &str) {
         request_refresh();
     }
 }
-/// A schedule is "due" when now is within the 2-minute grace past the
-/// scheduled minute. The occurrence key prevents refiring within the same
-/// day. This window also applies after startup or resume; older times are skipped.
-fn schedule_due(now: &LocalNow, scheduled: &str) -> bool {
-    let Some(sched) = auto::parse_hhmm(scheduled) else {
-        return false;
-    };
-    let diff = now.minutes - sched;
-    (0..2).contains(&diff)
-}
-
-fn rule_once_date(rule: &auto::Rule) -> Option<String> {
-    if rule.trigger == auto::TRIGGER_ONCE {
-        Some(rule.date.clone())
-    } else {
-        None
-    }
-}
-
-pub struct LocalNow {
-    pub date: String,
-    pub minutes: i32,
-    pub weekday: usize, // 0 = Sunday
-}
-
-fn local_now() -> Result<LocalNow, String> {
-    unsafe {
-        let st = windows::Win32::System::SystemInformation::GetLocalTime();
-        Ok(LocalNow {
-            date: format!("{:04}-{:02}-{:02}", st.wYear, st.wMonth, st.wDay),
-            minutes: st.wHour as i32 * 60 + st.wMinute as i32,
-            weekday: st.wDayOfWeek as usize,
-        })
-    }
-}
-
-// Days-civil conversions (Howard Hinnant) for date + offset arithmetic.
-fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y } as i64;
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = ((m + 9) % 12) as i64;
-    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-fn civil_from_days(z: i64) -> (i32, u32, u32) {
-    let z = z + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y } as i32, m, d)
-}
-
-fn weekday_of(days: i64) -> usize {
-    // 1970-01-01 was a Thursday (weekday 4 with Sunday = 0).
-    (days + 4).rem_euclid(7) as usize
-}
-
-/// Next upcoming wall-clock action across enabled rules (Go nextScheduled),
-/// formatted "YYYY-MM-DD HH:MM". Only once/daily/weekly triggers schedule.
-pub fn next_scheduled() -> Option<String> {
-    let now = local_now().ok()?;
-    let today_days = days_from_civil(
-        now.date
-            .get(..4)
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(2000),
-        now.date.get(5..7).and_then(|v| v.parse().ok()).unwrap_or(1),
-        now.date
-            .get(8..10)
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(1),
-    );
-    let mut best: Option<(i64, i32)> = None; // (days, minutes)
-    let rules = crate::runtime::lock(&RULES);
-    for rule in rules.iter() {
-        if !rule.enabled
-            || !auto::is_event_action(&rule.action)
-            || !matches!(
-                rule.trigger.as_str(),
-                auto::TRIGGER_ONCE | auto::TRIGGER_DAILY | auto::TRIGGER_WEEKLY
-            )
-        {
-            continue;
-        }
-        let Some(minutes) = auto::parse_hhmm(&rule.time) else {
-            continue;
-        };
-        let mut consider = |days: i64| {
-            let better = match best {
-                None => true,
-                Some((bdays, bminutes)) => (days, minutes) < (bdays, bminutes),
-            };
-            if better {
-                best = Some((days, minutes));
-            }
-        };
-        if rule.trigger == auto::TRIGGER_ONCE {
-            let Some(day_days) = (|| {
-                let days = days_from_civil(
-                    rule.date.get(..4)?.parse().ok()?,
-                    rule.date.get(5..7)?.parse().ok()?,
-                    rule.date.get(8..10)?.parse().ok()?,
-                );
-                Some(days)
-            })() else {
-                continue;
-            };
-            if day_days < today_days || (day_days == today_days && minutes <= now.minutes) {
-                continue;
-            }
-            consider(day_days);
-            continue;
-        }
-        for offset in 0..=7i64 {
-            let day_days = today_days + offset;
-            if offset == 0 && minutes <= now.minutes {
-                continue;
-            }
-            if rule.trigger == auto::TRIGGER_WEEKLY {
-                let key = auto::weekday_key(weekday_of(day_days));
-                if !rule.days.iter().any(|d| d.eq_ignore_ascii_case(key)) {
-                    continue;
-                }
-            }
-            consider(day_days);
-        }
-    }
-    let (days, minutes) = best?;
-    let (dy, dm, dd) = civil_from_days(days);
-    Some(format!(
-        "{:04}-{:02}-{:02} {:02}:{:02}",
-        dy,
-        dm,
-        dd,
-        minutes / 60,
-        minutes % 60
-    ))
-}
-
-fn day_matches(rule: &auto::Rule, now: &LocalNow) -> bool {
-    match rule.trigger.as_str() {
-        auto::TRIGGER_ONCE => now.date == rule.date,
-        auto::TRIGGER_DAILY => true,
-        auto::TRIGGER_WEEKLY => rule
-            .days
-            .iter()
-            .any(|d| d.eq_ignore_ascii_case(auto::weekday_key(now.weekday))),
-        _ => false,
-    }
-}
-
-fn in_time_window(rule: &auto::Rule, now: &LocalNow) -> bool {
-    let (Some(start), Some(end)) = (
-        auto::parse_hhmm(&rule.time),
-        auto::parse_hhmm(&rule.end_time),
-    ) else {
-        return false;
-    };
-    let day_matches = |weekday| {
-        rule.days.is_empty()
-            || rule
-                .days
-                .iter()
-                .any(|day| day == auto::weekday_key(weekday))
-    };
-    if start == end {
-        day_matches(now.weekday)
-    } else if start < end {
-        day_matches(now.weekday) && now.minutes >= start && now.minutes < end
-    } else {
-        // The after-midnight segment belongs to the day the window started.
-        (now.minutes >= start && day_matches(now.weekday))
-            || (now.minutes < end && day_matches((now.weekday + 6) % 7))
-    }
-}
-
-/// `Some(true)` when a same-name instance resolved to the expected path and
-/// `Some(false)` when absence is confirmed (no same-name instances at all,
-/// or every one resolved and none matched). `None` when at least one
-/// same-name instance could not be queried: a failed query is not evidence
-/// of absence, so the caller holds the last state.
-fn target_present(target: &auto::ProcessTarget, snapshot: &Snapshot) -> Option<bool> {
-    match target.kind.as_str() {
-        auto::MATCH_PATH => snapshot.matches_path(target, query_process_path),
-        _ => Some(snapshot.names().contains(&target.executable.to_lowercase())),
-    }
-}
-
-fn evaluate_logic(rule: &auto::Rule, present: &BTreeMap<String, bool>) -> bool {
-    let hits: Vec<bool> = rule
-        .processes
-        .iter()
-        .map(|t| present.get(&t.key()) == Some(&true))
-        .collect();
-    match rule.process_logic.as_str() {
-        auto::LOGIC_ALL => !hits.is_empty() && hits.iter().all(|h| *h),
-        auto::LOGIC_NONE => hits.iter().all(|h| !*h),
-        _ => hits.iter().any(|h| *h),
-    }
-}
-
-// ---- Process scanner -------------------------------------------------
-
-use std::collections::BTreeSet;
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
-use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
-};
-use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
-
-/// One snapshot of running processes: lowercase executable names, plus the
-/// set of PIDs per name for on-demand path resolution. `display` keeps the
-/// first-seen original-case spelling per name so UI surfaces can match Task
-/// Manager while every lookup stays case-insensitive.
-pub struct Snapshot {
-    names: BTreeSet<String>,
-    display: BTreeMap<String, String>,
-    pids_by_name: Vec<(String, u32)>,
-}
-
-impl Snapshot {
-    pub fn take() -> Option<Snapshot> {
-        unsafe {
-            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
-            let mut names = BTreeSet::new();
-            let mut display = BTreeMap::new();
-            let mut pids_by_name = Vec::new();
-            let mut entry = PROCESSENTRY32W {
-                dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
-                ..Default::default()
-            };
-            let first = windows::Win32::System::Diagnostics::ToolHelp::Process32FirstW(
-                snapshot, &mut entry,
-            );
-            if let Err(err) = &first {
-                let _ = CloseHandle(snapshot);
-                // ERROR_NO_MORE_FILES from the FIRST call is not "zero
-                // processes" (a Windows session always has some); treating it
-                // as an empty snapshot would judge every name target absent
-                // and fire process-exited rules. Any first-call failure is
-                // reported as a failed snapshot, never as an empty one.
-                crate::log_line(&format!("automation: process snapshot failed: {err}"));
-                return None;
-            }
-            {
-                loop {
-                    let len = entry
-                        .szExeFile
-                        .iter()
-                        .position(|c| *c == 0)
-                        .unwrap_or(entry.szExeFile.len());
-                    let original = String::from_utf16_lossy(&entry.szExeFile[..len]);
-                    let name = original.to_lowercase();
-                    if !name.is_empty() {
-                        names.insert(name.clone());
-                        display.entry(name.clone()).or_insert(original);
-                        pids_by_name.push((name, entry.th32ProcessID));
-                    }
-                    if let Err(err) = windows::Win32::System::Diagnostics::ToolHelp::Process32NextW(
-                        snapshot, &mut entry,
-                    ) {
-                        if err.code()
-                            != windows::Win32::Foundation::ERROR_NO_MORE_FILES.to_hresult()
-                        {
-                            let _ = CloseHandle(snapshot);
-                            return None; // A partial list must not manufacture process exits.
-                        }
-                        break;
-                    }
-                }
-            }
-            let _ = CloseHandle(snapshot);
-            Some(Snapshot {
-                names,
-                display,
-                pids_by_name,
-            })
-        }
-    }
-
-    /// Lowercase executable names currently running.
-    pub fn names(&self) -> &BTreeSet<String> {
-        &self.names
-    }
-
-    /// Original-case spelling for a lowercase name (falls back to the key).
-    pub fn display_of<'a>(&'a self, lower: &'a str) -> &'a str {
-        self.display.get(lower).map_or(lower, String::as_str)
-    }
-
-    /// (lowercase name, pid) pairs for grouping and self-exclusion.
-    pub fn pid_names(&self) -> &[(String, u32)] {
-        &self.pids_by_name
-    }
-
-    pub fn count_target(&self, target: &auto::ProcessTarget) -> u32 {
-        let expected_exe = target.executable.to_lowercase();
-        let expected_path = auto::normalize_path(&target.path).to_lowercase();
-        self.pids_by_name
-            .iter()
-            .filter(|(name, pid)| {
-                *pid != std::process::id()
-                    && *name == expected_exe
-                    && (target.kind != auto::MATCH_PATH
-                        || query_process_path(*pid).is_some_and(|p| {
-                            auto::normalize_path(&p).to_lowercase() == expected_path
-                        }))
-            })
-            .count() as u32
-    }
-
-    fn matches_path(
-        &self,
-        target: &auto::ProcessTarget,
-        resolve: impl Fn(u32) -> Option<String>,
-    ) -> Option<bool> {
-        let expected_exe = target.executable.to_lowercase();
-        let expected = auto::normalize_path(&target.path).to_lowercase();
-        let mut same_name = false;
-        let mut unresolvable = false;
-        let mut matched = false;
-        for (name, pid) in &self.pids_by_name {
-            if *name != expected_exe {
-                continue;
-            }
-            same_name = true;
-            match resolve(*pid) {
-                Some(path) => {
-                    if auto::normalize_path(&path).to_lowercase() == expected {
-                        matched = true;
-                    }
-                }
-                None => unresolvable = true,
-            }
-        }
-        if matched {
-            Some(true)
-        } else if same_name && unresolvable {
-            None
-        } else {
-            Some(false)
-        }
-    }
-
-    /// Absolute lowercase path of the first process with this executable
-    /// name, resolved through `PROCESS_QUERY_LIMITED_INFORMATION`.
-    pub fn path_of(&self, executable_lower: &str) -> Option<String> {
-        for (name, pid) in &self.pids_by_name {
-            if name != executable_lower {
-                continue;
-            }
-            if let Some(path) = query_process_path(*pid) {
-                return Some(path.to_lowercase());
-            }
-        }
-        None
-    }
-}
-
-fn query_process_path(pid: u32) -> Option<String> {
-    unsafe {
-        let handle: HANDLE = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buffer = vec![0u16; 32768];
-        let mut size = buffer.len() as u32;
-        let ok = windows::Win32::System::Threading::QueryFullProcessImageNameW(
-            handle,
-            Default::default(),
-            windows::core::PWSTR(buffer.as_mut_ptr()),
-            &mut size,
-        )
-        .is_ok();
-        let _ = CloseHandle(handle);
-        if ok {
-            Some(String::from_utf16_lossy(&buffer[..size as usize]))
-        } else {
-            None
-        }
-    }
-}
 
 #[cfg(test)]
 mod date_tests {
@@ -1313,6 +932,7 @@ mod date_tests {
 #[cfg(test)]
 mod runtime_tests {
     use super::*;
+    use std::collections::BTreeSet;
     #[test]
     fn checkpoint_failure_blocks_dispatch_and_success_is_saved_before_notification() {
         let _test = crate::runtime::lock(&crate::CONFIG_TEST_LOCK);
@@ -1389,9 +1009,9 @@ mod runtime_tests {
     #[test]
     fn scheduled_process_conditions_wait_and_expire_without_dispatch() {
         let _test = crate::runtime::lock(&crate::CONFIG_TEST_LOCK);
-        let previous_config =
-            crate::runtime::lock(&crate::CONFIG).replace(candykit_core::config::Config::default());
-        crate::cfg_edit(|c| c.automation_enabled = true);
+        let previous_config = crate::runtime::lock(&crate::CONFIG_APP)
+            .replace(candykit_core::schema::AppConfig::default());
+        crate::cfg_edit(|c| c.automation.enabled = true);
         let rule = test_rule(
             r#"
 id = "condition-test"
@@ -1473,9 +1093,9 @@ executable = "missing.exe"
         crate::runtime::lock(&RULES)[0].name = "changed".into();
         assert!(!pending.is_current());
         crate::runtime::lock(&RULES)[0] = rule.clone();
-        crate::cfg_edit(|c| c.automation_enabled = false);
+        crate::cfg_edit(|c| c.automation.enabled = false);
         assert!(!pending.is_current());
-        crate::cfg_edit(|c| c.automation_enabled = true);
+        crate::cfg_edit(|c| c.automation.enabled = true);
         let mut second = rule;
         second.id = "second".into();
         dispatch_event(&second, None, || panic!("busy dispatch must not notify"));
@@ -1515,7 +1135,7 @@ executable = "missing.exe"
             .last_occurrences
             .clear();
         crate::runtime::lock(&SAVE_ERRORS).clear();
-        *crate::runtime::lock(&crate::CONFIG) = previous_config;
+        *crate::runtime::lock(&crate::CONFIG_APP) = previous_config;
     }
 
     #[test]
@@ -1703,9 +1323,9 @@ days = []
     #[test]
     fn incoming_events_wait_for_a_fresh_observation_and_keep_their_deadline() {
         let _test = crate::runtime::lock(&crate::CONFIG_TEST_LOCK);
-        let previous_config =
-            crate::runtime::lock(&crate::CONFIG).replace(candykit_core::config::Config::default());
-        crate::cfg_edit(|c| c.automation_enabled = true);
+        let previous_config = crate::runtime::lock(&crate::CONFIG_APP)
+            .replace(candykit_core::schema::AppConfig::default());
+        crate::cfg_edit(|c| c.automation.enabled = true);
         let rule = test_rule(
             r#"
 id = "fresh"
@@ -1789,15 +1409,15 @@ executable = "missing.exe"
         crate::runtime::lock(&INCOMING_EVENTS.0).clear();
         *crate::runtime::lock(&PROCESS_TRACKER) = ProcessTracker::default();
         clear_overrides();
-        *crate::runtime::lock(&crate::CONFIG) = previous_config;
+        *crate::runtime::lock(&crate::CONFIG_APP) = previous_config;
     }
 
     #[test]
     fn rule_edits_invalidate_pending_work_but_unchanged_rules_wait_on() {
         let _test = crate::runtime::lock(&crate::CONFIG_TEST_LOCK);
-        let previous_config =
-            crate::runtime::lock(&crate::CONFIG).replace(candykit_core::config::Config::default());
-        crate::cfg_edit(|c| c.automation_enabled = true);
+        let previous_config = crate::runtime::lock(&crate::CONFIG_APP)
+            .replace(candykit_core::schema::AppConfig::default());
+        crate::cfg_edit(|c| c.automation.enabled = true);
         let previous_app = crate::runtime::lock(&crate::CONFIG_APP).take();
         let previous_rules = std::mem::take(&mut *crate::runtime::lock(&RULES));
         let previous_waiting = std::mem::take(&mut *crate::runtime::lock(&WAITING_EVENTS));
@@ -1904,7 +1524,7 @@ battery_level = 50
         assert!(crate::runtime::lock(&INCOMING_EVENTS.0).is_empty());
         assert!(crate::runtime::lock(&BATTERY_FIRED).is_empty());
 
-        *crate::runtime::lock(&crate::CONFIG) = previous_config;
+        *crate::runtime::lock(&crate::CONFIG_APP) = previous_config;
         *crate::runtime::lock(&crate::CONFIG_APP) = previous_app;
         *crate::runtime::lock(&RULES) = previous_rules;
         *crate::runtime::lock(&WAITING_EVENTS) = previous_waiting;

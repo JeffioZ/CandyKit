@@ -30,7 +30,7 @@ fn local_now_minutes() -> i32 {
 }
 
 pub fn render_topbar_pill(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: f32) {
-    let threshold = cfg_map(|c| c.nosleep_battery_threshold);
+    let threshold = cfg_map(|c| c.power.battery_threshold);
     let (on_ac, bat_pct) = crate::power_supply_snapshot();
     // Only show the power-supply pill on battery-equipped devices
     // (desktops without a battery are always on AC power).
@@ -85,7 +85,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
     let power = crate::effective_power_state();
     let timed = crate::timed_nosleep_state();
     let timed_secs = timed.map(|(d, _)| d.as_secs()).unwrap_or(0);
-    let awake = power.awake || cfg.nosleep_enabled || timed.is_some();
+    let awake = power.awake || cfg.power.stay_awake || timed.is_some();
     let reduced = state.reduced_motion;
 
     // ---- Top 2-column Bento grid -------------------------------------------
@@ -139,8 +139,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                                         t_pub("status_paused_by_lock")
                                     } else if power.requested && !power.battery_allowed {
                                         t_pub("status_paused")
-                                    } else if cfg.nosleep_enabled {
-                                        if cfg.keep_screen_on {
+                                    } else if cfg.power.stay_awake {
+                                        if cfg.power.keep_screen_on {
                                             t_pub("home_awake_on_screen")
                                         } else {
                                             t_pub("home_awake_on")
@@ -158,7 +158,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                                 });
                             });
 
-                        let mut on = cfg.nosleep_enabled;
+                        let mut on = cfg.power.stay_awake;
                         if ui
                             .switch(&mut on, "")
                             .min_h(28.0)
@@ -254,15 +254,15 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                                 ui.progress(frac).w_fill();
                             });
                         } else {
-                            let policy_val = t_pub(if cfg.keep_screen_on {
+                            let policy_val = t_pub(if cfg.power.keep_screen_on {
                                 "home_policy_screen_on"
                             } else {
                                 "home_policy_system_only"
                             });
-                            let battery_val = if cfg.nosleep_on_battery {
+                            let battery_val = if cfg.power.allow_on_battery {
                                 t_args(
                                     "home_battery_threshold",
-                                    &[&cfg.nosleep_battery_threshold.to_string()],
+                                    &[&cfg.power.battery_threshold.to_string()],
                                 )
                             } else {
                                 t_pub("home_battery_ac_only")
@@ -354,7 +354,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                                 });
                             });
 
-                        let mut auto_on = cfg.theme_switch_enabled;
+                        let mut auto_on = cfg.theme.enabled;
                         if ui.switch(&mut auto_on, "").min_h(28.0).changed() {
                             crate::theme::engine::toggle_enabled();
                             crate::refresh_status();
@@ -363,7 +363,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
 
                 let snooze_tip = t_pub("tip_theme_snooze_presets");
                 let snooze_armed = crate::snooze_armed_kind();
-                let snooze_disabled = !cfg.theme_switch_enabled;
+                let snooze_disabled = !cfg.theme.enabled;
                 let snooze_until = crate::theme::engine::snooze_deadline_text();
                 ui.row()
                     .w_fill()
@@ -414,21 +414,20 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 ui.separator();
 
                 // Compute 24h light/dark window for the compact solar micro-bar
-                let is_sunrise = cfg.theme_mode == "sunrise";
+                let is_sunrise = cfg.theme.mode == candykit_core::schema::ThemeMode::Sunrise;
                 let (rise_min, set_min) = if is_sunrise {
-                    crate::theme::engine::solar_window(cfg.theme_ip_location_enabled)
-                        .unwrap_or_else(|| {
-                            (
-                                candykit_core::automation::parse_hhmm(&cfg.theme_light_time)
-                                    .unwrap_or(420),
-                                candykit_core::automation::parse_hhmm(&cfg.theme_dark_time)
-                                    .unwrap_or(1140),
-                            )
-                        })
+                    crate::theme::engine::solar_window(cfg.theme.ip_location).unwrap_or_else(|| {
+                        (
+                            candykit_core::automation::parse_hhmm(&cfg.theme.light_time)
+                                .unwrap_or(420),
+                            candykit_core::automation::parse_hhmm(&cfg.theme.dark_time)
+                                .unwrap_or(1140),
+                        )
+                    })
                 } else {
                     (
-                        candykit_core::automation::parse_hhmm(&cfg.theme_light_time).unwrap_or(420),
-                        candykit_core::automation::parse_hhmm(&cfg.theme_dark_time).unwrap_or(1140),
+                        candykit_core::automation::parse_hhmm(&cfg.theme.light_time).unwrap_or(420),
+                        candykit_core::automation::parse_hhmm(&cfg.theme.dark_time).unwrap_or(1140),
                     )
                 };
                 let now_min = local_now_minutes();
@@ -436,7 +435,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 // In-place bottom micro-strip: fixed 40px height matches Bento 1
                 // so both separators stay aligned and toggling snooze never
                 // resizes either card.
-                let snooze_on = snooze_until.is_some() && cfg.theme_switch_enabled;
+                let snooze_on = snooze_until.is_some() && cfg.theme.enabled;
                 let theme_strip_raw = ui.animate_with(
                     "home_theme_strip",
                     if snooze_on { 1.0 } else { 0.0 },
@@ -455,7 +454,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                     .opacity(theme_strip_op)
                     .body(|ui| {
                         if let Some(ref until_str) = snooze_until
-                            && cfg.theme_switch_enabled
+                            && cfg.theme.enabled
                         {
                             ui.column().w_fill().gap(5.0).body(|ui| {
                                 ui.row()
@@ -482,7 +481,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                         } else {
                             let solar_op = ui.animate_with(
                                 "home_solar_op",
-                                if cfg.theme_switch_enabled { 1.0 } else { 0.54 },
+                                if cfg.theme.enabled { 1.0 } else { 0.54 },
                                 decel(0.15, reduced),
                             );
                             let rise_hhmm = format!("{:02}:{:02}", rise_min / 60, rise_min % 60);
@@ -509,7 +508,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                                 })
                             );
                             let now_lbl = t_args("theme_solar_now", &[&now_hhmm]);
-                            let time_op = if cfg.theme_switch_enabled { 1.0 } else { 0.80 };
+                            let time_op = if cfg.theme.enabled { 1.0 } else { 0.80 };
                             ui.column().w_fill().gap(4.0).body(|ui| {
                                 ui.row().w_fill().opacity(solar_op).body(|ui| {
                                     draw_solar_micro_bar(
@@ -560,7 +559,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                     "status_monitor_warning",
                     &[
                         &left.to_string(),
-                        &t_pub(&format!("menu_action_{}", cfg.idle_action)),
+                        &t_pub(&format!("menu_action_{}", cfg.idle.action)),
                     ],
                 ),
                 TagTone::Warning,
@@ -578,8 +577,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             t_args(
                 "home_idle_sub",
                 &[
-                    &cfg.idle_timeout_minutes.to_string(),
-                    &t_pub(&format!("menu_action_{}", cfg.idle_action)),
+                    &cfg.idle.timeout_minutes.to_string(),
+                    &t_pub(&format!("menu_action_{}", cfg.idle.action)),
                 ],
             )
         };
@@ -593,7 +592,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             idle_tone,
             &idle_sub,
             &t_pub("tip_idle"),
-            cfg.idle_enabled,
+            cfg.idle.enabled,
             reduced,
         );
         if nav {
@@ -611,7 +610,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             (rules.len(), rules.iter().filter(|r| r.enabled).count())
         };
         if auto_total == 0 {
-            let empty_tag = if cfg.automation_enabled {
+            let empty_tag = if cfg.automation.enabled {
                 t_pub("home_auto_empty_tag")
             } else {
                 t_pub("home_auto_paused")
@@ -630,7 +629,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 state.navigate_to(Page::Auto, window_h);
             }
         } else {
-            let (auto_tag, auto_tone) = if cfg.automation_enabled {
+            let (auto_tag, auto_tone) = if cfg.automation.enabled {
                 (
                     t_args("status_automation_count", &[&auto_enabled.to_string()]),
                     TagTone::Primary,
@@ -638,7 +637,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             } else {
                 (t_pub("home_auto_paused"), TagTone::Neutral)
             };
-            let auto_sub = if !cfg.automation_enabled {
+            let auto_sub = if !cfg.automation.enabled {
                 t_args("automation_overview_paused", &[&auto_total.to_string()])
             } else if let Some(next) = crate::automation::next_scheduled() {
                 t_args("automation_next_format", &[&next])
@@ -655,14 +654,14 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 auto_tone,
                 &auto_sub,
                 "",
-                cfg.automation_enabled,
+                cfg.automation.enabled,
                 reduced,
             );
             if nav {
                 state.navigate_to(Page::Auto, window_h);
             }
             if let Some(next) = tog {
-                if let Err(err) = crate::edit_config(|c| c.automation_enabled = next) {
+                if let Err(err) = crate::edit_config(|c| c.automation.enabled = next) {
                     state.toast(ToastKind::Error, err);
                 } else {
                     crate::apply_stay_awake();
@@ -679,27 +678,27 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             .filter(|r| !r.separator)
             .count();
         let enh_cnt = [
-            cfg.ctx_copy_enabled,
-            cfg.ctx_enh_copy_content,
-            cfg.ctx_enh_file_hash,
-            cfg.ctx_enh_perm_delete,
-            cfg.ctx_enh_unblock,
-            cfg.ctx_enh_open_terminal,
-            cfg.ctx_enh_open_admin_terminal,
-            cfg.ctx_enh_copy_tree,
-            cfg.ctx_enh_take_ownership,
-            cfg.ctx_enh_toggle_hidden,
-            cfg.ctx_enh_reg_dll,
+            cfg.ctx.copy.enabled,
+            cfg.ctx.enhance.copy_content,
+            cfg.ctx.enhance.file_hash,
+            cfg.ctx.enhance.perm_delete,
+            cfg.ctx.enhance.unblock,
+            cfg.ctx.enhance.open_terminal,
+            cfg.ctx.enhance.open_admin_terminal,
+            cfg.ctx.enhance.copy_tree,
+            cfg.ctx.enhance.take_ownership,
+            cfg.ctx.enhance.toggle_hidden,
+            cfg.ctx.enhance.reg_dll,
         ]
         .into_iter()
         .filter(|&v| v)
         .count();
-        let (ctx_tag, ctx_tone) = if cfg.ctx_menu_enabled {
+        let (ctx_tag, ctx_tone) = if cfg.ctx.enabled {
             (t_pub("status_enabled"), TagTone::Primary)
         } else {
             (t_pub("home_awake_off"), TagTone::Neutral)
         };
-        let ctx_sub = if !cfg.ctx_menu_enabled {
+        let ctx_sub = if !cfg.ctx.enabled {
             t_pub("home_ctx_off_sub")
         } else if enh_cnt == 0 && ctx_rule_cnt == 0 {
             t_pub("home_ctx_empty")
@@ -723,14 +722,14 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             ctx_tone,
             &ctx_sub,
             &t_pub("tip_home_ctx_switch"),
-            cfg.ctx_menu_enabled,
+            cfg.ctx.enabled,
             reduced,
         );
         if nav {
             state.navigate_to(Page::Ctx, window_h);
         }
         if let Some(next) = tog {
-            if let Err(err) = crate::edit_config(|c| c.ctx_menu_enabled = next) {
+            if let Err(err) = crate::edit_config(|c| c.ctx.enabled = next) {
                 state.toast(ToastKind::Error, err);
             } else {
                 crate::ctx::menu::sync("home-toggle");
@@ -742,31 +741,31 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
 
         // Row 4: Screen HUD (pure navigation row summarizing Lock Keys + Keystroke HUD + Find My Mouse)
         let mut active_parts: Vec<String> = Vec::new();
-        if cfg.lock_keys_enabled {
+        if cfg.hud.lock_keys.enabled {
             active_parts.push(t_pub("hud_section_lock"));
         }
-        if cfg.key_hud_enabled {
+        if cfg.hud.key_cast.enabled {
             active_parts.push(t_pub("hud_section_key"));
         }
-        if cfg.find_mouse_enabled {
+        if cfg.hud.find_mouse.enabled {
             active_parts.push(t_pub("fmm_section"));
         }
         let any_hud_on = !active_parts.is_empty();
         let hud_tag = if active_parts.len() >= 2 {
             t_args("home_hud_active_count", &[&active_parts.len().to_string()])
-        } else if cfg.key_hud_enabled {
+        } else if cfg.hud.key_cast.enabled {
             t_pub("home_hud_key_active")
-        } else if cfg.find_mouse_enabled {
+        } else if cfg.hud.find_mouse.enabled {
             t_pub("fmm_section")
-        } else if cfg.lock_keys_enabled {
+        } else if cfg.hud.lock_keys.enabled {
             let mut parts = Vec::new();
-            if cfg.lock_keys_caps_enabled {
+            if cfg.hud.lock_keys.caps {
                 parts.push("Caps");
             }
-            if cfg.lock_keys_num_enabled {
+            if cfg.hud.lock_keys.num {
                 parts.push("Num");
             }
-            if cfg.lock_keys_scroll_enabled {
+            if cfg.hud.lock_keys.scroll {
                 parts.push("Scroll");
             }
             if parts.is_empty() {
@@ -781,16 +780,16 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             t_pub("home_hud_off_sub")
         } else if active_parts.len() >= 2 {
             active_parts.join(" · ")
-        } else if cfg.key_hud_enabled {
+        } else if cfg.hud.key_cast.enabled {
             t_pub("home_hud_key_only_sub")
-        } else if cfg.find_mouse_enabled {
-            t_pub(match cfg.find_mouse_trigger.as_str() {
+        } else if cfg.hud.find_mouse.enabled {
+            t_pub(match cfg.hud.find_mouse.trigger.as_str() {
                 "shake" => "fmm_trigger_shake",
                 "both" => "fmm_trigger_both",
                 _ => "fmm_trigger_ctrl",
             })
         } else {
-            t_pub(if cfg.lock_keys_skip_fullscreen {
+            t_pub(if cfg.hud.lock_keys.skip_fullscreen {
                 "home_hud_sub"
             } else {
                 "home_hud_sub_always"
@@ -980,8 +979,8 @@ fn home_feature_row(
     (navigated, toggled)
 }
 
-fn home_theme_subtitle(cfg: &candykit_core::config::Config, dark: bool) -> String {
-    if !cfg.theme_switch_enabled {
+fn home_theme_subtitle(cfg: &candykit_core::schema::AppConfig, dark: bool) -> String {
+    if !cfg.theme.enabled {
         return t_pub(if dark {
             "home_theme_off_dark"
         } else {
@@ -991,8 +990,8 @@ fn home_theme_subtitle(cfg: &candykit_core::config::Config, dark: bool) -> Strin
     if let Some(manual) = crate::theme::engine::manual_override_status() {
         return manual;
     }
-    if cfg.theme_mode == "sunrise"
-        && let Some((rise, set)) = crate::theme::engine::solar_window(cfg.theme_ip_location_enabled)
+    if cfg.theme.mode == candykit_core::schema::ThemeMode::Sunrise
+        && let Some((rise, set)) = crate::theme::engine::solar_window(cfg.theme.ip_location)
     {
         let (key, mins) = if dark {
             ("home_theme_dark_rise", rise)
@@ -1003,20 +1002,20 @@ fn home_theme_subtitle(cfg: &candykit_core::config::Config, dark: bool) -> Strin
         return t_args(key, &[&hhmm]);
     }
     let (key, hhmm) = if dark {
-        ("home_theme_dark_fixed", cfg.theme_light_time.as_str())
+        ("home_theme_dark_fixed", cfg.theme.light_time.as_str())
     } else {
-        ("home_theme_light_fixed", cfg.theme_dark_time.as_str())
+        ("home_theme_light_fixed", cfg.theme.dark_time.as_str())
     };
     t_args(key, &[hhmm])
 }
 
 /// Shared Stay Awake toggle enforcing mutual exclusion with Idle Monitoring.
 pub fn toggle_nosleep(state: &mut UiState, next: bool) {
-    let was_idle = cfg_map(|c| c.idle_enabled);
+    let was_idle = cfg_map(|c| c.idle.enabled);
     if let Err(err) = crate::edit_config(|c| {
-        c.nosleep_enabled = next;
+        c.power.stay_awake = next;
         if next {
-            c.idle_enabled = false;
+            c.idle.enabled = false;
         }
     }) {
         state.toast(ToastKind::Error, err);
@@ -1034,11 +1033,11 @@ pub fn toggle_nosleep(state: &mut UiState, next: bool) {
 
 /// Shared Idle Monitoring toggle enforcing mutual exclusion with Stay Awake.
 pub fn toggle_idle(state: &mut UiState, next: bool) {
-    let was_awake = cfg_map(|c| c.nosleep_enabled) || crate::timed_nosleep_state().is_some();
+    let was_awake = cfg_map(|c| c.power.stay_awake) || crate::timed_nosleep_state().is_some();
     if let Err(err) = crate::edit_config(|c| {
-        c.idle_enabled = next;
+        c.idle.enabled = next;
         if next {
-            c.nosleep_enabled = false;
+            c.power.stay_awake = false;
         }
     }) {
         state.toast(ToastKind::Error, err);

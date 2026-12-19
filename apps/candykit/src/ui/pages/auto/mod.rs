@@ -7,11 +7,10 @@ mod drawer;
 mod process_picker;
 
 pub use drawer::render_drawer;
+pub(crate) use process_picker::{SLOT_AUTO_PICKER, on_picker_finished};
 use process_picker::{
     open_inline_picker, render_inline_process_picker, render_selected_process_chips,
 };
-
-use std::sync::mpsc;
 
 use candykit_core::automation as auto;
 use cpui::{Align, FileDialog, IconName, Side, Sizing, Ui};
@@ -42,7 +41,7 @@ const WEEKDAYS: [(&str, &str); 7] = [
 ];
 
 pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    let master_on = cfg_map(|c| c.automation_enabled);
+    let master_on = cfg_map(|c| c.automation.enabled);
     let next_text = match crate::automation::next_scheduled() {
         Some(next) => t_args("automation_next_format", &[&next]),
         None => t_pub("automation_no_upcoming"),
@@ -117,7 +116,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 }
 
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    let master_on = cfg_map(|c| c.automation_enabled);
+    let master_on = cfg_map(|c| c.automation.enabled);
 
     // ---- Master toggle card (left-label / right-switch matching app norms) --
     ui.column().w_fill().mb(10.0).body(|ui| {
@@ -132,7 +131,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 &mut on,
                 None,
             ) {
-                if let Err(err) = crate::edit_config(|c| c.automation_enabled = on) {
+                if let Err(err) = crate::edit_config(|c| c.automation.enabled = on) {
                     state.toast(ToastKind::Error, err);
                 } else {
                     crate::apply_stay_awake();

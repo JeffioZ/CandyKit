@@ -1,7 +1,6 @@
 //! Shared UI state, navigation pages, drawers, dialogs, and toast queue.
 
 use std::collections::BTreeMap;
-use std::sync::mpsc;
 use std::time::Instant;
 
 use candykit_core::automation as auto;
@@ -276,11 +275,26 @@ pub enum StartupOpResult {
     },
 }
 
+#[derive(Default)]
+pub struct ServiceFilterCache {
+    pub version: u64,
+    pub query: String,
+    pub start_type_idx: usize,
+    pub hide_ms: bool,
+    pub state_idx: usize,
+    pub total_cnt: usize,
+    pub run_cnt: usize,
+    pub filtered: Vec<usize>,
+    pub valid: bool,
+}
+
 pub struct StartupUiState {
     pub loaded: bool,
     pub scanning: bool,
     pub op_busy: bool,
     pub snapshot: crate::startup::StartupSnapshot,
+    pub snapshot_version: u64,
+    pub svc_cache: ServiceFilterCache,
     pub tab: StartupSubTab,
     pub app_query: String,
     pub app_loc_idx: usize,
@@ -309,6 +323,8 @@ impl Default for StartupUiState {
             scanning: false,
             op_busy: false,
             snapshot: crate::startup::StartupSnapshot::default(),
+            snapshot_version: 0,
+            svc_cache: ServiceFilterCache::default(),
             tab: StartupSubTab::Apps,
             app_query: String::new(),
             app_loc_idx: 0,
@@ -426,7 +442,6 @@ pub struct AutoDrawer {
     pub picker_cache_dirty: bool,
     pub picker_backup: Vec<auto::ProcessTarget>,
     pub picker_loading: bool,
-    pub picker_rx: Option<mpsc::Receiver<Result<Vec<PickItem>, String>>>,
     pub picker_error: Option<String>,
     pub picker_flip: bool,
     pub closing: bool,
@@ -460,7 +475,6 @@ impl AutoDrawer {
             picker_cache_dirty: true,
             picker_backup: Vec::new(),
             picker_loading: false,
-            picker_rx: None,
             picker_error: None,
             picker_flip: false,
             closing: false,
@@ -925,6 +939,9 @@ impl UiState {
         self.startup.pending_ms_svc_op = None;
         if self.startup.pending_ops.is_empty() {
             self.startup.snapshot = crate::startup::StartupSnapshot::default();
+            self.startup.snapshot_version = self.startup.snapshot_version.wrapping_add(1);
+            self.startup.svc_cache.valid = false;
+            self.startup.svc_cache.filtered.clear();
             self.startup.loaded = false;
             self.startup.scanning = false;
             crate::app::AppRuntime::global()

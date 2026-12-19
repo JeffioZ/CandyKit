@@ -121,7 +121,7 @@ pub(crate) fn on_ext_scan_finished(state: &mut UiState, ext: String, items: Vec<
 }
 
 pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    let ctx_enabled = cfg_map(|c| c.ctx_menu_enabled);
+    let ctx_enabled = cfg_map(|c| c.ctx.enabled);
     let master_disabled = !ctx_enabled;
 
     // ---- Sub-toolbar: 4 Segmented tabs + contextual actions + Options + Refresh ----
@@ -306,7 +306,7 @@ fn render_paused_banner(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) 
                 .small()
                 .clicked()
             {
-                if let Err(err) = crate::edit_config(|c| c.ctx_menu_enabled = true) {
+                if let Err(err) = crate::edit_config(|c| c.ctx.enabled = true) {
                     state.toast(ToastKind::Error, err);
                 } else {
                     crate::ctx::menu::sync("quick-enable");
@@ -368,7 +368,7 @@ fn render_win11_classic_hint(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
 
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let cfg = cfg_map(Clone::clone);
-    let master_disabled = !cfg.ctx_menu_enabled;
+    let master_disabled = !cfg.ctx.enabled;
 
     ui.column().w_fill().body(|ui| match state.ctx_tab {
         CtxSubTab::Manage => render_manage_tab(ui, p, state),
@@ -384,7 +384,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
             let conflict = crate::ctx::conflict_text();
             let blocked = crate::ctx::menu::registration_blocked();
-            if cfg.ctx_menu_enabled && (blocked || !conflict.is_empty()) {
+            if cfg.ctx.enabled && (blocked || !conflict.is_empty()) {
                 let msg = if blocked {
                     t_pub("ctx_config_blocked")
                 } else {

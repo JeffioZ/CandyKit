@@ -268,18 +268,18 @@ fn render_key_hud_surface(
     dpi: u32,
     dark: bool,
     entries: &[crate::key_hud::KeyEntry],
-    cfg: &candykit_core::config::Config,
+    cfg: &candykit_core::schema::AppConfig,
 ) -> Option<(Surface, i32)> {
     if entries.is_empty() {
         return None;
     }
     let eff_dpi = (dpi * crate::dpi::text_percent() + 50) / 100;
-    let size_mult = hud_size_scale(&cfg.hud_size);
+    let size_mult = hud_size_scale(cfg.hud.size.as_str());
     let scale_f = (eff_dpi as f64 / 96.0) * size_mult;
     let scale = |v: i32| -> i32 { (v as f64 * scale_f).round() as i32 };
     let p = crate::theme::palette();
     let hc = crate::theme::contrast::active();
-    let style = cfg.hud_style.as_str();
+    let style = cfg.hud.style.as_str();
     let is_capsule = style == candykit_core::key_hud::STYLE_CAPSULE;
     let is_mech = style == candykit_core::key_hud::STYLE_MECHANICAL;
     let is_elev = style == candykit_core::key_hud::STYLE_ELEVATED;
@@ -412,7 +412,7 @@ fn render_key_hud_surface(
         } else {
             p.hover_surface
         };
-        let (mod_bg, mod_fg, mod_rim) = if cfg.key_hud_mod_accent {
+        let (mod_bg, mod_fg, mod_rim) = if cfg.hud.key_cast.mod_accent {
             if hc {
                 (p.accent, p.danger_text, p.accent)
             } else if is_elev {
@@ -472,7 +472,7 @@ fn render_key_hud_surface(
             1.0 * scale_f
         };
 
-        let (_, anchor_col) = candykit_core::key_hud::anchor_grid(&cfg.hud_anchor);
+        let (_, anchor_col) = candykit_core::key_hud::anchor_grid(cfg.hud.anchor.as_str());
 
         for (r_idx, row) in rows.iter().enumerate() {
             let row_y = pad + (r_idx as i32) * (row_h + gap_row);
@@ -487,7 +487,7 @@ fn render_key_hud_surface(
 
             if is_capsule {
                 let single_is_mod = is_single_capsule && row.chips[0].1;
-                let (pill_bg, pill_rim) = if single_is_mod && cfg.key_hud_mod_accent {
+                let (pill_bg, pill_rim) = if single_is_mod && cfg.hud.key_cast.mod_accent {
                     (mod_bg, mod_rim)
                 } else {
                     (p.elevated, rim_color)
@@ -512,7 +512,7 @@ fn render_key_hud_surface(
 
             if is_single_capsule {
                 let (mask, is_mod, _) = &row.chips[0];
-                let fg = if *is_mod && cfg.key_hud_mod_accent {
+                let fg = if *is_mod && cfg.hud.key_cast.mod_accent {
                     mod_fg
                 } else {
                     p.text
@@ -556,7 +556,7 @@ fn render_key_hud_surface(
                 if is_mech {
                     let base_bgr = if hc {
                         p.elevated
-                    } else if *is_mod && cfg.key_hud_mod_accent {
+                    } else if *is_mod && cfg.hud.key_cast.mod_accent {
                         crate::ui::tokens::rgb_to_bgr(if dark {
                             crate::ui::tokens::HUD_MOD_MECH_HOUSING_DARK_RGB
                         } else {
@@ -600,7 +600,7 @@ fn render_key_hud_surface(
                 } else if is_elev {
                     let skirt_bgr = if hc {
                         c_rim
-                    } else if *is_mod && cfg.key_hud_mod_accent {
+                    } else if *is_mod && cfg.hud.key_cast.mod_accent {
                         crate::ui::tokens::rgb_to_bgr(if dark { 0x3E6CE0 } else { 0x183D9E })
                     } else {
                         crate::ui::tokens::rgb_to_bgr(if dark { 0x12151C } else { 0xCED8E6 })
@@ -740,7 +740,7 @@ pub fn show_key_hud(entries: &[crate::key_hud::KeyEntry]) {
         return;
     }
     let cfg = crate::cfg_map(Clone::clone);
-    let Some((monitor, info)) = resolve_hud_monitor(&cfg.hud_monitor) else {
+    let Some((monitor, info)) = resolve_hud_monitor(cfg.hud.monitor.as_str()) else {
         return;
     };
     let dpi = hud_monitor_dpi(monitor);
@@ -754,12 +754,12 @@ pub fn show_key_hud(entries: &[crate::key_hud::KeyEntry]) {
         return;
     };
     let (sw, sh, inset) = (surface.w, surface.h, surface.inset);
-    let position = place_hud_rect(&info.rcWork, sw, sh, inset, &cfg.hud_anchor, scale);
+    let position = place_hud_rect(&info.rcWork, sw, sh, inset, cfg.hud.anchor.as_str(), scale);
     let animated = client_area_animations();
-    let anim_kind = HudAnimKind::from_str(&cfg.hud_animation);
-    let (anchor_row, _) = candykit_core::key_hud::anchor_grid(&cfg.hud_anchor);
+    let anim_kind = HudAnimKind::from_str(cfg.hud.animation.as_str());
+    let (anchor_row, _) = candykit_core::key_hud::anchor_grid(cfg.hud.anchor.as_str());
     let slide_dir = if anchor_row == 0 { -1 } else { 1 };
-    let hold_ms = cfg.key_hud_duration_ms.clamp(
+    let hold_ms = cfg.hud.key_cast.duration_ms.clamp(
         candykit_core::key_hud::DURATION_MS_MIN,
         candykit_core::key_hud::DURATION_MS_MAX,
     ) as u128;
@@ -816,11 +816,11 @@ pub fn show_key_hud(entries: &[crate::key_hud::KeyEntry]) {
                     surf.w,
                     surf.h,
                     surf.inset,
-                    &cfg.hud_anchor,
+                    cfg.hud.anchor.as_str(),
                     scale,
                 );
                 let ln_card_h = (surf.h - 2 * surf.inset).max(0);
-                let (row, _) = candykit_core::key_hud::anchor_grid(&cfg.hud_anchor);
+                let (row, _) = candykit_core::key_hud::anchor_grid(cfg.hud.anchor.as_str());
                 let gap = scale(8);
                 match row {
                     0 => ln_pos.1 += card_h + gap,

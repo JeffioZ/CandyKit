@@ -830,18 +830,19 @@ pub(super) fn execute_undo(state: &mut UiState, payload: UndoPayload) {
             let mut restore_dark = false;
             if let Err(err) = crate::edit_config(|c| {
                 if !c
-                    .theme_wallpapers
+                    .theme
+                    .wallpapers
                     .iter()
                     .any(|p| p.eq_ignore_ascii_case(&path))
                 {
-                    c.theme_wallpapers.push(path.clone());
+                    c.theme.wallpapers.push(path.clone());
                 }
-                if light_was && c.theme_light_wallpaper.is_empty() {
-                    c.theme_light_wallpaper = path.clone();
+                if light_was && c.theme.light_wallpaper.is_empty() {
+                    c.theme.light_wallpaper = path.clone();
                     restore_light = true;
                 }
-                if dark_was && c.theme_dark_wallpaper.is_empty() {
-                    c.theme_dark_wallpaper = path.clone();
+                if dark_was && c.theme.dark_wallpaper.is_empty() {
+                    c.theme.dark_wallpaper = path.clone();
                     restore_dark = true;
                 }
             }) {

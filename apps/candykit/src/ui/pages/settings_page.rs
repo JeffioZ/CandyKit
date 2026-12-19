@@ -108,7 +108,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         ];
         let lang_idx = LANG_KEYS
             .iter()
-            .position(|k| *k == cfg.language)
+            .position(|k| *k == cfg.app.language.as_str())
             .unwrap_or(0);
         setting_row(ui, p, &t_pub("settings_language"), None, false, |ui| {
             if let Some(next) = select_index(
@@ -120,7 +120,9 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 None,
             ) {
                 let lang = LANG_KEYS[next].to_string();
-                if let Err(err) = crate::edit_config(|c| c.language = lang.clone()) {
+                if let Err(err) = crate::edit_config(|c| {
+                    c.app.language = candykit_core::schema::Language::from_str_lossy(&lang)
+                }) {
                     state.toast(ToastKind::Error, err);
                 } else {
                     state.pending_language = Some(lang);
@@ -131,7 +133,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
         row_divider(ui, p);
         // Global hotkeys
-        let mut hotkeys = cfg.hotkeys_enabled;
+        let mut hotkeys = cfg.app.hotkeys_enabled;
         if setting_switch_row(
             ui,
             p,
@@ -141,7 +143,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             &mut hotkeys,
             Some(&t_pub("tip_hotkeys")),
         ) {
-            if let Err(err) = crate::edit_config(|c| c.hotkeys_enabled = hotkeys) {
+            if let Err(err) = crate::edit_config(|c| c.app.hotkeys_enabled = hotkeys) {
                 state.toast(ToastKind::Error, err);
             } else {
                 crate::system::unregister_all();
@@ -250,7 +252,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
         row_divider(ui, p);
         // Debug logging (concise subtitle, distinct tooltip)
-        let mut logging = cfg.logging_enabled;
+        let mut logging = cfg.app.logging;
         if setting_switch_row(
             ui,
             p,
@@ -259,7 +261,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             false,
             &mut logging,
             Some(&t_pub("tip_logging")),
-        ) && let Err(err) = crate::edit_config(|c| c.logging_enabled = logging)
+        ) && let Err(err) = crate::edit_config(|c| c.app.logging = logging)
         {
             state.toast(ToastKind::Error, err);
         }
@@ -349,7 +351,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         );
 
         row_divider(ui, p);
-        let mut auto_upd = cfg.update_check_enabled;
+        let mut auto_upd = cfg.app.update_check;
         if setting_switch_row(
             ui,
             p,
@@ -358,7 +360,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             false,
             &mut auto_upd,
             None,
-        ) && let Err(err) = crate::edit_config(|c| c.update_check_enabled = auto_upd)
+        ) && let Err(err) = crate::edit_config(|c| c.app.update_check = auto_upd)
         {
             state.toast(ToastKind::Error, err);
         }

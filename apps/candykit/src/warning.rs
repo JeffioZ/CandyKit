@@ -157,7 +157,7 @@ pub(crate) fn hide_warning(reason: &str) {
 #[cfg(feature = "devtools")]
 pub fn popups_show_warning_preview() {
     WARNING_PREVIEW_SESSION.store(true, Ordering::SeqCst);
-    *crate::runtime::lock(&WARN_ACTION) = crate::cfg_map(|c| c.idle_action.clone());
+    *crate::runtime::lock(&WARN_ACTION) = crate::cfg_map(|c| c.idle.action.as_str().to_string());
     WARNING_ACTIVE.store(true, Ordering::SeqCst);
     WARN_SECONDS_LEFT.store(10, Ordering::SeqCst);
     show_warning();

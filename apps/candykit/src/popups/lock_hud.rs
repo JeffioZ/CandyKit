@@ -249,10 +249,10 @@ fn render_surface(
     badge_off: &str,
 ) -> Option<Surface> {
     let eff_dpi = (dpi * crate::dpi::text_percent() + 50) / 100;
-    let size_mult = hud_size_scale(&crate::cfg_map(|c| c.hud_size.clone()));
+    let size_mult = hud_size_scale(crate::cfg_map(|c| c.hud.size).as_str());
     let scale_f = (eff_dpi as f64 / 96.0) * size_mult;
     let scale = |v: i32| -> i32 { (v as f64 * scale_f).round() as i32 };
-    let hud_style = crate::cfg_map(|c| c.hud_style.clone());
+    let hud_style = crate::cfg_map(|c| c.hud.style);
     let p = crate::theme::palette();
 
     let active_badge = if on { badge_on } else { badge_off };
@@ -406,9 +406,9 @@ fn render_surface(
         let (fb, fg, fr) = unpack_bgr(p.elevated);
         let (db, dg, dr) = unpack_bgr(dot_color);
         let (ab, ag, ar) = unpack_bgr(badge_bg);
-        let is_mech = hud_style == candykit_core::key_hud::STYLE_MECHANICAL;
-        let is_elev = hud_style == candykit_core::key_hud::STYLE_ELEVATED;
-        let is_flat = hud_style == candykit_core::key_hud::STYLE_FLAT;
+        let is_mech = hud_style == candykit_core::schema::HudStyle::Mechanical;
+        let is_elev = hud_style == candykit_core::schema::HudStyle::Elevated;
+        let is_flat = hud_style == candykit_core::schema::HudStyle::Flat;
         let (mb, mg, mr) = if hc {
             (fb, fg, fr)
         } else if dark {
@@ -516,7 +516,7 @@ fn render_surface(
             candykit_core::key_hud::STYLE_MECHANICAL => (9.0 * scale_f).min(card_hh),
             _ => card_hh,
         };
-        let border_w = if hc || hud_style == candykit_core::key_hud::STYLE_FLAT {
+        let border_w = if hc || hud_style == candykit_core::schema::HudStyle::Flat {
             1.5 * scale_f
         } else {
             1.0 * scale_f
@@ -533,7 +533,7 @@ fn render_surface(
         let (bb, bg_, br_) = unpack_bgr(rim_color);
         let (sb, sg, sr) = unpack_bgr(0x0019_0F0B); // #0B0F19 cool navy shadow
 
-        let no_shadow = hc || hud_style == candykit_core::key_hud::STYLE_FLAT;
+        let no_shadow = hc || hud_style == candykit_core::schema::HudStyle::Flat;
         let (ambient_str, contact_str) = if no_shadow {
             (0.0, 0.0)
         } else if dark {
@@ -542,13 +542,13 @@ fn render_surface(
             (0.095, 0.065)
         };
         let ambient_sigma = 5.6 * scale_f;
-        let ambient_dy = if hud_style == candykit_core::key_hud::STYLE_ELEVATED {
+        let ambient_dy = if hud_style == candykit_core::schema::HudStyle::Elevated {
             4.2 * scale_f
         } else {
             2.8 * scale_f
         };
         let contact_sigma = 1.8 * scale_f;
-        let contact_dy = if hud_style == candykit_core::key_hud::STYLE_ELEVATED {
+        let contact_dy = if hud_style == candykit_core::schema::HudStyle::Elevated {
             2.5 * scale_f
         } else {
             1.0 * scale_f
@@ -993,14 +993,9 @@ pub fn show(vk: i32, on: bool) {
     let name = lock_key_name(vk);
     let badge_on = crate::t_pub("lock_keys_on");
     let badge_off = crate::t_pub("lock_keys_off");
-    let (hud_anchor, hud_monitor, hud_anim) = crate::cfg_map(|c| {
-        (
-            c.hud_anchor.clone(),
-            c.hud_monitor.clone(),
-            c.hud_animation.clone(),
-        )
-    });
-    let Some((monitor, info)) = resolve_hud_monitor(&hud_monitor) else {
+    let (hud_anchor, hud_monitor, hud_anim) =
+        crate::cfg_map(|c| (c.hud.anchor, c.hud.monitor, c.hud.animation));
+    let Some((monitor, info)) = resolve_hud_monitor(hud_monitor.as_str()) else {
         return;
     };
     let dpi = hud_monitor_dpi(monitor);
@@ -1019,11 +1014,11 @@ pub fn show(vk: i32, on: bool) {
     };
     let (sw, sh, inset) = (surface.w, surface.h, surface.inset);
     let ln_card_h = (sh - 2 * inset).max(0);
-    let mut position = place_hud_rect(&info.rcWork, sw, sh, inset, &hud_anchor, scale);
+    let mut position = place_hud_rect(&info.rcWork, sw, sh, inset, hud_anchor.as_str(), scale);
     // Anti-overlap: if Keystroke HUD is currently visible on the SAME monitor
     // and anchor, offset Lock Key HUD cleanly by 8px.
     if let Some(kh_h) = active_key_hud_card_height_on(monitor.0 as isize) {
-        let (row, _) = candykit_core::key_hud::anchor_grid(&hud_anchor);
+        let (row, _) = candykit_core::key_hud::anchor_grid(hud_anchor.as_str());
         let gap = scale(8);
         match row {
             0 => position.1 += kh_h + gap,
@@ -1034,8 +1029,8 @@ pub fn show(vk: i32, on: bool) {
         position.1 = position.1.clamp(info.rcWork.top, max_y);
     }
     let animated = client_area_animations();
-    let anim_kind = HudAnimKind::from_str(&hud_anim);
-    let (anchor_row, _) = candykit_core::key_hud::anchor_grid(&hud_anchor);
+    let anim_kind = HudAnimKind::from_str(hud_anim.as_str());
+    let (anchor_row, _) = candykit_core::key_hud::anchor_grid(hud_anchor.as_str());
     let slide_dir = if anchor_row == 0 { -1 } else { 1 };
     {
         let mut guard = notice();
@@ -1134,11 +1129,11 @@ pub fn poll() {
     }
     let (enabled, caps, num, scroll, skip_fs) = crate::cfg_map(|c| {
         (
-            c.lock_keys_enabled,
-            c.lock_keys_caps_enabled,
-            c.lock_keys_num_enabled,
-            c.lock_keys_scroll_enabled,
-            c.lock_keys_skip_fullscreen,
+            c.hud.lock_keys.enabled,
+            c.hud.lock_keys.caps,
+            c.hud.lock_keys.num,
+            c.hud.lock_keys.scroll,
+            c.hud.lock_keys.skip_fullscreen,
         )
     });
     for (vk, last) in last_states.iter_mut() {

@@ -387,13 +387,13 @@ pub fn solar_window(ip_enabled: bool) -> Option<(i32, i32)> {
 fn light_window() -> Option<(i32, i32)> {
     let (mode, light_str, dark_str, ip_enabled) = crate::cfg_map(|c| {
         (
-            c.theme_mode.clone(),
-            c.theme_light_time.clone(),
-            c.theme_dark_time.clone(),
-            c.theme_ip_location_enabled,
+            c.theme.mode,
+            c.theme.light_time.clone(),
+            c.theme.dark_time.clone(),
+            c.theme.ip_location,
         )
     });
-    if mode == "fixed" {
+    if mode == candykit_core::schema::ThemeMode::Fixed {
         return Some((parse_hhmm(&light_str)?, parse_hhmm(&dark_str)?));
     }
     solar_window(ip_enabled).or_else(|| Some((parse_hhmm(&light_str)?, parse_hhmm(&dark_str)?)))
@@ -618,7 +618,7 @@ fn automatic_target() -> Option<bool> {
     if let Some((dark, _)) = manual_override() {
         return Some(dark);
     }
-    if !crate::ON_AC.load(Ordering::SeqCst) && crate::cfg_map(|c| c.theme_dark_on_battery) {
+    if !crate::ON_AC.load(Ordering::SeqCst) && crate::cfg_map(|c| c.theme.dark_on_battery) {
         return Some(true);
     }
     if snooze_active() {
@@ -652,13 +652,13 @@ fn tick() {
     if !crate::runtime::lock(&REQUESTS).pending.is_empty() {
         return;
     }
-    let enabled = crate::cfg_map(|c| c.theme_switch_enabled);
+    let enabled = crate::cfg_map(|c| c.theme.enabled);
     if !enabled {
         SWITCH_DEFERRED.store(false, Ordering::SeqCst);
         return;
     }
     let operation = crate::runtime::lock(&THEME_OPERATION);
-    if !crate::cfg_map(|c| c.theme_switch_enabled) {
+    if !crate::cfg_map(|c| c.theme.enabled) {
         SWITCH_DEFERRED.store(false, Ordering::SeqCst);
         return;
     }
@@ -688,7 +688,7 @@ fn tick() {
     // Fullscreen / presentation pause, then windowed GPU activity (Go
     // DetectThemeSwitchPause: 4 levels, GPU is the windowed-game check).
     // One config read feeds both probes; both must never run twice per tick.
-    let skip_pause = crate::cfg_map(|c| c.theme_skip_fullscreen);
+    let skip_pause = crate::cfg_map(|c| c.theme.skip_fullscreen);
     if skip_pause && crate::display::foreground_is_fullscreen() {
         SWITCH_DEFERRED.store(true, Ordering::SeqCst);
         return;
@@ -710,11 +710,11 @@ fn tick() {
     let operation = crate::runtime::lock(&THEME_OPERATION);
     if !prepared.current()
         || !crate::runtime::lock(&REQUESTS).pending.is_empty()
-        || !crate::cfg_map(|c| c.theme_switch_enabled)
+        || !crate::cfg_map(|c| c.theme.enabled)
     {
         return;
     }
-    if crate::cfg_map(|c| c.theme_skip_fullscreen) && crate::display::foreground_is_fullscreen() {
+    if crate::cfg_map(|c| c.theme.skip_fullscreen) && crate::display::foreground_is_fullscreen() {
         SWITCH_DEFERRED.store(true, Ordering::SeqCst);
         return;
     }
@@ -749,7 +749,7 @@ fn tick() {
     }
     let operation = crate::runtime::lock(&THEME_OPERATION);
     let mut ran_recovery = false;
-    if prepared.current() && crate::cfg_map(|c| c.theme_switch_enabled) {
+    if prepared.current() && crate::cfg_map(|c| c.theme.enabled) {
         let _baseline = RepairBaseline::begin();
         crate::display_recovery::finish(prepared, !matches_target);
         ran_recovery = true;
@@ -947,8 +947,8 @@ pub fn snooze_cancel() {
 pub fn toggle_enabled() {
     let mut enabled = false;
     if let Err(error) = crate::edit_config(|c| {
-        c.theme_switch_enabled = !c.theme_switch_enabled;
-        enabled = c.theme_switch_enabled;
+        c.theme.enabled = !c.theme.enabled;
+        enabled = c.theme.enabled;
     }) {
         crate::ui::push_toast(crate::ui::state::ToastKind::Error, error);
         return;

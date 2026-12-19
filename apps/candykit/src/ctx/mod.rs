@@ -49,7 +49,7 @@ pub(crate) fn start_classic_toggle(enable: bool) -> Result<(), String> {
         return Err(crate::t_pub("ctx_registry_failed"));
     }
     menu::set_classic(enable).map_err(|err| crate::t_args("ctx_classic_failed", &[&err]))?;
-    if let Err(err) = crate::edit_config(|c| c.ctx_win11_classic = enable) {
+    if let Err(err) = crate::edit_config(|c| c.ctx.win11_classic = enable) {
         crate::log_line(&format!("ctx win11 flag save failed: {err}"));
     }
     CLASSIC_BUSY.store(true, Ordering::SeqCst);

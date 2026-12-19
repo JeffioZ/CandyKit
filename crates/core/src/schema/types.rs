@@ -361,3 +361,30 @@ impl CopySeparator {
         }
     }
 }
+
+macro_rules! impl_display_as_str {
+    ($($ty:ty),+ $(,)?) => {
+        $(
+            impl std::fmt::Display for $ty {
+                fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str(self.as_str())
+                }
+            }
+        )+
+    };
+}
+
+impl_display_as_str!(
+    Language,
+    SystemAction,
+    ThemeMode,
+    KeyHudFilter,
+    HudStyle,
+    HudAnimation,
+    HudSize,
+    HudAnchor,
+    HudMonitor,
+    FindMouseTrigger,
+    CopyQuote,
+    CopySeparator,
+);
