@@ -31,9 +31,8 @@ const COPY_SETTINGS_REPLY: &str = "ok ctx-settings:";
 pub(crate) static CTX_RULES: Mutex<Vec<core_ctx::CtxRule>> = Mutex::new(Vec::new());
 
 pub(crate) fn reload_rules() {
-    let document = crate::runtime::config_document();
-    let rules = document
-        .and_then(|doc| core_ctx::read_rules(&doc).ok().map(|(rules, _)| rules))
+    let rules = crate::runtime::config_app()
+        .map(|app| core_ctx::prepare_rules(app.ctx.rules).0)
         .unwrap_or_default();
     *crate::runtime::lock(&CTX_RULES) = rules;
 }
@@ -363,11 +362,13 @@ fn valid_copy_format(format: &str) -> bool {
 
 fn local_rule(id: &str) -> Option<core_ctx::CtxRule> {
     let loaded = candykit_core::config::load(&crate::paths::read_config_path());
-    let document = (loaded.load_error.is_none()
-        && loaded.field_errors.is_none()
-        && loaded.config.ctx_menu_enabled)
-        .then_some(loaded.document)?;
-    let (rules, issues) = core_ctx::read_rules(&document).ok()?;
+    if loaded.load_error.is_some()
+        || loaded.field_errors.is_some()
+        || !loaded.config.ctx_menu_enabled
+    {
+        return None;
+    }
+    let (rules, issues) = core_ctx::prepare_rules(loaded.app.ctx.rules);
     rules
         .into_iter()
         .enumerate()

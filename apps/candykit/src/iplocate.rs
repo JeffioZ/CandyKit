@@ -153,7 +153,7 @@ fn fetch_ipwho() -> Option<Location> {
     let body = String::from_utf8_lossy(&response.body);
     let parsed = parse_ipwho(&body);
     if parsed.is_none() {
-        let detail = candykit_core::json::parse(&body)
+        let detail = serde_json::from_str::<serde_json::Value>(&body)
             .ok()
             .and_then(|v| {
                 v.get("message")
@@ -168,7 +168,7 @@ fn fetch_ipwho() -> Option<Location> {
 
 /// Keep the display label alongside the coordinates used for solar calculations.
 fn parse_ipwho(body: &str) -> Option<Location> {
-    let value = candykit_core::json::parse(body).ok()?;
+    let value: serde_json::Value = serde_json::from_str(body).ok()?;
     if !value.get("success")?.as_bool()? {
         return None;
     }

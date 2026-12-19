@@ -1,0 +1,295 @@
+use super::*;
+
+pub(super) fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
+    let type_labels = [
+        t_pub("startup_svc_type_all"),
+        t_pub("startup_svc_auto"),
+        t_pub("startup_svc_delayed"),
+        t_pub("startup_svc_manual"),
+        t_pub("startup_svc_disabled"),
+    ];
+    let type_refs: Vec<&str> = type_labels.iter().map(String::as_str).collect();
+
+    ui.row()
+        .w_fill()
+        .items_center()
+        .gap(8.0)
+        .mb(8.0)
+        .body(|ui| {
+            ui.text_input(&mut state.startup.svc_query)
+                .placeholder(t_pub("startup_svc_search_ph"))
+                .small()
+                .w(Sizing::FILL);
+            if let Some(next) = select_index(
+                ui,
+                state.startup.svc_start_type_idx,
+                &type_refs,
+                Sizing::Fixed(W_CTRL_SM),
+                false,
+                None,
+            ) {
+                state.startup.svc_start_type_idx = next;
+            }
+        });
+
+    let q_low = state.startup.svc_query.trim().to_lowercase();
+    let scoped: Vec<usize> = state
+        .startup
+        .snapshot
+        .services
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| {
+            if state.startup.svc_hide_ms && s.is_microsoft {
+                return false;
+            }
+            match state.startup.svc_start_type_idx {
+                1 if s.start_type != ServiceStartType::Auto => return false,
+                2 if s.start_type != ServiceStartType::DelayedAuto => return false,
+                3 if s.start_type != ServiceStartType::Manual => return false,
+                4 if s.start_type != ServiceStartType::Disabled => return false,
+                _ => {}
+            }
+            if !q_low.is_empty() {
+                let hit = s.display_name.to_lowercase().contains(&q_low)
+                    || s.service_name.to_lowercase().contains(&q_low)
+                    || s.publisher.to_lowercase().contains(&q_low)
+                    || s.description.to_lowercase().contains(&q_low);
+                if !hit {
+                    return false;
+                }
+            }
+            true
+        })
+        .map(|(i, _)| i)
+        .collect();
+
+    let total_cnt = scoped.len();
+    let run_cnt = scoped
+        .iter()
+        .filter(|&&i| state.startup.snapshot.services[i].running)
+        .count();
+    let stop_cnt = total_cnt.saturating_sub(run_cnt);
+
+    ui.row()
+        .w_fill()
+        .justify_between()
+        .items_center()
+        .gap(8.0)
+        .mb(10.0)
+        .body(|ui| {
+            ui.row().items_center().gap(5.0).body(|ui| {
+                for (idx, lbl) in [
+                    (0usize, format!("{} {total_cnt}", t_pub("ctxm_filter_all"))),
+                    (1, format!("{} {run_cnt}", t_pub("startup_state_running"))),
+                    (2, format!("{} {stop_cnt}", t_pub("startup_state_stopped"))),
+                ] {
+                    if chip_button(
+                        ui,
+                        ("svc_st", idx),
+                        p,
+                        &lbl,
+                        state.startup.svc_state_idx == idx,
+                        None,
+                        false,
+                        state.reduced_motion,
+                    ) {
+                        state.startup.svc_state_idx = idx;
+                    }
+                }
+            });
+            ui.checkbox(
+                &mut state.startup.svc_hide_ms,
+                t_pub("startup_hide_ms_svcs"),
+            );
+        });
+
+    let filtered: Vec<usize> = scoped
+        .into_iter()
+        .filter(|&i| {
+            let s = &state.startup.snapshot.services[i];
+            match state.startup.svc_state_idx {
+                1 => s.running,
+                2 => !s.running,
+                _ => true,
+            }
+        })
+        .collect();
+
+    if filtered.is_empty() {
+        l1_card(ui, p, |ui| {
+            let has_flt = !state.startup.svc_query.is_empty()
+                || state.startup.svc_state_idx != 0
+                || state.startup.svc_start_type_idx != 0;
+            let mut clear = false;
+            ui.empty(t_pub("startup_svc_empty"))
+                .icon(IconName::Server)
+                .children(|ui| {
+                    if has_flt && ui.button(t_pub("btn_clear_filters")).small().clicked() {
+                        clear = true;
+                    }
+                });
+            if clear {
+                state.startup.svc_query.clear();
+                state.startup.svc_state_idx = 0;
+                state.startup.svc_start_type_idx = 0;
+            }
+        });
+        return;
+    }
+
+    let mut open_id: Option<String> = None;
+
+    const ROW_H: f32 = 52.0;
+    let uac_h = if !state.ctx_mgr.pending_hklm.is_empty() || !state.startup.pending_ops.is_empty() {
+        48.0
+    } else {
+        0.0
+    };
+    let max_h = (state.last_window_h - 226.0 - uac_h).max(160.0);
+    let list_h = (filtered.len() as f32 * ROW_H).min(max_h);
+
+    l1_card(ui, p, |ui| {
+        ui.list(filtered.len())
+            .row_height(ROW_H)
+            .h(list_h)
+            .show(|ui, pos| {
+                let idx = filtered[pos];
+                let s = &state.startup.snapshot.services[idx];
+                let pending_run = state.startup.pending_ops.get(&format!("svc_ctrl:{}", s.id));
+                let pending_type = state.startup.pending_ops.get(&format!("svc_type:{}", s.id));
+
+                ui.column().w_fill().h(ROW_H).body(|ui| {
+                    if pos > 0 {
+                        row_divider(ui, p);
+                    }
+                    ui.row()
+                        .w_fill()
+                        .h(Sizing::FILL)
+                        .px(3.0)
+                        .py(2.0)
+                        .body(|ui| {
+                            let row_resp = ui
+                                .row()
+                                .w_fill()
+                                .items_center()
+                                .gap(10.0)
+                                .px(9.0)
+                                .py(6.0)
+                                .rounded(R_ROW)
+                                .row_interactive(p)
+                                .body_with_response(|ui| {
+                                    let (icon_bg, icon_fg) = if s.running {
+                                        (p.success_bg, p.success)
+                                    } else {
+                                        (p.l2, p.text3)
+                                    };
+                                    render_app_icon(
+                                        ui,
+                                        p,
+                                        s.icon.as_ref(),
+                                        s.icon_light_glyph,
+                                        s.icon_dark_glyph,
+                                        AppIconStyle::filled(IconName::Server, icon_bg, icon_fg),
+                                    );
+
+                                    ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
+                                        ui.row().w_fill().items_center().gap(6.0).body(|ui| {
+                                            ui.text(&s.display_name)
+                                                .text_size(FS_BODY)
+                                                .font_medium()
+                                                .text_color(p.text1)
+                                                .truncate();
+                                            if s.is_protected {
+                                                pill_tag(
+                                                    ui,
+                                                    p,
+                                                    &t_pub("startup_badge_protected"),
+                                                    TagTone::Warning,
+                                                );
+                                            } else if s.is_microsoft {
+                                                pill_tag(
+                                                    ui,
+                                                    p,
+                                                    &t_pub("startup_badge_system"),
+                                                    TagTone::Warning,
+                                                );
+                                            }
+                                            if let Some(PendingStartupOp::ServiceControl {
+                                                action,
+                                                ..
+                                            }) = pending_run
+                                            {
+                                                let b = match action {
+                                                    ServiceAction::Start => {
+                                                        t_pub("stage_pending_start")
+                                                    }
+                                                    ServiceAction::Stop => {
+                                                        t_pub("stage_pending_stop")
+                                                    }
+                                                    ServiceAction::Restart => {
+                                                        t_pub("stage_pending_restart")
+                                                    }
+                                                };
+                                                pill_tag(ui, p, &b, TagTone::Warning);
+                                            }
+                                            if let Some(PendingStartupOp::ServiceStartType {
+                                                start_type,
+                                                ..
+                                            }) = pending_type
+                                            {
+                                                let b = t_args(
+                                                    "stage_pending_type",
+                                                    &[&start_type_label(*start_type)],
+                                                );
+                                                pill_tag(ui, p, &b, TagTone::Warning);
+                                            }
+                                        });
+                                        let sub = if let Some(pid) = s.pid {
+                                            format!(
+                                                "{} · {} · PID {pid}",
+                                                s.service_name, s.publisher
+                                            )
+                                        } else {
+                                            format!("{} · {}", s.service_name, s.publisher)
+                                        };
+                                        ui.text(sub)
+                                            .text_size(FS_SUB)
+                                            .tabular_nums(true)
+                                            .text_color(p.text3)
+                                            .truncate();
+                                    });
+
+                                    ui.row().items_center().gap(6.0).body(|ui| {
+                                        let (run_lbl, run_tone) = if s.running {
+                                            (t_pub("startup_state_running"), TagTone::Success)
+                                        } else {
+                                            (t_pub("startup_state_stopped"), TagTone::Neutral)
+                                        };
+                                        pill_tag(ui, p, &run_lbl, run_tone);
+                                        pill_tag(
+                                            ui,
+                                            p,
+                                            &start_type_label(s.start_type),
+                                            TagTone::Neutral,
+                                        );
+                                    });
+                                });
+                            if row_resp.clicked() {
+                                open_id = Some(s.id.clone());
+                            }
+                        });
+                });
+            });
+    });
+
+    if let Some(id) = open_id {
+        state.startup.detail = Some(StartupDetailTarget::Service(id));
+        state.startup.detail_closing = false;
+        state.open_dialog_queue.push("startup_detail_drawer");
+    }
+}
+
+// ============================================================================
+// Right Inspector Detail Drawer (404px Sheet)
+// ============================================================================

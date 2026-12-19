@@ -2,7 +2,15 @@
 
 use cpui::{Sizing, Ui};
 
-use crate::settings::model::IDLE_ACTIONS;
+const IDLE_ACTIONS: [&str; 7] = [
+    candykit_core::automation::ACTION_SLEEP,
+    candykit_core::automation::ACTION_HIBERNATE,
+    candykit_core::automation::ACTION_SCREEN_OFF,
+    candykit_core::automation::ACTION_LOCK,
+    candykit_core::automation::ACTION_SHUTDOWN,
+    candykit_core::automation::ACTION_RESTART,
+    candykit_core::automation::ACTION_LOGOFF,
+];
 use crate::ui::pages::home::{toggle_idle, toggle_nosleep};
 use crate::ui::state::{ToastKind, UiState};
 use crate::ui::tokens::{CandyPalette, W_CTRL_SM};

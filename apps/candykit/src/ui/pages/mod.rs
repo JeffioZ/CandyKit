@@ -1,8 +1,11 @@
-pub mod auto_page;
-pub mod ctx_page;
+pub mod auto;
+pub use auto as auto_page;
+pub mod ctx;
+pub use ctx as ctx_page;
 pub mod home;
 pub mod hud_page;
 pub mod power;
 pub mod settings_page;
-pub mod startup_page;
+pub mod startup;
+pub use startup as startup_page;
 pub mod theme_page;

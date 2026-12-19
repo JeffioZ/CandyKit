@@ -4,27 +4,12 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::PathBuf;
 
-#[path = "src/json.rs"]
-#[allow(dead_code)]
-mod json;
-
 fn locale(name: &str) -> BTreeMap<String, String> {
     let path = format!("locales/{name}.json");
     println!("cargo:rerun-if-changed={path}");
     let text = std::fs::read_to_string(&path).expect("read locale");
-    let value =
-        json::parse(&text).unwrap_or_else(|error| panic!("invalid string map in {path}: {error}"));
-    let obj = value
-        .as_object()
-        .unwrap_or_else(|| panic!("invalid string map in {path}: expected JSON object"));
-    let mut map = BTreeMap::new();
-    for (key, val) in obj {
-        let s = val
-            .as_str()
-            .unwrap_or_else(|| panic!("invalid string map in {path}: non-string value for {key}"));
-        map.insert(key.clone(), s.to_string());
-    }
-    map
+    serde_json::from_str(&text)
+        .unwrap_or_else(|error| panic!("invalid string map in {path}: {error}"))
 }
 
 /// High-compression LZ4 block encoder (build-time only, ~64 KiB window).
@@ -176,6 +161,27 @@ fn lz4_verify(compressed: &[u8], original: &[u8]) {
     assert_eq!(out, original, "LZ4 round-trip verification failed");
 }
 
+fn key_to_pascal(key: &str) -> String {
+    let mut out = String::with_capacity(key.len());
+    let mut upper_next = true;
+    for ch in key.chars() {
+        if ch.is_ascii_alphanumeric() {
+            if upper_next {
+                out.push(ch.to_ascii_uppercase());
+                upper_next = false;
+            } else {
+                out.push(ch);
+            }
+        } else {
+            upper_next = true;
+        }
+    }
+    if out.is_empty() || out.as_bytes()[0].is_ascii_digit() {
+        out.insert(0, 'K');
+    }
+    out
+}
+
 fn main() {
     let en = locale("en");
     let zh = locale("zh-CN");
@@ -185,7 +191,11 @@ fn main() {
     // Byte offsets avoid three fat pointers and relocations per translation.
     let mut text = String::new();
     let mut index = String::from("const ENTRIES: &[[u32; 4]] = &[\n");
-    for (key, english) in &en {
+    let mut enum_def = String::from(
+        "#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]\n#[repr(u16)]\npub enum MsgKey {\n",
+    );
+    let mut seen_variants = std::collections::HashSet::with_capacity(en.len());
+    for (idx, (key, english)) in en.iter().enumerate() {
         let start = text.len();
         text.push_str(key);
         let english_start = text.len();
@@ -198,30 +208,30 @@ fn main() {
             text.len()
         )
         .unwrap();
+        let variant = key_to_pascal(key);
+        assert!(
+            seen_variants.insert(variant.clone()),
+            "duplicate MsgKey variant `{variant}` generated from locale key `{key}`"
+        );
+        writeln!(enum_def, "    {variant} = {idx},").unwrap();
     }
+    assert!(
+        u16::try_from(en.len()).is_ok(),
+        "locale key count exceeds u16::MAX"
+    );
     assert!(
         u32::try_from(text.len()).is_ok(),
         "locale table is too large"
     );
     index.push_str("];\n");
+    enum_def.push_str("}\n");
+    index.push_str(&enum_def);
     writeln!(index, "const LOCALES_LEN: usize = {};", text.len()).unwrap();
 
     let locales_lz4 = lz4_compress(text.as_bytes());
     lz4_verify(&locales_lz4, text.as_bytes());
 
-    let template_path = "../../CandyKit.example.toml";
-    println!("cargo:rerun-if-changed={template_path}");
-    let template = std::fs::read(template_path).expect("read example config template");
-    let template_lz4 = lz4_compress(&template);
-    lz4_verify(&template_lz4, &template);
-
     let output = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
     std::fs::write(output.join("locales.lz4"), &locales_lz4).expect("write locales.lz4");
     std::fs::write(output.join("locales.rs"), index).expect("write locale index");
-    std::fs::write(output.join("template.lz4"), &template_lz4).expect("write template.lz4");
-    std::fs::write(
-        output.join("template.rs"),
-        format!("const TEMPLATE_LEN: usize = {};\n", template.len()),
-    )
-    .expect("write template.rs");
 }

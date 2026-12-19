@@ -14,7 +14,8 @@ use candykit_core::config;
 mod config_state {
     use super::*;
     pub(crate) static CONFIG: Mutex<Option<config::Config>> = Mutex::new(None);
-    pub(crate) static CONFIG_DOC: Mutex<Option<candykit_core::DocumentMut>> = Mutex::new(None);
+    pub(crate) static CONFIG_APP: Mutex<Option<candykit_core::schema::AppConfig>> =
+        Mutex::new(None);
     pub(crate) static CONFIG_WRITER: Mutex<()> = Mutex::new(());
     pub(crate) static CONFIG_SOURCE: Mutex<Option<String>> = Mutex::new(None);
     pub(crate) static CONFIG_LOAD_FAILED: AtomicBool = AtomicBool::new(false);
@@ -37,8 +38,8 @@ pub(crate) fn config_writer() -> std::sync::MutexGuard<'static, ()> {
 pub(crate) fn config_snapshot() -> Option<config::Config> {
     lock(&CONFIG).clone()
 }
-pub(crate) fn config_document() -> Option<candykit_core::DocumentMut> {
-    lock(&CONFIG_DOC).clone()
+pub(crate) fn config_app() -> Option<candykit_core::schema::AppConfig> {
+    lock(&CONFIG_APP).clone()
 }
 pub(crate) fn config_path() -> Option<PathBuf> {
     lock(&CONFIG_PATH).clone()
@@ -56,7 +57,8 @@ pub(crate) fn initialize_config(path: PathBuf, loaded: &config::Loaded) {
     let _writer = config_writer();
     *lock(&CONFIG_PATH) = Some(path);
     *lock(&CONFIG) = Some(loaded.config.clone());
-    *lock(&CONFIG_DOC) = Some(loaded.document.clone());
+    *lock(&CONFIG_APP) = Some(loaded.app.clone());
+    crate::app::AppRuntime::global().set_config(loaded.app.clone());
     *lock(&CONFIG_SOURCE) = loaded.source_text.clone();
     CONFIG_LOAD_FAILED.store(loaded.load_error.is_some(), Ordering::SeqCst);
     CTX_SYNC_BLOCKED.store(
@@ -171,24 +173,14 @@ fn local_timestamp() -> String {
     )
 }
 
-/// Log location follows the configuration: `app.log` beside the AppData
-/// `config.toml`, or the legacy `IdleTrigger.log` beside an EXE-adjacent
-/// `IdleTrigger.toml` (fallback and devtools sessions).
+/// Log file lives beside `config.toml` as `app.log`.
 fn log_file_path() -> Option<PathBuf> {
     let config = lock(&CONFIG_PATH).as_ref()?.clone();
-    let name = if config
-        .file_name()
-        .is_some_and(|name| name == "IdleTrigger.toml")
-    {
-        "IdleTrigger.log"
-    } else {
-        "app.log"
-    };
     Some(
         config
             .parent()
             .unwrap_or_else(|| std::path::Path::new("."))
-            .join(name),
+            .join("app.log"),
     )
 }
 
@@ -231,7 +223,7 @@ pub(crate) fn sync_logging() {
 pub(crate) static LAST_RELOAD_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
 pub(crate) fn commit_config(
-    edit: impl FnOnce(&mut config::Config, &mut candykit_core::DocumentMut) -> Result<(), String>,
+    edit: impl FnOnce(&mut config::Config, &mut candykit_core::schema::AppConfig) -> Result<(), String>,
 ) -> Result<(), String> {
     let writer = lock(&CONFIG_WRITER);
     if CONFIG_LOAD_FAILED.load(Ordering::SeqCst) {
@@ -245,13 +237,7 @@ pub(crate) fn commit_config(
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
         Err(err) => return Err(err.to_string()),
     };
-    // A deleted file is not a conflict: let the save rebuild it instead of
-    // wedging every future save on a mismatch against the remembered
-    // source text (only a restart could clear that state before).
     if source.is_some() && source != *lock(&CONFIG_SOURCE) {
-        // Most conflicts trace back to a hand edit that failed validation
-        // and left the watcher's view of the file stale; name that reason
-        // when we have one instead of a bare "retry later".
         let mut message = crate::t_pub("settings_save_conflict");
         if let Some(reason) = lock(&LAST_RELOAD_ERROR).clone() {
             message.push('\n');
@@ -262,27 +248,25 @@ pub(crate) fn commit_config(
     let mut candidate = lock(&CONFIG)
         .clone()
         .ok_or_else(|| crate::t_pub("config_unavailable"))?;
-    let mut doc = lock(&CONFIG_DOC)
+    let mut app_cfg = lock(&CONFIG_APP)
         .clone()
         .ok_or_else(|| crate::t_pub("config_unavailable"))?;
     let nosleep_was_on = candidate.nosleep_enabled;
-    edit(&mut candidate, &mut doc)?;
+    edit(&mut candidate, &mut app_cfg)?;
+    app_cfg.apply_flat(&candidate);
+    let app_cfg = app_cfg.sanitized();
+    let candidate = app_cfg.to_flat();
     let stay_awake_turned_off = nosleep_was_on && !candidate.nosleep_enabled;
-    config::save(&path, &mut doc, &candidate)
-        .map_err(|e| crate::t_args("msg_config_save_failed", &[&e.to_string()]))?;
-    *lock(&CONFIG_SOURCE) = Some(doc.to_string());
+    let written = config::save_app(&path, &app_cfg)
+        .map_err(|e| crate::t_args("msg_config_save_failed", &[&e]))?;
+    *lock(&CONFIG_SOURCE) = Some(written);
     *lock(&CONFIG) = Some(candidate);
-    *lock(&CONFIG_DOC) = Some(doc);
+    *lock(&CONFIG_APP) = Some(app_cfg.clone());
+    crate::app::AppRuntime::global().set_config(app_cfg);
     CTX_SYNC_BLOCKED.store(false, Ordering::SeqCst);
-    // Rule publication is inside the writer boundary, preventing a later
-    // reload from being overwritten by an older save's publication.
     crate::automation::reload_rules();
     crate::ctx::exec::reload_rules();
     drop(writer);
-    // "Off" always means off: a save that turned the Stay Awake switch off —
-    // a direct toggle or the monitor's mutual exclusion — also drops the
-    // timed overlay. Unrelated saves (monitor off, automation, rules) leave
-    // the runtime overlay alone; it expires on its own.
     if stay_awake_turned_off {
         crate::sync_timed_with_manual();
     }
@@ -330,28 +314,22 @@ pub(crate) fn reset_settings() -> Result<(), String> {
         }
     }
 
-    let mut defaults = config::Config::default();
-    let mut doc = if load_failed {
-        config::template_document()
-    } else {
-        if let Some(current) = lock(&CONFIG).as_ref() {
-            // Keep baseline appearance snapshots so "Restore default appearance"
-            // remains functional, and leave Win11 classic-menu intent untouched
-            // (reset never restarts Explorer behind the user's back).
-            defaults.theme_restore_wallpaper = current.theme_restore_wallpaper.clone();
-            defaults.theme_restore_cursor = current.theme_restore_cursor.clone();
-            defaults.ctx_win11_classic = current.ctx_win11_classic;
-        }
-        lock(&CONFIG_DOC)
-            .clone()
-            .unwrap_or_else(config::template_document)
-    };
-
-    config::save(&path, &mut doc, &defaults)
-        .map_err(|e| crate::t_args("msg_config_save_failed", &[&e.to_string()]))?;
-    *lock(&CONFIG_SOURCE) = Some(doc.to_string());
+    let mut next_app = candykit_core::schema::AppConfig::default();
+    if !load_failed && let Some(current) = lock(&CONFIG_APP).as_ref() {
+        next_app.automation.rules = current.automation.rules.clone();
+        next_app.ctx.rules = current.ctx.rules.clone();
+        next_app.extensions = current.extensions.clone();
+        next_app.theme.restore_wallpaper = current.theme.restore_wallpaper.clone();
+        next_app.theme.restore_cursor = current.theme.restore_cursor.clone();
+        next_app.ctx.win11_classic = current.ctx.win11_classic;
+    }
+    let defaults = next_app.to_flat();
+    let written = config::save_app(&path, &next_app)
+        .map_err(|e| crate::t_args("msg_config_save_failed", &[&e]))?;
+    *lock(&CONFIG_SOURCE) = Some(written);
     *lock(&CONFIG) = Some(defaults);
-    *lock(&CONFIG_DOC) = Some(doc);
+    *lock(&CONFIG_APP) = Some(next_app.clone());
+    crate::app::AppRuntime::global().set_config(next_app);
     *lock(&LAST_RELOAD_ERROR) = None;
     CONFIG_LOAD_FAILED.store(false, Ordering::SeqCst);
     CTX_SYNC_BLOCKED.store(false, Ordering::SeqCst);
@@ -369,17 +347,20 @@ pub(crate) fn save_automation_rules(
     base: &[candykit_core::automation::Rule],
     rules: &[candykit_core::automation::Rule],
 ) -> Result<(), String> {
-    commit_config(|_, doc| {
-        candykit_core::rule_document::update(doc, base, rules).map_err(|err| {
-            if err == "automation_changed_external" {
-                crate::t_pub(&err)
-            } else {
-                // Structural diagnostics stay in English (distinguishable
-                // from user-facing text), but ride a localized lead-in so
-                // the dialog is not half untranslated.
-                crate::t_args("automation_save_failed", &[&err])
-            }
-        })
+    commit_config(|_, app_cfg| {
+        let (existing_norm, existing_issues) =
+            candykit_core::automation::prepare_rules(&app_cfg.automation.rules);
+        let existing_runtime =
+            candykit_core::automation::runtime_rules(existing_norm, &existing_issues);
+        if existing_runtime != base {
+            return Err(crate::t_pub("automation_changed_external"));
+        }
+        let (normalized, issues) = candykit_core::automation::prepare_rules(rules);
+        if let Some(first) = issues.first() {
+            return Err(crate::t_args("automation_save_failed", &[&first.message]));
+        }
+        app_cfg.automation.rules = normalized;
+        Ok(())
     })
 }
 
@@ -408,14 +389,17 @@ pub(crate) fn save_ctx_rules(
     base: &[candykit_core::ctx_menu::CtxRule],
     rules: &[candykit_core::ctx_menu::CtxRule],
 ) -> Result<(), SaveCtxError> {
-    commit_config(|_, doc| {
-        candykit_core::ctx_menu::update_rules(doc, base, rules).map_err(|err| {
-            if err == "ctx_rules_changed_external" {
-                crate::t_pub("ctx_changed_external")
-            } else {
-                crate::t_args("ctx_save_failed", &[&err])
-            }
-        })
+    commit_config(|_, app_cfg| {
+        let (existing_norm, _) = candykit_core::ctx_menu::prepare_rules(app_cfg.ctx.rules.clone());
+        if existing_norm != base {
+            return Err(crate::t_pub("ctx_changed_external"));
+        }
+        let (normalized, issues) = candykit_core::ctx_menu::prepare_rules(rules.to_vec());
+        if let Some(first) = issues.first() {
+            return Err(crate::t_args("ctx_save_failed", &[&first.message]));
+        }
+        app_cfg.ctx.rules = normalized;
+        Ok(())
     })
     .map_err(SaveCtxError::Config)?;
     crate::ctx::menu::sync("rules");
@@ -445,28 +429,17 @@ pub(crate) fn reload_config() -> Result<(config::Config, bool), String> {
         )
         .to_string());
     }
-    // Startup may recover mistyped fields with defaults, but a live reload
-    // must not replace a working configuration with those fallback values.
-    // Validate rule containers as well before publishing any shared state;
-    // individual rule issues still use the editors' fault-isolation policy.
-    let validation = (|| {
-        if let Some(err) = loaded.load_error.as_ref().or(loaded.field_errors.as_ref()) {
-            return Err(err.clone());
-        }
-        candykit_core::ctx_menu::read_rules(&loaded.document)?;
-        candykit_core::rule_document::read(&loaded.document)?;
-        Ok::<(), String>(())
-    })();
-    if let Err(err) = validation {
+    if let Some(err) = loaded.load_error.as_ref().or(loaded.field_errors.as_ref()) {
         log_line(&format!(
             "config reload rejected; retaining last valid configuration: {err}"
         ));
         *lock(&LAST_RELOAD_ERROR) = Some(err.clone());
-        return Err(err);
+        return Err(err.clone());
     }
     let nosleep_was_on = lock(&CONFIG).as_ref().is_some_and(|c| c.nosleep_enabled);
     *lock(&CONFIG) = Some(loaded.config.clone());
-    *lock(&CONFIG_DOC) = Some(loaded.document);
+    *lock(&CONFIG_APP) = Some(loaded.app.clone());
+    crate::app::AppRuntime::global().set_config(loaded.app);
     *lock(&CONFIG_SOURCE) = loaded.source_text;
     *lock(&LAST_RELOAD_ERROR) = None;
     CONFIG_LOAD_FAILED.store(false, Ordering::SeqCst);

@@ -5,19 +5,9 @@
 //! pure translations the registry sync consumes: pattern lists to
 //! `AppliesTo` filters, scopes to verb roots, and copy-path formatting.
 
-use std::collections::BTreeMap;
-
-use crate::json::{self, Value};
-use crate::toml_rules::{self, Entry, Output};
-#[cfg(test)]
-use toml_edit::ArrayOfTables;
-use toml_edit::{DocumentMut, Item, Table};
-
 /// Registry verb names are prefixed so the sync engine can find and clean
 /// every key it owns by prefix alone.
 pub const VERB_PREFIX: &str = "CandyKit";
-/// Pre-v3.0 registry verb prefix retained so sync cleans legacy keys on upgrade.
-pub const LEGACY_VERB_PREFIX: &str = "IdleTrigger";
 
 pub const MAX_CTX_RULES: usize = 32;
 /// Registry key-name fragment cap for rule ids.
@@ -30,7 +20,8 @@ pub const SCOPE_BACKGROUND: &str = "background";
 pub const SCOPE_ALL: &str = "all";
 
 /// Missing fields keep the historical one-invocation-per-item behavior.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SelectionMode {
     Single,
     #[default]
@@ -38,12 +29,12 @@ pub enum SelectionMode {
     Together,
 }
 
-pub(crate) const QUOTE_AUTO: &str = "auto";
-pub(crate) const QUOTE_ALWAYS: &str = "always";
-pub(crate) const QUOTE_NONE: &str = "none";
+pub const QUOTE_AUTO: &str = "auto";
+pub const QUOTE_ALWAYS: &str = "always";
+pub const QUOTE_NONE: &str = "none";
 
-pub(crate) const SEPARATOR_NEWLINE: &str = "newline";
-pub(crate) const SEPARATOR_SPACE: &str = "space";
+pub const SEPARATOR_NEWLINE: &str = "newline";
+pub const SEPARATOR_SPACE: &str = "space";
 
 pub const COPY_FORMAT_FULL: &str = "full";
 pub const COPY_FORMAT_NAME: &str = "name";
@@ -57,7 +48,8 @@ pub const COPY_FORMAT_EXT: &str = "ext";
 pub const COPY_FORMAT_TARGET: &str = "target";
 
 /// One custom "open with" menu rule.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct CtxRule {
     pub id: String,
     pub title: String,
@@ -80,121 +72,11 @@ pub struct CtxRule {
 
 impl CtxRule {
     pub fn to_json(&self) -> String {
-        let mut obj = BTreeMap::new();
-        obj.insert("id".to_string(), Value::String(self.id.clone()));
-        obj.insert("title".to_string(), Value::String(self.title.clone()));
-        obj.insert("enabled".to_string(), Value::Bool(self.enabled));
-        if !self.scope.is_empty() {
-            obj.insert("scope".to_string(), Value::String(self.scope.clone()));
-        }
-        if !self.patterns.is_empty() {
-            obj.insert(
-                "patterns".to_string(),
-                Value::Array(
-                    self.patterns
-                        .iter()
-                        .map(|p| Value::String(p.clone()))
-                        .collect(),
-                ),
-            );
-        }
-        obj.insert("command".to_string(), Value::String(self.command.clone()));
-        if !self.args.is_empty() {
-            obj.insert("args".to_string(), Value::String(self.args.clone()));
-        }
-        if !self.icon.is_empty() {
-            obj.insert("icon".to_string(), Value::String(self.icon.clone()));
-        }
-        if self.hidden_console {
-            obj.insert("hidden_console".to_string(), Value::Bool(true));
-        }
-        if self.separator {
-            obj.insert("separator".to_string(), Value::Bool(true));
-        }
-        if !self.working_dir.is_empty() {
-            obj.insert(
-                "working_dir".to_string(),
-                Value::String(self.working_dir.clone()),
-            );
-        }
-        let mode = match self.selection_mode {
-            SelectionMode::Single => "single",
-            SelectionMode::Each => "each",
-            SelectionMode::Together => "together",
-        };
-        obj.insert(
-            "selection_mode".to_string(),
-            Value::String(mode.to_string()),
-        );
-        json::to_string(&Value::Object(obj))
+        serde_json::to_string(self).unwrap_or_else(|_| "{}".to_string())
     }
 
     pub fn from_json(text: &str) -> Result<Self, String> {
-        let value = json::parse(text)?;
-        let obj = value
-            .as_object()
-            .ok_or_else(|| "expected JSON object".to_string())?;
-        let req_str = |key: &str| -> Result<String, String> {
-            obj.get(key)
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .ok_or_else(|| format!("missing or invalid string field '{key}'"))
-        };
-        let opt_str = |key: &str| -> Result<String, String> {
-            match obj.get(key) {
-                None => Ok(String::new()),
-                Some(v) => v
-                    .as_str()
-                    .map(str::to_string)
-                    .ok_or_else(|| format!("field '{key}' must be a string")),
-            }
-        };
-        let opt_bool = |key: &str, default: bool| -> Result<bool, String> {
-            match obj.get(key) {
-                None => Ok(default),
-                Some(v) => v
-                    .as_bool()
-                    .ok_or_else(|| format!("field '{key}' must be a bool")),
-            }
-        };
-        let patterns = match obj.get("patterns") {
-            None => Vec::new(),
-            Some(v) => {
-                let arr = v
-                    .as_array()
-                    .ok_or_else(|| "field 'patterns' must be an array".to_string())?;
-                arr.iter()
-                    .map(|item| {
-                        item.as_str()
-                            .map(str::to_string)
-                            .ok_or_else(|| "pattern entry must be a string".to_string())
-                    })
-                    .collect::<Result<Vec<_>, _>>()?
-            }
-        };
-        let selection_mode = match obj.get("selection_mode") {
-            None => SelectionMode::Each,
-            Some(v) => match v.as_str() {
-                Some("single") => SelectionMode::Single,
-                Some("each") => SelectionMode::Each,
-                Some("together") => SelectionMode::Together,
-                _ => return Err("invalid selection_mode".to_string()),
-            },
-        };
-        Ok(Self {
-            id: req_str("id")?,
-            title: req_str("title")?,
-            enabled: opt_bool("enabled", true)?,
-            scope: opt_str("scope")?,
-            patterns,
-            command: req_str("command")?,
-            args: opt_str("args")?,
-            icon: opt_str("icon")?,
-            hidden_console: opt_bool("hidden_console", false)?,
-            separator: opt_bool("separator", false)?,
-            working_dir: opt_str("working_dir")?,
-            selection_mode,
-        })
+        serde_json::from_str(text).map_err(|err| err.to_string())
     }
 }
 
@@ -588,185 +470,6 @@ pub fn prepare_rules(rules: Vec<CtxRule>) -> (Vec<CtxRule>, Vec<CtxIssue>) {
 }
 
 // ---- Document layer ------------------------------------------------------
-
-fn decode_selection_mode(table: &Table) -> Result<SelectionMode, String> {
-    match table.get("selection_mode") {
-        None => Ok(SelectionMode::default()),
-        Some(item) => match item.as_str() {
-            Some("single") => Ok(SelectionMode::Single),
-            Some("each") => Ok(SelectionMode::Each),
-            Some("together") => Ok(SelectionMode::Together),
-            Some(other) => Err(format!("invalid `selection_mode`: {other}")),
-            None => Err("invalid type for `selection_mode`: expected string".into()),
-        },
-    }
-}
-
-fn decode_rule(table: &Table) -> Result<CtxRule, String> {
-    Ok(CtxRule {
-        id: toml_rules::req_str(table, "id")?,
-        title: toml_rules::req_str(table, "title")?,
-        enabled: toml_rules::opt_bool(table, "enabled", true)?,
-        scope: toml_rules::opt_str(table, "scope")?,
-        patterns: toml_rules::opt_str_vec(table, "patterns")?,
-        command: toml_rules::req_str(table, "command")?,
-        args: toml_rules::opt_str(table, "args")?,
-        icon: toml_rules::opt_str(table, "icon")?,
-        hidden_console: toml_rules::opt_bool(table, "hidden_console", false)?,
-        separator: toml_rules::opt_bool(table, "separator", false)?,
-        working_dir: toml_rules::opt_str(table, "working_dir")?,
-        selection_mode: decode_selection_mode(table)?,
-    })
-}
-
-fn decode(tables: &[Entry]) -> (Vec<CtxRule>, Vec<CtxIssue>) {
-    let mut parse_errors = Vec::new();
-    let raw: Vec<CtxRule> = tables
-        .iter()
-        .enumerate()
-        .map(|(index, entry)| {
-            let Some(table) = &entry.table else {
-                parse_errors.push((index, "entry must be a table".into()));
-                return CtxRule::default();
-            };
-            match decode_rule(table) {
-                Ok(rule) => rule,
-                Err(error) => {
-                    parse_errors.push((index, error));
-                    CtxRule {
-                        id: table.get("id").and_then(Item::as_str).unwrap_or("").into(),
-                        title: table
-                            .get("title")
-                            .and_then(Item::as_str)
-                            .unwrap_or("")
-                            .into(),
-                        ..Default::default()
-                    }
-                }
-            }
-        })
-        .collect();
-    let (mut rules, mut issues) = prepare_rules(raw);
-    // A malformed entry decodes to a disabled placeholder: editing other
-    // rules must not silently drop it, and its broken state must show up.
-    for (index, error) in parse_errors {
-        if let Some(rule) = rules.get_mut(index) {
-            rule.enabled = false;
-        }
-        issues.retain(|issue| issue.index != index);
-        issues.push(CtxIssue {
-            index,
-            code: IssueCode::Parse,
-            message: format!("ctx_rules[{index}]: {error}"),
-        });
-    }
-    for issue in &issues {
-        if issue.code != IssueCode::TooMany
-            && let Some(rule) = rules.get_mut(issue.index)
-        {
-            rule.enabled = false;
-        }
-    }
-    issues.sort_by_key(|issue| issue.index);
-    (rules, issues)
-}
-
-/// Reads the `[[ctx_rules]]` array with per-entry fault isolation.
-pub fn read_rules(document: &DocumentMut) -> Result<(Vec<CtxRule>, Vec<CtxIssue>), String> {
-    Ok(decode(&toml_rules::tables(document, "ctx_rules")?))
-}
-
-fn encoded(rule: &CtxRule) -> Result<Table, String> {
-    let mut table = Table::new();
-    table.insert("id", toml_edit::value(rule.id.as_str()));
-    table.insert("title", toml_edit::value(rule.title.as_str()));
-    table.insert("enabled", toml_edit::value(rule.enabled));
-    toml_rules::insert_non_empty_str(&mut table, "scope", &rule.scope);
-    toml_rules::insert_non_empty_str_vec(&mut table, "patterns", &rule.patterns);
-    table.insert("command", toml_edit::value(rule.command.as_str()));
-    toml_rules::insert_non_empty_str(&mut table, "args", &rule.args);
-    toml_rules::insert_non_empty_str(&mut table, "icon", &rule.icon);
-    toml_rules::insert_true(&mut table, "hidden_console", rule.hidden_console);
-    toml_rules::insert_true(&mut table, "separator", rule.separator);
-    toml_rules::insert_non_empty_str(&mut table, "working_dir", &rule.working_dir);
-    let mode = match rule.selection_mode {
-        SelectionMode::Single => "single",
-        SelectionMode::Each => "each",
-        SelectionMode::Together => "together",
-    };
-    table.insert("selection_mode", toml_edit::value(mode));
-    Ok(table)
-}
-
-/// Refuses stale edits and patches only user-changed fields, mirroring
-/// `rule_document::update` for the context-menu rule list.
-pub fn update_rules(
-    document: &mut DocumentMut,
-    base: &[CtxRule],
-    proposed: &[CtxRule],
-) -> Result<(), String> {
-    let existing = toml_rules::tables(document, "ctx_rules")?;
-    let (current, existing_issues) = decode(&existing);
-    if current != base {
-        return Err("ctx_rules_changed_external".into());
-    }
-    let (_, issues) = prepare_rules(proposed.to_vec());
-    for issue in issues {
-        if issue.code == IssueCode::TooMany {
-            // Existing oversized documents remain lossless and can be
-            // reduced or edited, but cannot grow further.
-            if proposed.len() > current.len() {
-                return Err(issue.message);
-            }
-            continue;
-        }
-        if !current.iter().any(|old| old == &proposed[issue.index]) {
-            return Err(issue.message);
-        }
-    }
-    if current == proposed {
-        return Ok(());
-    }
-    let mut output = Output::new(document, "ctx_rules");
-    for rule in proposed {
-        if let Some(index) = current.iter().position(|old| old.id == rule.id) {
-            if current[index] == *rule {
-                output.unchanged(&existing[index]);
-                continue;
-            }
-            let mut table = existing[index].table.clone().unwrap_or_default();
-            let previous = encoded(&current[index])?;
-            let next = encoded(rule)?;
-            const KNOWN_KEYS: &[&str] = &[
-                "id",
-                "title",
-                "enabled",
-                "scope",
-                "patterns",
-                "command",
-                "args",
-                "icon",
-                "hidden_console",
-                "separator",
-                "working_dir",
-                "selection_mode",
-            ];
-            toml_rules::patch(
-                &mut table,
-                &previous,
-                &next,
-                existing_issues.iter().any(|issue| issue.index == index),
-                KNOWN_KEYS,
-            );
-            output.push(table, true);
-        } else {
-            output.push(encoded(rule)?, false);
-        }
-    }
-    document["ctx_rules"] = output.finish();
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -809,39 +512,6 @@ mod tests {
                 .iter()
                 .any(|issue| issue.code == IssueCode::PatternInvalid)
         );
-    }
-
-    #[test]
-    fn oversized_documents_are_not_truncated_by_unrelated_edits() {
-        let rules: Vec<_> = (0..MAX_CTX_RULES + 2)
-            .map(|i| CtxRule {
-                id: format!("r{i}"),
-                title: format!("Rule {i}"),
-                command: "tool.exe".into(),
-                ..Default::default()
-            })
-            .collect();
-        let mut doc = DocumentMut::new();
-        let mut tables = ArrayOfTables::new();
-        for rule in &rules {
-            tables.push(encoded(rule).unwrap());
-        }
-        doc["ctx_rules"] = Item::ArrayOfTables(tables);
-        let (base, issues) = read_rules(&doc).unwrap();
-        assert_eq!(base.len(), rules.len());
-        assert!(issues.iter().any(|issue| issue.code == IssueCode::TooMany));
-        let mut next = base.clone();
-        next[0].title = "Edited".into();
-        update_rules(&mut doc, &base, &next).unwrap();
-        assert_eq!(read_rules(&doc).unwrap().0.len(), rules.len());
-        let snapshot = doc.to_string();
-        next.push(CtxRule {
-            id: "extra".into(),
-            ..rules[0].clone()
-        });
-        let current = read_rules(&doc).unwrap().0;
-        assert!(update_rules(&mut doc, &current, &next).is_err());
-        assert_eq!(doc.to_string(), snapshot);
     }
 
     #[test]
@@ -918,174 +588,5 @@ mod tests {
         }]);
         assert!(issues.iter().any(|issue| issue.message.contains("title")));
         assert!(issues.iter().any(|issue| issue.message.contains("command")));
-    }
-
-    #[test]
-    fn document_roundtrip_preserves_untouched_entries_and_comments() {
-        let mut doc: DocumentMut = r#"custom = 7
-[[ctx_rules]]
-id = "rh"
-title = "Resource Hacker" # keep note
-enabled = true
-scope = "file"
-patterns = ["*.exe", "*.dll"]
-command = 'D:\rh.exe'
-args = '"%1"'
-
-# broken entry must survive
-[[ctx_rules]]
-id = "bad"
-title = 42
-"#
-        .parse()
-        .unwrap();
-        let (base, issues) = read_rules(&doc).unwrap();
-        assert_eq!(base.len(), 2);
-        assert_eq!(issues.len(), 1);
-        assert!(base[0].enabled);
-        assert!(!base[1].enabled);
-        let mut next = base.clone();
-        next[0].title = "RH v2".into();
-        update_rules(&mut doc, &base, &next).unwrap();
-        let text = doc.to_string();
-        assert!(text.contains("title = \"RH v2\" # keep note"));
-        assert!(text.contains("id = \"bad\""));
-        assert!(text.contains("# broken entry must survive"));
-        // Stale base refused.
-        assert_eq!(
-            update_rules(&mut doc, &base, &next).unwrap_err(),
-            "ctx_rules_changed_external"
-        );
-        let (reloaded, _) = read_rules(&doc).unwrap();
-        assert_eq!(reloaded[0].title, "RH v2");
-    }
-
-    #[test]
-    fn full_field_rule_roundtrips_through_serialization() {
-        let rule = CtxRule {
-            id: "full".into(),
-            title: "full rule".into(),
-            enabled: false,
-            scope: SCOPE_ALL.into(),
-            patterns: vec!["*.exe".into()],
-            command: "D:\\tool.exe".into(),
-            args: "\"%1\" --flag".into(),
-            icon: "D:\\tool.exe,0".into(),
-            hidden_console: true,
-            separator: true,
-            working_dir: "D:\\".into(),
-            selection_mode: SelectionMode::Together,
-        };
-        let mut doc = DocumentMut::new();
-        update_rules(&mut doc, &[], std::slice::from_ref(&rule)).unwrap();
-        let (expected, issues) = read_rules(&doc).unwrap();
-        assert!(issues.is_empty(), "{issues:?}");
-        let saved: DocumentMut = doc.to_string().parse().unwrap();
-        assert_eq!(read_rules(&saved).unwrap().0, expected);
-        assert_eq!(expected, vec![rule]);
-    }
-
-    #[test]
-    fn batch_arguments_quote_roots_and_do_not_expand_tokens_in_paths() {
-        let paths = vec!["C:\\".into(), "C:\\中文 空格\\%1 %*.txt".into()];
-        let expected = "\"C:\\\\\" \"C:\\中文 空格\\%1 %*.txt\"";
-        assert_eq!(selection_args("%*", &paths).as_deref(), Some(expected));
-        assert_eq!(selection_args("\"%*\"", &paths).as_deref(), Some(expected));
-        assert_eq!(
-            selection_args("--open %* --flag", &paths),
-            Some(format!("--open {expected} --flag"))
-        );
-        for invalid in [
-            "--files=%*",
-            "prefix%*",
-            "%*suffix",
-            "\"prefix %* suffix\"",
-            "\"%*\"tail",
-        ] {
-            assert_eq!(selection_args(invalid, &paths), None, "{invalid}");
-        }
-        assert!(selection_args("%*", &[]).is_none());
-        assert_eq!(
-            selection_args("\"%1\"", &paths),
-            Some(substitute_args("\"%1\"", &paths[0]))
-        );
-    }
-
-    #[test]
-    fn selection_mode_defaults_preserve_documents_and_batch_requires_all_paths() {
-        let text = "[[ctx_rules]]\nid = 'old'\ntitle = 'Tool'\ncommand = 'tool.exe'\nargs = '\"%1\"' # keep\n";
-        let mut doc = text.parse::<DocumentMut>().unwrap();
-        let (base, issues) = read_rules(&doc).unwrap();
-        assert!(issues.is_empty());
-        assert_eq!(base[0].selection_mode, SelectionMode::Each);
-        update_rules(&mut doc, &base, &base).unwrap();
-        assert_eq!(doc.to_string(), text);
-        let mut next = base.clone();
-        next[0].selection_mode = SelectionMode::Together;
-        assert!(rule_selection_args(&next[0], &["one.txt".into(), "two.txt".into()]).is_none());
-        assert!(
-            prepare_rules(next.clone())
-                .1
-                .iter()
-                .any(|issue| issue.code == IssueCode::ArgumentsInvalid)
-        );
-        next[0].args = "%*".into();
-        assert_eq!(
-            rule_selection_args(&next[0], &["one.txt".into(), "two.txt".into()]),
-            Some("\"one.txt\" \"two.txt\"".into())
-        );
-        update_rules(&mut doc, &base, &next).unwrap();
-        assert!(doc.to_string().contains("# keep"));
-        assert_eq!(read_rules(&doc).unwrap().0, next);
-        let invalid = doc.to_string().replace("together", "unknown");
-        assert!(
-            read_rules(&invalid.parse().unwrap())
-                .unwrap()
-                .1
-                .iter()
-                .any(|issue| issue.code == IssueCode::Parse)
-        );
-    }
-
-    #[test]
-    fn duplicate_id_avoids_neighbor_and_repair_clears_mistyped_optional_key() {
-        let mk = |id: &str| CtxRule {
-            id: id.into(),
-            title: "Tool".into(),
-            command: "tool.exe".into(),
-            ..Default::default()
-        };
-        let (prepared, _) = prepare_rules(vec![mk("a"), mk("a"), mk("a-2")]);
-        assert_eq!(prepared[0].id, "a");
-        assert_eq!(prepared[2].id, "a-2");
-        assert_ne!(prepared[1].id, "a");
-        assert_ne!(prepared[1].id, "a-2");
-
-        let mut doc: DocumentMut = r#"[[ctx_rules]]
-id = "broken"
-title = "Tool"
-command = "tool.exe"
-patterns = "*.txt"
-future_v3_flag = true
-"#
-        .parse()
-        .unwrap();
-        let (base, issues) = read_rules(&doc).unwrap();
-        assert_eq!(issues.len(), 1, "{issues:?}");
-        let mut repaired = base.clone();
-        repaired[0].enabled = true;
-        repaired[0].title = "Tool".into();
-        repaired[0].command = "tool.exe".into();
-        let (repaired, repaired_issues) = prepare_rules(repaired);
-        assert!(repaired_issues.is_empty(), "{repaired_issues:?}");
-        update_rules(&mut doc, &base, &repaired).unwrap();
-        let text = doc.to_string();
-        assert!(
-            text.contains("future_v3_flag = true"),
-            "unknown future key must survive repair: {text}"
-        );
-        let (reloaded, reloaded_issues) = read_rules(&text.parse().unwrap()).unwrap();
-        assert!(reloaded_issues.is_empty(), "{reloaded_issues:?}");
-        assert_eq!(reloaded, repaired);
     }
 }

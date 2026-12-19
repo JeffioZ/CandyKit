@@ -93,7 +93,6 @@ use windows::Win32::System::Registry::{
 use windows::core::PCWSTR;
 
 const VALUE_NAME: &str = "CandyKit";
-const LEGACY_VALUE_NAME: &str = "IdleTrigger";
 const SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 use crate::wide;
@@ -187,25 +186,23 @@ pub fn autostart_is_enabled() -> bool {
         {
             return false;
         }
-        let present = [VALUE_NAME, LEGACY_VALUE_NAME].iter().any(|entry| {
-            let name = wide(entry);
-            let mut size: u32 = 0;
-            RegQueryValueExW(
-                hkey,
-                PCWSTR(name.as_ptr()),
-                None,
-                None,
-                None,
-                Some(&mut size),
-            ) == ERROR_SUCCESS
-        });
+        let name = wide(VALUE_NAME);
+        let mut size: u32 = 0;
+        let present = RegQueryValueExW(
+            hkey,
+            PCWSTR(name.as_ptr()),
+            None,
+            None,
+            None,
+            Some(&mut size),
+        ) == ERROR_SUCCESS;
         let _ = RegCloseKey(hkey);
         present
     }
 }
 
-/// Repair only an existing registration (and smoothly migrate a legacy
-/// `IdleTrigger` Run value to `CandyKit`); never opt the user into autostart.
+/// Repairs an existing `CandyKit` autostart entry if the EXE moved; never opts
+/// the user into autostart.
 pub fn autostart_ensure_current() -> Result<(), String> {
     unsafe {
         let mut key = HKEY::default();
@@ -223,67 +220,41 @@ pub fn autostart_ensure_current() -> Result<(), String> {
             return Err(format!("open autostart: {}", opened.0));
         }
         let result = (|| {
-            let current = query_run_value(key, VALUE_NAME)?;
-            let legacy = query_run_value(key, LEGACY_VALUE_NAME)?;
             let path = std::env::current_exe()
                 .map_err(|e| e.to_string())?
                 .to_string_lossy()
                 .into_owned();
-            let expected = format!("\"{path}\" --minimized");
-
-            match (current, legacy) {
-                // Not registered under either name: user turned autostart off.
-                (None, None) => Ok(()),
-                // Pre-v3.0 legacy entry only: migrate to `CandyKit` if it
-                // points at this EXE or a missing/damaged path; never hijack
-                // another existing copy.
-                (None, Some(old_cmd)) => {
-                    let reg_path = extract_registered_exe(&old_cmd);
-                    if !reg_path.is_empty()
-                        && !reg_path.eq_ignore_ascii_case(&path)
-                        && std::path::Path::new(&reg_path).exists()
-                    {
-                        crate::log_line(&format!(
-                            "legacy autostart points at another existing copy; left as registered: {reg_path}"
-                        ));
-                        return Ok(());
-                    }
-                    if !autostart_enable(&path) {
-                        return Err("could not migrate autostart registration".into());
-                    }
-                    crate::log_line("migrated autostart entry from IdleTrigger to CandyKit");
-                    Ok(())
-                }
-                // Current `CandyKit` entry exists: repair if stale, and drop
-                // any redundant legacy entry pointing to us or a missing path.
-                (Some(cur_cmd), old_opt) => {
-                    if let Some(old_cmd) = old_opt {
-                        let old_path = extract_registered_exe(&old_cmd);
-                        if old_path.is_empty()
-                            || old_path.eq_ignore_ascii_case(&path)
-                            || !std::path::Path::new(&old_path).exists()
-                        {
-                            let _ = delete_run_value(LEGACY_VALUE_NAME);
-                        }
-                    }
-                    if cur_cmd != expected {
-                        let registered_path = extract_registered_exe(&cur_cmd);
-                        if !registered_path.is_empty()
-                            && !registered_path.eq_ignore_ascii_case(&path)
-                            && std::path::Path::new(&registered_path).exists()
-                        {
-                            crate::log_line(&format!(
-                                "autostart points at another existing copy; left as registered: {registered_path}"
-                            ));
-                            return Ok(());
-                        }
-                        if !autostart_enable(&path) {
-                            return Err("could not update autostart registration".into());
-                        }
-                    }
-                    Ok(())
+            // Delete-only cleanup of a stale retired `IdleTrigger` Run value
+            // when it points to a missing binary or to this EXE.
+            if let Ok(Some(old_cmd)) = query_run_value(key, "IdleTrigger") {
+                let old_path = extract_registered_exe(&old_cmd);
+                if old_path.is_empty()
+                    || old_path.eq_ignore_ascii_case(&path)
+                    || !std::path::Path::new(&old_path).exists()
+                {
+                    let _ = delete_run_value("IdleTrigger");
                 }
             }
+            let Some(cur_cmd) = query_run_value(key, VALUE_NAME)? else {
+                return Ok(());
+            };
+            let expected = format!("\"{path}\" --minimized");
+            if cur_cmd != expected {
+                let registered_path = extract_registered_exe(&cur_cmd);
+                if !registered_path.is_empty()
+                    && !registered_path.eq_ignore_ascii_case(&path)
+                    && std::path::Path::new(&registered_path).exists()
+                {
+                    crate::log_line(&format!(
+                        "autostart points at another existing copy; left as registered: {registered_path}"
+                    ));
+                    return Ok(());
+                }
+                if !autostart_enable(&path) {
+                    return Err("could not update autostart registration".into());
+                }
+            }
+            Ok(())
         })();
         let _ = RegCloseKey(key);
         result
@@ -319,21 +290,13 @@ pub fn autostart_enable(exe_path: &str) -> bool {
             .collect();
         let ok = RegSetValueExW(hkey, PCWSTR(name.as_ptr()), None, REG_SZ, Some(&value))
             == ERROR_SUCCESS;
-        if ok {
-            let legacy = wide(LEGACY_VALUE_NAME);
-            let _ = RegDeleteValueW(hkey, PCWSTR(legacy.as_ptr()));
-        }
         let _ = RegCloseKey(hkey);
         ok
     }
 }
 
 pub fn autostart_disable() -> bool {
-    unsafe {
-        let ok_cur = delete_run_value(VALUE_NAME);
-        let ok_old = delete_run_value(LEGACY_VALUE_NAME);
-        ok_cur && ok_old
-    }
+    unsafe { delete_run_value(VALUE_NAME) }
 }
 /// Windows 11 client only; newer Server builds do not use its menu switch.
 pub fn is_windows_11() -> bool {

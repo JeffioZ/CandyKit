@@ -24,6 +24,47 @@ fn text() -> &'static str {
 pub const LANG_EN: usize = 1;
 pub const LANG_ZH_CN: usize = 2;
 
+/// Resolved display language for O(1) compile-time-checked i18n lookup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Lang {
+    En,
+    ZhCn,
+}
+
+impl Lang {
+    #[inline]
+    pub const fn from_code(code: usize) -> Self {
+        if code == LANG_ZH_CN {
+            Self::ZhCn
+        } else {
+            Self::En
+        }
+    }
+
+    #[inline]
+    pub const fn as_code(self) -> usize {
+        match self {
+            Self::En => LANG_EN,
+            Self::ZhCn => LANG_ZH_CN,
+        }
+    }
+}
+
+/// O(1), lock-free, zero-allocation lookup for a compile-time-verified message key.
+#[inline]
+pub fn get(lang: Lang, key: MsgKey) -> &'static str {
+    let text = text();
+    let entry = ENTRIES[key as usize];
+    let col = lang.as_code();
+    &text[entry[col] as usize..entry[col + 1] as usize]
+}
+
+/// Formats a compile-time-verified message key with ordered `%s` / `%d` arguments.
+#[inline]
+pub fn format_key(lang: Lang, key: MsgKey, arguments: &[&str]) -> String {
+    format(get(lang, key), arguments)
+}
+
 /// Lock-free, zero-allocation lookup against the compiled locale table.
 /// Missing keys return `key` itself.
 pub fn lookup(language: usize, key: &str) -> &str {
@@ -62,7 +103,7 @@ impl I18n {
 
 #[cfg(test)]
 fn parse_flat(text: &str) -> Option<(HashMap<String, String>, usize)> {
-    let value = crate::json::parse(text).ok()?;
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
     let object = value.as_object()?;
     let mut map = HashMap::with_capacity(object.len());
     let mut non_strings = 0usize;

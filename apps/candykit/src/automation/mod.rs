@@ -329,29 +329,11 @@ const SCAN_INTERVAL: Duration = Duration::from_secs(5);
 const EXIT_GRACE: Duration = Duration::from_secs(5);
 
 pub fn reload_rules() {
-    // Parse the whole document and pull only the rules key: array-of-tables
-    // items do not round-trip reliably through Item::to_string alone.
-    let parsed = {
-        let doc_guard = crate::runtime::config_document();
-        let Some(doc) = doc_guard.as_ref() else {
-            return;
-        };
-        candykit_core::rule_document::read(doc)
+    let Some(app_cfg) = crate::runtime::config_app() else {
+        return;
     };
-    let (runtime, issues) = match parsed {
-        Ok(parsed) => parsed,
-        Err(err) => {
-            crate::log_line(&format!("automation rules parse error: {err}"));
-            (
-                Vec::new(),
-                vec![auto::RuleIssue {
-                    index: 0,
-                    rule_id: String::new(),
-                    message: err,
-                }],
-            )
-        }
-    };
+    let (normalized, issues) = auto::prepare_rules(&app_cfg.automation.rules);
+    let runtime = auto::runtime_rules(normalized, &issues);
     let issue_count = issues.len();
     *crate::runtime::lock(&ISSUES) = issues;
     let enabled = crate::cfg_map(|c| c.automation_enabled);
@@ -1390,12 +1372,18 @@ mod runtime_tests {
 
     fn test_rule(toml_body: &str) -> auto::Rule {
         let wrapped = format!(
-            "[[automation_rules]]\n{}",
-            toml_body.replace("[[processes]]", "[[automation_rules.processes]]")
+            "schema_version = 1\n[[automation.rules]]\n{}",
+            toml_body.replace("[[processes]]", "[[automation.rules.processes]]")
         );
-        let doc: candykit_core::DocumentMut = wrapped.parse().unwrap();
-        let (mut rules, _) = candykit_core::rule_document::read(&doc).unwrap();
-        rules.remove(0)
+        let cfg: candykit_core::schema::AppConfig =
+            candykit_core::schema::migrate_v3::parse_v3_toml(&format!(
+                "[[automation_rules]]\n{}",
+                toml_body.replace("[[processes]]", "[[automation_rules.processes]]")
+            ))
+            .unwrap();
+        let _ = wrapped;
+        let (normalized, issues) = auto::prepare_rules(&cfg.automation.rules);
+        auto::runtime_rules(normalized, &issues).remove(0)
     }
 
     #[test]
@@ -1810,7 +1798,7 @@ executable = "missing.exe"
         let previous_config =
             crate::runtime::lock(&crate::CONFIG).replace(candykit_core::config::Config::default());
         crate::cfg_edit(|c| c.automation_enabled = true);
-        let previous_doc = crate::runtime::lock(&crate::CONFIG_DOC).take();
+        let previous_app = crate::runtime::lock(&crate::CONFIG_APP).take();
         let previous_rules = std::mem::take(&mut *crate::runtime::lock(&RULES));
         let previous_waiting = std::mem::take(&mut *crate::runtime::lock(&WAITING_EVENTS));
         let previous_incoming = std::mem::take(&mut *crate::runtime::lock(&INCOMING_EVENTS.0));
@@ -1819,8 +1807,9 @@ executable = "missing.exe"
         let previous_issues = std::mem::take(&mut *crate::runtime::lock(&ISSUES));
         let previous_overrides = std::mem::take(&mut *crate::runtime::lock(&OVERRIDES));
 
-        let document = |text: &str| text.parse::<candykit_core::DocumentMut>().unwrap();
-        let first = document(
+        let parse_app =
+            |text: &str| candykit_core::schema::migrate_v3::parse_v3_toml(text).unwrap();
+        let first = parse_app(
             r#"
 [[automation_rules]]
 id = "keep"
@@ -1833,7 +1822,7 @@ time = "12:00"
 process_logic = "any"
 blocked_policy = "wait"
 max_wait_minutes = 5
-[[processes]]
+[[automation_rules.processes]]
 match = "name"
 executable = "missing.exe"
 
@@ -1855,10 +1844,11 @@ trigger = "battery_below"
 battery_level = 40
 "#,
         );
-        let rules = candykit_core::rule_document::read(&first).unwrap().0;
+        let (norm, iss) = auto::prepare_rules(&first.automation.rules);
+        let rules = auto::runtime_rules(norm, &iss);
         assert_eq!(rules.len(), 3);
         let find = |id: &str| rules.iter().find(|rule| rule.id == id).unwrap().clone();
-        *crate::runtime::lock(&crate::CONFIG_DOC) = Some(first);
+        *crate::runtime::lock(&crate::CONFIG_APP) = Some(first);
         *crate::runtime::lock(&RULES) = rules.clone();
         let deadline = std::time::Instant::now() + Duration::from_secs(120);
         crate::runtime::lock(&WAITING_EVENTS).insert(
@@ -1874,8 +1864,6 @@ battery_level = 40
             received_at: std::time::Instant::now(),
         });
         crate::runtime::lock(&BATTERY_FIRED).insert("batt".into());
-        // An unchanged document keeps waiting deadlines, queued events and
-        // battery markers exactly as they were.
         reload_rules();
         assert_eq!(
             crate::runtime::lock(&WAITING_EVENTS)["keep"].deadline,
@@ -1883,9 +1871,7 @@ battery_level = 40
         );
         assert_eq!(crate::runtime::lock(&INCOMING_EVENTS.0).len(), 1);
         assert!(crate::runtime::lock(&BATTERY_FIRED).contains("batt"));
-        // Renaming a rule drops its wait; deleting drops its queued event; a
-        // new battery threshold re-arms the marker.
-        let second = document(
+        let second = parse_app(
             r#"
 [[automation_rules]]
 id = "keep"
@@ -1898,7 +1884,7 @@ time = "12:00"
 process_logic = "any"
 blocked_policy = "wait"
 max_wait_minutes = 5
-[[processes]]
+[[automation_rules.processes]]
 match = "name"
 executable = "missing.exe"
 
@@ -1912,14 +1898,14 @@ trigger = "battery_below"
 battery_level = 50
 "#,
         );
-        *crate::runtime::lock(&crate::CONFIG_DOC) = Some(second);
+        *crate::runtime::lock(&crate::CONFIG_APP) = Some(second);
         reload_rules();
         assert!(crate::runtime::lock(&WAITING_EVENTS).is_empty());
         assert!(crate::runtime::lock(&INCOMING_EVENTS.0).is_empty());
         assert!(crate::runtime::lock(&BATTERY_FIRED).is_empty());
 
         *crate::runtime::lock(&crate::CONFIG) = previous_config;
-        *crate::runtime::lock(&crate::CONFIG_DOC) = previous_doc;
+        *crate::runtime::lock(&crate::CONFIG_APP) = previous_app;
         *crate::runtime::lock(&RULES) = previous_rules;
         *crate::runtime::lock(&WAITING_EVENTS) = previous_waiting;
         *crate::runtime::lock(&INCOMING_EVENTS.0) = previous_incoming;

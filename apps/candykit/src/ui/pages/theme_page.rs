@@ -4,7 +4,7 @@
 
 use cpui::{FileDialog, Sizing, Ui};
 
-use crate::settings::model::AppearanceChanges;
+use crate::theme::AppearanceChanges;
 use crate::ui::state::{ConfirmModal, ThemeSubTab, ToastKind, UiState, UndoPayload};
 use crate::ui::tokens::{CandyPalette, FS_CARD, FS_SUB, R_ROW, W_CTRL_LG, W_CTRL_SM, decel};
 use crate::ui::widgets::{

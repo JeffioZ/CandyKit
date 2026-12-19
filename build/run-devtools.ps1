@@ -14,7 +14,7 @@ param(
     [switch]$WarningPreview,
     # 强制写日志
     [switch]$Log,
-    # 数据目录覆盖（AppData 命名方案 + 一次性迁移演练；不传则保持 EXE 旁旧模式）
+    # 数据目录覆盖（隔离诊断数据目录；不传则使用默认 %LOCALAPPDATA%\CandyKit）
     [string]$AppData = '',
     # 额外变量，形如 -Extra CANDYKIT_DEVTOOLS_THEME=dark,CANDYKIT_DEVTOOLS_IDLE_MONITOR_SECONDS=20
     [string[]]$Extra = @()
@@ -57,11 +57,11 @@ foreach ($raw in $Extra) {
     }
 }
 
-$dataNote = if ($AppData) { "数据目录：$AppData" } else { '数据：EXE 旁旧模式（target\...\release\CandyKit.toml）' }
+$dataNote = if ($AppData) { "数据目录：$AppData" } else { '数据目录：%LOCALAPPDATA%\CandyKit（或便携模式 data\）' }
 Write-Host "启动诊断实例：$exe" -ForegroundColor Cyan
 Write-Host "  $dataNote"
 if ($Log -and -not $AppData) {
-    Write-Host '  日志：target\x86_64-pc-windows-msvc\release\CandyKit.log'
+    Write-Host '  日志：%LOCALAPPDATA%\CandyKit\app.log'
 }
 
 $savedEnv = @{}

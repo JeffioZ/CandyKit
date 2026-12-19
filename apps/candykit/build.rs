@@ -13,9 +13,7 @@ fn main() {
     // into GitHub's history), every new commit increments it, and an env
     // override stays available for manual control. Source tarballs without
     // .git simply carry no suffix.
-    let build_num = match std::env::var("CANDYKIT_BUILD_NUMBER")
-        .or_else(|_| std::env::var("IDLETRIGGER_BUILD_NUMBER"))
-    {
+    let build_num = match std::env::var("CANDYKIT_BUILD_NUMBER") {
         Ok(provided) => Some(provided.trim().to_string()),
         Err(_) => std::process::Command::new("git")
             .args(["rev-list", "--count", "HEAD"])
@@ -29,7 +27,6 @@ fn main() {
         println!("cargo:rustc-env=CANDYKIT_BUILD={build_num}");
     }
     println!("cargo:rerun-if-env-changed=CANDYKIT_BUILD_NUMBER");
-    println!("cargo:rerun-if-env-changed=IDLETRIGGER_BUILD_NUMBER");
     // Resolve Git paths through git so linked worktrees and packed refs work.
     for input in ["HEAD", "packed-refs"] {
         if let Ok(out) = std::process::Command::new("git")
@@ -64,9 +61,8 @@ fn main() {
 
     // Release builds pass the tag-derived version; local builds fall back to
     // the crate version.
-    let version = std::env::var("CANDYKIT_VERSION")
-        .or_else(|_| std::env::var("IDLETRIGGER_VERSION"))
-        .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string());
+    let version =
+        std::env::var("CANDYKIT_VERSION").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string());
 
     let mut resource = winresource::WindowsResource::new();
     resource.set_icon("../../build/windows/icons/app.ico");
@@ -105,7 +101,6 @@ fn main() {
         panic!("winresource failed: {err}");
     }
     println!("cargo:rerun-if-env-changed=CANDYKIT_VERSION");
-    println!("cargo:rerun-if-env-changed=IDLETRIGGER_VERSION");
     println!("cargo:rerun-if-changed=build.rs");
     // Git inputs above track the counter. Ordinary source edits do not
     // change resources and must not rerun the resource compiler.

@@ -39,8 +39,6 @@ const WIN11_CLASSIC_KEY: &str =
 /// Ownership marker for the rollback key, kept outside the decoy so the
 /// shell never sees unexpected values in it.
 const WIN11_CLASSIC_MARKER: &str = "Software\\Classes\\CandyKit\\Win11Classic";
-const LEGACY_WIN11_CLASSIC_MARKER: &str = "Software\\Classes\\IdleTrigger\\Win11Classic";
-const LEGACY_WIN11_CLASSIC_PARENT: &str = "Software\\Classes\\IdleTrigger";
 
 /// Top-level verb of the rules cascade (submenu mode) and the
 /// ExtendedSubCommandsKey target holding the rule children.
@@ -57,13 +55,6 @@ const COPY_MENU_KEY: &str = "CandyKitCopyMenu";
 const COPY_VERB: &str = "CandyKitCopy";
 const GROUP_VERB: &str = "CandyKit";
 const GROUP_MENU_KEY: &str = "CandyKitMenu";
-/// Pre-v3.0 cascade container keys enumerated by `owned_keys()` so the first
-/// v3.0 sync deletes all legacy registry entries cleanly with zero orphans.
-const LEGACY_MENU_KEYS: [&str; 3] = [
-    "IdleTriggerCopyMenu",
-    "IdleTriggerRulesMenu",
-    "IdleTriggerMenu",
-];
 /// Nilesoft Shell ordering: full path | parent | name family, with
 /// separator lines between the groups (ECF works inside cascades).
 const COPY_SUB_FORMATS: [(&str, &str); 6] = [
@@ -401,11 +392,8 @@ fn desired_entries() -> Result<BTreeMap<String, ValueMap>, String> {
     // A valid explicit off state must still remove registrations even if
     // unused rules are malformed. Never infer off from startup defaults.
     let rules = if enabled {
-        let doc = crate::runtime::config_document();
-        let doc = doc
-            .as_ref()
-            .ok_or_else(|| crate::t_pub("ctx_config_blocked"))?;
-        core_ctx::read_rules(doc)?.0
+        let app = crate::runtime::config_app().ok_or_else(|| crate::t_pub("ctx_config_blocked"))?;
+        core_ctx::prepare_rules(app.ctx.rules).0
     } else {
         Vec::new()
     };
@@ -1103,22 +1091,25 @@ fn owned_keys() -> Vec<String> {
             collect_tree(path, &mut owned);
         }
     }
-    let prefixes = [
-        core_ctx::VERB_PREFIX.to_ascii_lowercase(),
-        core_ctx::LEGACY_VERB_PREFIX.to_ascii_lowercase(),
-    ];
+    let prefix = core_ctx::VERB_PREFIX.to_ascii_lowercase();
     for root in ALL_ROOTS {
         let shell = format!("{CLASSES}\\{root}\\shell");
         for name in subkeys(&shell) {
             let lower = name.to_ascii_lowercase();
-            if prefixes.iter().any(|p| lower.starts_with(p)) {
+            // Include retired `IdleTrigger` verbs for delete-only cleanup so
+            // upgraded machines never keep dead Explorer menu entries.
+            if lower.starts_with(&prefix) || lower.starts_with("idletrigger") {
                 collect_tree(format!("{shell}\\{name}"), &mut owned);
             }
         }
-        for name in [COPY_MENU_KEY, RULES_MENU_KEY, GROUP_MENU_KEY]
-            .into_iter()
-            .chain(LEGACY_MENU_KEYS)
-        {
+        for name in [
+            COPY_MENU_KEY,
+            RULES_MENU_KEY,
+            GROUP_MENU_KEY,
+            "IdleTriggerCopyMenu",
+            "IdleTriggerRulesMenu",
+            "IdleTriggerMenu",
+        ] {
             let path = format!("{CLASSES}\\{root}\\{name}");
             if key_exists(&path) {
                 collect_tree(path, &mut owned);
@@ -1160,7 +1151,8 @@ fn contains_registry_path(desired: &BTreeMap<String, ValueMap>, path: &str) -> b
 pub fn sync(reason: &str) -> (bool, usize) {
     let _writer = crate::runtime::config_writer();
     let _sync = crate::runtime::lock(&SYNC_LOCK);
-    migrate_classic_marker();
+    // Delete-only cleanup of retired `IdleTrigger` class marker (no migration).
+    let _ = delete_tree("Software\\Classes\\IdleTrigger");
     let desired = match desired_entries() {
         Ok(desired) => desired,
         Err(err) => {
@@ -1335,34 +1327,6 @@ fn classic_stamp() -> Result<Option<String>, String> {
     )))
 }
 
-/// Deletes an empty registry key non-recursively (best-effort cleanup of the
-/// empty `Software\Classes\IdleTrigger` parent after migrating `Win11Classic`).
-fn delete_empty_key(path: &str) {
-    let _ = unsafe {
-        windows::Win32::System::Registry::RegDeleteKeyExW(
-            HKEY_CURRENT_USER,
-            PCWSTR(wide(path).as_ptr()),
-            KEY_WOW64_64KEY.0,
-            None,
-        )
-    };
-}
-
-/// Losslessly migrates `Software\Classes\IdleTrigger\Win11Classic` to
-/// `Software\Classes\CandyKit\Win11Classic` so upgrading users keep `ByUs`
-/// ownership of their Windows 11 classic-menu setting.
-fn migrate_classic_marker() {
-    let current = read_sz(WIN11_CLASSIC_MARKER, Some("Value"));
-    let legacy = read_sz(LEGACY_WIN11_CLASSIC_MARKER, Some("Value"));
-    let Some(value) = legacy else {
-        return;
-    };
-    let migrated = current.is_some() || write_sz(WIN11_CLASSIC_MARKER, Some("Value"), &value);
-    if migrated && delete_tree(LEGACY_WIN11_CLASSIC_MARKER) {
-        delete_empty_key(LEGACY_WIN11_CLASSIC_PARENT);
-    }
-}
-
 pub fn classic_state() -> ClassicState {
     let stamp = match classic_stamp() {
         Ok(None) => return ClassicState::Off,
@@ -1370,8 +1334,7 @@ pub fn classic_state() -> ClassicState {
         Ok(Some(stamp)) if stamp == "foreign" => return ClassicState::ByOther,
         Ok(Some(stamp)) => stamp,
     };
-    let marker = read_sz(WIN11_CLASSIC_MARKER, Some("Value"))
-        .or_else(|| read_sz(LEGACY_WIN11_CLASSIC_MARKER, Some("Value")));
+    let marker = read_sz(WIN11_CLASSIC_MARKER, Some("Value"));
     classify_classic_marker(&stamp, marker.as_deref())
 }
 
@@ -1404,10 +1367,9 @@ pub fn set_classic(on: bool) -> Result<(), String> {
         }
         // Retire stale ownership before creating a new target. If this fails,
         // leave Windows untouched rather than inheriting an old marker.
-        if !delete_tree(WIN11_CLASSIC_MARKER) || !delete_tree(LEGACY_WIN11_CLASSIC_MARKER) {
+        if !delete_tree(WIN11_CLASSIC_MARKER) {
             return Err(crate::t_pub("ctx_registry_failed"));
         }
-        delete_empty_key(LEGACY_WIN11_CLASSIC_PARENT);
         // Disposition closes the read-then-create race with another tool.
         let mut key = HKEY::default();
         let mut disposition =
@@ -1462,10 +1424,9 @@ pub fn set_classic(on: bool) -> Result<(), String> {
         }
         // Target removal succeeded. An inert timestamp marker must not prevent
         // the caller from restarting Explorer to apply that successful change.
-        if !delete_tree(WIN11_CLASSIC_MARKER) || !delete_tree(LEGACY_WIN11_CLASSIC_MARKER) {
+        if !delete_tree(WIN11_CLASSIC_MARKER) {
             crate::log_line("classic-menu target removed; stale marker cleanup failed");
         }
-        delete_empty_key(LEGACY_WIN11_CLASSIC_PARENT);
         Ok(())
     }
 }
@@ -1621,8 +1582,7 @@ mod tests {
                 ctx_copy_enabled: false,
                 ..Default::default()
             });
-        let old_doc =
-            crate::runtime::lock(&crate::CONFIG_DOC).replace("ctx_rules = 42".parse().unwrap());
+        let old_app = crate::runtime::lock(&crate::CONFIG_APP).take();
         let old_blocked = crate::runtime::CTX_SYNC_BLOCKED.swap(false, Ordering::SeqCst);
         let old_failed = crate::runtime::CONFIG_LOAD_FAILED.swap(false, Ordering::SeqCst);
         assert!(desired_entries().is_err());
@@ -1638,10 +1598,11 @@ mod tests {
             .as_mut()
             .unwrap()
             .ctx_menu_enabled = true;
-        *crate::runtime::lock(&crate::CONFIG_DOC) = Some("ctx_rules = []".parse().unwrap());
+        *crate::runtime::lock(&crate::CONFIG_APP) =
+            Some(candykit_core::schema::AppConfig::default());
         assert!(desired_entries().unwrap().is_empty());
         *crate::runtime::lock(&crate::CONFIG) = old_config;
-        *crate::runtime::lock(&crate::CONFIG_DOC) = old_doc;
+        *crate::runtime::lock(&crate::CONFIG_APP) = old_app;
         crate::runtime::CTX_SYNC_BLOCKED.store(old_blocked, Ordering::SeqCst);
         crate::runtime::CONFIG_LOAD_FAILED.store(old_failed, Ordering::SeqCst);
     }

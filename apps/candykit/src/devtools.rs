@@ -1,7 +1,6 @@
 //! Developer diagnostics, compiled only with `--features devtools` and
-//! enabled at runtime by `CANDYKIT_DEVTOOLS=1` (legacy `IDLETRIGGER_DEVTOOLS=1`
-//! also accepted). Diagnostic overrides are runtime-only and do not rewrite
-//! the user's configuration.
+//! enabled at runtime by `CANDYKIT_DEVTOOLS=1`. Diagnostic overrides are
+//! runtime-only and do not rewrite the user's configuration.
 
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
@@ -17,7 +16,6 @@ static THEME_OVERRIDE: AtomicI32 = AtomicI32::new(0); // 0 none, 1 dark, 2 light
 
 fn env_var(suffix: &str) -> Result<String, std::env::VarError> {
     std::env::var(format!("CANDYKIT_DEVTOOLS{suffix}"))
-        .or_else(|_| std::env::var(format!("IDLETRIGGER_DEVTOOLS{suffix}")))
 }
 
 /// Preview sessions never dispatch real system actions.

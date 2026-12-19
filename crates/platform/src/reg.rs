@@ -1,7 +1,4 @@
-//! Shared registry value readers (HKCU/HKLM, optional 64-bit view).
-//!
-//! One probe-based implementation per value type; callers keep their own
-//! root/view choice via `wow64`, matching each site's previous behavior.
+//! Shared Windows registry readers (HKCU/HKLM, optional 64-bit view).
 
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Registry::{
@@ -10,13 +7,15 @@ use windows::Win32::System::Registry::{
 };
 use windows::core::PCWSTR;
 
+use crate::wide;
+
 /// String values larger than this are treated as malformed.
 const MAX_VALUE_BYTES: u32 = 1 << 20;
 
 /// Reads one REG_SZ/REG_EXPAND_SZ value through an already-open key;
-/// `name` of None reads the key's default value. NUL-terminated UTF-16.
-pub(crate) fn read_sz_open(hkey: HKEY, name: Option<&str>) -> Option<String> {
-    let value_name = crate::wide(name.unwrap_or(""));
+/// `name` of `None` reads the key's default value.
+pub fn read_sz_open(hkey: HKEY, name: Option<&str>) -> Option<String> {
+    let value_name = wide(name.unwrap_or(""));
     let name_ptr = if name.is_some() {
         PCWSTR(value_name.as_ptr())
     } else {
@@ -65,9 +64,8 @@ pub(crate) fn read_sz_open(hkey: HKEY, name: Option<&str>) -> Option<String> {
     }
 }
 
-/// Expands `%VAR%` references (e.g. `%SystemRoot%\resources\Themes\aero.theme`)
-/// using the current process environment, leaving unknown tokens intact.
-pub(crate) fn expand_env_vars(input: &str) -> String {
+/// Expands `%VAR%` references using the current process environment.
+pub fn expand_env_vars(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut rest = input;
     while let Some(start) = rest.find('%') {
@@ -93,15 +91,13 @@ pub(crate) fn expand_env_vars(input: &str) -> String {
     out
 }
 
-/// Opens `subkey` under `root` for reading (64-bit view when `wow64`) and
-/// runs `body`; the key is always closed again.
 fn with_key<T>(
     root: HKEY,
     subkey: &str,
     wow64: bool,
     body: impl FnOnce(HKEY) -> Option<T>,
 ) -> Option<T> {
-    let subkey = crate::wide(subkey);
+    let subkey = wide(subkey);
     let mut hkey = HKEY::default();
     let access = if wow64 {
         KEY_READ | KEY_WOW64_64KEY
@@ -119,14 +115,12 @@ fn with_key<T>(
     result
 }
 
-/// Reads one string value under `subkey`; `name` of None reads the default.
-pub(crate) fn read_sz(root: HKEY, subkey: &str, name: Option<&str>, wow64: bool) -> Option<String> {
+pub fn read_sz(root: HKEY, subkey: &str, name: Option<&str>, wow64: bool) -> Option<String> {
     with_key(root, subkey, wow64, |hkey| read_sz_open(hkey, name))
 }
 
-/// Reads one REG_DWORD under `subkey`; only a well-formed 4-byte DWORD counts.
-pub(crate) fn read_dword(root: HKEY, subkey: &str, name: &str, wow64: bool) -> Option<u32> {
-    let name = crate::wide(name);
+pub fn read_dword(root: HKEY, subkey: &str, name: &str, wow64: bool) -> Option<u32> {
+    let name = wide(name);
     with_key(root, subkey, wow64, |hkey| {
         let mut data = [0u8; 4];
         let mut size = 4u32;
@@ -145,9 +139,8 @@ pub(crate) fn read_dword(root: HKEY, subkey: &str, name: &str, wow64: bool) -> O
     })
 }
 
-/// Reads one raw binary value under `subkey`, any value type.
-pub(crate) fn read_binary(root: HKEY, subkey: &str, name: &str, wow64: bool) -> Option<Vec<u8>> {
-    let name = crate::wide(name);
+pub fn read_binary(root: HKEY, subkey: &str, name: &str, wow64: bool) -> Option<Vec<u8>> {
+    let name = wide(name);
     with_key(root, subkey, wow64, |hkey| {
         let mut kind = REG_VALUE_TYPE::default();
         let mut size = 0u32;

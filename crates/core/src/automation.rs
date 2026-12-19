@@ -4,7 +4,7 @@
 //! `IdleTrigger.toml` rule lists. Runtime-state loading also supports
 //! earlier `IdleTrigger.state.json` occurrence formats.
 
-use crate::json::{self, Value};
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -111,8 +111,10 @@ pub fn aggregate_state<'a>(rules: impl IntoIterator<Item = &'a Rule>) -> Effecti
 }
 
 /// Identifies an application, never one ephemeral PID.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct ProcessTarget {
+    #[serde(rename = "match")]
     pub kind: String,
     pub executable: String,
     pub path: String,
@@ -129,7 +131,8 @@ impl ProcessTarget {
 }
 
 /// One built-in automatic task.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Rule {
     pub id: String,
     pub name: String,
@@ -419,7 +422,7 @@ pub fn prepare_rules(rules: &[Rule]) -> (Vec<Rule>, Vec<RuleIssue>) {
 }
 
 /// Runtime list with only invalid entries disabled, preserving valid ones.
-pub(crate) fn runtime_rules(rules: Vec<Rule>, issues: &[RuleIssue]) -> Vec<Rule> {
+pub fn runtime_rules(rules: Vec<Rule>, issues: &[RuleIssue]) -> Vec<Rule> {
     let mut out = rules;
     for issue in issues {
         if let Some(rule) = out.get_mut(issue.index) {
@@ -641,7 +644,7 @@ pub struct RuntimeState {
 
 impl RuntimeState {
     pub fn from_json(text: &str) -> Result<Self, String> {
-        let value = json::parse(text)?;
+        let value: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
         let obj = value
             .as_object()
             .ok_or_else(|| "expected JSON object".to_string())?;
@@ -677,9 +680,9 @@ impl RuntimeState {
     }
 
     pub fn to_json_pretty(&self) -> String {
-        let mut obj = BTreeMap::new();
+        let mut obj = serde_json::Map::new();
         if !self.last_occurrences.is_empty() {
-            let map = self
+            let map: serde_json::Map<String, Value> = self
                 .last_occurrences
                 .iter()
                 .map(|(k, v)| (k.clone(), Value::String(v.clone())))
@@ -692,7 +695,7 @@ impl RuntimeState {
         if self.window_pinned {
             obj.insert("window_pinned".to_string(), Value::Bool(true));
         }
-        json::to_string_pretty(&Value::Object(obj))
+        serde_json::to_string_pretty(&Value::Object(obj)).unwrap_or_else(|_| "{}".to_string())
     }
 
     /// Go stores rule ID -> YYYY-MM-DDTHH:MM. Early Rust builds instead

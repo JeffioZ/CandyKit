@@ -22,6 +22,8 @@ use std::time::Duration;
 
 use candykit_core::config;
 use candykit_core::i18n;
+use candykit_platform::overlay::text as paint;
+use candykit_platform::{display, dpi, gpu_activity, net, reg, single_instance};
 use runtime::*;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
@@ -47,31 +49,24 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
+mod app;
 mod appearance;
 mod automation;
 mod background_io;
 mod ctx;
 #[cfg(feature = "devtools")]
 mod devtools;
-mod display;
 mod display_recovery;
-mod dpi;
 mod find_mouse;
-mod gpu_activity;
 mod idle_monitor;
 mod ipc;
 mod iplocate;
 mod key_hud;
 mod messages;
-mod net;
-mod paint;
 mod paths;
 mod popups;
-mod reg;
 mod runtime;
 mod selfupdate;
-mod settings;
-mod single_instance;
 mod startup;
 mod system;
 mod theme;
@@ -86,10 +81,7 @@ use messages::{
 
 const APP_VERSION: &str = match option_env!("CANDYKIT_VERSION") {
     Some(v) => v,
-    None => match option_env!("IDLETRIGGER_VERSION") {
-        Some(v) => v,
-        None => env!("CARGO_PKG_VERSION"),
-    },
+    None => env!("CARGO_PKG_VERSION"),
 };
 
 #[cfg(target_arch = "x86_64")]
@@ -101,7 +93,7 @@ const APP_ARCH: &str = "";
 
 pub(crate) fn build_suffix() -> &'static str {
     static SUFFIX: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    match option_env!("CANDYKIT_BUILD").or(option_env!("IDLETRIGGER_BUILD")) {
+    match option_env!("CANDYKIT_BUILD") {
         Some(build) if !build.is_empty() => SUFFIX.get_or_init(|| format!(".{build}")),
         _ => "",
     }
@@ -162,14 +154,8 @@ const SHOW_PANEL_MSG_NAME: &str = "CandyKitShowPanelDebug";
 #[cfg(not(debug_assertions))]
 const SHOW_PANEL_MSG_NAME: &str = "CandyKitShowPanel";
 
-#[cfg(debug_assertions)]
-const LEGACY_SHOW_PANEL_MSG_NAME: &str = "IdleTriggerShowPanelDebug";
-#[cfg(not(debug_assertions))]
-const LEGACY_SHOW_PANEL_MSG_NAME: &str = "IdleTriggerShowPanel";
-
 static I18N_LANG: AtomicUsize = AtomicUsize::new(0);
 static REGISTERED_SHOW_PANEL: AtomicU32 = AtomicU32::new(0);
-static REGISTERED_LEGACY_SHOW_PANEL: AtomicU32 = AtomicU32::new(0);
 
 static HIDDEN: AtomicIsize = AtomicIsize::new(0);
 
@@ -346,6 +332,11 @@ fn main() {
     };
 
     let (data_location, relocate_notes) = paths::establish(&exe_dir);
+    let _runtime = app::AppRuntime::init(
+        data_location.clone(),
+        candykit_core::schema::AppConfig::default(),
+        candykit_core::schema::AppState::default(),
+    );
     let config_path = data_location.config_file();
     let loaded = config::load(&config_path);
 
@@ -363,6 +354,11 @@ fn main() {
         log_line(note);
     }
     log_line(&format!("data location: {}", config_path.display()));
+    if loaded.migrated_from_v3 {
+        log_line(
+            "migrated v3 flat config.toml to v4 sectioned schema (backup saved to config.v3.bak)",
+        );
+    }
     log_line("CandyKit starting");
 
     ctx::exec::reload_rules();
@@ -407,11 +403,6 @@ fn main() {
         let name = wide(SHOW_PANEL_MSG_NAME);
         REGISTERED_SHOW_PANEL.store(
             RegisterWindowMessageW(PCWSTR(name.as_ptr())),
-            Ordering::SeqCst,
-        );
-        let legacy_name = wide(LEGACY_SHOW_PANEL_MSG_NAME);
-        REGISTERED_LEGACY_SHOW_PANEL.store(
-            RegisterWindowMessageW(PCWSTR(legacy_name.as_ptr())),
             Ordering::SeqCst,
         );
     }
@@ -513,16 +504,10 @@ fn request_show_from_second_instance() {
         return;
     }
     unsafe {
-        for (msg_name, slot) in [
-            (SHOW_PANEL_MSG_NAME, &REGISTERED_SHOW_PANEL),
-            (LEGACY_SHOW_PANEL_MSG_NAME, &REGISTERED_LEGACY_SHOW_PANEL),
-        ] {
-            let name = wide(msg_name);
-            let message = RegisterWindowMessageW(PCWSTR(name.as_ptr()));
-            if message == 0 {
-                continue;
-            }
-            slot.store(message, Ordering::SeqCst);
+        let name = wide(SHOW_PANEL_MSG_NAME);
+        let message = RegisterWindowMessageW(PCWSTR(name.as_ptr()));
+        if message != 0 {
+            REGISTERED_SHOW_PANEL.store(message, Ordering::SeqCst);
             let mut info = BSM_APPLICATIONS;
             let _ = BroadcastSystemMessageW(
                 BSF_POSTMESSAGE,
@@ -632,10 +617,7 @@ unsafe extern "system" fn hidden_proc(
             return DefWindowProcW(hwnd_, msg, wparam, lparam);
         }
         let registered = REGISTERED_SHOW_PANEL.load(Ordering::SeqCst);
-        let legacy_registered = REGISTERED_LEGACY_SHOW_PANEL.load(Ordering::SeqCst);
-        if (registered != 0 && msg == registered)
-            || (legacy_registered != 0 && msg == legacy_registered)
-        {
+        if registered != 0 && msg == registered {
             show_panel();
             return LRESULT(0);
         }

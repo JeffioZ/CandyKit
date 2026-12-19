@@ -7,6 +7,32 @@ pub(crate) mod engine;
 pub(crate) mod refresh;
 pub(crate) mod repair;
 
+/// Tracks which wallpaper / cursor sides changed so `theme::engine` applies
+/// only the modified side(s). Index 0 = light, 1 = dark.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub(crate) struct AppearanceChanges {
+    pub wallpaper: [bool; 2],
+    pub cursor: [bool; 2],
+}
+
+impl AppearanceChanges {
+    pub const ALL: Self = Self {
+        wallpaper: [true, true],
+        cursor: [true, true],
+    };
+
+    pub fn any(self) -> bool {
+        self.wallpaper[0] || self.wallpaper[1] || self.cursor[0] || self.cursor[1]
+    }
+
+    pub fn merge(&mut self, other: Self) {
+        for side in 0..2 {
+            self.wallpaper[side] |= other.wallpaper[side];
+            self.cursor[side] |= other.cursor[side];
+        }
+    }
+}
+
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 

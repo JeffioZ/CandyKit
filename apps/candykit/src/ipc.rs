@@ -28,14 +28,6 @@ fn pipe_name() -> Option<String> {
     Some(format!(r"\\.\pipe\CandyKit-{session}"))
 }
 
-fn legacy_pipe_name() -> Option<String> {
-    let session = session_id()?;
-    #[cfg(debug_assertions)]
-    return Some(format!(r"\\.\pipe\IdleTrigger-Debug-{session}"));
-    #[cfg(not(debug_assertions))]
-    Some(format!(r"\\.\pipe\IdleTrigger-{session}"))
-}
-
 struct Request {
     id: u64,
     text: String,
@@ -245,38 +237,29 @@ fn refresh_ui() {
     }
 }
 
-/// Sends one request to the running instance and prints the reply. Returns
-/// None when the pipe is unavailable (tray not running). Tries the primary
-/// CandyKit pipe first and falls back to the legacy IdleTrigger pipe so a new
-/// CLI/helper can still talk to an already-running v2.8 instance.
+/// Sends one request to the running instance and returns the reply. Returns
+/// `None` when the pipe is unavailable (tray not running).
 pub fn send(request: &str) -> Option<String> {
-    let primary = pipe_name()?;
-    let legacy = legacy_pipe_name();
+    let name = pipe_name()?;
     for _ in 0..20 {
-        let mut not_found = false;
-        for name in std::iter::once(primary.as_str()).chain(legacy.as_deref()) {
-            match Pipe::open(name) {
-                Ok(pipe) => {
-                    // Once connected, any transmission failure is ambiguous. Never
-                    // replay a command whose side effects might already have run.
-                    return Some(match pipe.write(request).and_then(|_| pipe.read()) {
-                        Ok(reply) if !reply.is_empty() => reply,
-                        _ => "err: IPC response unavailable; command outcome unknown".into(),
-                    });
-                }
-                Err(error)
-                    if error.code()
-                        == windows::Win32::Foundation::ERROR_FILE_NOT_FOUND.to_hresult() =>
-                {
-                    not_found = true;
-                }
-                Err(_) => {
-                    not_found = false;
+        match Pipe::open(&name) {
+            Ok(pipe) => {
+                // Once connected, any transmission failure is ambiguous. Never
+                // replay a command whose side effects might already have run.
+                return Some(match pipe.write(request).and_then(|_| pipe.read()) {
+                    Ok(reply) if !reply.is_empty() => reply,
+                    _ => "err: IPC response unavailable; command outcome unknown".into(),
+                });
+            }
+            Err(error)
+                if error.code()
+                    == windows::Win32::Foundation::ERROR_FILE_NOT_FOUND.to_hresult() =>
+            {
+                if crate::single_instance::running() == Ok(false) {
+                    return None;
                 }
             }
-        }
-        if not_found && crate::single_instance::running() == Ok(false) {
-            return None;
+            Err(_) => {}
         }
         std::thread::sleep(Duration::from_millis(100));
     }

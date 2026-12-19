@@ -19,17 +19,17 @@ use windows::Win32::Networking::WinHttp::{
 use windows::core::PCWSTR;
 
 /// (resolve, connect, send, receive) in milliseconds, per WinHttpSetTimeouts.
-pub(crate) type Timeouts = (i32, i32, i32, i32);
+pub type Timeouts = (i32, i32, i32, i32);
 
-pub(crate) struct HttpResponse {
-    pub(crate) status: u16,
-    pub(crate) headers: Vec<(String, String)>,
-    pub(crate) body: Vec<u8>,
+pub struct HttpResponse {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
 }
 
 impl HttpResponse {
     /// Case-insensitive lookup against the lowercase header pairs.
-    pub(crate) fn header(&self, lowercase_name: &str) -> Option<String> {
+    pub fn header(&self, lowercase_name: &str) -> Option<String> {
         self.headers
             .iter()
             .find(|(name, _)| name == lowercase_name)
@@ -37,7 +37,7 @@ impl HttpResponse {
     }
 }
 
-pub(crate) enum NetError {
+pub enum NetError {
     /// Transport-level failure (open/crack/connect/send/receive/read);
     /// the payload is technical detail for logs and error strings.
     Network(String),
@@ -90,7 +90,8 @@ fn shared_session() -> Result<*mut core::ffi::c_void, NetError> {
     if let Some(handle) = slot.as_ref() {
         return Ok(handle.0);
     }
-    let agent = format!("CandyKit/{}", crate::APP_VERSION);
+    let version = option_env!("CANDYKIT_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"));
+    let agent = format!("CandyKit/{version}");
     let handle = unsafe {
         WinHttpOpen(
             PCWSTR(crate::wide(&agent).as_ptr()),
@@ -258,11 +259,7 @@ fn query_headers_block(request: *mut core::ffi::c_void) -> Result<Vec<(String, S
 /// headers as lowercase name/value pairs. Redirects are followed by default,
 /// which releases/download needs to reach the CDN. HTTP statuses are returned
 /// as-is and judged by the caller.
-pub(crate) fn http_get(
-    url: &str,
-    timeouts: Timeouts,
-    max_bytes: usize,
-) -> Result<HttpResponse, NetError> {
+pub fn http_get(url: &str, timeouts: Timeouts, max_bytes: usize) -> Result<HttpResponse, NetError> {
     let session = shared_session()?;
     let opened = open_get_request(session, url, timeouts)?;
     let request = opened.request.0;
@@ -311,7 +308,7 @@ pub(crate) fn http_get(
 /// Streams a large response to `path`, aborting past `max_bytes` and
 /// reporting (done, total) progress. Only HTTP 200 is accepted; the
 /// destination is removed on failure.
-pub(crate) fn http_download(
+pub fn http_download(
     url: &str,
     timeouts: Timeouts,
     path: &std::path::Path,

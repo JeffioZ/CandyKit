@@ -360,11 +360,33 @@ impl App for CandyKitApp {
 
     fn update(&mut self, app: &mut AppControl<'_>) {
         if !self.waker_installed {
-            *crate::runtime::lock(&CPUI_WAKER) = Some(app.waker());
+            let waker = app.waker();
+            *crate::runtime::lock(&CPUI_WAKER) = Some(waker.clone());
+            crate::app::AppRuntime::global().bus().install_waker(waker);
             self.waker_installed = true;
             crate::request_update_refresh();
             if self.start_visible {
                 self.open_or_focus_main(app);
+            }
+        }
+
+        // Drain unified v4 EventBus notifications (Toast / Theme / Config / Tasks).
+        for event in crate::app::AppRuntime::global().bus().drain() {
+            match event {
+                crate::app::AppEvent::Toast { kind, message } => {
+                    self.state.toast(kind, message);
+                }
+                crate::app::AppEvent::ThemeUpdated => {
+                    self.state.dark = crate::theme::is_dark();
+                    self.state.reduced_motion = !crate::popups::client_area_animations();
+                    self.state.chinese = crate::i18n_is_chinese();
+                }
+                crate::app::AppEvent::ConfigReloaded | crate::app::AppEvent::UiRefresh => {
+                    self.state.chinese = crate::i18n_is_chinese();
+                }
+                crate::app::AppEvent::System(_)
+                | crate::app::AppEvent::TaskFinished { .. }
+                | crate::app::AppEvent::ModuleMessage { .. } => {}
             }
         }
 
@@ -2146,7 +2168,7 @@ fn execute_undo(state: &mut UiState, payload: UndoPayload) {
             }) {
                 state.toast(ToastKind::Error, err);
             } else if restore_light || restore_dark {
-                let mut ch = crate::settings::model::AppearanceChanges::default();
+                let mut ch = crate::theme::AppearanceChanges::default();
                 ch.wallpaper[0] = restore_light;
                 ch.wallpaper[1] = restore_dark;
                 crate::theme::engine::apply_current_side(ch);

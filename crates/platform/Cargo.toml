@@ -1,0 +1,12 @@
+[package]
+name = "candykit-platform"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+candykit-core = { workspace = true }
+windows = { workspace = true }
+windows-core = { workspace = true }
