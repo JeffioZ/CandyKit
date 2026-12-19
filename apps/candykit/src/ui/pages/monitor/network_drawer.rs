@@ -10,7 +10,7 @@ use super::*;
 use crate::github::accel::{self, AccelProbeStatus};
 use crate::github::api;
 use crate::ui::tokens::{W_CTRL_LG, W_CTRL_SM, decel};
-use crate::ui::widgets::select_index;
+use crate::ui::widgets::{render_mono_path_box, select_index, wrap_win_path};
 use candykit_core::repo_monitor::{
     AccelNode, AccelNodeSource, GitHubAccelRouting, MonitorSyncFrequency, parse_accel_node_inputs,
 };
@@ -79,6 +79,9 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
     let mut add_custom_nodes_req = false;
     let mut fetch_sub_req = false;
     let mut pick_dl_dir_req = false;
+    let mut open_dl_dir_req: Option<PathBuf> = None;
+    let mut clear_dl_dir_req: Option<PathBuf> = None;
+    let mut reset_dl_dir_req = false;
     let mut toggle_node_req: Option<(String, bool)> = None;
     let mut delete_node_req: Option<String> = None;
     let mut accel_changed = false;
@@ -783,36 +786,78 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                 &accel_prefs.download_dir,
                                             );
                                             let dl_dir_str = dl_dir.to_string_lossy().to_string();
-                                            ui.column().w_fill().gap(5.0).body(|ui| {
-                                                ui.text(t_pub("monitor_net_dl_dir"))
-                                                    .text_size(FS_SUB)
-                                                    .font_medium()
-                                                    .text_color(p.text2);
-                                                ui.column()
+                                            let is_custom_dl_dir =
+                                                !accel_prefs.download_dir.trim().is_empty();
+                                            ui.column().w_fill().gap(6.0).body(|ui| {
+                                                ui.row()
                                                     .w_fill()
-                                                    .bg(p.l2)
-                                                    .border(1.0, p.outline)
-                                                    .rounded(R_CTRL)
-                                                    .px(10.0)
-                                                    .py(8.0)
+                                                    .h(28.0)
+                                                    .justify_between()
+                                                    .items_center()
                                                     .body(|ui| {
-                                                        ui.text(&dl_dir_str)
-                                                            .w_fill()
-                                                            .mono()
+                                                        ui.text(t_pub("monitor_net_dl_dir"))
                                                             .text_size(FS_SUB)
-                                                            .text_color(p.text2)
-                                                            .selectable();
+                                                            .font_medium()
+                                                            .text_color(p.text2);
+                                                        if is_custom_dl_dir
+                                                            && ghost_accent_btn(
+                                                                ui,
+                                                                p,
+                                                                &t_pub("monitor_net_dl_dir_reset"),
+                                                                None,
+                                                            )
+                                                        {
+                                                            reset_dl_dir_req = true;
+                                                        }
                                                     });
-                                                ui.row().body(|ui| {
-                                                    if ui
-                                                        .button(t_pub("monitor_net_dl_dir_change"))
-                                                        .outline()
-                                                        .small()
-                                                        .clicked()
-                                                    {
-                                                        pick_dl_dir_req = true;
-                                                    }
-                                                });
+                                                render_mono_path_box(
+                                                    ui,
+                                                    p,
+                                                    &wrap_win_path(&dl_dir_str, 44),
+                                                    R_CTRL,
+                                                );
+                                                ui.row()
+                                                    .w_fill()
+                                                    .justify_between()
+                                                    .items_center()
+                                                    .gap(6.0)
+                                                    .body(|ui| {
+                                                        ui.row().items_center().gap(6.0).body(
+                                                            |ui| {
+                                                                if ui
+                                                                    .button(t_pub(
+                                                                        "monitor_net_dl_dir_change",
+                                                                    ))
+                                                                    .outline()
+                                                                    .small()
+                                                                    .clicked()
+                                                                {
+                                                                    pick_dl_dir_req = true;
+                                                                }
+                                                                if ui
+                                                                    .button(t_pub(
+                                                                        "monitor_net_dl_dir_open",
+                                                                    ))
+                                                                    .outline()
+                                                                    .small()
+                                                                    .clicked()
+                                                                {
+                                                                    open_dl_dir_req =
+                                                                        Some(dl_dir.clone());
+                                                                }
+                                                            },
+                                                        );
+                                                        if ui
+                                                            .button(t_pub(
+                                                                "monitor_net_dl_dir_clear",
+                                                            ))
+                                                            .outline()
+                                                            .small()
+                                                            .clicked()
+                                                        {
+                                                            clear_dl_dir_req = Some(dl_dir.clone());
+                                                        }
+                                                    });
                                             });
                                         });
                                     });
@@ -952,6 +997,32 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
         crate::ui::prepare_file_dialog(ui, state);
         let dlg = FileDialog::open_folder().title(t_pub("monitor_net_dl_dir"));
         ui.show_file_dialog("monitor_pick_dl_dir", dlg);
+    }
+
+    if let Some(dir) = open_dl_dir_req {
+        let _ = std::fs::create_dir_all(&dir);
+        crate::ui::pages::settings_page::open_shell_target(&dir.to_string_lossy());
+    }
+
+    if reset_dl_dir_req {
+        match crate::edit_config(|c| c.github.accel.download_dir.clear()) {
+            Ok(()) => state.toast(ToastKind::Info, t_pub("monitor_net_dl_dir_reset_done")),
+            Err(err) => state.toast(ToastKind::Error, err),
+        }
+    }
+
+    if let Some(dir) = clear_dl_dir_req {
+        if state.monitor.active_download.is_some() {
+            state.toast(ToastKind::Warning, t_pub("monitor_net_dl_dir_busy"));
+        } else {
+            let (count, bytes) = service::inspect_download_dir(&dir);
+            if count == 0 {
+                state.toast(ToastKind::Info, t_pub("monitor_net_dl_dir_empty"));
+            } else {
+                state.monitor.pending_clear_dl_dir = Some((dir, count, bytes));
+                state.open_confirm(ConfirmModal::ClearMonitorDownloads);
+            }
+        }
     }
 
     if request_close {

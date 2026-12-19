@@ -341,6 +341,7 @@ pub(crate) fn start_check_one(state: &mut UiState, repo_id: String) {
 }
 
 fn apply_outcome(state: &mut UiState, outcome: CheckRepoOutcome) {
+    let mut invalidate_icon_path: Option<String> = None;
     if let Some(repo) = state
         .monitor
         .store
@@ -348,6 +349,12 @@ fn apply_outcome(state: &mut UiState, outcome: CheckRepoOutcome) {
         .iter_mut()
         .find(|r| r.id == outcome.repo_id)
     {
+        if let Some(local) = outcome.refreshed_local
+            && service::apply_detected_local(repo, local)
+            && !repo.local_path.trim().is_empty()
+        {
+            invalidate_icon_path = Some(repo.local_path.to_ascii_lowercase());
+        }
         if let Some(gid) = outcome.github_id {
             repo.github_id = Some(gid);
         }
@@ -357,6 +364,9 @@ fn apply_outcome(state: &mut UiState, outcome: CheckRepoOutcome) {
         if let Some(name) = outcome.resolved_repo {
             repo.repo = name;
         }
+    }
+    if let Some(key) = invalidate_icon_path {
+        state.monitor.exe_icons.remove(&key);
     }
     state
         .monitor
@@ -565,7 +575,7 @@ pub fn render_topbar_actions(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
         .button(t_pub("monitor_btn_network"))
         .outline()
         .small()
-        .icon(IconName::Globe)
+        .icon(IconName::Settings)
         .clicked()
     {
         network_drawer::open_network_drawer(state);
@@ -1138,7 +1148,7 @@ pub(super) fn format_version_summary(
     }
 }
 
-pub(super) fn format_bytes(bytes: u64) -> String {
+pub(crate) fn format_bytes(bytes: u64) -> String {
     const KB: f64 = 1024.0;
     const MB: f64 = KB * 1024.0;
     const GB: f64 = MB * 1024.0;

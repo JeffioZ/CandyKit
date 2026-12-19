@@ -139,6 +139,9 @@ fn run_overdue_sync(
     let mut newly_notified: Vec<(String, String)> = Vec::new();
     for outcome in outcomes {
         if let Some(repo) = store.repos.iter_mut().find(|r| r.id == outcome.repo_id) {
+            if let Some(local) = outcome.refreshed_local {
+                service::apply_detected_local(repo, local);
+            }
             if let Some(gid) = outcome.github_id {
                 repo.github_id = Some(gid);
             }

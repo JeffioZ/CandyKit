@@ -549,6 +549,8 @@ pub struct MonitorUiState {
     pub active_download: Option<ActiveAssetDownload>,
     pub completed_downloads:
         std::collections::HashMap<String, (std::path::PathBuf, Option<String>)>,
+    /// Pending confirmation payload `(dir, file_count, total_bytes)` for clearing downloaded files.
+    pub pending_clear_dl_dir: Option<(std::path::PathBuf, usize, u64)>,
     /// Lazy icon cache for tracked EXEs keyed by lowercase path.
     pub exe_icons: std::collections::HashMap<String, (Option<cpui::Bitmap>, bool, bool)>,
 }
@@ -644,6 +646,7 @@ pub enum ConfirmModal {
     DeleteCustomSendTo,
     DeleteStartupApp,
     ConfirmMsServiceOp,
+    ClearMonitorDownloads,
 }
 
 /// Automation rule editor drawer + inline process picker subview.

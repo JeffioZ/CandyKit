@@ -51,6 +51,36 @@ pub fn save_store(store: &RepoMonitorStore) -> Result<(), String> {
     save_monitor_store(&path, store).map_err(|e| e.to_string())
 }
 
+/// Applies freshly detected local target metadata to a `TrackedRepo`.
+/// Returns `true` if any local version/source/commit/branch/name changed.
+pub fn apply_detected_local(repo: &mut TrackedRepo, detected: detector::DetectedLocalInfo) -> bool {
+    let mut changed = false;
+    if repo.detected_version != detected.version {
+        repo.detected_version = detected.version;
+        changed = true;
+    }
+    if repo.detected_source != detected.source {
+        repo.detected_source = detected.source;
+        changed = true;
+    }
+    if repo.detected_commit != detected.git_commit {
+        repo.detected_commit = detected.git_commit;
+        changed = true;
+    }
+    if repo.detected_branch != detected.git_branch {
+        repo.detected_branch = detected.git_branch;
+        changed = true;
+    }
+    if repo.auto_note
+        && let Some(name) = detected.display_name
+        && repo.note_name.as_deref() != Some(name.as_str())
+    {
+        repo.note_name = Some(name);
+        changed = true;
+    }
+    changed
+}
+
 /// Re-scans local file/directory versions for all tracked repos (zero network).
 /// Returns `true` if any local version/name/commit changed.
 pub fn refresh_local_versions(store: &mut RepoMonitorStore) -> bool {
@@ -60,27 +90,7 @@ pub fn refresh_local_versions(store: &mut RepoMonitorStore) -> bool {
             continue;
         }
         let detected = detector::detect_local_target(repo.target_kind, &repo.local_path);
-        if repo.detected_version != detected.version {
-            repo.detected_version = detected.version;
-            changed = true;
-        }
-        if repo.detected_source != detected.source {
-            repo.detected_source = detected.source;
-            changed = true;
-        }
-        if repo.detected_commit != detected.git_commit {
-            repo.detected_commit = detected.git_commit;
-            changed = true;
-        }
-        if repo.detected_branch != detected.git_branch {
-            repo.detected_branch = detected.git_branch;
-            changed = true;
-        }
-        if repo.auto_note
-            && let Some(name) = detected.display_name
-            && repo.note_name.as_deref() != Some(name.as_str())
-        {
-            repo.note_name = Some(name);
+        if apply_detected_local(repo, detected) {
             changed = true;
         }
     }
@@ -93,6 +103,7 @@ pub struct CheckRepoOutcome {
     pub github_id: Option<u64>,
     pub resolved_owner: Option<String>,
     pub resolved_repo: Option<String>,
+    pub refreshed_local: Option<detector::DetectedLocalInfo>,
     pub snapshot: RepoSnapshot,
     pub error: Option<String>,
 }
@@ -107,12 +118,26 @@ fn localize_gh_error(err: &api::GitHubError) -> String {
     }
 }
 
-/// Checks a single repository against GitHub REST API (ETag-conditional).
+/// Checks a single repository against GitHub REST API (ETag-conditional),
+/// always re-detecting the local file/folder version on disk first so manually
+/// overwritten binaries/plugins reflect immediately without restarting CandyKit.
 pub fn check_single_repo(repo: &TrackedRepo, prev: Option<&RepoSnapshot>) -> CheckRepoOutcome {
+    let mut effective_repo = repo.clone();
+    let refreshed_local = if effective_repo.target_kind != TargetKind::WatchOnly
+        && !effective_repo.local_path.trim().is_empty()
+    {
+        let detected =
+            detector::detect_local_target(effective_repo.target_kind, &effective_repo.local_path);
+        apply_detected_local(&mut effective_repo, detected.clone());
+        Some(detected)
+    } else {
+        None
+    };
+
     let mut snap = prev.cloned().unwrap_or_default();
-    let mut owner = repo.owner.clone();
-    let mut name = repo.repo.clone();
-    let mut github_id = repo.github_id;
+    let mut owner = effective_repo.owner.clone();
+    let mut name = effective_repo.repo.clone();
+    let mut github_id = effective_repo.github_id;
 
     // 1. Fetch repository metadata (with ETag)
     match api::fetch_repo_info(&owner, &name, snap.etag.as_deref()) {
@@ -133,10 +158,11 @@ pub fn check_single_repo(repo: &TrackedRepo, prev: Option<&RepoSnapshot>) -> Che
             snap.last_error = Some(msg.clone());
             snap.last_sync_at = Some(now_unix_secs());
             return CheckRepoOutcome {
-                repo_id: repo.id.clone(),
+                repo_id: effective_repo.id.clone(),
                 github_id,
                 resolved_owner: None,
                 resolved_repo: None,
+                refreshed_local,
                 snapshot: snap,
                 error: Some(msg),
             };
@@ -148,7 +174,7 @@ pub fn check_single_repo(repo: &TrackedRepo, prev: Option<&RepoSnapshot>) -> Che
         Ok(ReleasesResult::NotModified) => {}
         Ok(ReleasesResult::Page { releases, etag }) => {
             snap.release_page_etag = etag;
-            let picked = pick_latest_release(&releases, repo.include_prerelease);
+            let picked = pick_latest_release(&releases, effective_repo.include_prerelease);
             if let Some(ref rel) = picked {
                 snap.activity.discover_release(&rel.tag_name);
             }
@@ -159,10 +185,11 @@ pub fn check_single_repo(repo: &TrackedRepo, prev: Option<&RepoSnapshot>) -> Che
             snap.last_error = Some(msg.clone());
             snap.last_sync_at = Some(now_unix_secs());
             return CheckRepoOutcome {
-                repo_id: repo.id.clone(),
+                repo_id: effective_repo.id.clone(),
                 github_id,
                 resolved_owner: Some(owner),
                 resolved_repo: Some(name),
+                refreshed_local,
                 snapshot: snap,
                 error: Some(msg),
             };
@@ -170,7 +197,10 @@ pub fn check_single_repo(repo: &TrackedRepo, prev: Option<&RepoSnapshot>) -> Che
     }
 
     // 3. Same-baseline commit hash Compare API resolution (if needed)
-    if let (Some(rel), Some(local_ver)) = (&snap.latest_release, repo.effective_local_version()) {
+    if let (Some(rel), Some(local_ver)) = (
+        &snap.latest_release,
+        effective_repo.effective_local_version(),
+    ) {
         let remote_ver = rel.comparable_version();
         let already_cached = snap
             .commit_version_order
@@ -202,13 +232,13 @@ pub fn check_single_repo(repo: &TrackedRepo, prev: Option<&RepoSnapshot>) -> Che
 
     // 4. Commit fallback when no release exists and repo is a Git target (or WatchOnly without release)
     let want_commits = snap.latest_release.is_none()
-        && ((repo.is_git_target() && repo.track_commits_fallback)
-            || repo.target_kind == TargetKind::WatchOnly);
+        && ((effective_repo.is_git_target() && effective_repo.track_commits_fallback)
+            || effective_repo.target_kind == TargetKind::WatchOnly);
     if want_commits {
-        let branch = repo
+        let branch = effective_repo
             .branch
             .as_deref()
-            .or(repo.detected_branch.as_deref())
+            .or(effective_repo.detected_branch.as_deref())
             .or(snap.default_branch.as_deref());
         if let Ok(CommitsResult::Page { commits, etag }) =
             api::fetch_commits(&owner, &name, branch, snap.commits_etag.as_deref())
@@ -226,10 +256,11 @@ pub fn check_single_repo(repo: &TrackedRepo, prev: Option<&RepoSnapshot>) -> Che
     snap.last_sync_at = Some(now_unix_secs());
 
     CheckRepoOutcome {
-        repo_id: repo.id.clone(),
+        repo_id: effective_repo.id.clone(),
         github_id,
         resolved_owner: Some(owner),
         resolved_repo: Some(name),
+        refreshed_local,
         snapshot: snap,
         error: None,
     }
@@ -370,4 +401,57 @@ pub fn extract_asset_variant_pattern(filename: &str) -> Option<String> {
         .extension()
         .and_then(|e| e.to_str())
         .map(|ext| format!(".{ext}"))
+}
+
+/// Counts top-level regular files (skipping subdirectories and reparse points)
+/// and sums their total size in bytes inside `dir`.
+pub fn inspect_download_dir(dir: &Path) -> (usize, u64) {
+    use std::os::windows::fs::MetadataExt;
+    use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return (0, 0);
+    };
+    let mut count = 0usize;
+    let mut bytes = 0u64;
+    for entry in read.flatten() {
+        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
+        if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0 {
+            continue;
+        }
+        if meta.is_file() {
+            count += 1;
+            bytes = bytes.saturating_add(meta.len());
+        }
+    }
+    (count, bytes)
+}
+
+/// Deletes top-level regular files inside `dir` (never recurses into subfolders
+/// and never follows symlinks/reparse points). Returns `(deleted, failed)`.
+pub fn clear_download_dir(dir: &Path) -> (usize, usize) {
+    use std::os::windows::fs::MetadataExt;
+    use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return (0, 0);
+    };
+    let mut deleted = 0usize;
+    let mut failed = 0usize;
+    for entry in read.flatten() {
+        let path = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0 || !meta.is_file() {
+            continue;
+        }
+        match std::fs::remove_file(&path) {
+            Ok(()) => deleted += 1,
+            Err(_) => failed += 1,
+        }
+    }
+    (deleted, failed)
 }

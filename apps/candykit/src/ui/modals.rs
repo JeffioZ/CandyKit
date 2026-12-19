@@ -162,6 +162,42 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                 true,
             )
         }
+        ConfirmModal::ClearMonitorDownloads => {
+            let (dir_str, count_str, size_str, is_shared_custom) = state
+                .monitor
+                .pending_clear_dl_dir
+                .as_ref()
+                .map(|(dir, count, bytes)| {
+                    let is_custom =
+                        crate::cfg_map(|c| !c.github.accel.download_dir.trim().is_empty());
+                    let is_candykit_dir = dir
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.to_ascii_lowercase().contains("candykit"));
+                    (
+                        dir.to_string_lossy().to_string(),
+                        count.to_string(),
+                        pages::monitor::format_bytes(*bytes),
+                        is_custom && !is_candykit_dir,
+                    )
+                })
+                .unwrap_or_default();
+            let mut desc = t_args(
+                "monitor_net_dl_clear_desc",
+                &[&count_str, &size_str, &dir_str],
+            );
+            if is_shared_custom {
+                desc.push_str("\n\n");
+                desc.push_str(&t_pub("monitor_net_dl_clear_custom_warn"));
+            }
+            (
+                t_pub("monitor_net_dl_clear_title"),
+                desc,
+                t_pub("common_cancel"),
+                t_pub("monitor_net_dl_clear_confirm"),
+                true,
+            )
+        }
     };
 
     let mut dlg = ui
@@ -450,6 +486,33 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                     }
                 }
             }
+            ConfirmModal::ClearMonitorDownloads => {
+                if let Some((dir, _, _)) = state.monitor.pending_clear_dl_dir.take() {
+                    let (deleted, failed) = crate::monitor::service::clear_download_dir(&dir);
+                    if deleted > 0 {
+                        state
+                            .monitor
+                            .completed_downloads
+                            .retain(|_, (path, _)| path.exists());
+                    }
+                    if failed > 0 {
+                        state.toast(
+                            ToastKind::Warning,
+                            t_args(
+                                "monitor_net_dl_clear_partial",
+                                &[&deleted.to_string(), &failed.to_string()],
+                            ),
+                        );
+                    } else if deleted > 0 {
+                        state.toast(
+                            ToastKind::Success,
+                            t_args("monitor_net_dl_clear_done", &[&deleted.to_string()]),
+                        );
+                    } else {
+                        state.toast(ToastKind::Info, t_pub("monitor_net_dl_dir_empty"));
+                    }
+                }
+            }
         }
     } else if ui.dialog_dismissed("confirm_modal") {
         state.confirm_modal = None;
@@ -460,6 +523,7 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
         state.ctx_mgr.pending_delete_custom_sendto = None;
         state.startup.pending_delete_app_id = None;
         state.startup.pending_ms_svc_op = None;
+        state.monitor.pending_clear_dl_dir = None;
     }
 }
 
