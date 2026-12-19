@@ -1,14 +1,14 @@
 # Development / 开发
 
-CandyKit uses Rust 1.95+ (the workspace `rust-version`), [`cpui 0.4.0`](https://github.com/DEEIX-AI/cpui) for the main window, tray right-click menu, and countdown warning popups, and native Win32 / GDI+ for system integration and translucent layered HUDs. MSVC runtime code is linked statically; runtime imports are Windows system DLLs only. Supported targets are x64 and x86 MSVC, with Windows 10 1607 / Server 2016 as the API baseline.
+CandyKit uses Rust 1.95+ (the workspace `rust-version`), [`cpui 0.4.0`](https://github.com/DEEIX-AI/cpui) for the main window, tray right-click menu, and countdown warning popups, and native Win32 / GDI+ for system integration and translucent layered HUDs. MSVC runtime code is linked statically; runtime imports are Windows system DLLs only. Supported target is x64 MSVC (`x86_64-pc-windows-msvc`), with Windows 10 1607 / Server 2016 as the API baseline.
 
-CandyKit 使用 Rust 1.95+（见 workspace `rust-version`），主窗口、托盘右键菜单与倒计时预警浮窗均基于 [`cpui 0.4.0`](https://github.com/DEEIX-AI/cpui) 构建，系统集成与半透明浮层采用原生 Win32 / GDI+。MSVC 运行库静态链接，运行时仅依赖 Windows 系统 DLL。支持 x64、x86 MSVC，API 基线为 Windows 10 1607 / Server 2016。
+CandyKit 使用 Rust 1.95+（见 workspace `rust-version`），主窗口、托盘右键菜单与倒计时预警浮窗均基于 [`cpui 0.4.0`](https://github.com/DEEIX-AI/cpui) 构建，系统集成与半透明浮层采用原生 Win32 / GDI+。MSVC 运行库静态链接，运行时仅依赖 Windows 系统 DLL。支持 x64 MSVC（`x86_64-pc-windows-msvc`），API 基线为 Windows 10 1607 / Server 2016。
 
 ## Layout / 目录
 
 | Path | Responsibility / 职责 |
 | --- | --- |
-| `crates/core/` (`candykit-core`) | Pure domain layer: strongly-typed sectioned v4 `AppConfig` & `AppState` (`schema/`), isolated v3→v4 migrator (`schema/migrate_v3.rs`), rules & pure models (`automation.rs`, `ctx_menu.rs`, `ctx_catalog.rs`, `key_hud.rs`), structured errors (`error.rs`), and compile-time `O(1)` `MsgKey` bilingual locales (`locales/{en,zh-CN}.json`) / 纯领域层：强类型分区 v4 配置与状态模型、独立 v3→v4 自动升级器、规则纯模型、结构化错误及编译期 `O(1)` 双语文案 |
+| `crates/core/` (`candykit-core`) | Pure domain layer: strongly-typed sectioned v4 `AppConfig` & `AppState` (`schema/`), isolated v3→v4 migrator (`schema/migrate_v3.rs`), rules & pure models (`automation.rs`, `ctx_menu.rs`, `ctx_catalog.rs`, `key_hud.rs`), structured errors (`error.rs`), and compile-time `O(1)` `MsgKey` multi-language locales (`locales/{en,zh-CN,zh-TW,ja,ko}.json`) / 纯领域层：强类型分区 v4 配置与状态模型、独立 v3→v4 自动升级器、规则纯模型、结构化错误及编译期 `O(1)` 多语言文案 |
 | `crates/platform/` (`candykit-platform`) | Windows platform adaptation layer: three-tier `StoragePaths` (with `portable` marker), centralized `HotkeyRegistry`, `SystemEvent`, `LayeredSurface` overlay host & GDI+ text rasterizer (`overlay/`), registry (`reg.rs`), DPI (`dpi.rs`), single-instance (`single_instance.rs`), display/GPU detection, and shared WinHTTP (`net.rs`) / Windows 平台适配层：三层存储路径（含便携模式）、集中热键多路复用、系统事件、透明穿透浮层底盘、注册表、DPI、单实例、显示/GPU 检测与共享 WinHTTP |
 | `apps/candykit/src/app/` | v4 runtime foundation: `AppRuntime`, waker-bound `EventBus`, generation-cancelled `TaskRunner`, and data-driven `FeatureRegistry` / `HostApi` (extension & future plugin hook) / 运行时底座：统一运行时、自动唤醒事件总线、代际取消后台任务调度器与数据驱动功能/插件注册表 |
 | `apps/candykit/src/main.rs`, `host_window.rs`, `power_ctrl.rs`, `tray.rs`, `messages.rs` | Startup wiring, Win32 hidden message host & timers, Stay Awake / timed overlay / idle monitor / battery / system actions, tray icon, and shared messages / 启动装配、Win32 隐藏消息宿主、电源与空闲控制、托盘图标与共享消息 |
@@ -42,26 +42,24 @@ Install Rust MSVC, Visual Studio C++ Build Tools, and Windows SDK. From the repo
 
 ```powershell
 $env:RUSTUP_TOOLCHAIN = 'stable'
-rustup toolchain install stable --profile minimal --component clippy,rustfmt --target x86_64-pc-windows-msvc,i686-pc-windows-msvc
+rustup toolchain install stable --profile minimal --component clippy,rustfmt --target x86_64-pc-windows-msvc
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets --all-features --target x86_64-pc-windows-msvc -- -D warnings
-cargo clippy --locked --workspace --all-targets --all-features --target i686-pc-windows-msvc -- -D warnings
 cargo test --locked --workspace --all-features --target x86_64-pc-windows-msvc
-cargo test --locked --workspace --all-features --target i686-pc-windows-msvc
-pwsh -NoProfile -File build/build.ps1 -Architecture all
+pwsh -NoProfile -File build/build.ps1
 ```
 
-Use `pwsh -NoProfile -File build/build.ps1` for x64, `-Architecture x86` for x86, or `-Architecture all` for both. Run and deliver only `dist/CandyKit-x64.exe` and `dist/CandyKit-x86.exe`. Exit the executable in `dist` before replacing it.
+Run `pwsh -NoProfile -File build/build.ps1` to build x64 release (pass `-Fast` for quick local dev builds). Run and deliver only `dist/CandyKit-x64.exe`. Exit the executable in `dist` before replacing it.
 
-日常执行 `pwsh -NoProfile -File build/build.ps1` 构建 x64；用 `-Architecture x86` 构建 x86，用 `-Architecture all` 构建双架构。统一交付 `dist/CandyKit-x64.exe`、`dist/CandyKit-x86.exe`，替换前先退出正在运行的程序。
+日常执行 `pwsh -NoProfile -File build/build.ps1` 构建 x64 正式版（加 `-Fast` 快速构建本地开发版）。统一交付 `dist/CandyKit-x64.exe`，替换前先退出正在运行的程序。
 
 `.cargo/config.toml` pins the default target to x64, the Cargo cache to `target/`, and enables static CRT linking. `CANDYKIT_VERSION` (or legacy `IDLETRIGGER_VERSION`) sets the displayed/resource version; local builds default to the workspace package version. Commit dependency changes with `Cargo.lock`.
 
 `.cargo/config.toml` 固定默认 x64、缓存根目录 `target/` 和静态 CRT。`CANDYKIT_VERSION`（兼容旧 `IDLETRIGGER_VERSION`）设置显示及资源版本，本地默认包版本。依赖变更需同步提交 `Cargo.lock`。
 
-CI uses stable Rust with `--locked`, runs Clippy and tests on both architectures with all features, verifies release artifacts with `.github/scripts/verify-windows-artifact.ps1` (PE architecture, GUI subsystem, version fields, manifest markers, reviewed Windows inbox DLL imports, and exclusion of diagnostic switches), and also checks MSRV (`1.95.0`) compilation.
+CI uses stable Rust with `--locked`, runs Clippy and tests on x64 with all features, verifies the release artifact with `.github/scripts/verify-windows-artifact.ps1` (PE architecture, GUI subsystem, version fields, manifest markers, reviewed Windows inbox DLL imports, and exclusion of diagnostic switches), and also checks MSRV (`1.95.0`) compilation.
 
-CI 使用 stable Rust 与 `--locked`，双架构执行 Clippy 与全量测试，用 `.github/scripts/verify-windows-artifact.ps1` 校验正式产物（PE 架构、GUI 子系统、版本字段、manifest、已审阅的系统内置 DLL 导入表及诊断开关排除），并同时校验 MSRV（`1.95.0`）双架构编译。
+CI 使用 stable Rust 与 `--locked`，在 x64 下执行 Clippy 与全量测试，用 `.github/scripts/verify-windows-artifact.ps1` 校验正式产物（PE 架构、GUI 子系统、版本字段、manifest、已审阅的系统内置 DLL 导入表及诊断开关排除），并同时校验 MSRV（`1.95.0`）编译。
 
 ## Diagnostics / 诊断
 
@@ -89,6 +87,6 @@ For convenience, `pwsh -NoProfile -File build/run-devtools.ps1` launches the dia
 
 日常可通过 `pwsh -NoProfile -File build/run-devtools.ps1` 传入 `-Preview`、`-Log`、`-AppData`、`-Extra` 启动诊断 EXE。
 
-Cover both languages and light/dark themes for UI changes; follow `cpui`-first native widget conventions documented in `DESIGN.md`. Config changes must update `crates/core/src/schema/`, `CandyKit.example.toml`, tests, locales, and tooltips. Keep generated output, local config, and logs out of Git.
+Cover all supported languages and light/dark themes for UI changes; follow `cpui`-first native widget conventions documented in `DESIGN.md`. Config changes must update `crates/core/src/schema/`, `CandyKit.example.toml`, tests, locales, and tooltips. Keep generated output, local config, and logs out of Git.
 
-UI 修改需兼顾双语与深浅色，并遵循 `DESIGN.md` 中的 `cpui` 原生优先约定。配置变更需同步更新 `crates/core/src/schema/`、`CandyKit.example.toml`、测试、双语文案及提示；生成物、本机配置与日志不提交到 Git。
+UI 修改需兼顾多语言与深浅色，并遵循 `DESIGN.md` 中的 `cpui` 原生优先约定。配置变更需同步更新 `crates/core/src/schema/`、`CandyKit.example.toml`、测试、多语言文案及提示；生成物、本机配置与日志不提交到 Git。

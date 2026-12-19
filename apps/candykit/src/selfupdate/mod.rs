@@ -36,12 +36,7 @@ pub(crate) struct Channel {
     pub(crate) asset: &'static str,
 }
 
-#[cfg(target_arch = "x86_64")]
 const PRIMARY_ASSET: &str = "CandyKit-x64.exe";
-#[cfg(target_arch = "x86")]
-const PRIMARY_ASSET: &str = "CandyKit-x86.exe";
-#[cfg(not(any(target_arch = "x86_64", target_arch = "x86")))]
-const PRIMARY_ASSET: &str = "CandyKit.exe";
 
 pub(crate) const PRIMARY: Channel = Channel {
     repo: "JeffioZ/CandyKit",
@@ -691,11 +686,11 @@ mod tests {
 
     #[test]
     fn sha256sums_binds_the_digest_to_the_exact_asset() {
-        const NAME: &str = "IdleTrigger-x64.exe";
+        const NAME: &str = "CandyKit-x64.exe";
         let hex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         // BSD-style marker plus CRLF, uppercase normalized to lowercase.
         let sums = format!(
-            "{hex} *IdleTrigger-x86.exe\r\n{} *{NAME}\r\n",
+            "{hex} *CandyKit-other.exe\r\n{} *{NAME}\r\n",
             hex.to_ascii_uppercase()
         );
         assert_eq!(parse_sha256sums(&sums, NAME).as_deref(), Some(hex));

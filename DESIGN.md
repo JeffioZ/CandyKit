@@ -100,7 +100,7 @@ components:
 # CandyKit Desktop Design System Specification (`DESIGN.md`)
 
 > **版本基线：** CandyKit v3.1.0 × `cpui 0.4.0` 桌面端设计规范  
-> **目标平台：** Windows 10 1607 / Windows Server 2016 及以上（`x86_64-pc-windows-msvc` / `i686-pc-windows-msvc`）  
+> **目标平台：** Windows 10 1607 / Windows Server 2016 及以上（`x86_64-pc-windows-msvc`）  
 > **UI 栈：** `cpui 0.4.0`（纯 Rust CPU 渲染 + 内置 `Motion` / `cpui-icons` / `FileDialog`）+ 轻量 Win32 系统托盘与分层浮卡  
 > **家族对齐：** 视觉基调、色阶与动效语汇与移动端产品 `CandyTick` 保持一致（Mineral Cobalt + L0–L3 纯实底、无实时模糊）
 
@@ -112,7 +112,7 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
 
 1. **单自包含 EXE，不依赖 WebView 或 GPU 驱动：**
    - 运行时仅依赖 Windows 系统 DLL，不引入 WebView2、后台服务、安装器或 UPX。
-   - 不内嵌中文字体，直接复用 `cpui-render` 内置 Windows 系统字体表（`Segoe UI`、`Microsoft YaHei`、`Cascadia Mono` / `Consolas`）；仅在简体中文界面设置 `cjk_language = "zh-cn"`，英文界面跟随系统区域设置。
+   - 不内嵌中文字体，直接复用 `cpui-render` 内置 Windows 系统字体表（`Segoe UI`、`Microsoft YaHei`、`Cascadia Mono` / `Consolas`）；在 CJK 界面按语言设置 `cjk_language`（`zh-cn` / `zh-tw` / `ja` / `ko`），英文界面留空跟随系统区域设置。
 2. **混合窗口载体边界：**
    - **唯一主窗口（`ui/mod.rs`）：** 标准尺寸 `860 × 540` 逻辑像素；当主屏逻辑工作区高度低于 `556px` 时自动钳制到 `(work_h - 16).clamp(440, 540)`。由 `cpui::run_in_background` 托管，无系统标题栏（`decorations(false).transparent(false).resizable(false)`）。通过 `DwmSetWindowAttribute(DWMWCP_ROUND)` + `DWMWA_BORDER_COLOR`（Win10 回退 1px `DwmExtendFrameIntoClientArea` + 窗口内 1px `Outline` 描边）提供原生圆角与阴影；冷启动采用 2 帧 `DWMWA_CLOAK` 门控避免深色首帧白闪；通过 `dpi_drag_subclass` 保持跨 DPI 拖动的窗口锚点稳定；置顶状态持久化至 `state.json`，弹出系统 `FileDialog` 时自动临时让出 `HWND_TOPMOST`。
    - **系统托盘与自绘右键菜单（`tray.rs` / `ui/tray_menu.rs`）：** 托盘图标保留纯 Win32 `Shell_NotifyIconW`，随 `SystemUsesLightTheme` 切换资源 ID 3/4；左键单击开关主窗（双击防抖避免连触关闭）；右键弹出独立无边框非透明 `cpui` 窗口（`Window::named("candykit_tray_menu")`），固定宽度中文 `188px` / 英文 `208px`、固定高度 `299px`（Win10 含 1px 外框为 `301px`），预同步 `L3` 类背景刷，关闭前先 `SW_HIDE` 再销毁。菜单内嵌常驻「限时保持唤醒」三档快捷胶囊（`30m / 1h / 2h`）及生效倒计时 / `×` 取消按钮，支持 `↑/↓/←/→/Enter/Space/Esc` 与鼠标共享单一焦点索引。

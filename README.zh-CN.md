@@ -23,7 +23,6 @@
 
 <p>
   <a href="https://github.com/JeffioZ/CandyKit/releases/latest/download/CandyKit-x64.exe"><img alt="下载适用于 64 位 Windows 的 x64 版本" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-x64-2658D6?style=flat&amp;logo=windows11&amp;logoColor=white"></a>
-  <a href="https://github.com/JeffioZ/CandyKit/releases/latest/download/CandyKit-x86.exe"><img alt="下载适用于 32 位 Windows 的 x86 版本" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-x86-64748B?style=flat&amp;logo=windows11&amp;logoColor=white"></a>
 </p>
 
 <p><a href="README.md">English</a></p>
@@ -83,11 +82,11 @@
 
 **轻量免安装：** CandyKit 基于 Rust 与 [`cpui`](https://github.com/DEEIX-AI/cpui) 构建，免安装单文件 EXE，仅使用 Windows 系统字体，无需安装器、后台服务、WebView、模拟键鼠或额外运行时。所有配置以可读的 TOML 文件保存在 `%LOCALAPPDATA%\CandyKit`。
 
-> **系统要求：** Windows 10 1607 / Windows Server 2016 及以上（x64 或 x86）。
+> **系统要求：** 64 位 Windows 10 1607 / Windows Server 2016 及以上（x64）。
 
 ## 🚀 三步开始
 
-1. 64 位 Windows 下载 **CandyKit-x64.exe**；32 位 Windows 下载 **CandyKit-x86.exe**。
+1. 下载 **CandyKit-x64.exe**。
 2. 将 EXE 放入准备长期保留的可写目录（用于原地自动更新），然后运行。
 3. **左键点击**托盘图标打开主窗口（支持顶栏置顶），**右键点击**托盘图标快速切换常用开关或限时保持唤醒。
 

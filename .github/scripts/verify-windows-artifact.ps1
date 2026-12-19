@@ -1,6 +1,5 @@
 param(
     [Parameter(Mandatory)][string]$Path,
-    [Parameter(Mandatory)][ValidateSet('x64', 'x86')][string]$Architecture,
     [Parameter(Mandatory)][string]$Version
 )
 $ErrorActionPreference = 'Stop'
@@ -8,15 +7,13 @@ $resolved = (Resolve-Path -LiteralPath $Path).Path
 $bytes = [IO.File]::ReadAllBytes($resolved)
 $pe = [BitConverter]::ToInt32($bytes, 0x3c)
 if ([BitConverter]::ToUInt32($bytes, $pe) -ne 0x4550) { throw 'Invalid PE signature' }
-$expectedMachine = if ($Architecture -eq 'x64') { 0x8664 } else { 0x14c }
-if ([BitConverter]::ToUInt16($bytes, $pe + 4) -ne $expectedMachine) { throw 'Wrong PE architecture' }
+if ([BitConverter]::ToUInt16($bytes, $pe + 4) -ne 0x8664) { throw 'Wrong PE architecture (expected x64)' }
 $sections = [BitConverter]::ToUInt16($bytes, $pe + 6)
 $optional = $pe + 24
 $table = $optional + [BitConverter]::ToUInt16($bytes, $pe + 20)
-$expectedMagic = if ($Architecture -eq 'x64') { 0x20b } else { 0x10b }
-if ([BitConverter]::ToUInt16($bytes, $optional) -ne $expectedMagic) { throw 'Wrong PE optional header' }
+if ([BitConverter]::ToUInt16($bytes, $optional) -ne 0x20b) { throw 'Wrong PE optional header (expected PE32+)' }
 if ([BitConverter]::ToUInt16($bytes, $optional + 68) -ne 2) { throw 'Expected Windows GUI subsystem' }
-$directory = $optional + $(if ($Architecture -eq 'x64') { 112 } else { 96 })
+$directory = $optional + 112
 if ([BitConverter]::ToUInt32($bytes, $directory + 13 * 8) -ne 0) {
     throw 'Delay imports require an explicit dependency review'
 }
@@ -77,7 +74,7 @@ foreach ($dll in $imports) {
 }
 $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($resolved)
 if ($info.ProductVersion -ne $Version) { throw "Product version mismatch: $($info.ProductVersion)" }
-if ($info.OriginalFilename -ne "CandyKit-$Architecture.exe") { throw 'OriginalFilename mismatch' }
+if ($info.OriginalFilename -ne 'CandyKit-x64.exe') { throw 'OriginalFilename mismatch' }
 $core = ($Version.TrimStart('v') -split '[-+]')[0]
 $numeric = if ($core -match '^\d+\.\d+\.\d+$') { "$core.0" } else { '0.0.0.0' }
 if ($info.FileVersion -ne $numeric) { throw "Fixed version mismatch: $($info.FileVersion), expected $numeric" }
@@ -86,8 +83,8 @@ foreach ($marker in 'Microsoft.Windows.Common-Controls', 'PerMonitorV2', 'True/P
     if (!$text.Contains($marker)) { throw "Missing embedded manifest marker: $marker" }
 }
 if ($text.Contains('CANDYKIT_DEVTOOLS') -or $text.Contains('IDLETRIGGER_DEVTOOLS')) { throw 'Diagnostic switches found in release artifact' }
-$softBudgetBytes = if ($Architecture -eq 'x64') { 5767168 } else { 5452595 } # ~5.5 MiB / ~5.2 MiB (v4 golden perf/size profile)
+$softBudgetBytes = 6291456 # 6.0 MiB (v4 golden perf/size profile with 5 locales)
 if ($bytes.Length -gt $softBudgetBytes) {
-    Write-Warning "Artifact size ($($bytes.Length) bytes) exceeded soft budget ($softBudgetBytes bytes) for $Architecture"
+    Write-Warning "Artifact size ($($bytes.Length) bytes) exceeded soft budget ($softBudgetBytes bytes) for x64"
 }
-Write-Output "Verified $Architecture $Version ($($bytes.Length) bytes): $($imports -join ', ')"
+Write-Output "Verified x64 $Version ($($bytes.Length) bytes): $($imports -join ', ')"

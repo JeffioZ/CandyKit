@@ -37,7 +37,7 @@ jobs:
 
       - name: Toolchain components
         run: |
-          rustup toolchain install stable --profile minimal --component clippy,rustfmt --target x86_64-pc-windows-msvc,i686-pc-windows-msvc
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: rustfmt
@@ -57,27 +57,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo clippy --locked --workspace --all-targets --all-features --target x86_64-pc-windows-msvc -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo clippy --locked --workspace --all-targets --all-features --target i686-pc-windows-msvc -- -D warnings
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: cargo test
         run: |
           cargo test --locked --workspace --all-features --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked --workspace --all-features --target i686-pc-windows-msvc
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Build supported Windows architectures
+      - name: Build Windows x64 release
         env:
           CANDYKIT_VERSION: ci
           CANDYKIT_BUILD_NUMBER: ${{ github.run_number }}
         run: |
-          ./build/build.ps1 -Architecture all
+          ./build/build.ps1
 
-      - name: Verify release artifacts
+      - name: Verify release artifact
         run: |
-          ./.github/scripts/verify-windows-artifact.ps1 -Path dist/CandyKit-x64.exe -Architecture x64 -Version ci
-          ./.github/scripts/verify-windows-artifact.ps1 -Path dist/CandyKit-x86.exe -Architecture x86 -Version ci
+          ./.github/scripts/verify-windows-artifact.ps1 -Path dist/CandyKit-x64.exe -Version ci
 
   msrv:
     name: Rust 1.95 compatibility
@@ -90,7 +85,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install minimum supported Rust
-        run: rustup toolchain install 1.95.0 --profile minimal --target x86_64-pc-windows-msvc,i686-pc-windows-msvc
+        run: rustup toolchain install 1.95.0 --profile minimal --target x86_64-pc-windows-msvc
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -98,9 +93,7 @@ jobs:
           add-job-id-key: false
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/master' }}
-      - name: Check both architectures on minimum Rust
+      - name: Check x64 on minimum Rust
         run: |
           cargo check --locked --workspace --all-targets --all-features --target x86_64-pc-windows-msvc
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo check --locked --workspace --all-targets --all-features --target i686-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

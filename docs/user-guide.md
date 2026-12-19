@@ -17,7 +17,7 @@
 
 ## Start and Exit
 
-1. Place `CandyKit-x64.exe` (or `CandyKit-x86.exe`) in a writable folder you intend to keep (required for in-place self-updates) and run it.
+1. Place `CandyKit-x64.exe` in a writable folder you intend to keep (required for in-place self-updates) and run it.
 2. **Left-click** the tray icon to open or hide the main window.
 3. **Right-click** the tray icon for quick controls: **Open CandyKit**, **Stay Awake**, one-click **Timed Stay Awake** preset pills (`30m` / `1h` / `2h`), **Idle Monitoring**, **Switch dark/light**, **Settings**, **Check for Updates**, and **Exit** (supports `↑` / `↓` / `←` / `→` / `Enter` / `Space` / `Esc` keyboard navigation).
 

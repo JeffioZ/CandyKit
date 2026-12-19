@@ -74,11 +74,7 @@ fn main() {
     resource.set_icon_with_id("../../build/windows/icons/app-dark.ico", "5");
     resource.set_manifest_file("../../build/windows/manifest.xml");
 
-    // Keep the original filename specific to the shipped architecture.
-    let original_filename = match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
-        Ok("x86") => "CandyKit-x86.exe",
-        _ => "CandyKit-x64.exe",
-    };
+    let original_filename = "CandyKit-x64.exe";
     let numeric = numeric_version(&version);
     resource.set("CompanyName", "JeffioZ");
     resource.set("FileDescription", "CandyKit");

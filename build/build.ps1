@@ -1,7 +1,5 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('x64', 'x86', 'all')]
-    [string]$Architecture = 'x64',
     [switch]$Fast
 )
 
@@ -9,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $cacheDir = Join-Path $repoRoot 'target'
 $outputDir = Join-Path $repoRoot 'dist'
-$architectures = if ($Architecture -eq 'all') { @('x64', 'x86') } else { @($Architecture) }
+$targetTriple = 'x86_64-pc-windows-msvc'
 $publishFiles = @()
 $published = @()
 $publishId = [Guid]::NewGuid().ToString('N')
@@ -57,32 +55,23 @@ try {
         $tomlFlags = ($remapFlags | ForEach-Object { '"' + ($_ -replace '\\', '\\' -replace '"', '\"') + '"' }) -join ', '
         $cargoArgs += @('--config', "target.'cfg(all(windows, target_env = `"msvc`"))'.rustflags=[$tomlFlags]")
     }
-    foreach ($arch in $architectures) {
-        $targetTriple = if ($arch -eq 'x64') { 'x86_64-pc-windows-msvc' } else { 'i686-pc-windows-msvc' }
-        $cargoArgs += @('--target', $targetTriple)
-    }
     # Ignore per-tool target-directory overrides for this build entry point.
-    # Passing all requested targets to one cargo invocation lets Cargo build
-    # x64 and x86 concurrently while sharing host build-script/proc-macro work.
-    $cargoArgs += @('--target-dir', $cacheDir)
+    $cargoArgs += @('--target', $targetTriple, '--target-dir', $cacheDir)
     & cargo @cargoArgs
     if ($LASTEXITCODE -ne 0) {
-        throw "Cargo build failed for $Architecture (exit $LASTEXITCODE). Executables in dist were not replaced."
+        throw "Cargo build failed for x64 (exit $LASTEXITCODE). Executable in dist was not replaced."
     }
-    # Stage complete files on the destination volume before changing either EXE.
-    foreach ($arch in $architectures) {
-        $targetTriple = if ($arch -eq 'x64') { 'x86_64-pc-windows-msvc' } else { 'i686-pc-windows-msvc' }
-        $source = Join-Path $cacheDir "$targetTriple/$profileDir/CandyKit.exe"
-        $destination = Join-Path $outputDir "CandyKit-$arch.exe"
-        $entry = [pscustomobject]@{
-            Destination = $destination
-            Staged = "$destination.$publishId.new"
-            Backup = "$destination.$publishId.bak"
-            Existed = [IO.File]::Exists($destination)
-        }
-        $publishFiles += $entry
-        Copy-Item -LiteralPath $source -Destination $entry.Staged
+    # Stage complete file on the destination volume before replacing the EXE.
+    $source = Join-Path $cacheDir "$targetTriple/$profileDir/CandyKit.exe"
+    $destination = Join-Path $outputDir 'CandyKit-x64.exe'
+    $entry = [pscustomobject]@{
+        Destination = $destination
+        Staged = "$destination.$publishId.new"
+        Backup = "$destination.$publishId.bak"
+        Existed = [IO.File]::Exists($destination)
     }
+    $publishFiles += $entry
+    Copy-Item -LiteralPath $source -Destination $entry.Staged
     try {
         foreach ($entry in $publishFiles) {
             if ($entry.Existed) {

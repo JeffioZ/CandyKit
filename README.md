@@ -23,7 +23,6 @@
 
 <p>
   <a href="https://github.com/JeffioZ/CandyKit/releases/latest/download/CandyKit-x64.exe"><img alt="Download x64 for 64-bit Windows" src="https://img.shields.io/badge/Download-x64-2658D6?style=flat&amp;logo=windows11&amp;logoColor=white"></a>
-  <a href="https://github.com/JeffioZ/CandyKit/releases/latest/download/CandyKit-x86.exe"><img alt="Download x86 for 32-bit Windows" src="https://img.shields.io/badge/Download-x86-64748B?style=flat&amp;logo=windows11&amp;logoColor=white"></a>
 </p>
 
 <p><a href="README.zh-CN.md">简体中文</a></p>
@@ -83,11 +82,11 @@
 
 **Lightweight and self-contained:** CandyKit is a single standalone native Windows EXE built with Rust and [`cpui`](https://github.com/DEEIX-AI/cpui). It uses system fonts only and needs no installer, background service, WebView, simulated input, or extra runtime. All settings stay in a readable TOML file inside `%LOCALAPPDATA%\CandyKit`.
 
-> **System requirements:** Windows 10 1607 / Windows Server 2016 or later (x64 or x86).
+> **System requirements:** 64-bit Windows 10 1607 / Windows Server 2016 or later (x64).
 
 ## 🚀 Get Started
 
-1. Download **CandyKit-x64.exe** for 64-bit Windows, or **CandyKit-x86.exe** for 32-bit Windows.
+1. Download **CandyKit-x64.exe**.
 2. Put the EXE in a writable folder you intend to keep (for in-place self-updates), then run it.
 3. **Left-click** the tray icon to open the main window (with optional always-on-top pin), or **right-click** for quick toggles and timed Stay Awake presets.
 

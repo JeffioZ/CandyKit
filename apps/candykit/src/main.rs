@@ -90,12 +90,10 @@ const APP_VERSION: &str = match option_env!("CANDYKIT_VERSION") {
     None => env!("CARGO_PKG_VERSION"),
 };
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(not(target_arch = "x86_64"))]
+compile_error!("CandyKit only supports x86_64 Windows.");
+
 const APP_ARCH: &str = "x64";
-#[cfg(target_arch = "x86")]
-const APP_ARCH: &str = "x86";
-#[cfg(not(any(target_arch = "x86_64", target_arch = "x86")))]
-const APP_ARCH: &str = "";
 
 pub(crate) fn build_suffix() -> &'static str {
     static SUFFIX: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -106,11 +104,7 @@ pub(crate) fn build_suffix() -> &'static str {
 }
 
 pub(crate) fn version_with_arch() -> String {
-    if APP_ARCH.is_empty() {
-        format!("{APP_VERSION}{}", build_suffix())
-    } else {
-        format!("{APP_VERSION}{} ({APP_ARCH})", build_suffix())
-    }
+    format!("{APP_VERSION}{} ({APP_ARCH})", build_suffix())
 }
 
 static THEME_REFRESH: theme::refresh::Requests = theme::refresh::Requests::new();

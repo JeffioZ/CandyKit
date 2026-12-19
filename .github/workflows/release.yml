@@ -36,7 +36,7 @@ jobs:
 
       - name: Toolchain components
         run: |
-          rustup toolchain install stable --profile minimal --component clippy,rustfmt --target x86_64-pc-windows-msvc,i686-pc-windows-msvc
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Validate release tag
@@ -76,28 +76,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo clippy --locked --workspace --all-targets --all-features --target x86_64-pc-windows-msvc -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo clippy --locked --workspace --all-targets --all-features --target i686-pc-windows-msvc -- -D warnings
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --workspace --all-features --target x86_64-pc-windows-msvc
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked --workspace --all-features --target i686-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build
         env:
           CANDYKIT_VERSION: ${{ env.RELEASE_VERSION }}
         run: |
-          ./build/build.ps1 -Architecture all
+          ./build/build.ps1
 
-      - name: Verify release artifacts
+      - name: Verify release artifact
         run: |
-          ./.github/scripts/verify-windows-artifact.ps1 -Path dist/CandyKit-x64.exe -Architecture x64 -Version $env:RELEASE_VERSION
-          ./.github/scripts/verify-windows-artifact.ps1 -Path dist/CandyKit-x86.exe -Architecture x86 -Version $env:RELEASE_VERSION
+          ./.github/scripts/verify-windows-artifact.ps1 -Path dist/CandyKit-x64.exe -Version $env:RELEASE_VERSION
 
       - name: Checksums
         run: |
           $lines = @()
-          foreach ($file in @("dist/CandyKit-x86.exe", "dist/CandyKit-x64.exe")) {
+          foreach ($file in @("dist/CandyKit-x64.exe")) {
             $hash = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
             $lines += "$hash *$([System.IO.Path]::GetFileName($file))"
           }
@@ -117,7 +112,6 @@ jobs:
           prerelease: ${{ env.RELEASE_PRERELEASE == 'true' }}
           fail_on_unmatched_files: true
           files: |
-            dist/CandyKit-x86.exe
             dist/CandyKit-x64.exe
             dist/SHA256SUMS.txt
           # Release notes are hand-written bilingual; disable auto-generation
@@ -149,7 +143,7 @@ jobs:
             Write-Error "No release found for tag $env:RELEASE_TAG"
             exit 1
           }
-          foreach ($name in @("CandyKit-x86.exe", "CandyKit-x64.exe")) {
+          foreach ($name in @("CandyKit-x64.exe")) {
             $digest = ($release.assets | Where-Object { $_.name -eq $name }).digest
             if ($digest -notmatch '^sha256:[0-9a-fA-F]{64}$') {
               Write-Error "$name is missing a valid SHA-256 digest"

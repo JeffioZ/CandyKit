@@ -11,7 +11,7 @@ rustflags = [
 ]
 
 [env]
-# Keep generous test-thread stack headroom on i686 (default is 2 MiB).
+# Keep generous test-thread stack headroom on Windows MSVC (default is 2 MiB).
 RUST_MIN_STACK = "8388608"
 
 [build]
