@@ -1174,6 +1174,7 @@
   "monitor_net_token_invalid": "トークンが無効または期限切れです",
   "monitor_net_token_rejected": "保存済みトークンが GitHub に拒否されました (401)。匿名アクセスにフォールバックしました。更新または削除してください。",
   "monitor_net_token_cleared": "保存済みの GitHub トークンを削除しました",
+  "monitor_net_token_saved": "PAT 保存済み",
   "monitor_net_sec_accel": "ダウンロード高速化",
   "monitor_net_accel_enable": "GitHub アセットミラーを有効にする",
   "monitor_net_accel_enable_sub": "releases/download と raw 公開アセットのみプロキシします",

@@ -1174,6 +1174,7 @@
   "monitor_net_token_invalid": "令牌无效或已过期，请检查后重试",
   "monitor_net_token_rejected": "当前令牌已被 GitHub 拒绝（401），已自动降级为匿名请求。请更新或清除令牌。",
   "monitor_net_token_cleared": "已清除保存的 GitHub 令牌",
+  "monitor_net_token_saved": "已保存令牌",
   "monitor_net_sec_accel": "下载加速引擎",
   "monitor_net_accel_enable": "启用 GitHub 资产加速",
   "monitor_net_accel_enable_sub": "仅代理 releases/download 与 raw 公开资源",

@@ -176,29 +176,41 @@ pub(crate) fn on_download_finished(state: &mut UiState, res: AssetDownloadResult
     }
 }
 
-pub(crate) fn on_token_verified(state: &mut UiState, candidate: String, result: TokenValidation) {
-    state.monitor.token_verifying = false;
-    match result {
-        TokenValidation::Valid { username } => {
-            if let Err(err) = crate::github::save_token(&candidate) {
-                state.toast(ToastKind::Error, err);
-                return;
+pub(crate) fn on_token_verified(
+    state: &mut UiState,
+    candidate: Option<String>,
+    result: TokenValidation,
+) {
+    if let Some(candidate) = candidate {
+        state.monitor.token_verifying = false;
+        match result {
+            TokenValidation::Valid { username } => {
+                if let Err(err) = crate::github::save_token(&candidate) {
+                    state.toast(ToastKind::Error, err);
+                    return;
+                }
+                crate::github::save_token_username(username.as_deref());
+                state.monitor.token_has_saved = true;
+                state.monitor.token_username = username.clone();
+                state.monitor.token_input.clear();
+                if let Some(u) = username {
+                    state.toast(ToastKind::Success, t_args("monitor_net_token_valid", &[&u]));
+                } else {
+                    state.toast(ToastKind::Success, t_pub("monitor_net_token_valid_anon"));
+                }
             }
-            state.monitor.token_has_saved = true;
-            state.monitor.token_username = username.clone();
-            state.monitor.token_input.clear();
-            if let Some(u) = username {
-                state.toast(ToastKind::Success, t_args("monitor_net_token_valid", &[&u]));
-            } else {
-                state.toast(ToastKind::Success, t_pub("monitor_net_token_valid_anon"));
+            TokenValidation::Invalid => {
+                state.toast(ToastKind::Error, t_pub("monitor_net_token_invalid"));
+            }
+            TokenValidation::Network(err) => {
+                state.toast(ToastKind::Warning, err);
             }
         }
-        TokenValidation::Invalid => {
-            state.toast(ToastKind::Error, t_pub("monitor_net_token_invalid"));
-        }
-        TokenValidation::Network(err) => {
-            state.toast(ToastKind::Warning, err);
-        }
+    } else if let TokenValidation::Valid { username } = result
+        && state.monitor.token_has_saved
+    {
+        crate::github::save_token_username(username.as_deref());
+        state.monitor.token_username = username;
     }
 }
 

@@ -1174,6 +1174,7 @@
   "monitor_net_token_invalid": "Invalid or expired token",
   "monitor_net_token_rejected": "Saved token was rejected by GitHub (401); fell back to anonymous access. Update or clear it.",
   "monitor_net_token_cleared": "Cleared saved GitHub token",
+  "monitor_net_token_saved": "PAT saved",
   "monitor_net_sec_accel": "Download Acceleration",
   "monitor_net_accel_enable": "Enable GitHub asset mirrors",
   "monitor_net_accel_enable_sub": "Proxies only releases/download and raw public assets",

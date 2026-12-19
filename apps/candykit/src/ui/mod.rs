@@ -467,8 +467,8 @@ impl App for CandyKitApp {
                         }
                     }
                     pages::monitor::SLOT_MONITOR_VERIFY_TOKEN => {
-                        if let Ok(res) =
-                            payload.downcast::<(String, crate::github::api::TokenValidation)>()
+                        if let Ok(res) = payload
+                            .downcast::<(Option<String>, crate::github::api::TokenValidation)>()
                         {
                             let (candidate, validation) = *res;
                             pages::monitor::on_token_verified(

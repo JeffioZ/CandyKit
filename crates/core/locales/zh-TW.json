@@ -1174,6 +1174,7 @@
   "monitor_net_token_invalid": "權杖無效或已過期",
   "monitor_net_token_rejected": "儲存的權杖遭 GitHub 拒絕（401），已自動改為匿名存取。請更新或清除權杖。",
   "monitor_net_token_cleared": "已清除儲存的 GitHub 權杖",
+  "monitor_net_token_saved": "已儲存權杖",
   "monitor_net_sec_accel": "下載加速",
   "monitor_net_accel_enable": "啟用 GitHub 資源鏡像加速",
   "monitor_net_accel_enable_sub": "僅代理 releases/download 與 raw 公開資源",

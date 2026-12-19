@@ -16,7 +16,29 @@ use candykit_core::repo_monitor::{
 };
 
 pub fn open_network_drawer(state: &mut UiState) {
-    state.monitor.token_has_saved = crate::github::load_token().is_some();
+    let saved_token = crate::github::load_token();
+    state.monitor.token_has_saved = saved_token.is_some();
+    if let Some(tok) = saved_token {
+        if state.monitor.token_username.is_none() {
+            state.monitor.token_username = crate::github::load_token_username();
+        }
+        // Silently backfill the cached `@username` once for existing saved tokens
+        // created before username persistence was added.
+        if state.monitor.token_username.is_none()
+            && !state.monitor.token_verifying
+            && !api::is_token_rejected()
+        {
+            crate::app::AppRuntime::global().tasks().spawn_latest(
+                SLOT_MONITOR_VERIFY_TOKEN,
+                move |_token| {
+                    let res = api::verify_token(&tok);
+                    (None::<String>, res)
+                },
+            );
+        }
+    } else {
+        state.monitor.token_username = None;
+    }
     state.monitor.token_input.clear();
     state.monitor.sub_url_input = crate::cfg_map(|c| c.github.accel.subscription_url.clone());
     state.monitor.network_drawer_open = true;
@@ -145,7 +167,13 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                         .token_username
                                                         .as_deref()
                                                         .map(|u| format!("@{u}"))
-                                                        .unwrap_or_default();
+                                                        .unwrap_or_else(|| {
+                                                            if state.monitor.token_has_saved {
+                                                                t_pub("monitor_net_token_saved")
+                                                            } else {
+                                                                String::new()
+                                                            }
+                                                        });
                                                     ui.text(&user_hint)
                                                         .text_size(FS_SUB)
                                                         .font_medium()
@@ -882,7 +910,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
             SLOT_MONITOR_VERIFY_TOKEN,
             move |_token| {
                 let res = api::verify_token(&candidate);
-                (candidate, res)
+                (Some(candidate), res)
             },
         );
     }
