@@ -81,7 +81,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                             request_close = true;
                             return;
                         };
-                        ui.column().fill().px(16.0).py(14.0).body(|ui| {
+                        ui.column().fill().body(|ui| {
                             ui.row()
                                 .w_fill()
                                 .justify_between()
@@ -109,8 +109,8 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                             ui.scroll()
                                 .w_fill()
                                 .h(Sizing::FILL)
-                                .pt(12.0)
-                                .pr(8.0)
+                                .py(12.0)
+                                .pr(10.0)
                                 .body(|ui| {
                                     ui.column().w_fill().gap(10.0).body(|ui| {
                                         sheet_card(ui, p, "", |ui| {
@@ -252,7 +252,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                             request_close = true;
                             return;
                         };
-                        ui.column().fill().px(16.0).py(14.0).body(|ui| {
+                        ui.column().fill().body(|ui| {
                             ui.row()
                                 .w_fill()
                                 .justify_between()
@@ -280,8 +280,8 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                             ui.scroll()
                                 .w_fill()
                                 .h(Sizing::FILL)
-                                .pt(12.0)
-                                .pr(8.0)
+                                .py(12.0)
+                                .pr(10.0)
                                 .body(|ui| {
                                     ui.column().w_fill().gap(10.0).body(|ui| {
                                         sheet_card(ui, p, "", |ui| {
@@ -391,7 +391,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                             ServiceStartType::Disabled => 3,
                         };
 
-                        ui.column().fill().px(16.0).py(14.0).body(|ui| {
+                        ui.column().fill().body(|ui| {
                             ui.row()
                                 .w_fill()
                                 .justify_between()
@@ -419,8 +419,8 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                             ui.scroll()
                                 .w_fill()
                                 .h(Sizing::FILL)
-                                .pt(12.0)
-                                .pr(8.0)
+                                .py(12.0)
+                                .pr(10.0)
                                 .body(|ui| {
                                     ui.column().w_fill().gap(10.0).body(|ui| {
                                         if s.is_protected {
@@ -725,7 +725,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                     return;
                 };
                 ui.with_theme_body(inner_th, |ui| {
-                    ui.column().fill().px(16.0).py(14.0).body(|ui| {
+                    ui.column().fill().body(|ui| {
                         ui.row()
                             .w_fill()
                             .justify_between()
@@ -752,8 +752,8 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                         ui.scroll()
                             .w_fill()
                             .h(Sizing::FILL)
-                            .pt(12.0)
-                            .pr(8.0)
+                            .py(12.0)
+                            .pr(10.0)
                             .body(|ui| {
                                 sheet_card(ui, p, "", |ui| {
                                     ui.column().w_fill().gap(10.0).body(|ui| {

@@ -52,6 +52,20 @@ const CORE_DEPS: &[OpenSourceDep] = &[
         url: "https://github.com/harfbuzz/harfrust",
     },
     OpenSourceDep {
+        name: "serde",
+        version: "1.0",
+        license: "MIT / Apache-2.0",
+        desc_key: "lic_desc_serde",
+        url: "https://github.com/serde-rs/serde",
+    },
+    OpenSourceDep {
+        name: "serde_json",
+        version: "1.0",
+        license: "MIT / Apache-2.0",
+        desc_key: "lic_desc_serde_json",
+        url: "https://github.com/serde-rs/json",
+    },
+    OpenSourceDep {
         name: "skrifa",
         version: "0.50.0",
         license: "MIT / Apache-2.0",
@@ -66,10 +80,10 @@ const CORE_DEPS: &[OpenSourceDep] = &[
         url: "https://github.com/rust-windowing/softbuffer",
     },
     OpenSourceDep {
-        name: "toml_edit",
-        version: "0.25.21",
+        name: "toml",
+        version: "1.2",
         license: "MIT / Apache-2.0",
-        desc_key: "lic_desc_toml_edit",
+        desc_key: "lic_desc_toml",
         url: "https://github.com/toml-rs/toml",
     },
     OpenSourceDep {
@@ -454,7 +468,7 @@ pub fn render_licenses_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                     p,
                                     IconName::Close,
                                     &t_pub("btn_close"),
-                                    true,
+                                    false,
                                     false,
                                 ) {
                                     close_now = true;

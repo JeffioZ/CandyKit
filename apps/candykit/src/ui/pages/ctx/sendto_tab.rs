@@ -369,7 +369,7 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                     return;
                 };
                 ui.with_theme_body(inner_th, |ui| {
-                    ui.column().fill().px(16.0).py(14.0).body(|ui| {
+                    ui.column().fill().body(|ui| {
                         ui.row()
                             .w_fill()
                             .justify_between()
@@ -396,8 +396,8 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                         ui.scroll()
                             .w_fill()
                             .h(Sizing::FILL)
-                            .pt(12.0)
-                            .pr(8.0)
+                            .py(12.0)
+                            .pr(10.0)
                             .body(|ui| {
                                 ui.column().w_fill().gap(10.0).body(|ui| {
                                     // Quick presets card

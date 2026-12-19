@@ -414,8 +414,12 @@ pub fn sheet_inner_theme(ui: &Ui<'_>, p: &CandyPalette) -> cpui::Theme {
 
 /// Quiet native `cpui::Button::ghost()` compact icon button (`28×28` with a
 /// `16px` icon via `font_size_sm = 14.0` so insets land on whole physical
-/// pixels at 100/150/200% DPI). When `danger` is true, hover fades into soft
-/// semantic rose (`p.error_bg`) while remaining calm at rest.
+/// pixels at 100/150/200% DPI).
+/// - Normal: calm `text2` at rest (matching the topbar pin button), stepping
+///   through `muted` -> `secondary` on hover/press.
+/// - Danger (e.g. list delete): high-contrast semantic rose foreground with
+///   matching rose `muted` (hover) and `secondary` (active) so pressing never
+///   flashes back to neutral gray.
 pub fn ghost_icon_btn(
     ui: &mut Ui<'_>,
     p: &CandyPalette,
@@ -424,10 +428,23 @@ pub fn ghost_icon_btn(
     danger: bool,
     disabled: bool,
 ) -> bool {
+    let hc = crate::theme::contrast::active();
     let mut th = ui.theme();
     th.font_size_sm = 14.0;
     if danger && !disabled {
-        th.muted = p.error_bg;
+        if hc {
+            th.foreground = p.error;
+            th.muted = p.primary;
+            th.secondary = p.primary;
+        } else {
+            let (danger_fg, danger_hover_bg, danger_active_bg) =
+                crate::ui::tokens::danger_surface_colors(p);
+            th.foreground = danger_fg;
+            th.muted = danger_hover_bg;
+            th.secondary = danger_active_bg;
+        }
+    } else if !disabled {
+        th.foreground = if hc { p.text1 } else { p.text2 };
     }
     let mut clicked = false;
     ui.with_theme_body(th, |ui| {
@@ -442,6 +459,56 @@ pub fn ghost_icon_btn(
             .focusable_when_disabled(true)
             .clicked();
     });
+    clicked
+}
+
+/// Native Windows-11-style topbar window close button (`28×28`, `16px` `×`):
+/// calm `text2` at rest beside the pin button, transitioning cleanly to solid
+/// crimson (`#C42B37` / `#D13438`) + pure white `×` on hover and deeper crimson
+/// (`#A3212C` / `#B52A2E`) on press — never muddy pink-on-black or flashing gray.
+pub fn window_close_btn(ui: &mut Ui<'_>, p: &CandyPalette, tip: &str) -> bool {
+    let hc = crate::theme::contrast::active();
+    let (rest_fg, hover_bg, active_bg, active_fg) = if hc {
+        (p.text1, p.primary, p.primary, p.on_primary)
+    } else if p.dark {
+        (
+            p.text2,
+            Color::hex(0xD13438),
+            Color::hex(0xB52A2E),
+            Color::hex(0xFFFFFF),
+        )
+    } else {
+        (
+            p.text2,
+            Color::hex(0xC42B37),
+            Color::hex(0xA3212C),
+            Color::hex(0xFFFFFF),
+        )
+    };
+    let mut was_hot = false;
+    ui.local_mut("win_close_hot", || false, |h| was_hot = *h);
+
+    let mut th = ui.theme();
+    th.font_size_sm = 14.0;
+    th.foreground = if was_hot { active_fg } else { rest_fg };
+    th.muted = hover_bg;
+    th.secondary = active_bg;
+
+    let mut clicked = false;
+    let mut is_hot = false;
+    ui.with_theme_body(th, |ui| {
+        let resp = ui
+            .button(tip)
+            .ghost()
+            .small()
+            .icon(IconName::Close)
+            .icon_only()
+            .tooltip(tip)
+            .response();
+        is_hot = resp.hovered();
+        clicked = resp.clicked();
+    });
+    ui.local_mut("win_close_hot", || false, |h| *h = is_hot);
     clicked
 }
 

@@ -92,12 +92,24 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
     ui.grid_cols(2).w_fill().gap(11.0).body(|ui| {
         // ---- Bento 1: Stay Awake -------------------------------------------
         {
+            let awake_border_t = ui.animate_with(
+                "home_awake_border",
+                if awake { 1.0 } else { 0.0 },
+                decel(0.16, reduced),
+            );
+            let hc = crate::theme::contrast::active();
+            let card_border = if hc {
+                p.outline
+            } else {
+                p.outline
+                    .mix(p.primary, awake_border_t * if p.dark { 0.34 } else { 0.24 })
+            };
             let mut card = ui
                 .column()
                 .w_fill()
                 .h_fill()
                 .bg(p.l1)
-                .border(1.0, p.outline)
+                .border(1.0, card_border)
                 .rounded(R_CARD)
                 .px(14.0)
                 .py(10.0)
@@ -302,12 +314,24 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
 
         // ---- Bento 2: Day / Night ------------------------------------------
         {
+            let theme_border_t = ui.animate_with(
+                "home_theme_border",
+                if cfg.theme.enabled { 1.0 } else { 0.0 },
+                decel(0.16, reduced),
+            );
+            let hc = crate::theme::contrast::active();
+            let card_border = if hc {
+                p.outline
+            } else {
+                p.outline
+                    .mix(p.primary, theme_border_t * if p.dark { 0.34 } else { 0.24 })
+            };
             let mut card = ui
                 .column()
                 .w_fill()
                 .h_fill()
                 .bg(p.l1)
-                .border(1.0, p.outline)
+                .border(1.0, card_border)
                 .rounded(R_CARD)
                 .px(14.0)
                 .py(10.0)
@@ -943,7 +967,7 @@ fn home_feature_row(
                 .rounded(R_ROW)
                 .row_interactive(p)
                 .body_with_response(|ui| {
-                    row_icon_box(ui, p, icon);
+                    animated_icon_badge(ui, ("home_row", id), p, icon, checked, false, reduced);
                     ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
                         ui.row().items_center().gap(7.0).body(|ui| {
                             ui.text(title)

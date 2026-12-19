@@ -1,30 +1,28 @@
 # Development / 开发
 
-CandyKit uses Rust 1.95+ (the workspace `rust-version`), [`cpui 0.3.0`](https://github.com/DEEIX-AI/cpui) for the main window, tray right-click menu, and countdown warning popups, and native Win32 / GDI+ for system integration and the translucent layered lock-key HUD. MSVC runtime code is linked statically; runtime imports are Windows system DLLs only. Supported targets are x64 and x86 MSVC, with Windows 10 1607 / Server 2016 as the API baseline.
+CandyKit uses Rust 1.95+ (the workspace `rust-version`), [`cpui 0.4.0`](https://github.com/DEEIX-AI/cpui) for the main window, tray right-click menu, and countdown warning popups, and native Win32 / GDI+ for system integration and translucent layered HUDs. MSVC runtime code is linked statically; runtime imports are Windows system DLLs only. Supported targets are x64 and x86 MSVC, with Windows 10 1607 / Server 2016 as the API baseline.
 
-CandyKit 使用 Rust 1.95+（见 workspace `rust-version`），主窗口、托盘右键菜单与倒计时预警浮窗均基于 [`cpui 0.3.0`](https://github.com/DEEIX-AI/cpui) 构建，系统集成与半透明锁定键浮层采用原生 Win32 / GDI+。MSVC 运行库静态链接，运行时仅依赖 Windows 系统 DLL。支持 x64、x86 MSVC，API 基线为 Windows 10 1607 / Server 2016。
+CandyKit 使用 Rust 1.95+（见 workspace `rust-version`），主窗口、托盘右键菜单与倒计时预警浮窗均基于 [`cpui 0.4.0`](https://github.com/DEEIX-AI/cpui) 构建，系统集成与半透明浮层采用原生 Win32 / GDI+。MSVC 运行库静态链接，运行时仅依赖 Windows 系统 DLL。支持 x64、x86 MSVC，API 基线为 Windows 10 1607 / Server 2016。
 
 ## Layout / 目录
 
 | Path | Responsibility / 职责 |
 | --- | --- |
-| `apps/candykit/src/main.rs`, `tray.rs`, `messages.rs` | Hidden Win32 message host, tray icon, power state, 50ms UI-thread lock-key polling, and shared window messages / 隐藏消息宿主、托盘图标、电源状态、UI 线程 50ms 锁定键采样与共享窗口消息 |
-| `apps/candykit/src/ui/` | CandyKit v3.0 × `cpui` interface: shell & modals (`mod.rs`), custom opaque rounded tray menu (`tray_menu.rs`), unified non-activating countdown warning cards (`countdown.rs`), Mineral Cobalt tokens (`tokens.rs`), UI state (`state.rs`), reusable helpers (`widgets.rs`), and 7 pages (`pages/`) / 主窗口壳与弹窗、自定义圆角托盘菜单、统一不抢焦点倒计时卡片、矿钴色阶 Token、界面状态、复用组件及 7 个业务页面 |
-| `runtime.rs`, `paths.rs` | Config snapshots, serialized saves/validated reloads, logging, and `%LOCALAPPDATA%\CandyKit` migration (`IdleTrigger` → `CandyKit` & legacy EXE-adjacent) / 配置快照、串行保存与校验重载、日志及 AppData 迁移 |
-| `automation/`, `idle_monitor.rs` | Rule runtime (`mod.rs`), rule pure helpers (`rules.rs`), process snapshot/picker backend (`processes.rs`), and idle clock / 自动任务运行态、规则纯函数、进程采集后端与空闲时钟 |
-| `settings/` | Pure settings model (`model.rs`: idle action list, appearance change tracking) / 纯设置模型与外观变更计算 |
-| `warning.rs`, `popups.rs`, `key_hud.rs`, `find_mouse.rs`, `paint.rs`, `dpi.rs` | Idle/action countdown state machines (`ui/countdown.rs`), translucent SDF Lock-key & Keystroke HUD (`UpdateLayeredWindow`), on-demand Win32 Raw Input capture, virtual-desktop Find My Mouse spotlight, and GDI+ text rendering / 空闲与自动任务倒计时状态机、半透明 SDF 锁定键与按键浮卡、按需 Raw Input 捕获、全虚拟多屏查找鼠标聚光灯及 GDI+ 绘制 |
-| `ctx/` | Current-user registry sync & STA local COM selection host (`menu.rs`), command expansion & 11 native Rust enhancements (`exec.rs`), read-only metadata/64px icon/MSIX `AppxManifest.xml` inspector (`inspect.rs`), static & by-extension menu scanner, `ShellNew`/`SendTo` management & restore defaults, and HKLM UAC batch helper (`manager.rs`), coordinator (`mod.rs`) / 注册表同步与 STA COM 选择宿主、命令与 11 项原生增强执行、只读元数据/64px 图标/Win11 清单解析、系统与按扩展名菜单扫描、`ShellNew`/`SendTo` 管理与恢复默认及单次 UAC 批量写入 |
-| `theme/`, `display_recovery.rs`, `iplocate.rs`, `gpu_activity.rs`, `display.rs` | Theme detection/scheduling/Win11 DWM repair (`mod.rs`, `engine.rs`, `repair.rs`, `com.rs`, `contrast.rs`, `refresh.rs`), display recovery, and platform detection / 主题检测调度修复、显示拓扑恢复与平台检测 |
-| `appearance.rs`, `background_io.rs` | Wallpaper/pointer application and restore; bounded read-only preparation / 壁纸与指针应用、恢复及限时只读准备 |
-| `net.rs`, `reg.rs` | Shared WinHTTP session/download transport and registry reads (optional 64-bit view) / 共享 WinHTTP 传输与注册表读取 |
-| `system.rs`, `single_instance.rs`, `ipc.rs` | System actions, autostart migration (`IdleTrigger` → `CandyKit`), dual-lock single-instance guard, CLI and named-pipe IPC / 系统操作、开机自启迁移、双持单实例锁、CLI 与命名管道 |
-| `selfupdate.rs` | Dual-channel GitHub-Releases self-update (`JeffioZ/CandyKit` primary + `JeffioZ/IdleTrigger` legacy fallback) / 双通道 GitHub Releases 自更新 |
-| `devtools.rs` | Feature-gated developer diagnostics (`--features devtools`) / 特性门控开发者诊断开关 |
-| `crates/core/` (`candykit-core`) | Config, rules, `ctx_catalog.rs`, `key_hud.rs`, TOML document edits, zero-dependency RFC 8259 JSON (`json.rs`), and build-time packed bilingual locales (`locales/{en,zh-CN}.json`) / 配置、规则、右键目录与按键提示纯领域模型、TOML 编辑、零依赖 JSON 与构建期打包双语文案 |
+| `crates/core/` (`candykit-core`) | Pure domain layer: strongly-typed sectioned v4 `AppConfig` & `AppState` (`schema/`), isolated v3→v4 migrator (`schema/migrate_v3.rs`), rules & pure models (`automation.rs`, `ctx_menu.rs`, `ctx_catalog.rs`, `key_hud.rs`), structured errors (`error.rs`), and compile-time `O(1)` `MsgKey` bilingual locales (`locales/{en,zh-CN}.json`) / 纯领域层：强类型分区 v4 配置与状态模型、独立 v3→v4 自动升级器、规则纯模型、结构化错误及编译期 `O(1)` 双语文案 |
+| `crates/platform/` (`candykit-platform`) | Windows platform adaptation layer: three-tier `StoragePaths` (with `portable` marker), centralized `HotkeyRegistry`, `SystemEvent`, `LayeredSurface` overlay host & GDI+ text rasterizer (`overlay/`), registry (`reg.rs`), DPI (`dpi.rs`), single-instance (`single_instance.rs`), display/GPU detection, and shared WinHTTP (`net.rs`) / Windows 平台适配层：三层存储路径（含便携模式）、集中热键多路复用、系统事件、透明穿透浮层底盘、注册表、DPI、单实例、显示/GPU 检测与共享 WinHTTP |
+| `apps/candykit/src/app/` | v4 runtime foundation: `AppRuntime`, waker-bound `EventBus`, generation-cancelled `TaskRunner`, and data-driven `FeatureRegistry` / `HostApi` (extension & future plugin hook) / 运行时底座：统一运行时、自动唤醒事件总线、代际取消后台任务调度器与数据驱动功能/插件注册表 |
+| `apps/candykit/src/main.rs`, `host_window.rs`, `power_ctrl.rs`, `tray.rs`, `messages.rs` | Startup wiring, Win32 hidden message host & timers, Stay Awake / timed overlay / idle monitor / battery / system actions, tray icon, and shared messages / 启动装配、Win32 隐藏消息宿主、电源与空闲控制、托盘图标与共享消息 |
+| `apps/candykit/src/ui/` | `cpui` interface: shell (`mod.rs`), DWM chrome (`chrome.rs`), modals & undo (`modals.rs`), tray menu (`tray_menu.rs`), countdown cards (`countdown.rs`), Mineral Cobalt tokens (`tokens.rs`), state (`state.rs`), reusable kit (`widgets/`), and modular pages (`pages/{home,power,theme_page,hud_page,settings_page,auto/,ctx/,startup/}`) / 主窗口壳、无边框 DWM 适配、弹窗与撤销、托盘菜单、倒计时卡片、色阶令牌、组件库与模块化业务页 |
+| `runtime.rs`, `paths.rs` | Single-source `AppConfig` store, serialized atomic saves/reloads, logging, and session path adapter / 单一 `AppConfig` 真源、串行原子读写重载、日志与会话路径适配 |
+| `automation/`, `idle_monitor.rs` | Rule runtime (`mod.rs`), pure schedule/date logic (`schedule.rs`), Toolhelp process scanner (`scanner.rs`), rule helpers (`rules.rs`), process picker (`processes.rs`), and idle clock / 自动任务运行态、排程纯逻辑、进程快照扫描与空闲时钟 |
+| `warning.rs`, `popups/`, `key_hud.rs`, `find_mouse.rs` | Idle/action countdown state machines (`popups/countdown.rs`), layered Lock-Key & Keystroke HUDs (`popups/{lock_hud,key_hud}.rs`), on-demand Raw Input capture, and Find My Mouse spotlight / 倒计时状态机、分层锁定键与按键浮卡、按需 Raw Input 与查找鼠标聚光灯 |
+| `ctx/` | Registry sync & STA COM selection host (`menu/`), command expansion & 11 native enhancements (`exec.rs`), read-only metadata/icon inspector (`inspect.rs`), static & by-extension scanner / `ShellNew` / `SendTo` / UAC batch (`manager/`), coordinator (`mod.rs`) / 右键注册表同步与 COM 宿主、11 项原生增强、只读检查器、扫描管理与 UAC 批处理 |
+| `startup/` | Startup apps (`apps.rs`), scheduled tasks (`tasks.rs`), and Windows services (`services.rs`) manager / 开机自启、计划任务与系统服务管理 |
+| `theme/`, `display_recovery.rs`, `iplocate.rs`, `appearance.rs`, `background_io.rs` | Day/night theme scheduling, Win11 DWM repair, display recovery, IP geolocation, and wallpaper/cursor appearance / 昼夜主题调度、Win11 DWM 修复、显示恢复、IP 定位与外观联动 |
+| `system.rs`, `ipc.rs`, `selfupdate/`, `devtools.rs` | System actions & autostart, CLI & named-pipe IPC, single-channel GitHub Releases self-update (`mod/discover/download/apply`), and feature-gated devtools / 系统操作与自启、CLI 与管道 IPC、单通道自更新与开发者诊断 |
 | `build/` | Build/devtools scripts (`build.ps1`, `run-devtools.ps1`) and Windows manifest/icons (`windows/`, resource IDs 1/3/4/5) / 构建与诊断脚本及 Windows 清单与图标 |
 | `.github/workflows/`, `.github/scripts/` | Lint/test CI, artifact verification, and draft releases / CI 检查、产物校验与发布草稿 |
-| `DESIGN.md` | CandyKit v3.0 Mineral Cobalt design system and component guidelines / 矿钴设计规范与组件约定 |
+| `DESIGN.md` | Mineral Cobalt design system and component guidelines / 矿钴设计规范与组件约定 |
 
 Config writes are serialized and published only after successful saving. Workers post messages to the UI thread rather than mutating UI state directly. Runtime task state, window pin persistence, and occurrence bookkeeping stay in `state.json`, separate from user settings in `config.toml`. Lock-key polling (`GetKeyState`) runs strictly on the message-pumping hidden Win32 window thread (50ms timer).
 
@@ -91,6 +89,6 @@ For convenience, `pwsh -NoProfile -File build/run-devtools.ps1` launches the dia
 
 日常可通过 `pwsh -NoProfile -File build/run-devtools.ps1` 传入 `-Preview`、`-Log`、`-AppData`、`-Extra` 启动诊断 EXE。
 
-Cover both languages and light/dark themes for UI changes; follow `cpui`-first native widget conventions documented in `DESIGN.md`. Config changes must update `crates/core/src/config.rs`, `CandyKit.example.toml`, tests, locales, and tooltips. Keep generated output, local config, and logs out of Git.
+Cover both languages and light/dark themes for UI changes; follow `cpui`-first native widget conventions documented in `DESIGN.md`. Config changes must update `crates/core/src/schema/`, `CandyKit.example.toml`, tests, locales, and tooltips. Keep generated output, local config, and logs out of Git.
 
-UI 修改需兼顾双语与深浅色，并遵循 `DESIGN.md` 中的 `cpui` 原生优先约定。配置变更需同步更新 `crates/core/src/config.rs`、`CandyKit.example.toml`、测试、双语文案及提示；生成物、本机配置与日志不提交到 Git。
+UI 修改需兼顾双语与深浅色，并遵循 `DESIGN.md` 中的 `cpui` 原生优先约定。配置变更需同步更新 `crates/core/src/schema/`、`CandyKit.example.toml`、测试、双语文案及提示；生成物、本机配置与日志不提交到 Git。

@@ -816,7 +816,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                     p,
                                     IconName::Close,
                                     &t_pub("btn_close"),
-                                    true,
+                                    false,
                                     false,
                                 ) {
                                     request_close = true;

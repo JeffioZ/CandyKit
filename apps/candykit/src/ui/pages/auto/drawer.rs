@@ -146,7 +146,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                         p,
                                         IconName::Close,
                                         &t_pub("btn_close"),
-                                        true,
+                                        false,
                                         false,
                                     )
                                 {

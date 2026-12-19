@@ -982,10 +982,15 @@ fn render_left_rail(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, wind
     sb_theme.row_height = 32.0;
     sb_theme.radius_sm = R_CTRL;
 
+    let rail_bg = if crate::theme::contrast::active() {
+        p.l0
+    } else {
+        p.l0.mix(p.l2, if p.dark { 0.28 } else { 0.32 })
+    };
     ui.column()
         .w(SIDEBAR_W)
         .h_fill()
-        .bg(p.l0)
+        .bg(rail_bg)
         .px(10.0)
         .pb(10.0)
         .body(|ui| {
@@ -1237,16 +1242,24 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_
         None
     };
 
-    let page_title = match state.page {
-        Page::Home => t_pub("home_title"),
-        Page::Power => t_pub("page_power"),
-        Page::Auto => t_pub("page_auto"),
-        Page::Theme => t_pub("page_theme"),
-        Page::Hud => t_pub("page_hud"),
-        Page::Startup => t_pub("page_startup"),
-        Page::Ctx => t_pub("page_ctx"),
-        Page::Settings => t_pub("page_settings"),
+    let lang = if state.chinese {
+        candykit_core::i18n::Lang::ZhCn
+    } else {
+        candykit_core::i18n::Lang::En
     };
+    let page_title = candykit_core::i18n::get(
+        lang,
+        match state.page {
+            Page::Home => candykit_core::i18n::MsgKey::HomeTitle,
+            Page::Power => candykit_core::i18n::MsgKey::PagePower,
+            Page::Auto => candykit_core::i18n::MsgKey::PageAuto,
+            Page::Theme => candykit_core::i18n::MsgKey::PageTheme,
+            Page::Hud => candykit_core::i18n::MsgKey::PageHud,
+            Page::Startup => candykit_core::i18n::MsgKey::PageStartup,
+            Page::Ctx => candykit_core::i18n::MsgKey::PageCtx,
+            Page::Settings => candykit_core::i18n::MsgKey::PageSettings,
+        },
+    );
 
     ui.row()
         .w_fill()
@@ -1258,7 +1271,7 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_
         .drag_window()
         .body(|ui| {
             ui.row().items_center().gap(10.0).body(|ui| {
-                ui.text(&page_title)
+                ui.text(page_title)
                     .text_size(FS_PAGE)
                     .font_semibold()
                     .text_color(p.text1);
@@ -1337,14 +1350,7 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_
                     crate::automation::save_window_pinned(state.pinned);
                 }
 
-                if crate::ui::widgets::ghost_icon_btn(
-                    ui,
-                    p,
-                    IconName::Close,
-                    &t_pub("tip_close_tray"),
-                    true,
-                    false,
-                ) {
+                if crate::ui::widgets::window_close_btn(ui, p, &t_pub("tip_close_tray")) {
                     MAIN_VISIBLE.store(false, Ordering::SeqCst);
                     MAIN_HIDDEN_SINCE.store(mono_secs_now(), Ordering::SeqCst);
                     ui.hide_window();
