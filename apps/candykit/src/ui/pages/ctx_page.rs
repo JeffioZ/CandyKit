@@ -247,7 +247,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 }
 
                 // Options drawer icon button (fixed 28x28 square so flex never squashes it)
-                if outline_icon_btn(ui, IconName::Gear, &t_pub("ctx_tab_options"), false) {
+                if outline_icon_btn(ui, IconName::Settings, &t_pub("ctx_tab_options"), false) {
                     state.ctx_mgr.options_drawer_open = true;
                     state.open_dialog_queue.push("ctx_options_drawer");
                 }
@@ -1966,11 +1966,11 @@ pub fn restore_all_managed(state: &mut UiState) {
 
 fn fallback_entry_icon(kind: EntryKind) -> IconName {
     match kind {
-        EntryKind::Modern => IconName::Zap,
+        EntryKind::Modern => IconName::Sparkle,
         EntryKind::Classic => IconName::Terminal,
-        EntryKind::ShellEx => IconName::Settings,
-        EntryKind::ShellNew => IconName::Plus,
-        EntryKind::SendTo => IconName::ArrowRight,
+        EntryKind::ShellEx => IconName::Plug,
+        EntryKind::ShellNew => IconName::FilePlus,
+        EntryKind::SendTo => IconName::Send,
     }
 }
 
@@ -3139,7 +3139,7 @@ fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 || state.ctx_mgr.new_filter != NewMenuFilter::All;
             let mut clear = false;
             ui.empty(t_pub("ctx_new_empty"))
-                .icon(IconName::Plus)
+                .icon(IconName::FilePlus)
                 .children(|ui| {
                     if has_flt && ui.button(t_pub("btn_clear_filters")).small().clicked() {
                         clear = true;
@@ -4160,7 +4160,7 @@ fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 || state.ctx_mgr.sendto_filter != NewMenuFilter::All;
             let mut clear = false;
             ui.empty(t_pub("ctx_sendto_empty"))
-                .icon(IconName::ArrowRight)
+                .icon(IconName::Send)
                 .children(|ui| {
                     if has_flt && ui.button(t_pub("btn_clear_filters")).small().clicked() {
                         clear = true;

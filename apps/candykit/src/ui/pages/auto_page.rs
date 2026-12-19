@@ -214,7 +214,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     .gap(10.0)
                     .body(|ui| {
                         ui.empty(t_pub("automation_empty_title"))
-                            .icon(IconName::Clock)
+                            .icon(IconName::Repeat)
                             .description(t_pub("automation_empty_body"));
                         if master_on {
                             ui.row().items_center().gap(8.0).body(|ui| {
@@ -253,7 +253,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             if visible_indices.is_empty() {
                 let mut clear = false;
                 ui.empty(t_pub("auto_filter_empty"))
-                    .icon(IconName::Clock)
+                    .icon(IconName::Repeat)
                     .children(|ui| {
                         if ui.button(t_pub("btn_clear_filters")).small().clicked() {
                             clear = true;

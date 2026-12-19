@@ -351,7 +351,7 @@ fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 || state.startup.app_status_idx != 0;
             let mut clear = false;
             ui.empty(t_pub("startup_apps_empty"))
-                .icon(IconName::Power)
+                .icon(IconName::Rocket)
                 .children(|ui| {
                     if has_flt && ui.button(t_pub("btn_clear_filters")).small().clicked() {
                         clear = true;
@@ -433,9 +433,9 @@ fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     let ic = if item.broken {
                                         IconName::Warning
                                     } else if item.location == StartupLocation::Uwp {
-                                        IconName::Modules
+                                        IconName::Package
                                     } else {
-                                        IconName::Power
+                                        IconName::FileBinary
                                     };
                                     render_app_icon(
                                         ui,
@@ -1027,7 +1027,7 @@ fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 || state.startup.svc_start_type_idx != 0;
             let mut clear = false;
             ui.empty(t_pub("startup_svc_empty"))
-                .icon(IconName::Settings)
+                .icon(IconName::Server)
                 .children(|ui| {
                     if has_flt && ui.button(t_pub("btn_clear_filters")).small().clicked() {
                         clear = true;
@@ -1094,7 +1094,7 @@ fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                         s.icon.as_ref(),
                                         s.icon_light_glyph,
                                         s.icon_dark_glyph,
-                                        AppIconStyle::filled(IconName::Settings, icon_bg, icon_fg),
+                                        AppIconStyle::filled(IconName::Server, icon_bg, icon_fg),
                                     );
 
                                     ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {

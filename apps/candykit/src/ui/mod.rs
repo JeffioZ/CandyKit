@@ -952,11 +952,11 @@ fn render_left_rail(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, wind
                         ui.sidebar_item(&mut nav_page, Page::Power, t_pub("page_power"))
                             .icon(IconName::Zap);
                         ui.sidebar_item(&mut nav_page, Page::Auto, t_pub("page_auto"))
-                            .icon(IconName::Clock);
+                            .icon(IconName::Repeat);
 
                         ui.sidebar_label(t_pub("nav_group_appearance"));
                         ui.sidebar_item(&mut nav_page, Page::Theme, t_pub("page_theme"))
-                            .icon(IconName::Sun);
+                            .icon(IconName::Contrast);
                         ui.sidebar_item(&mut nav_page, Page::Hud, t_pub("page_hud"))
                             .icon(IconName::Keyboard);
 
@@ -964,7 +964,7 @@ fn render_left_rail(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, wind
                         {
                             let mut el = ui
                                 .sidebar_item(&mut nav_page, Page::Startup, t_pub("page_startup"))
-                                .icon(IconName::Power);
+                                .icon(IconName::Rocket);
                             if startup_pending > 0 {
                                 el = el.badge(startup_pending);
                             }
