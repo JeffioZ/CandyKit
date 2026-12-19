@@ -624,10 +624,20 @@ pub(super) fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                     .collect::<Vec<_>>()
                     .join(" / ")
             };
-            let generic_pub = matches!(
-                item.publisher.as_str(),
-                "" | "系统注册表" | "当前用户" | "System" | "Current user" | "COM Shell Extension"
-            );
+            let generic_pub = item.publisher.is_empty()
+                || item.publisher == "COM Shell Extension"
+                || candykit_core::i18n::Lang::ALL.iter().any(|&lang| {
+                    item.publisher
+                        == candykit_core::i18n::get(
+                            lang,
+                            candykit_core::i18n::MsgKey::CtxmPubSystemReg,
+                        )
+                        || item.publisher
+                            == candykit_core::i18n::get(
+                                lang,
+                                candykit_core::i18n::MsgKey::CtxmPubCurrentUser,
+                            )
+                });
             let sub_line = if !generic_pub {
                 format!("{scenes_txt} · {}", item.publisher)
             } else if !item.raw_key.is_empty() && !item.raw_key.eq_ignore_ascii_case(&eff_title) {

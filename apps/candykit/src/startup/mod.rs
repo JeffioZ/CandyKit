@@ -339,19 +339,19 @@ pub fn extract_app_icon(
 }
 
 /// Scans Startup Apps, Scheduled Tasks, and Windows Services concurrently on 3 worker threads.
-pub fn scan_all(chinese: bool) -> StartupSnapshot {
+pub fn scan_all(lang: candykit_core::i18n::Lang) -> StartupSnapshot {
     std::thread::scope(|s| {
         let h_apps = s.spawn(|| {
             let mut cache = HashMap::new();
-            apps::scan_startup_apps(chinese, &mut cache)
+            apps::scan_startup_apps(lang, &mut cache)
         });
         let h_tasks = s.spawn(|| {
             let mut cache = HashMap::new();
-            tasks::scan_scheduled_tasks(chinese, &mut cache)
+            tasks::scan_scheduled_tasks(lang, &mut cache)
         });
         let h_svcs = s.spawn(|| {
             let mut cache = HashMap::new();
-            services::scan_services(chinese, &mut cache)
+            services::scan_services(lang, &mut cache)
         });
         StartupSnapshot {
             apps: h_apps.join().unwrap_or_default(),

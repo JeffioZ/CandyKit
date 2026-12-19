@@ -218,25 +218,18 @@ pub(crate) fn build_tray_tooltip(
 
 pub(crate) fn format_remaining(duration: Duration) -> String {
     let secs = duration.as_secs();
-    let chinese = i18n_is_chinese();
     if secs >= 3600 {
         let hours = secs / 3600;
         let minutes = (secs % 3600) / 60;
         if minutes == 0 {
-            format!("{} {}", hours, if chinese { "小时" } else { "h" })
+            t_args("duration_h", &[&hours.to_string()])
         } else {
-            format!(
-                "{} {} {} {}",
-                hours,
-                if chinese { "小时" } else { "h" },
-                minutes,
-                if chinese { "分钟" } else { "min" }
-            )
+            t_args("duration_hm", &[&hours.to_string(), &minutes.to_string()])
         }
     } else if secs >= 60 {
-        format!("{} {}", secs / 60, if chinese { "分钟" } else { "min" })
+        t_args("duration_m", &[&(secs / 60).to_string()])
     } else {
-        format!("{} {}", secs, if chinese { "秒" } else { "s" })
+        t_args("duration_s", &[&secs.to_string()])
     }
 }
 

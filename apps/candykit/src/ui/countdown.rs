@@ -97,7 +97,11 @@ fn card_height() -> f32 {
     }
 }
 
-pub fn window_options(dark: bool, reduced_motion: bool, chinese: bool) -> Options {
+pub fn window_options(
+    dark: bool,
+    reduced_motion: bool,
+    lang: candykit_core::i18n::Lang,
+) -> Options {
     let mut light_t = build_cpui_theme(false, reduced_motion);
     let mut dark_t = build_cpui_theme(true, reduced_motion);
     light_t.background = palette(false).l3;
@@ -120,8 +124,8 @@ pub fn window_options(dark: bool, reduced_motion: bool, chinese: bool) -> Option
         } else {
             cpui::Appearance::Light
         })
-        .locale(candy_locale(chinese))
-        .fonts(candy_fonts(chinese))
+        .locale(candy_locale(lang))
+        .fonts(candy_fonts(lang))
 }
 
 /// Renders the countdown popup card. Returns `true` when the window should close.

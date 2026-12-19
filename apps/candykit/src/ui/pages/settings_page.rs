@@ -109,16 +109,22 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     section_label_first(ui, p, &t_pub("settings_app_general_group"));
     l1_card(ui, p, |ui| {
         // Interface language
-        const LANG_KEYS: [&str; 3] = ["auto", "zh-CN", "en"];
+        const LANG_KEYS: [&str; 6] = ["auto", "zh-CN", "zh-TW", "ja", "ko", "en"];
         let lang_labels = [
             t_pub("menu_lang_auto"),
             t_pub("menu_lang_zh"),
+            t_pub("menu_lang_zh_tw"),
+            t_pub("menu_lang_ja"),
+            t_pub("menu_lang_ko"),
             t_pub("menu_lang_en"),
         ];
         let lang_refs = [
             lang_labels[0].as_str(),
             lang_labels[1].as_str(),
             lang_labels[2].as_str(),
+            lang_labels[3].as_str(),
+            lang_labels[4].as_str(),
+            lang_labels[5].as_str(),
         ];
         let lang_idx = LANG_KEYS
             .iter()

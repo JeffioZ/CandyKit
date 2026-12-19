@@ -98,6 +98,19 @@ pub struct KnownClsid {
     pub scenes: &'static [SceneFilter],
 }
 
+impl KnownClsid {
+    /// Returns the catalog display title for `lang`.
+    /// Third-party / Windows catalog aliases use Simplified Chinese only for
+    /// `zh-CN` and fall back to English for other languages to keep maintenance
+    /// bounded.
+    pub const fn title(&self, lang: crate::i18n::Lang) -> &'static str {
+        match lang {
+            crate::i18n::Lang::ZhCn => self.title_zh,
+            _ => self.title_en,
+        }
+    }
+}
+
 /// Well-known Windows 11 Modern & popular third-party Shell Extension CLSIDs.
 /// Sync target for upstream `Windows11ContextMenuCatalog` updates.
 pub const KNOWN_CLSIDS: &[KnownClsid] = &[
@@ -420,17 +433,16 @@ pub const COMMON_ALIASES: &[FriendlyAlias] = &[
 pub fn lookup_alias(
     raw_key: &str,
     target_path: &str,
-    chinese: bool,
+    lang: crate::i18n::Lang,
 ) -> Option<(&'static str, &'static str)> {
     let k_low = raw_key.to_ascii_lowercase();
     let p_low = target_path.to_ascii_lowercase();
     for item in COMMON_ALIASES {
         let needle = item.needle.to_ascii_lowercase();
         if k_low.contains(&needle) || p_low.contains(&needle) {
-            return Some(if chinese {
-                (item.title_zh, item.publisher_zh)
-            } else {
-                (item.title_en, item.publisher_en)
+            return Some(match lang {
+                crate::i18n::Lang::ZhCn => (item.title_zh, item.publisher_zh),
+                _ => (item.title_en, item.publisher_en),
             });
         }
     }

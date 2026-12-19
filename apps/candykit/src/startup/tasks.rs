@@ -45,7 +45,7 @@ fn connect_task_service() -> Result<ITaskService, String> {
 }
 
 pub fn scan_scheduled_tasks(
-    chinese: bool,
+    lang: candykit_core::i18n::Lang,
     cache: &mut HashMap<String, BinaryMeta>,
 ) -> Vec<ScheduledTaskItem> {
     let _com = ComGuard::init();
@@ -57,7 +57,7 @@ pub fn scan_scheduled_tasks(
     };
     let mut out = Vec::new();
     let mut icon_cache: HashMap<String, Option<cpui::Bitmap>> = HashMap::new();
-    walk_folder(&root, chinese, cache, &mut icon_cache, &mut out, 0);
+    walk_folder(&root, lang, cache, &mut icon_cache, &mut out, 0);
     out.sort_by(|a, b| {
         a.is_microsoft
             .cmp(&b.is_microsoft)
@@ -69,7 +69,7 @@ pub fn scan_scheduled_tasks(
 
 fn walk_folder(
     folder: &ITaskFolder,
-    chinese: bool,
+    lang: candykit_core::i18n::Lang,
     cache: &mut HashMap<String, BinaryMeta>,
     icon_cache: &mut HashMap<String, Option<cpui::Bitmap>>,
     out: &mut Vec<ScheduledTaskItem>,
@@ -90,7 +90,7 @@ fn walk_folder(
             let Ok(task) = (unsafe { tasks.get_Item(&idx) }) else {
                 continue;
             };
-            if let Some(item) = inspect_task(&task, &folder_path, chinese, cache, icon_cache) {
+            if let Some(item) = inspect_task(&task, &folder_path, lang, cache, icon_cache) {
                 out.push(item);
             }
         }
@@ -102,7 +102,7 @@ fn walk_folder(
         for i in 1..=count {
             let idx = VARIANT::from(i);
             if let Ok(sub) = unsafe { subs.get_Item(&idx) } {
-                walk_folder(&sub, chinese, cache, icon_cache, out, depth + 1);
+                walk_folder(&sub, lang, cache, icon_cache, out, depth + 1);
             }
         }
     }
@@ -111,7 +111,7 @@ fn walk_folder(
 fn inspect_task(
     task: &IRegisteredTask,
     folder_path: &str,
-    chinese: bool,
+    lang: candykit_core::i18n::Lang,
     cache: &mut HashMap<String, BinaryMeta>,
     icon_cache: &mut HashMap<String, Option<cpui::Bitmap>>,
 ) -> Option<ScheduledTaskItem> {
@@ -133,11 +133,7 @@ fn inspect_task(
         .and_then(format_ole_date)
         .unwrap_or_else(|| "—".into());
     let next_run = if state == TaskRunState::Running {
-        if chinese {
-            "正在运行".into()
-        } else {
-            "Running".into()
-        }
+        candykit_core::i18n::get(lang, candykit_core::i18n::MsgKey::StartupTaskRunning).into()
     } else if !enabled {
         "—".into()
     } else {
@@ -151,11 +147,8 @@ fn inspect_task(
     let mut author = String::new();
     let mut requires_admin = true;
     let mut trigger_kind = TaskTriggerKind::Other;
-    let mut trigger_text = if chinese {
-        "事件/其他".into()
-    } else {
-        "Event / Other".into()
-    };
+    let mut trigger_text: String =
+        candykit_core::i18n::get(lang, candykit_core::i18n::MsgKey::StartupTaskTriggerOther).into();
     let mut command = String::new();
 
     if let Ok(def) = unsafe { task.Definition() } {
@@ -183,19 +176,19 @@ fn inspect_task(
                     match ty {
                         t if t == TASK_TRIGGER_LOGON => {
                             trigger_kind = TaskTriggerKind::Logon;
-                            trigger_text = if chinese {
-                                "登录时".into()
-                            } else {
-                                "At log on".into()
-                            };
+                            trigger_text = candykit_core::i18n::get(
+                                lang,
+                                candykit_core::i18n::MsgKey::StartupTaskTriggerLogon,
+                            )
+                            .into();
                         }
                         t if t == TASK_TRIGGER_BOOT => {
                             trigger_kind = TaskTriggerKind::Boot;
-                            trigger_text = if chinese {
-                                "开机时".into()
-                            } else {
-                                "At startup".into()
-                            };
+                            trigger_text = candykit_core::i18n::get(
+                                lang,
+                                candykit_core::i18n::MsgKey::StartupTaskTriggerBoot,
+                            )
+                            .into();
                         }
                         t if t == TASK_TRIGGER_DAILY
                             || t == TASK_TRIGGER_WEEKLY
@@ -204,11 +197,11 @@ fn inspect_task(
                             || t == TASK_TRIGGER_TIME =>
                         {
                             trigger_kind = TaskTriggerKind::Schedule;
-                            trigger_text = if chinese {
-                                "定时计划".into()
-                            } else {
-                                "Scheduled".into()
-                            };
+                            trigger_text = candykit_core::i18n::get(
+                                lang,
+                                candykit_core::i18n::MsgKey::StartupTaskTriggerSchedule,
+                            )
+                            .into();
                         }
                         _ => {}
                     }
@@ -253,10 +246,8 @@ fn inspect_task(
             meta.publisher
         } else if path_is_ms {
             "Microsoft Windows".into()
-        } else if chinese {
-            "未知创建者".into()
         } else {
-            "Unknown".into()
+            candykit_core::i18n::get(lang, candykit_core::i18n::MsgKey::StartupUnknownAuthor).into()
         };
     }
 
@@ -338,29 +329,15 @@ pub fn run_task_now(full_path: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-pub fn format_result_code(code: i32, chinese: bool) -> String {
+pub fn format_result_code(code: i32, lang: candykit_core::i18n::Lang) -> String {
     let u = code as u32;
     match u {
-        0 => {
-            if chinese {
-                "正常 (0x0)".into()
-            } else {
-                "OK (0x0)".into()
-            }
-        }
+        0 => candykit_core::i18n::get(lang, candykit_core::i18n::MsgKey::StartupResultOk).into(),
         0x0004_1301 => {
-            if chinese {
-                "正在运行 (0x41301)".into()
-            } else {
-                "Running (0x41301)".into()
-            }
+            candykit_core::i18n::get(lang, candykit_core::i18n::MsgKey::StartupResultRunning).into()
         }
         0x0004_1303 => {
-            if chinese {
-                "尚未运行 (0x41303)".into()
-            } else {
-                "Not yet run (0x41303)".into()
-            }
+            candykit_core::i18n::get(lang, candykit_core::i18n::MsgKey::StartupResultNotRun).into()
         }
         _ => format!("0x{u:X}"),
     }

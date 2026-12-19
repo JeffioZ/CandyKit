@@ -45,11 +45,11 @@ pub(crate) fn start_async_scan(state: &mut UiState, show_toast: bool) {
         return;
     }
     state.startup.scanning = true;
-    let chinese = state.chinese;
+    let lang = state.lang;
     crate::app::AppRuntime::global()
         .tasks()
         .spawn_latest(SLOT_STARTUP_SCAN, move |_token| {
-            (crate::startup::scan_all(chinese), show_toast)
+            (crate::startup::scan_all(lang), show_toast)
         });
 }
 

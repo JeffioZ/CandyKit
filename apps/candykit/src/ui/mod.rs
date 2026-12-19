@@ -212,7 +212,7 @@ pub fn run(start_visible: bool) {
     let initial_pinned = crate::automation::saved_window_pinned();
     let dark = crate::theme::is_dark();
     let reduced = !crate::popups::client_area_animations();
-    let chinese = crate::i18n_is_chinese();
+    let lang = crate::current_lang();
 
     let options = Options::new("CandyKit")
         .app_id("JeffioZ.CandyKit")
@@ -225,8 +225,8 @@ pub fn run(start_visible: bool) {
         } else {
             Appearance::Light
         })
-        .locale(candy_locale(chinese))
-        .fonts(candy_fonts(chinese));
+        .locale(candy_locale(lang))
+        .fonts(candy_fonts(lang));
 
     let app = CandyKitApp {
         state: UiState::new(initial_pinned),
@@ -265,8 +265,8 @@ impl CandyKitApp {
             } else {
                 Appearance::Light
             })
-            .locale(candy_locale(self.state.chinese))
-            .fonts(candy_fonts(self.state.chinese))
+            .locale(candy_locale(self.state.lang))
+            .fonts(candy_fonts(self.state.lang))
     }
 
     fn open_or_focus_main(&mut self, app: &mut AppControl<'_>) {
@@ -281,7 +281,7 @@ impl CandyKitApp {
         MAIN_HIDDEN_SINCE.store(0, Ordering::SeqCst);
         self.state.dark = crate::theme::is_dark();
         self.state.reduced_motion = !crate::popups::client_area_animations();
-        self.state.chinese = crate::i18n_is_chinese();
+        self.state.lang = crate::current_lang();
         let main_exists = app.windows().contains(&Window::MAIN);
         let hidden_theme_stale = main_exists
             && !app.is_window_visible(Window::MAIN)
@@ -388,10 +388,10 @@ impl App for CandyKitApp {
                 crate::app::AppEvent::ThemeUpdated => {
                     self.state.dark = crate::theme::is_dark();
                     self.state.reduced_motion = !crate::popups::client_area_animations();
-                    self.state.chinese = crate::i18n_is_chinese();
+                    self.state.lang = crate::current_lang();
                 }
                 crate::app::AppEvent::ConfigReloaded | crate::app::AppEvent::UiRefresh => {
-                    self.state.chinese = crate::i18n_is_chinese();
+                    self.state.lang = crate::current_lang();
                 }
                 crate::app::AppEvent::TaskFinished { slot, payload, .. } => match slot.as_str() {
                     pages::ctx::SLOT_CTX_SCAN => {
@@ -585,7 +585,7 @@ impl App for CandyKitApp {
                     let placement = tray_menu::compute_placement(cursor_px, work_area_px, dpi);
                     self.state.dark = crate::theme::is_dark();
                     self.state.reduced_motion = !crate::popups::client_area_animations();
-                    self.state.chinese = crate::i18n_is_chinese();
+                    self.state.lang = crate::current_lang();
                     self.state.tray_theme_synced = None;
                     self.state.tray_locale_synced = None;
                     self.state.tray_menu = Some(TrayMenuState {
@@ -597,14 +597,14 @@ impl App for CandyKitApp {
                     });
                     TRAY_MENU_OPEN.store(true, Ordering::SeqCst);
                     let opts =
-                        tray_menu::window_options(placement, self.state.dark, self.state.chinese);
+                        tray_menu::window_options(placement, self.state.dark, self.state.lang);
                     app.open_window(tray_win, opts);
                 }
                 UiCmd::OpenCountdown(kind) => {
                     let key = countdown::window_key(kind);
                     self.state.dark = crate::theme::is_dark();
                     self.state.reduced_motion = !crate::popups::client_area_animations();
-                    self.state.chinese = crate::i18n_is_chinese();
+                    self.state.lang = crate::current_lang();
                     if app.windows().contains(&key) {
                         app.close_window(key);
                     }
@@ -623,7 +623,7 @@ impl App for CandyKitApp {
                     let opts = countdown::window_options(
                         self.state.dark,
                         self.state.reduced_motion,
-                        self.state.chinese,
+                        self.state.lang,
                     );
                     app.open_window(key, opts);
                 }
@@ -649,7 +649,7 @@ impl App for CandyKitApp {
                     }
                 }
                 UiCmd::Refresh => {
-                    self.state.chinese = crate::i18n_is_chinese();
+                    self.state.lang = crate::current_lang();
                     self.state.reduced_motion = !crate::popups::client_area_animations();
                     self.sync_passive_update_pill();
                 }
@@ -734,7 +734,7 @@ impl App for CandyKitApp {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         if let Some(lang) = self.state.pending_language.take() {
             crate::apply_language(&lang);
-            self.state.chinese = crate::i18n_is_chinese();
+            self.state.lang = crate::current_lang();
             self.state.main_locale_synced = None;
             self.state.tray_locale_synced = None;
             self.state.idle_countdown_locale_synced = None;
@@ -784,9 +784,9 @@ impl App for CandyKitApp {
                 Appearance::Light
             });
         }
-        if *locale_synced != Some(self.state.chinese) {
-            *locale_synced = Some(self.state.chinese);
-            ui.set_locale(candy_locale(self.state.chinese));
+        if *locale_synced != Some(self.state.lang) {
+            *locale_synced = Some(self.state.lang);
+            ui.set_locale(candy_locale(self.state.lang));
         }
 
         // Dispatch secondary custom tray-menu window
@@ -1110,11 +1110,7 @@ fn render_left_rail(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, wind
             );
 
             ui.with_theme_body(sb_theme, |ui| {
-                let lang = if state.chinese {
-                    candykit_core::i18n::Lang::ZhCn
-                } else {
-                    candykit_core::i18n::Lang::En
-                };
+                let lang = state.lang;
                 let registry = crate::app::AppRuntime::global().registry();
                 let page_for = |id: &crate::app::ModuleId| match id.as_str() {
                     "home" => Some(Page::Home),
@@ -1332,11 +1328,7 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_
         None
     };
 
-    let lang = if state.chinese {
-        candykit_core::i18n::Lang::ZhCn
-    } else {
-        candykit_core::i18n::Lang::En
-    };
+    let lang = state.lang;
     let page_title = candykit_core::i18n::get(
         lang,
         match state.page {

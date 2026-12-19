@@ -27,16 +27,13 @@ const APPROVED_FOLDER: &str =
 const UWP_STARTUP_ROOT: &str = "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\SystemAppData";
 
 pub fn scan_startup_apps(
-    chinese: bool,
+    lang: candykit_core::i18n::Lang,
     cache: &mut HashMap<String, BinaryMeta>,
 ) -> Vec<StartupAppItem> {
     let mut items = Vec::new();
     let mut icon_cache: HashMap<String, Option<cpui::Bitmap>> = HashMap::new();
-    let unknown_pub = if chinese {
-        "未知发布者"
-    } else {
-        "Unknown"
-    };
+    let unknown_pub =
+        candykit_core::i18n::get(lang, candykit_core::i18n::MsgKey::StartupUnknownPublisher);
 
     // 1. HKCU Run (64-bit view)
     scan_run_key(
@@ -80,7 +77,7 @@ pub fn scan_startup_apps(
         scan_startup_folder(&dir, true, unknown_pub, cache, &mut icon_cache, &mut items);
     }
     // 4. UWP / Store StartupTasks
-    scan_uwp_tasks(chinese, &mut icon_cache, &mut items);
+    scan_uwp_tasks(lang, &mut icon_cache, &mut items);
 
     items.sort_by(|a, b| {
         b.enabled
@@ -280,7 +277,7 @@ fn scan_startup_folder(
 const APPMODEL_PACKAGES_KEY: &str = "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages";
 
 fn scan_uwp_tasks(
-    chinese: bool,
+    lang: candykit_core::i18n::Lang,
     icon_cache: &mut HashMap<String, Option<cpui::Bitmap>>,
     out: &mut Vec<StartupAppItem>,
 ) {
@@ -320,10 +317,9 @@ fn scan_uwp_tasks(
                 .to_string();
             let pub_str = if pkg.starts_with("Microsoft.") {
                 "Microsoft Corporation".to_string()
-            } else if chinese {
-                "微软商店应用".to_string()
             } else {
-                "Microsoft Store App".to_string()
+                candykit_core::i18n::get(lang, candykit_core::i18n::MsgKey::StartupStoreApp)
+                    .to_string()
             };
             let (icon, icon_light_glyph, icon_dark_glyph) = root_folder
                 .as_deref()

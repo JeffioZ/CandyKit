@@ -1,7 +1,8 @@
-//! IdleTrigger i18n: locale loading and string lookup.
+//! IdleTrigger / CandyKit i18n: locale loading and string lookup.
 //!
-//! Compiles `en.json` and `zh-CN.json`. Missing keys fall back to the key name;
-//! the caller passes a resolved language.
+//! Compiles `en.json`, `zh-CN.json`, `zh-TW.json`, `ja.json`, and `ko.json` into one
+//! LZ4-compressed table. Missing keys in non-English locales fall back to
+//! English at build time; unknown keys at runtime fall back to the key name.
 
 use std::sync::OnceLock;
 
@@ -12,6 +13,12 @@ use std::collections::HashMap;
 const EN: &str = include_str!("../locales/en.json");
 #[cfg(test)]
 const ZH_CN: &str = include_str!("../locales/zh-CN.json");
+#[cfg(test)]
+const ZH_TW: &str = include_str!("../locales/zh-TW.json");
+#[cfg(test)]
+const JA: &str = include_str!("../locales/ja.json");
+#[cfg(test)]
+const KO: &str = include_str!("../locales/ko.json");
 
 const LOCALES_LZ4: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/locales.lz4"));
 include!(concat!(env!("OUT_DIR"), "/locales.rs"));
@@ -23,21 +30,31 @@ fn text() -> &'static str {
 
 pub const LANG_EN: usize = 1;
 pub const LANG_ZH_CN: usize = 2;
+pub const LANG_ZH_TW: usize = 3;
+pub const LANG_JA: usize = 4;
+pub const LANG_KO: usize = 5;
 
 /// Resolved display language for O(1) compile-time-checked i18n lookup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Lang {
     En,
     ZhCn,
+    ZhTw,
+    Ja,
+    Ko,
 }
 
 impl Lang {
+    pub const ALL: [Self; 5] = [Self::En, Self::ZhCn, Self::ZhTw, Self::Ja, Self::Ko];
+
     #[inline]
     pub const fn from_code(code: usize) -> Self {
-        if code == LANG_ZH_CN {
-            Self::ZhCn
-        } else {
-            Self::En
+        match code {
+            LANG_ZH_CN => Self::ZhCn,
+            LANG_ZH_TW => Self::ZhTw,
+            LANG_JA => Self::Ja,
+            LANG_KO => Self::Ko,
+            _ => Self::En,
         }
     }
 
@@ -46,6 +63,44 @@ impl Lang {
         match self {
             Self::En => LANG_EN,
             Self::ZhCn => LANG_ZH_CN,
+            Self::ZhTw => LANG_ZH_TW,
+            Self::Ja => LANG_JA,
+            Self::Ko => LANG_KO,
+        }
+    }
+
+    #[inline]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::ZhCn => "zh-CN",
+            Self::ZhTw => "zh-TW",
+            Self::Ja => "ja",
+            Self::Ko => "ko",
+        }
+    }
+
+    #[inline]
+    pub fn from_str_lossy(s: &str) -> Self {
+        match s {
+            "zh-CN" => Self::ZhCn,
+            "zh-TW" => Self::ZhTw,
+            "ja" => Self::Ja,
+            "ko" => Self::Ko,
+            _ => Self::En,
+        }
+    }
+
+    /// BCP-47 CJK font-shaping tag for Han glyph selection, or `None` for English
+    /// so Han characters in user paths/process names follow the OS locale.
+    #[inline]
+    pub const fn cjk_language(self) -> Option<&'static str> {
+        match self {
+            Self::ZhCn => Some("zh-cn"),
+            Self::ZhTw => Some("zh-tw"),
+            Self::Ja => Some("ja"),
+            Self::Ko => Some("ko"),
+            Self::En => None,
         }
     }
 }
@@ -59,7 +114,7 @@ pub fn get(lang: Lang, key: MsgKey) -> &'static str {
     &text[entry[col] as usize..entry[col + 1] as usize]
 }
 
-/// Formats a compile-time-verified message key with ordered `%s` / `%d` arguments.
+/// Formats a compile-time-verified message key with `%s` / `%d` or `{0}` / `{1}` arguments.
 #[inline]
 pub fn format_key(lang: Lang, key: MsgKey, arguments: &[&str]) -> String {
     format(get(lang, key), arguments)
@@ -69,16 +124,12 @@ pub fn format_key(lang: Lang, key: MsgKey, arguments: &[&str]) -> String {
 /// Missing keys return `key` itself.
 pub fn lookup(language: usize, key: &str) -> &str {
     let text = text();
-    let lang = if language == LANG_ZH_CN {
-        LANG_ZH_CN
-    } else {
-        LANG_EN
-    };
+    let col = Lang::from_code(language).as_code();
     ENTRIES
         .binary_search_by(|entry| text[entry[0] as usize..entry[1] as usize].cmp(key))
         .map(|index| {
             let entry = ENTRIES[index];
-            &text[entry[lang] as usize..entry[lang + 1] as usize]
+            &text[entry[col] as usize..entry[col + 1] as usize]
         })
         .unwrap_or(key)
 }
@@ -88,10 +139,10 @@ pub struct I18n {
 }
 
 impl I18n {
-    /// `lang` must already be resolved to `"en"` or `"zh-CN"`.
+    /// `lang` must already be resolved to `"en"`, `"zh-CN"`, `"zh-TW"`, `"ja"`, or `"ko"`.
     pub fn load(lang: &str) -> I18n {
         I18n {
-            language: if lang == "zh-CN" { LANG_ZH_CN } else { LANG_EN },
+            language: Lang::from_str_lossy(lang).as_code(),
         }
     }
 
@@ -119,18 +170,20 @@ fn parse_flat(text: &str) -> Option<(HashMap<String, String>, usize)> {
     Some((map, non_strings))
 }
 
-/// Substitute the locale's ordered string/integer slots in one pass. Values
-/// are never parsed again, even when a rule name contains `%s` or `%d`.
+/// Substitute ordered `%s` / `%d` slots or positional `{0}` / `{1}` slots in one
+/// pass. Values are never parsed again, even when a rule name contains `%s`,
+/// `%d`, or `{0}`. Literal `%` and `{`/`}` can be escaped as `%%`, `{{`, `}}`.
 pub fn format(template: &str, arguments: &[&str]) -> String {
     let mut output = String::with_capacity(template.len());
     let mut chars = template.chars().peekable();
-    let mut arguments = arguments.iter();
+    let mut seq_index = 0usize;
     while let Some(ch) = chars.next() {
         if ch == '%' {
             match chars.peek().copied() {
                 Some('s' | 'd') => {
                     let kind = chars.next().unwrap();
-                    if let Some(value) = arguments.next() {
+                    if let Some(value) = arguments.get(seq_index) {
+                        seq_index += 1;
                         output.push_str(value);
                     } else {
                         output.push('%');
@@ -145,6 +198,36 @@ pub fn format(template: &str, arguments: &[&str]) -> String {
                 }
                 _ => {}
             }
+        } else if ch == '{' {
+            if chars.peek() == Some(&'{') {
+                chars.next();
+                output.push('{');
+                continue;
+            }
+            let mut probe = chars.clone();
+            let mut digits = String::new();
+            while let Some(&d) = probe.peek() {
+                if d.is_ascii_digit() {
+                    digits.push(d);
+                    probe.next();
+                } else {
+                    break;
+                }
+            }
+            if !digits.is_empty()
+                && probe.peek() == Some(&'}')
+                && let Ok(idx) = digits.parse::<usize>()
+                && let Some(value) = arguments.get(idx)
+            {
+                probe.next(); // consume '}'
+                chars = probe;
+                output.push_str(value);
+                continue;
+            }
+        } else if ch == '}' && chars.peek() == Some(&'}') {
+            chars.next();
+            output.push('}');
+            continue;
         }
         output.push(ch);
     }
@@ -154,6 +237,53 @@ pub fn format(template: &str, arguments: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn count_slots(text: &str) -> (usize, Option<usize>) {
+        let mut seq = 0usize;
+        let mut max_pos: Option<usize> = None;
+        let mut chars = text.chars().peekable();
+        while let Some(ch) = chars.next() {
+            if ch == '%' {
+                match chars.peek().copied() {
+                    Some('s' | 'd') => {
+                        chars.next();
+                        seq += 1;
+                    }
+                    Some('%') => {
+                        chars.next();
+                    }
+                    _ => {}
+                }
+            } else if ch == '{' {
+                if chars.peek() == Some(&'{') {
+                    chars.next();
+                    continue;
+                }
+                let mut probe = chars.clone();
+                let mut digits = String::new();
+                while let Some(&d) = probe.peek() {
+                    if d.is_ascii_digit() {
+                        digits.push(d);
+                        probe.next();
+                    } else {
+                        break;
+                    }
+                }
+                if !digits.is_empty()
+                    && probe.peek() == Some(&'}')
+                    && let Ok(idx) = digits.parse::<usize>()
+                {
+                    probe.next();
+                    chars = probe;
+                    max_pos = Some(max_pos.map_or(idx, |m| m.max(idx)));
+                }
+            } else if ch == '}' && chars.peek() == Some(&'}') {
+                chars.next();
+            }
+        }
+        (seq, max_pos)
+    }
+
     #[test]
     fn substitutions_preserve_literal_percent_in_arguments() {
         assert_eq!(
@@ -161,34 +291,52 @@ mod tests {
             "name %s: 动作 %d / 3 / %"
         );
     }
+
     #[test]
-    fn locale_keys_and_placeholder_order_match() {
+    fn positional_substitutions_reorder_arguments() {
+        assert_eq!(
+            format("{1} の {0} ({{ok}})", &["A {1}", "B %s"]),
+            "B %s の A {1} ({ok})"
+        );
+    }
+
+    #[test]
+    fn locale_keys_and_placeholders_are_valid() {
         let (en, en_non_strings) = parse_flat(EN).unwrap();
-        let (zh, zh_non_strings) = parse_flat(ZH_CN).unwrap();
         assert_eq!(en_non_strings, 0, "en.json must be a flat string map");
-        assert_eq!(zh_non_strings, 0, "zh-CN.json must be a flat string map");
-        assert_eq!(en.len(), zh.len());
         assert_eq!(ENTRIES.len(), en.len());
-        let compiled_en = I18n::load("en");
-        let compiled_zh = I18n::load("zh-CN");
+
         let fallback = I18n::load("unknown");
-        assert_eq!(compiled_zh.t("missing-locale-key"), "missing-locale-key");
-        let placeholders = |text: &str| {
-            text.as_bytes()
-                .windows(2)
-                .filter(|w| w[0] == b'%' && matches!(w[1], b's' | b'd'))
-                .map(|w| w[1])
-                .collect::<Vec<_>>()
-        };
-        for (key, value) in en {
-            assert_eq!(fallback.t(&key), value, "{key}");
-            assert_eq!(compiled_en.t(&key), value, "{key}");
-            assert_eq!(compiled_zh.t(&key), zh[&key], "{key}");
+        let compiled_en = I18n::load("en");
+        assert_eq!(compiled_en.t("missing-locale-key"), "missing-locale-key");
+
+        let extras = [("zh-CN", ZH_CN), ("zh-TW", ZH_TW), ("ja", JA), ("ko", KO)];
+
+        for (code, raw) in extras {
+            let (map, non_strings) = parse_flat(raw).unwrap();
+            assert_eq!(non_strings, 0, "{code}.json must be a flat string map");
             assert_eq!(
-                placeholders(&value),
-                placeholders(zh.get(&key).unwrap()),
-                "{key}"
+                map.len(),
+                en.len(),
+                "{code}.json should cover all {} keys in en.json",
+                en.len()
             );
+            let compiled = I18n::load(code);
+            for (key, en_val) in &en {
+                let val = map.get(key).unwrap_or(en_val);
+                assert_eq!(fallback.t(key), en_val.as_str(), "{key}");
+                assert_eq!(compiled_en.t(key), en_val.as_str(), "{key}");
+                assert_eq!(compiled.t(key), val.as_str(), "{code}:{key}");
+
+                let (en_seq, en_max_pos) = count_slots(en_val);
+                let en_arity = en_max_pos.map_or(en_seq, |m| en_seq.max(m + 1));
+                let (loc_seq, loc_max_pos) = count_slots(val);
+                let loc_arity = loc_max_pos.map_or(loc_seq, |m| loc_seq.max(m + 1));
+                assert_eq!(
+                    loc_arity, en_arity,
+                    "placeholder arity mismatch in {code}:{key} (en={en_val:?}, {code}={val:?})"
+                );
+            }
         }
     }
 }

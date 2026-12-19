@@ -31,12 +31,15 @@ pub const MENU_W_EN: f32 = 208.0;
 /// Fixed height prevents any runtime `WM_SIZE` / swapchain recreation flicker.
 pub const MENU_H: f32 = 299.0;
 
-fn menu_width_for(chinese: bool) -> f32 {
-    if chinese { MENU_W_ZH } else { MENU_W_EN }
+fn menu_width_for(lang: candykit_core::i18n::Lang) -> f32 {
+    match lang {
+        candykit_core::i18n::Lang::ZhCn | candykit_core::i18n::Lang::ZhTw => MENU_W_ZH,
+        _ => MENU_W_EN,
+    }
 }
 
 fn menu_width() -> f32 {
-    menu_width_for(crate::i18n_is_chinese())
+    menu_width_for(crate::current_lang())
 }
 
 fn menu_height() -> f32 {
@@ -85,7 +88,11 @@ pub fn compute_placement(
     }
 }
 
-pub fn window_options(placement: TrayMenuPlacement, dark: bool, chinese: bool) -> Options {
+pub fn window_options(
+    placement: TrayMenuPlacement,
+    dark: bool,
+    lang: candykit_core::i18n::Lang,
+) -> Options {
     // Crisp zero-trail hover matching native OS context menus (prevents
     // adjacent rows from fusing during fast pointer sweeps).
     let mut light_t = build_cpui_theme(false, true);
@@ -100,7 +107,7 @@ pub fn window_options(placement: TrayMenuPlacement, dark: bool, chinese: bool) -
     }
 
     Options::new("CandyKit Tray Menu")
-        .size(menu_width_for(chinese), menu_height())
+        .size(menu_width_for(lang), menu_height())
         .position(placement.win_x, placement.win_y)
         .decorations(false)
         .transparent(false)
@@ -114,8 +121,8 @@ pub fn window_options(placement: TrayMenuPlacement, dark: bool, chinese: bool) -
         } else {
             cpui::Appearance::Light
         })
-        .locale(candy_locale(chinese))
-        .fonts(candy_fonts(chinese))
+        .locale(candy_locale(lang))
+        .fonts(candy_fonts(lang))
 }
 
 #[derive(Clone, Copy)]

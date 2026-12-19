@@ -451,21 +451,22 @@ pub fn build_cpui_theme(dark: bool, reduced_motion: bool) -> Theme {
 
 /// System-native font stack matching Winc (`cpui-render` built-in Windows font
 /// tables: `segoeui.ttf` + `msyh.ttc` + `CascadiaMono.ttf` / `consola.ttf`).
-/// Forces `zh-cn` Han glyph variants only when the UI language is Simplified
-/// Chinese; English UI leaves `cjk_language` as `None` so Han characters in
+/// Sets `cjk_language` for CJK locales so Han glyph variants match the active
+/// UI language; English UI leaves `cjk_language` as `None` so Han characters in
 /// user paths or process names follow the OS locale.
-pub fn candy_fonts(chinese: bool) -> FontSet {
+pub fn candy_fonts(lang: candykit_core::i18n::Lang) -> FontSet {
     let mut fonts = FontSet::default();
-    fonts.cjk_language = chinese.then(|| "zh-cn".into());
+    fonts.cjk_language = lang.cjk_language().map(Into::into);
     fonts
 }
 
-/// Built-in `cpui::Locale` configured for 24-hour `HH:MM` clock in both languages.
-pub fn candy_locale(chinese: bool) -> Locale {
-    let mut locale = if chinese {
-        Locale::zh_cn()
-    } else {
-        Locale::en()
+/// Built-in `cpui::Locale` configured for 24-hour `HH:MM` clock across all locales.
+pub fn candy_locale(lang: candykit_core::i18n::Lang) -> Locale {
+    let mut locale = match lang {
+        candykit_core::i18n::Lang::ZhCn | candykit_core::i18n::Lang::ZhTw => Locale::zh_cn(),
+        candykit_core::i18n::Lang::En
+        | candykit_core::i18n::Lang::Ja
+        | candykit_core::i18n::Lang::Ko => Locale::en(),
     };
     locale.twelve_hour_clock = false;
     locale

@@ -196,7 +196,7 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                     state.autostart_enabled = Some(autostart_failed);
 
                     crate::apply_language("auto");
-                    state.chinese = crate::i18n_is_chinese();
+                    state.lang = crate::current_lang();
                     state.main_locale_synced = None;
                     state.tray_locale_synced = None;
                     state.idle_countdown_locale_synced = None;

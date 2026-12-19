@@ -405,36 +405,32 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                         let presets = [
                                             (
                                                 "notepad",
-                                                "记事本",
-                                                "Notepad",
+                                                "ctxm_sendto_preset_notepad",
                                                 "%SystemRoot%\\System32\\notepad.exe",
                                                 false,
                                             ),
                                             (
                                                 "desktop",
-                                                "桌面",
-                                                "Desktop",
+                                                "ctxm_sendto_preset_desktop",
                                                 "%USERPROFILE%\\Desktop",
                                                 true,
                                             ),
                                             (
                                                 "downloads",
-                                                "下载",
-                                                "Downloads",
+                                                "ctxm_sendto_preset_downloads",
                                                 "%USERPROFILE%\\Downloads",
                                                 true,
                                             ),
                                             (
                                                 "documents",
-                                                "文档",
-                                                "Documents",
+                                                "ctxm_sendto_preset_documents",
                                                 "%USERPROFILE%\\Documents",
                                                 true,
                                             ),
                                         ];
                                         ui.row().w_fill().gap(6.0).body(|ui| {
-                                            for (key, zh, en, raw_target, is_folder) in presets {
-                                                let lbl = if state.chinese { zh } else { en };
+                                            for (key, lbl_key, raw_target, is_folder) in presets {
+                                                let lbl = t_pub(lbl_key);
                                                 let expanded =
                                                     crate::reg::expand_env_vars(raw_target);
                                                 let active = drawer
@@ -444,7 +440,7 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                                     ui,
                                                     ("st_preset", key),
                                                     p,
-                                                    lbl,
+                                                    &lbl,
                                                     active,
                                                     None,
                                                     false,
@@ -452,7 +448,7 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                                 ) {
                                                     drawer.is_folder = is_folder;
                                                     drawer.target_path = expanded;
-                                                    drawer.name = lbl.to_string();
+                                                    drawer.name = lbl;
                                                     drawer.args.clear();
                                                     drawer.error = None;
                                                 }
@@ -697,11 +693,7 @@ pub fn render_restore_sendto_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mu
             {
                 Some(e) if e.mode == DisplayMode::Disabled => Some(e.title.clone()),
                 Some(_) => None,
-                None => Some(if state.chinese {
-                    spec.label_zh.to_string()
-                } else {
-                    spec.label_en.to_string()
-                }),
+                None => Some(candykit_core::i18n::get(state.lang, spec.label_key).to_string()),
             }
         })
         .collect();
@@ -741,13 +733,7 @@ pub fn render_restore_sendto_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mu
                 .iter()
                 .find(|e| crate::ctx::manager::matches_sendto_spec(&e.raw_key, s))
                 .map(|e| e.title.clone())
-                .unwrap_or_else(|| {
-                    if state.chinese {
-                        s.label_zh.to_string()
-                    } else {
-                        s.label_en.to_string()
-                    }
-                })
+                .unwrap_or_else(|| candykit_core::i18n::get(state.lang, s.label_key).to_string())
         })
         .collect();
     for e in &sendto_items {

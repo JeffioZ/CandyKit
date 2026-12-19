@@ -67,11 +67,11 @@ pub(crate) fn start_async_scan(state: &mut UiState, show_toast: bool) {
         return;
     }
     state.ctx_mgr.scanning = true;
-    let chinese = state.chinese;
+    let lang = state.lang;
     crate::app::AppRuntime::global()
         .tasks()
         .spawn_latest(SLOT_CTX_SCAN, move |_token| {
-            (crate::ctx::manager::scan_all(chinese), show_toast)
+            (crate::ctx::manager::scan_all(lang), show_toast)
         });
 }
 
@@ -105,11 +105,11 @@ pub(crate) fn start_async_ext_scan(state: &mut UiState, raw_ext: &str) {
     };
     state.ctx_mgr.ext_query = ext.clone();
     state.ctx_mgr.ext_scanning = true;
-    let chinese = state.chinese;
+    let lang = state.lang;
     crate::app::AppRuntime::global()
         .tasks()
         .spawn_latest(SLOT_CTX_EXT_SCAN, move |_token| {
-            let items = crate::ctx::manager::scan_extension(&ext, chinese);
+            let items = crate::ctx::manager::scan_extension(&ext, lang);
             (ext, items)
         });
 }

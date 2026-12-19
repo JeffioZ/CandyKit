@@ -301,7 +301,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 t.last_run,
                                                 crate::startup::tasks::format_result_code(
                                                     t.last_result_code,
-                                                    state.chinese
+                                                    state.lang
                                                 )
                                             );
                                             kv_row(ui, p, &t_pub("startup_task_last"), &res_s);

@@ -814,7 +814,7 @@ pub struct UiState {
     pub hud_tab: HudSubTab,
     pub dark: bool,
     pub reduced_motion: bool,
-    pub chinese: bool,
+    pub lang: candykit_core::i18n::Lang,
     /// Pending toasts emitted by pages or backend notifications.
     pub toasts: Vec<PendingToast>,
     /// Last undoable deletion payload and creation time for `AppAction::Undo` / `Ctrl+Z`.
@@ -881,18 +881,18 @@ pub struct UiState {
     pub file_dialog_saw_blur: bool,
     /// Which wallpaper side (`false` = light, `true` = dark) initiated Browse.
     pub browse_wallpaper_dark: bool,
-    /// Last `(dark, reduced_motion, high_contrast)` theme tuple and `chinese`
+    /// Last `(dark, reduced_motion, high_contrast)` theme tuple and `lang`
     /// locale synced onto `cpui` per window, so reopening a reclaimed window or
     /// rendering a secondary popup while `Window::MAIN` is hidden can never
     /// lose a pending theme/locale sync.
     pub main_theme_synced: Option<(bool, bool, bool)>,
-    pub main_locale_synced: Option<bool>,
+    pub main_locale_synced: Option<candykit_core::i18n::Lang>,
     pub tray_theme_synced: Option<(bool, bool, bool)>,
-    pub tray_locale_synced: Option<bool>,
+    pub tray_locale_synced: Option<candykit_core::i18n::Lang>,
     pub idle_countdown_theme_synced: Option<(bool, bool, bool)>,
-    pub idle_countdown_locale_synced: Option<bool>,
+    pub idle_countdown_locale_synced: Option<candykit_core::i18n::Lang>,
     pub action_countdown_theme_synced: Option<(bool, bool, bool)>,
-    pub action_countdown_locale_synced: Option<bool>,
+    pub action_countdown_locale_synced: Option<candykit_core::i18n::Lang>,
     /// Deferred language change applied atomically at the start of the next
     /// frame so the entire window switches together without a half-translated tear.
     pub pending_language: Option<String>,
@@ -920,7 +920,7 @@ impl UiState {
             hud_tab: HudSubTab::Keyboard,
             dark,
             reduced_motion: !crate::popups::client_area_animations(),
-            chinese: crate::i18n_is_chinese(),
+            lang: crate::current_lang(),
             toasts: Vec::new(),
             last_undo: None,
             last_window_h: 540.0,

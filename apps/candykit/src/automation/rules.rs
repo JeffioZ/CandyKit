@@ -192,11 +192,8 @@ pub(crate) fn day_summary(days: &[String]) -> String {
         if !contains(day) {
             continue;
         }
-        let mut label = t_pub(&format!("automation_day_{day}"));
-        if crate::i18n_is_chinese() {
-            label = format!("周{label}");
-        }
-        labels.push(label);
+        let day_label = t_pub(&format!("automation_day_{day}"));
+        labels.push(crate::t_args("automation_day_summary_item", &[&day_label]));
     }
     labels.join(&t_pub("automation_days_separator"))
 }

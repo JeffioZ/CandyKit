@@ -394,11 +394,11 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                     // Quick presets card
                                     sheet_card(ui, p, &t_pub("ctx_new_presets_label"), |ui| {
                                         ui.row().w_fill().gap(6.0).body(|ui| {
-                                            for (ext, zh, en) in [
-                                                (".md", "Markdown 文档", "Markdown Document"),
-                                                (".py", "Python 脚本", "Python Script"),
-                                                (".yaml", "YAML 配置", "YAML Config"),
-                                                (".json", "JSON 文件", "JSON File"),
+                                            for (ext, name_key) in [
+                                                (".md", "ctxm_new_preset_md"),
+                                                (".py", "ctxm_new_preset_py"),
+                                                (".yaml", "ctxm_new_preset_yaml"),
+                                                (".json", "ctxm_new_preset_json"),
                                             ] {
                                                 let active = drawer.ext.eq_ignore_ascii_case(ext);
                                                 if chip_button(
@@ -412,11 +412,7 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                                     state.reduced_motion,
                                                 ) {
                                                     drawer.ext = ext.to_string();
-                                                    drawer.name = if state.chinese {
-                                                        zh.to_string()
-                                                    } else {
-                                                        en.to_string()
-                                                    };
+                                                    drawer.name = t_pub(name_key);
                                                     drawer.error = None;
                                                 }
                                             }

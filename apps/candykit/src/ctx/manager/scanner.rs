@@ -18,7 +18,7 @@ pub(super) fn collect_appmodel_pkg_roots() -> Vec<(String, String)> {
 }
 
 pub(super) struct ScanCtx<'a> {
-    chinese: bool,
+    lang: candykit_core::i18n::Lang,
     blocked_hkcu: &'a HashSet<String>,
     blocked_hklm: &'a HashSet<String>,
     pkg_roots: &'a [(String, String)],
@@ -74,7 +74,7 @@ pub(super) fn scan_classic_verbs_for_root(
         let mui_raw =
             crate::reg::read_sz(root_key, &verb_rel, Some("MUIVerb"), true).unwrap_or_default();
         let def_raw = crate::reg::read_sz(root_key, &verb_rel, None, true).unwrap_or_default();
-        let alias = cat::lookup_alias(&verb, bin_path, ctx.chinese);
+        let alias = cat::lookup_alias(&verb, bin_path, ctx.lang);
         let title = inspect::resolve_indirect_string(&mui_raw)
             .or_else(|| inspect::resolve_indirect_string(&def_raw))
             .or_else(|| alias.map(|(t, _)| t.to_string()))
@@ -115,17 +115,11 @@ pub(super) fn scan_classic_verbs_for_root(
             pub_name.into()
         } else if let Some(exe) = exe_name {
             exe
-        } else if ctx.chinese {
-            if is_hklm {
-                "系统注册表"
-            } else {
-                "当前用户"
-            }
-            .into()
         } else if is_hklm {
-            "System".into()
+            candykit_core::i18n::get(ctx.lang, candykit_core::i18n::MsgKey::CtxmPubSystemReg).into()
         } else {
-            "Current user".into()
+            candykit_core::i18n::get(ctx.lang, candykit_core::i18n::MsgKey::CtxmPubCurrentUser)
+                .into()
         };
 
         let icon = if !icon_val.is_empty() {
@@ -225,9 +219,9 @@ pub(super) fn scan_shellex_for_root(
         let known = cat::lookup_clsid(&clsid);
         let dll = clsid_inproc_dll(&clsid);
         let pe = inspect::read_pe_version_info(&dll);
-        let alias = cat::lookup_alias(&handler, &dll, ctx.chinese);
+        let alias = cat::lookup_alias(&handler, &dll, ctx.lang);
         let title = if let Some(k) = known {
-            if ctx.chinese { k.title_zh } else { k.title_en }.to_string()
+            k.title(ctx.lang).to_string()
         } else if let Some((t, _)) = alias {
             t.to_string()
         } else if !pe.file_desc.is_empty() {
@@ -296,7 +290,7 @@ pub(super) fn scan_shellex_for_root(
     }
 }
 
-pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
+pub fn scan_all(lang: candykit_core::i18n::Lang) -> Vec<ManagedEntry> {
     let (blocked_hkcu, blocked_hklm) = blocked_clsids();
     let mut entries = Vec::new();
     let mut seen_clsids: BTreeMap<String, usize> = BTreeMap::new();
@@ -314,7 +308,7 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
             let is_blocked = blocked_hkcu.contains(&upper) || in_hklm_block;
             let known = cat::lookup_clsid(&item.clsid);
             let title = if let Some(k) = known {
-                if chinese { k.title_zh } else { k.title_en }.to_string()
+                k.title(lang).to_string()
             } else {
                 item.title.clone()
             };
@@ -388,11 +382,7 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
         if !is_blocked && !clsid_exists(known.clsid) {
             continue;
         }
-        let title = if chinese {
-            known.title_zh
-        } else {
-            known.title_en
-        };
+        let title = known.title(lang);
         let dll = clsid_inproc_dll(known.clsid);
         let pe = inspect::read_pe_version_info(&dll);
         let icon = extract_clsid_icon(known.clsid, &dll, title, &pkg_roots, &mut icon_cache);
@@ -445,7 +435,7 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
     // 2 & 3. Classic Static Verbs & COM Shell Extensions across 8 orthogonal roots
     {
         let mut ctx = ScanCtx {
-            chinese,
+            lang,
             blocked_hkcu: &blocked_hkcu,
             blocked_hklm: &blocked_hklm,
             pkg_roots: &pkg_roots,
@@ -536,48 +526,54 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
                         inspect::PeVersionInfo::default()
                     };
                     let file_desc = if is_builtin {
-                        if chinese {
-                            "系统快捷目标".into()
-                        } else {
-                            "System target".into()
-                        }
+                        candykit_core::i18n::get(
+                            lang,
+                            candykit_core::i18n::MsgKey::CtxmSendtoDescSystem,
+                        )
+                        .into()
                     } else if is_lnk && !lnk_target.is_empty() {
                         if Path::new(&lnk_target).is_dir() {
-                            if chinese {
-                                "文件夹快捷方式".into()
-                            } else {
-                                "Folder shortcut".into()
-                            }
+                            candykit_core::i18n::get(
+                                lang,
+                                candykit_core::i18n::MsgKey::CtxmSendtoDescFolder,
+                            )
+                            .into()
                         } else if !pe.file_desc.is_empty() {
                             pe.file_desc.clone()
-                        } else if chinese {
-                            "程序快捷方式".into()
                         } else {
-                            "App shortcut".into()
+                            candykit_core::i18n::get(
+                                lang,
+                                candykit_core::i18n::MsgKey::CtxmSendtoDescApp,
+                            )
+                            .into()
                         }
-                    } else if chinese {
-                        "快捷方式".into()
                     } else {
-                        "Shortcut".into()
+                        candykit_core::i18n::get(
+                            lang,
+                            candykit_core::i18n::MsgKey::CtxmSendtoDescShortcut,
+                        )
+                        .into()
                     };
                     let publisher = if is_builtin {
-                        if chinese {
-                            "Windows 默认".into()
-                        } else {
-                            "Windows Default".into()
-                        }
+                        candykit_core::i18n::get(
+                            lang,
+                            candykit_core::i18n::MsgKey::CtxmPubWindowsDefault,
+                        )
+                        .into()
                     } else if is_custom {
-                        if chinese {
-                            "CandyKit 自定义".into()
-                        } else {
-                            "CandyKit Custom".into()
-                        }
+                        candykit_core::i18n::get(
+                            lang,
+                            candykit_core::i18n::MsgKey::CtxmPubCandykitCustom,
+                        )
+                        .into()
                     } else if !pe.company_name.is_empty() {
                         pe.company_name.clone()
-                    } else if chinese {
-                        "第三方应用".into()
                     } else {
-                        "Third-party".into()
+                        candykit_core::i18n::get(
+                            lang,
+                            candykit_core::i18n::MsgKey::CtxmPubThirdParty,
+                        )
+                        .into()
                     };
                     let icon =
                         inspect::extract_icon_from_spec(&path_str, &mut icon_cache).or_else(|| {
@@ -773,27 +769,20 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
             crate::reg::read_sz(found_root, &found_rel, Some("FileName"), true)
                 .filter(|s| !s.is_empty())
         {
-            if chinese {
-                format!("模板文件 ({fname})")
-            } else {
-                format!("Template ({fname})")
-            }
+            candykit_core::i18n::format_key(
+                lang,
+                candykit_core::i18n::MsgKey::CtxmShellnewDescTemplate,
+                &[&fname],
+            )
         } else if value_exists(found_root, &found_rel, "Command") {
-            if chinese {
-                "系统向导".into()
-            } else {
-                "System wizard".into()
-            }
+            candykit_core::i18n::get(lang, candykit_core::i18n::MsgKey::CtxmShellnewDescWizard)
+                .into()
         } else if value_exists(found_root, &found_rel, "Data") {
-            if chinese {
-                "预设文件头".into()
-            } else {
-                "Preset header".into()
-            }
-        } else if chinese {
-            "空白文件".into()
+            candykit_core::i18n::get(lang, candykit_core::i18n::MsgKey::CtxmShellnewDescHeader)
+                .into()
         } else {
-            "Blank file".into()
+            candykit_core::i18n::get(lang, candykit_core::i18n::MsgKey::CtxmShellnewDescBlank)
+                .into()
         };
         let custom_name = crate::reg::read_sz(found_root, &found_rel, Some("CandyKitLabel"), true)
             .filter(|s| !s.is_empty());
@@ -850,21 +839,14 @@ pub fn scan_all(chinese: bool) -> Vec<ManagedEntry> {
             broken: false,
             supports_shift: false,
             publisher: if is_builtin {
-                if chinese {
-                    "Windows 默认".into()
-                } else {
-                    "Windows Default".into()
-                }
+                candykit_core::i18n::get(lang, candykit_core::i18n::MsgKey::CtxmPubWindowsDefault)
+                    .into()
             } else if is_custom {
-                if chinese {
-                    "CandyKit 自定义".into()
-                } else {
-                    "CandyKit Custom".into()
-                }
-            } else if chinese {
-                "第三方应用".into()
+                candykit_core::i18n::get(lang, candykit_core::i18n::MsgKey::CtxmPubCandykitCustom)
+                    .into()
             } else {
-                "Third-party".into()
+                candykit_core::i18n::get(lang, candykit_core::i18n::MsgKey::CtxmPubThirdParty)
+                    .into()
             },
             clsid: String::new(),
             reg_path: format!("{hive_prefix}\\{found_rel}"),
@@ -911,7 +893,7 @@ pub fn normalize_extension(raw: &str) -> Option<String> {
 /// On-demand scanner for context menu entries registered on a specific file extension
 /// (`UserChoice\ProgId`, default `ProgId`, `SystemFileAssociations\<ext>`,
 /// `SystemFileAssociations\<PerceivedType>`, and direct `<ext>\shell`).
-pub fn scan_extension(ext_raw: &str, chinese: bool) -> Vec<ManagedEntry> {
+pub fn scan_extension(ext_raw: &str, lang: candykit_core::i18n::Lang) -> Vec<ManagedEntry> {
     let Some(ext) = normalize_extension(ext_raw) else {
         return Vec::new();
     };
@@ -970,7 +952,7 @@ pub fn scan_extension(ext_raw: &str, chinese: bool) -> Vec<ManagedEntry> {
 
     {
         let mut ctx = ScanCtx {
-            chinese,
+            lang,
             blocked_hkcu: &blocked_hkcu,
             blocked_hklm: &blocked_hklm,
             pkg_roots: &pkg_roots,

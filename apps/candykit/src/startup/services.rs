@@ -34,7 +34,10 @@ use crate::wide;
 const SERVICE_USER_SERVICE_FLAG: u32 = 0x0000_0040;
 const SERVICE_USERSERVICE_INSTANCE_FLAG: u32 = 0x0000_0080;
 
-pub fn scan_services(chinese: bool, cache: &mut HashMap<String, BinaryMeta>) -> Vec<ServiceItem> {
+pub fn scan_services(
+    lang: candykit_core::i18n::Lang,
+    cache: &mut HashMap<String, BinaryMeta>,
+) -> Vec<ServiceItem> {
     let Ok(scm) = (unsafe {
         OpenSCManagerW(
             PCWSTR::null(),
@@ -98,11 +101,8 @@ pub fn scan_services(chinese: bool, cache: &mut HashMap<String, BinaryMeta>) -> 
         )
     };
 
-    let unknown_pub = if chinese {
-        "未知发布者"
-    } else {
-        "Unknown"
-    };
+    let unknown_pub =
+        candykit_core::i18n::get(lang, candykit_core::i18n::MsgKey::StartupUnknownPublisher);
     let mut icon_cache: HashMap<String, Option<cpui::Bitmap>> = HashMap::new();
     let mut out = Vec::with_capacity(entries.len());
 

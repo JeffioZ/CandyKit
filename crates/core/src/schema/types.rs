@@ -11,6 +11,12 @@ pub enum Language {
     En,
     #[serde(rename = "zh-CN")]
     ZhCn,
+    #[serde(rename = "zh-TW")]
+    ZhTw,
+    #[serde(rename = "ja")]
+    Ja,
+    #[serde(rename = "ko")]
+    Ko,
 }
 
 impl Language {
@@ -19,6 +25,9 @@ impl Language {
             Self::Auto => "auto",
             Self::En => "en",
             Self::ZhCn => "zh-CN",
+            Self::ZhTw => "zh-TW",
+            Self::Ja => "ja",
+            Self::Ko => "ko",
         }
     }
 
@@ -26,6 +35,9 @@ impl Language {
         match s {
             "en" => Self::En,
             "zh-CN" => Self::ZhCn,
+            "zh-TW" => Self::ZhTw,
+            "ja" => Self::Ja,
+            "ko" => Self::Ko,
             _ => Self::Auto,
         }
     }

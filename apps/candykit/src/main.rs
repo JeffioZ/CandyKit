@@ -189,15 +189,14 @@ struct TimedNosleep {
 static NOSLEEP_TIMED: Mutex<Option<TimedNosleep>> = Mutex::new(None);
 pub(crate) const NOSLEEP_TIMED_MAX_SECS: u64 = 24 * 60 * 60;
 
-pub(crate) fn i18n_is_chinese() -> bool {
+pub(crate) fn current_lang() -> i18n::Lang {
     let lang = I18N_LANG.load(Ordering::Relaxed);
     if lang != 0 {
-        return lang == i18n::LANG_ZH_CN;
+        return i18n::Lang::from_code(lang);
     }
     cfg_map(|c| match c.app.language.as_str() {
-        "en" => false,
-        "zh-CN" => true,
-        _ => unsafe { GetUserDefaultUILanguage() == 0x0804 },
+        "auto" => i18n::Lang::from_str_lossy(auto_language()),
+        other => i18n::Lang::from_str_lossy(other),
     })
 }
 
@@ -215,22 +214,24 @@ fn t(key: &str) -> String {
 
 pub(crate) fn auto_language() -> &'static str {
     let native = unsafe { GetUserDefaultUILanguage() };
-    if native == 0x0804 { "zh-CN" } else { "en" }
+    // Traditional Chinese: Taiwan (0x0404), Hong Kong (0x0C04), Macau (0x1404).
+    if matches!(native, 0x0404 | 0x0C04 | 0x1404) {
+        return "zh-TW";
+    }
+    match native & 0x03FF {
+        0x04 => "zh-CN", // Simplified Chinese (PRC, Singapore, etc.)
+        0x11 => "ja",    // Japanese
+        0x12 => "ko",    // Korean
+        _ => "en",
+    }
 }
 
 pub(crate) fn apply_language(lang: &str) {
     let resolved = match lang {
-        "en" => i18n::LANG_EN,
-        "zh-CN" => i18n::LANG_ZH_CN,
-        _ => {
-            if auto_language() == "zh-CN" {
-                i18n::LANG_ZH_CN
-            } else {
-                i18n::LANG_EN
-            }
-        }
+        "auto" | "" => i18n::Lang::from_str_lossy(auto_language()),
+        other => i18n::Lang::from_str_lossy(other),
     };
-    I18N_LANG.store(resolved, Ordering::Relaxed);
+    I18N_LANG.store(resolved.as_code(), Ordering::Relaxed);
 }
 
 pub(crate) fn hwnd(slot: &AtomicIsize) -> HWND {

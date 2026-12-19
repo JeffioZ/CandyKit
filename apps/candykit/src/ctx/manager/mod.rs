@@ -92,8 +92,7 @@ pub struct DefaultSendToSpec {
     pub filename: &'static str,
     pub ext: &'static str,
     pub localized_spec: &'static str,
-    pub label_zh: &'static str,
-    pub label_en: &'static str,
+    pub label_key: candykit_core::i18n::MsgKey,
 }
 
 /// Windows initial-install default `SendTo` drop targets in `%APPDATA%\Microsoft\Windows\SendTo`.
@@ -102,29 +101,25 @@ pub const DEFAULT_SENDTO_ITEMS: [DefaultSendToSpec; 4] = [
         filename: "Desktop (create shortcut).DeskLink",
         ext: ".desklink",
         localized_spec: "@sendmail.dll,-21",
-        label_zh: "桌面(创建快捷方式)",
-        label_en: "Desktop (create shortcut)",
+        label_key: candykit_core::i18n::MsgKey::CtxmSendtoDefaultDesktop,
     },
     DefaultSendToSpec {
         filename: "Compressed (zipped) Folder.ZFSendToTarget",
         ext: ".zfsendtotarget",
         localized_spec: "@zipfldr.dll,-10148",
-        label_zh: "压缩(zipped)文件夹",
-        label_en: "Compressed (zipped) folder",
+        label_key: candykit_core::i18n::MsgKey::CtxmSendtoDefaultZip,
     },
     DefaultSendToSpec {
         filename: "Documents.mydocs",
         ext: ".mydocs",
         localized_spec: "@shell32.dll,-34575",
-        label_zh: "文档",
-        label_en: "Documents",
+        label_key: candykit_core::i18n::MsgKey::CtxmSendtoDefaultDocs,
     },
     DefaultSendToSpec {
         filename: "Mail Recipient.MAPIMail",
         ext: ".mapimail",
         localized_spec: "@sendmail.dll,-4",
-        label_zh: "邮件接收者",
-        label_en: "Mail recipient",
+        label_key: candykit_core::i18n::MsgKey::CtxmSendtoDefaultMail,
     },
 ];
 

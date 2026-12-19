@@ -183,31 +183,57 @@ fn key_to_pascal(key: &str) -> String {
 }
 
 fn main() {
-    let en = locale("en");
-    let zh = locale("zh-CN");
-    assert!(en.keys().eq(zh.keys()), "locale keys must match");
+    // Column order must stay aligned with `i18n::LANG_*` constants (1-based).
+    const EXTRA_LOCALES: &[&str] = &["zh-CN", "zh-TW", "ja", "ko"];
+    const COLS: usize = EXTRA_LOCALES.len() + 3; // key + en + extras + end
 
-    // Each record stores the start of key / English / Chinese / next record.
-    // Byte offsets avoid three fat pointers and relocations per translation.
+    let en = locale("en");
+    let extras: Vec<(&str, BTreeMap<String, String>)> = EXTRA_LOCALES
+        .iter()
+        .map(|&name| (name, locale(name)))
+        .collect();
+
+    // Validate no stray keys exist outside `en.json`; missing keys in non-English
+    // locales automatically fall back to English so daily iteration is never blocked.
+    for (name, map) in &extras {
+        for key in map.keys() {
+            assert!(
+                en.contains_key(key),
+                "unknown locale key `{key}` in locales/{name}.json (not present in en.json)"
+            );
+        }
+    }
+
+    // Each record stores byte offsets: [key, en, zh-CN, zh-TW, ja, ko, end].
+    // Byte offsets avoid fat pointers and relocations per translation.
     let mut text = String::new();
-    let mut index = String::from("const ENTRIES: &[[u32; 4]] = &[\n");
+    let mut index = format!("const ENTRIES: &[[u32; {COLS}]] = &[\n");
     let mut enum_def = String::from(
         "#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]\n#[repr(u16)]\npub enum MsgKey {\n",
     );
     let mut seen_variants = std::collections::HashSet::with_capacity(en.len());
     for (idx, (key, english)) in en.iter().enumerate() {
-        let start = text.len();
+        let mut offsets = Vec::with_capacity(COLS);
+        offsets.push(text.len());
         text.push_str(key);
-        let english_start = text.len();
+        offsets.push(text.len());
         text.push_str(english);
-        let chinese_start = text.len();
-        text.push_str(&zh[key]);
-        writeln!(
-            index,
-            "    [{start}, {english_start}, {chinese_start}, {}],",
-            text.len()
-        )
-        .unwrap();
+        for (_, map) in &extras {
+            offsets.push(text.len());
+            let translated = map.get(key).map_or(english.as_str(), String::as_str);
+            text.push_str(translated);
+        }
+        offsets.push(text.len());
+
+        write!(index, "    [").unwrap();
+        for (i, off) in offsets.iter().enumerate() {
+            if i > 0 {
+                index.push_str(", ");
+            }
+            write!(index, "{off}").unwrap();
+        }
+        index.push_str("],\n");
+
         let variant = key_to_pascal(key);
         assert!(
             seen_variants.insert(variant.clone()),
