@@ -300,7 +300,7 @@ fn start_check_all_inner(state: &mut UiState, show_toast: bool) {
 }
 
 pub(crate) fn start_check_one(state: &mut UiState, repo_id: String) {
-    if state.monitor.checking || state.monitor.checking_single_id.is_some() {
+    if state.monitor.checking_single_id.as_deref() == Some(repo_id.as_str()) {
         return;
     }
     let Some(repo) = state
