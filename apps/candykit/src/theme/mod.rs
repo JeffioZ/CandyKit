@@ -40,13 +40,11 @@ use windows::Win32::Foundation::COLORREF;
 use windows::Win32::Graphics::Gdi::{CreateSolidBrush, HBRUSH};
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 
-/// COLORREF (0x00BBGGRR) helper from 0xRRGGBB hex.
-const fn rgb(hex: u32) -> u32 {
-    let r = (hex >> 16) & 0xFF;
-    let g = (hex >> 8) & 0xFF;
-    let b = hex & 0xFF;
-    (b << 16) | (g << 8) | r
-}
+use crate::ui::tokens::{
+    DARK_L0_RGB, DARK_L2_RGB, DARK_L3_RGB, DARK_OUTLINE_RGB, DARK_PRIMARY_RGB, DARK_TEXT1_RGB,
+    DARK_TEXT2_RGB, DARK_TEXT3_RGB, LIGHT_L0_RGB, LIGHT_L2_RGB, LIGHT_L3_RGB, LIGHT_OUTLINE_RGB,
+    LIGHT_PRIMARY_RGB, LIGHT_TEXT1_RGB, LIGHT_TEXT2_RGB, LIGHT_TEXT3_RGB, rgb_to_bgr,
+};
 
 /// Semantic palette (COLORREF 0x00BBGGRR) for the retained Win32 layered
 /// lock-key HUD, window background brushes, and high-contrast fallback.
@@ -63,30 +61,30 @@ pub struct Palette {
     pub danger_text: u32,
 }
 
-/// CandyKit v3.0 Mineral Cobalt — Light (Pure Solid L0–L3).
+/// CandyKit v3.0 Mineral Cobalt — Light (Pure Solid L0–L3), derived from `ui::tokens`.
 const LIGHT_PALETTE: Palette = Palette {
-    window_bg: rgb(0xF4F6F9),     // L0
-    elevated: rgb(0xFFFFFF),      // L3
-    hover_surface: rgb(0xEAEFF5), // L2
-    border: rgb(0xDCE2EC),        // Outline
-    text: rgb(0x111622),          // Text1
-    text2: rgb(0x4E586B),         // Text2
-    muted: rgb(0x616D82),         // Text3
-    accent: rgb(0x2658D6),        // Primary
-    danger_text: rgb(0xFFFFFF),
+    window_bg: rgb_to_bgr(LIGHT_L0_RGB),
+    elevated: rgb_to_bgr(LIGHT_L3_RGB),
+    hover_surface: rgb_to_bgr(LIGHT_L2_RGB),
+    border: rgb_to_bgr(LIGHT_OUTLINE_RGB),
+    text: rgb_to_bgr(LIGHT_TEXT1_RGB),
+    text2: rgb_to_bgr(LIGHT_TEXT2_RGB),
+    muted: rgb_to_bgr(LIGHT_TEXT3_RGB),
+    accent: rgb_to_bgr(LIGHT_PRIMARY_RGB),
+    danger_text: rgb_to_bgr(0xFFFFFF),
 };
 
-/// CandyKit v3.0 Mineral Cobalt — Dark (Pure Solid L0–L3).
+/// CandyKit v3.0 Mineral Cobalt — Dark (Pure Solid L0–L3), derived from `ui::tokens`.
 const DARK_PALETTE: Palette = Palette {
-    window_bg: rgb(0x0F1115),     // L0
-    elevated: rgb(0x252A34),      // L3
-    hover_surface: rgb(0x20242D), // L2
-    border: rgb(0x2D3340),        // Outline
-    text: rgb(0xEEF1F6),          // Text1
-    text2: rgb(0xA4AEBF),         // Text2
-    muted: rgb(0x8993A6),         // Text3
-    accent: rgb(0x6FA0FF),        // Primary
-    danger_text: rgb(0xFFFFFF),
+    window_bg: rgb_to_bgr(DARK_L0_RGB),
+    elevated: rgb_to_bgr(DARK_L3_RGB),
+    hover_surface: rgb_to_bgr(DARK_L2_RGB),
+    border: rgb_to_bgr(DARK_OUTLINE_RGB),
+    text: rgb_to_bgr(DARK_TEXT1_RGB),
+    text2: rgb_to_bgr(DARK_TEXT2_RGB),
+    muted: rgb_to_bgr(DARK_TEXT3_RGB),
+    accent: rgb_to_bgr(DARK_PRIMARY_RGB),
+    danger_text: rgb_to_bgr(0xFFFFFF),
 };
 
 /// Live palette for the active theme.

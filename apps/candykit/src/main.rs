@@ -7,8 +7,8 @@
 //!   `cpui` (CPU software rendering, system fonts, zero WebView).
 //! - Lightweight Win32 system layer hosted on the main message-pumping thread:
 //!   `Shell_NotifyIconW` system tray icon (`tray.rs`), `UpdateLayeredWindow`
-//!   lock-key pill HUD (`popups.rs`, 50ms `GetKeyState` polling), and
-//!   non-activating action/idle countdown warning cards.
+//!   layered HUDs (`popups/`, 50ms `GetKeyState` polling), and
+//!   non-activating action/idle countdown warning cards (`ui/countdown.rs`).
 
 #![windows_subsystem = "windows"]
 
@@ -22,7 +22,6 @@ use std::time::Duration;
 
 use candykit_core::i18n;
 use candykit_core::schema;
-use candykit_platform::overlay::text as paint;
 use candykit_platform::{display, dpi, gpu_activity, net, reg, single_instance};
 use runtime::*;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};

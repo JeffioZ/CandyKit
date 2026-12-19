@@ -3,11 +3,19 @@
 //! day/night switch), the autostart registration and its startup repair,
 //! and the cached Windows build number.
 
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey, UnregisterHotKey,
-};
+use std::sync::{LazyLock, Mutex};
 
-pub const HOTKEY_IDS: [u32; 4] = [10, 11, 12, 13];
+use candykit_platform::hotkeys::{HotkeyBinding, HotkeyRegistry};
+
+static HOTKEYS: LazyLock<Mutex<HotkeyRegistry>> =
+    LazyLock::new(|| Mutex::new(HotkeyRegistry::new()));
+
+const SYSTEM_HOTKEYS: [(&str, &str); 4] = [
+    ("sleep", "Ctrl+Win+Shift+S"),
+    ("lock", "Win+Shift+L"),
+    ("stay_awake", "Win+Shift+N"),
+    ("theme_switch", "Win+Shift+D"),
+];
 
 /// The built-in system actions this binary can execute (the whitelist
 /// behind `main::try_system_action`).
@@ -21,65 +29,56 @@ pub const SYSTEM_ACTIONS: [&str; 7] = [
     candykit_core::automation::ACTION_LOGOFF,
 ];
 
-struct Binding {
-    vk: u16,
-    modifiers: u32,
-}
-
-fn bindings() -> [Binding; 4] {
-    [
-        Binding {
-            vk: b'S' as u16,
-            modifiers: MOD_CONTROL.0 | MOD_WIN.0 | MOD_SHIFT.0 | MOD_NOREPEAT.0,
-        },
-        Binding {
-            vk: b'L' as u16,
-            modifiers: MOD_WIN.0 | MOD_SHIFT.0 | MOD_NOREPEAT.0,
-        },
-        Binding {
-            vk: b'N' as u16,
-            modifiers: MOD_WIN.0 | MOD_SHIFT.0 | MOD_NOREPEAT.0,
-        },
-        Binding {
-            vk: b'D' as u16,
-            modifiers: MOD_WIN.0 | MOD_SHIFT.0 | MOD_NOREPEAT.0,
-        },
-    ]
-}
-
-/// Registers on the calling thread (must own the hidden window).
+/// Registers built-in system hotkeys on the calling thread (must own the hidden window).
 pub fn register_all() -> Vec<&'static str> {
+    let hwnd = crate::hwnd(&crate::HIDDEN);
+    let mut reg = crate::runtime::lock(&HOTKEYS);
     let mut failed = Vec::new();
-    unsafe {
-        for (index, binding) in bindings().into_iter().enumerate() {
-            let ok = RegisterHotKey(
-                Some(crate::hwnd(&crate::HIDDEN)),
-                HOTKEY_IDS[index] as i32,
-                windows::Win32::UI::Input::KeyboardAndMouse::HOT_KEY_MODIFIERS(binding.modifiers),
-                binding.vk as u32,
-            )
-            .is_ok();
-            if !ok {
-                failed.push(
-                    [
-                        "Ctrl+Win+Shift+S",
-                        "Win+Shift+L",
-                        "Win+Shift+N",
-                        "Win+Shift+D",
-                    ][index],
-                );
-            }
+    for (action, spec) in SYSTEM_HOTKEYS {
+        if reg.set_binding(hwnd, "system", action, spec).is_err() {
+            failed.push(spec);
         }
     }
     failed
 }
 
 pub fn unregister_all() {
-    unsafe {
-        for id in HOTKEY_IDS {
-            let _ = UnregisterHotKey(Some(crate::hwnd(&crate::HIDDEN)), id as i32);
-        }
+    let hwnd = crate::hwnd(&crate::HIDDEN);
+    let mut reg = crate::runtime::lock(&HOTKEYS);
+    for (action, _) in SYSTEM_HOTKEYS {
+        reg.unregister(
+            hwnd,
+            &HotkeyBinding {
+                module_id: "system".to_string(),
+                action_id: action.to_string(),
+            },
+        );
     }
+}
+
+/// Registers or replaces a module-scoped hotkey on the shared registry.
+pub fn set_hotkey(module_id: &str, action_id: &str, spec: &str) -> Result<(), String> {
+    let hwnd = crate::hwnd(&crate::HIDDEN);
+    crate::runtime::lock(&HOTKEYS).set_binding(hwnd, module_id, action_id, spec)
+}
+
+/// Unregisters a module-scoped hotkey from the shared registry.
+pub fn unregister_hotkey(module_id: &str, action_id: &str) {
+    let hwnd = crate::hwnd(&crate::HIDDEN);
+    crate::runtime::lock(&HOTKEYS).unregister(
+        hwnd,
+        &HotkeyBinding {
+            module_id: module_id.to_string(),
+            action_id: action_id.to_string(),
+        },
+    );
+}
+
+/// Resolves a Win32 `WM_HOTKEY` ID to `(module_id, action_id)`.
+pub fn resolve_hotkey(id: i32) -> Option<(String, String)> {
+    crate::runtime::lock(&HOTKEYS)
+        .resolve(id)
+        .map(|b| (b.module_id.clone(), b.action_id.clone()))
 }
 
 // ---- Autostart --------------------------------------------------------

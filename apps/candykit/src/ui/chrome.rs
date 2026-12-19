@@ -173,11 +173,7 @@ pub(crate) fn apply_frameless_dwm_chrome(
     bg_brush: windows::Win32::Graphics::Gdi::HBRUSH,
 ) {
     unsafe {
-        use windows::Win32::UI::WindowsAndMessaging::GCLP_HBRBACKGROUND;
-        #[cfg(target_pointer_width = "64")]
-        use windows::Win32::UI::WindowsAndMessaging::SetClassLongPtrW;
-        #[cfg(target_pointer_width = "32")]
-        use windows::Win32::UI::WindowsAndMessaging::SetClassLongW as SetClassLongPtrW;
+        use windows::Win32::UI::WindowsAndMessaging::{GCLP_HBRBACKGROUND, SetClassLongPtrW};
 
         SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, bg_brush.0 as _);
         let dark_val: i32 = i32::from(dark);

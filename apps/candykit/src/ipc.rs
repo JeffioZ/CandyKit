@@ -841,7 +841,7 @@ mod pipe_tests {
     #[test]
     fn preconnected_client_delayed_reply_read_and_cancelled_io() {
         let name = format!(
-            r"\\.\pipe\IdleTrigger-test-{}-{}",
+            r"\\.\pipe\CandyKit-test-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

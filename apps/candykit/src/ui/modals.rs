@@ -1,6 +1,7 @@
 //! Confirm modals, update modal, toast host, and undo dispatch.
 
 use super::*;
+use crate::ui::widgets::l3_semantic_pill;
 
 pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
     let Some(kind) = state.confirm_modal else {
@@ -656,20 +657,7 @@ pub(super) fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                             },
                         )
                     };
-                    ui.row()
-                        .px(9.0)
-                        .py(2.0)
-                        .rounded(99.0)
-                        .bg(badge_bg)
-                        .border(1.0, badge_border)
-                        .items_center()
-                        .body(|ui| {
-                            ui.text(&badge_text)
-                                .text_size(FS_SUB)
-                                .font_semibold()
-                                .tabular_nums(true)
-                                .text_color(badge_fg);
-                        });
+                    l3_semantic_pill(ui, &badge_text, badge_bg, badge_border, badge_fg);
                 });
 
             let sub = t_args(

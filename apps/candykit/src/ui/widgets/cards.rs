@@ -206,6 +206,26 @@ pub fn vertical_row_divider(ui: &mut Ui<'_>, p: &CandyPalette) {
     ui.container(cpui::Style::default().w(1.0).h(18.0).bg(p.divider));
 }
 
+/// Compact tabular-numeral semantic pill designed for elevated `L3` surfaces
+/// (update modal version badge, countdown remaining-time pill) with a crisp
+/// 1px semantic border so it never blends into `#252A34` dark `L3`.
+pub fn l3_semantic_pill(ui: &mut Ui<'_>, text: &str, bg: Color, border: Color, fg: Color) {
+    ui.row()
+        .px(9.0)
+        .py(2.0)
+        .rounded(99.0)
+        .bg(bg)
+        .border(1.0, border)
+        .items_center()
+        .body(|ui| {
+            ui.text(text)
+                .text_size(FS_SUB)
+                .font_semibold()
+                .tabular_nums(true)
+                .text_color(fg);
+        });
+}
+
 /// Native `cpui::Badge` mapped to CandyKit semantic tones.
 /// `Neutral` uses a subtle translucent ink tint (`text1 @ 7.5% light / 10% dark`)
 /// matching `cpui`'s colored badge tinting so pills stay clearly separated even

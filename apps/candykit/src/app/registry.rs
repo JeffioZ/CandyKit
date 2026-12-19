@@ -27,6 +27,7 @@ impl ModuleId {
     pub const MONITOR: Self = Self(Cow::Borrowed("monitor"));
     pub const SETTINGS: Self = Self(Cow::Borrowed("settings"));
 
+    #[allow(dead_code)] // Reserved for future dynamic plugins
     pub fn dynamic(id: impl Into<String>) -> Self {
         Self(Cow::Owned(id.into()))
     }
@@ -42,6 +43,7 @@ pub enum FeatureCategory {
     PowerAndAuto,
     Appearance,
     SystemTools,
+    #[allow(dead_code)] // Reserved for future plugin category
     Plugins,
     Preferences,
 }
@@ -63,6 +65,7 @@ pub enum ModuleLabel {
     /// Zero-allocation compile-time-verified i18n key for built-in modules.
     Key(MsgKey),
     /// Dynamic display name for external/runtime-loaded plugins.
+    #[allow(dead_code)]
     Static(String),
 }
 
@@ -85,11 +88,13 @@ pub struct FeatureMeta {
     pub icon: IconName,
     pub has_page: bool,
     pub order: u16,
+    #[allow(dead_code)] // Reserved for plugin manager UI
     pub is_plugin: bool,
 }
 
 /// Controlled host capability surface exposed to built-in modules and future
 /// plugin adapters (IPC / WASM / script).
+#[allow(dead_code)]
 pub trait HostApi: Send + Sync {
     fn config_snapshot(&self) -> AppConfig;
     fn module_data_dir(&self, module_id: &str) -> PathBuf;
@@ -210,6 +215,7 @@ impl FeatureRegistry {
         self.modules.iter()
     }
 
+    #[allow(dead_code)] // Reserved for dynamic module lookup
     pub fn find(&self, id: &ModuleId) -> Option<&FeatureMeta> {
         self.modules.iter().find(|m| &m.id == id)
     }

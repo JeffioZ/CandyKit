@@ -28,7 +28,28 @@ pub const W_CTRL_SM: f32 = 120.0;
 /// Wide selector width for long filenames and system cursor scheme names.
 pub const W_CTRL_LG: f32 = 180.0;
 
-// ---- Lock-Key HUD Semantic Colors (shared by hud_page.rs & popups.rs) ------
+// ---- Mineral Cobalt Base RGB Constants (Single Source of Truth) ------------
+// Shared by `ui::tokens::{LIGHT, DARK}` (`cpui::Color`) and `theme::Palette`
+// (`COLORREF` for retained Win32 layered HUDs and DWM background brushes).
+pub const LIGHT_L0_RGB: u32 = 0xF4F6F9;
+pub const LIGHT_L2_RGB: u32 = 0xEAEFF5;
+pub const LIGHT_L3_RGB: u32 = 0xFFFFFF;
+pub const LIGHT_PRIMARY_RGB: u32 = 0x2658D6;
+pub const LIGHT_TEXT1_RGB: u32 = 0x111622;
+pub const LIGHT_TEXT2_RGB: u32 = 0x4E586B;
+pub const LIGHT_TEXT3_RGB: u32 = 0x616D82;
+pub const LIGHT_OUTLINE_RGB: u32 = 0xDCE2EC;
+
+pub const DARK_L0_RGB: u32 = 0x0F1115;
+pub const DARK_L2_RGB: u32 = 0x20242D;
+pub const DARK_L3_RGB: u32 = 0x252A34;
+pub const DARK_PRIMARY_RGB: u32 = 0x6FA0FF;
+pub const DARK_TEXT1_RGB: u32 = 0xEEF1F6;
+pub const DARK_TEXT2_RGB: u32 = 0xA4AEBF;
+pub const DARK_TEXT3_RGB: u32 = 0x8993A6;
+pub const DARK_OUTLINE_RGB: u32 = 0x2D3340;
+
+// ---- Lock-Key HUD Semantic Colors (shared by hud_page.rs & popups/) --------
 pub const HUD_RIM_DARK_RGB: u32 = 0x363E4F;
 pub const HUD_DOT_ON_LIGHT_RGB: u32 = 0x137A55;
 pub const HUD_DOT_ON_DARK_RGB: u32 = 0x5CE0AA;
@@ -153,23 +174,23 @@ impl CandyPalette {
 
 pub const LIGHT: CandyPalette = CandyPalette {
     dark: false,
-    l0: Color::hex(0xF4F6F9),
+    l0: Color::hex(LIGHT_L0_RGB),
     l1: Color::hex(0xFFFFFF),
-    l2: Color::hex(0xEAEFF5),
-    l3: Color::hex(0xFFFFFF),
+    l2: Color::hex(LIGHT_L2_RGB),
+    l3: Color::hex(LIGHT_L3_RGB),
     row_hover: Color::hex(0xEAF0F8),
     row_active: Color::hex(0xDCE6F4),
     menu_hover: Color::hex(0xEAEFF5),
     menu_active: Color::hex(0xDCE4F0),
-    primary: Color::hex(0x2658D6),
+    primary: Color::hex(LIGHT_PRIMARY_RGB),
     on_primary: Color::hex(0xFFFFFF),
     primary_variant: Color::hex(0x1E4EC7),
     primary_container: Color::hex(0xE8F0FE),
     on_primary_container: Color::hex(0x193E9E),
-    text1: Color::hex(0x111622),
-    text2: Color::hex(0x4E586B),
-    text3: Color::hex(0x616D82),
-    outline: Color::hex(0xDCE2EC),
+    text1: Color::hex(LIGHT_TEXT1_RGB),
+    text2: Color::hex(LIGHT_TEXT2_RGB),
+    text3: Color::hex(LIGHT_TEXT3_RGB),
+    outline: Color::hex(LIGHT_OUTLINE_RGB),
     outline_hover: Color::hex(0xB2BFD4),
     divider: Color::hex(0xE6EBF2),
     dim: Color::hex(0x0B0F19).alpha(0.28),
@@ -188,23 +209,23 @@ pub const LIGHT: CandyPalette = CandyPalette {
 
 pub const DARK: CandyPalette = CandyPalette {
     dark: true,
-    l0: Color::hex(0x0F1115),
+    l0: Color::hex(DARK_L0_RGB),
     l1: Color::hex(0x171A20),
-    l2: Color::hex(0x20242D),
-    l3: Color::hex(0x252A34),
+    l2: Color::hex(DARK_L2_RGB),
+    l3: Color::hex(DARK_L3_RGB),
     row_hover: Color::hex(0x222731),
     row_active: Color::hex(0x282E3A),
     menu_hover: Color::hex(0x313847),
     menu_active: Color::hex(0x3B4354),
-    primary: Color::hex(0x6FA0FF),
+    primary: Color::hex(DARK_PRIMARY_RGB),
     on_primary: Color::hex(0x0B152E),
     primary_variant: Color::hex(0x87AAFF),
     primary_container: Color::hex(0x1C2A4A),
     on_primary_container: Color::hex(0xC7DAFF),
-    text1: Color::hex(0xEEF1F6),
-    text2: Color::hex(0xA4AEBF),
-    text3: Color::hex(0x8993A6),
-    outline: Color::hex(0x2D3340),
+    text1: Color::hex(DARK_TEXT1_RGB),
+    text2: Color::hex(DARK_TEXT2_RGB),
+    text3: Color::hex(DARK_TEXT3_RGB),
+    outline: Color::hex(DARK_OUTLINE_RGB),
     outline_hover: Color::hex(0x424B5F),
     divider: Color::hex(0x252B36),
     dim: Color::hex(0x05070B).alpha(0.56),

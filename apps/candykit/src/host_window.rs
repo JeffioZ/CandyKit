@@ -80,7 +80,6 @@ pub(crate) fn register_class(
             lpszClassName: name,
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
             hIcon: icon,
-            hbrBackground: theme::bg_brush(),
             ..Default::default()
         };
         let atom = RegisterClassW(&wc);
@@ -380,22 +379,30 @@ pub(crate) unsafe extern "system" fn hidden_proc(
                 LRESULT(0)
             }
             WM_HOTKEY => {
-                let id = wparam.0 as u32;
-                if id == system::HOTKEY_IDS[0] {
-                    log_line("hotkey: sleep");
-                    execute_system_action("sleep");
-                } else if id == system::HOTKEY_IDS[1] {
-                    log_line("hotkey: lock");
-                    execute_system_action("lock");
-                } else if id == system::HOTKEY_IDS[2] {
-                    log_line("hotkey: toggle stay awake");
-                    toggle_nosleep_from_outside();
-                } else if id == system::HOTKEY_IDS[3] {
-                    log_line("hotkey: manual theme switch");
-                    theme::engine::manual_switch();
-                } else if id == key_hud::KEY_HUD_HOTKEY_ID {
-                    log_line("hotkey: toggle key hud");
-                    key_hud::toggle_from_hotkey();
+                if let Some((module, action)) = system::resolve_hotkey(wparam.0 as i32) {
+                    match (module.as_str(), action.as_str()) {
+                        ("system", "sleep") => {
+                            log_line("hotkey: sleep");
+                            execute_system_action("sleep");
+                        }
+                        ("system", "lock") => {
+                            log_line("hotkey: lock");
+                            execute_system_action("lock");
+                        }
+                        ("system", "stay_awake") => {
+                            log_line("hotkey: toggle stay awake");
+                            toggle_nosleep_from_outside();
+                        }
+                        ("system", "theme_switch") => {
+                            log_line("hotkey: manual theme switch");
+                            theme::engine::manual_switch();
+                        }
+                        ("key_hud", "toggle") => {
+                            log_line("hotkey: toggle key hud");
+                            key_hud::toggle_from_hotkey();
+                        }
+                        _ => {}
+                    }
                 }
                 LRESULT(0)
             }

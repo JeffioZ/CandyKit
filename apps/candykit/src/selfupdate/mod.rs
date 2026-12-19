@@ -831,8 +831,8 @@ mod tests {
     #[test]
     fn replacement_script_stages_and_atomically_replaces() {
         let script = replace_script(
-            Path::new(r"C:\cache\IdleTrigger-x64.exe"),
-            Path::new(r"C:\app\IdleTrigger.exe"),
+            Path::new(r"C:\cache\CandyKit-x64.exe"),
+            Path::new(r"C:\app\CandyKit.exe"),
             &"a".repeat(64),
         );
         assert!(script.contains("Copy-Item -LiteralPath $src -Destination $new"));
@@ -856,7 +856,7 @@ mod tests {
             .as_nanos();
         let temp = |tag: &str| {
             let dir = std::env::temp_dir().join(format!(
-                "idletrigger-selfupdate-{tag}-{}-{nanos}",
+                "candykit-selfupdate-{tag}-{}-{nanos}",
                 std::process::id()
             ));
             std::fs::create_dir_all(&dir).unwrap();
@@ -877,7 +877,7 @@ mod tests {
         let dir = temp("mismatch");
         std::fs::write(dir.join(STAGED_NAME), b"new").unwrap();
         std::fs::write(dir.join(PENDING_APPLY_MARKER), "1.9.9").unwrap();
-        let old = temp("mismatch-old").join("IdleTrigger.exe.old");
+        let old = temp("mismatch-old").join("CandyKit.exe.old");
         std::fs::write(&old, b"old").unwrap();
         assert!(!replace_error_is_stale(&dir, "1.2.3"));
         assert!(!cleanup_applied_update_in(&dir, "1.2.3", Some(&old)));
@@ -894,7 +894,7 @@ mod tests {
         std::fs::write(dir.join(STAGED_NAME), b"new").unwrap();
         std::fs::write(dir.join(REPLACE_SCRIPT), b"script").unwrap();
         std::fs::write(dir.join(PENDING_APPLY_MARKER), "1.2.3").unwrap();
-        let old = temp("match-old").join("IdleTrigger.exe.old");
+        let old = temp("match-old").join("CandyKit.exe.old");
         std::fs::write(&old, b"old").unwrap();
         assert!(replace_error_is_stale(&dir, "1.2.3"));
         assert!(cleanup_applied_update_in(&dir, "1.2.3", Some(&old)));
@@ -926,10 +926,8 @@ mod tests {
 
     #[test]
     fn replace_error_log_is_drained_once() {
-        let dir = std::env::temp_dir().join(format!(
-            "idletrigger-selfupdate-error-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("candykit-selfupdate-error-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join(REPLACE_ERROR_LOG),

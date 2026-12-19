@@ -33,26 +33,11 @@ impl HudAnimKind {
 }
 
 pub(super) struct Surface {
-    pub(super) dc: HDC,
-    pub(super) bitmap: HBITMAP,
-    pub(super) old: HGDIOBJ,
-    pub(super) bits: *const u8,
+    pub(super) raw: LayeredSurface,
     pub(super) w: i32,
     pub(super) h: i32,
     pub(super) inset: i32,
 }
-
-impl Drop for Surface {
-    fn drop(&mut self) {
-        unsafe {
-            SelectObject(self.dc, self.old);
-            let _ = DeleteObject(HGDIOBJ(self.bitmap.0));
-            let _ = DeleteDC(self.dc);
-        }
-    }
-}
-
-unsafe impl Send for Surface {}
 
 pub(super) struct NoticeState {
     pub(super) surface: Option<Surface>,
@@ -201,7 +186,7 @@ pub(super) fn blend_text_mask(
     slice: &mut [u8],
     sw: i32,
     sh: i32,
-    mask: &crate::paint::TextMask,
+    mask: &overlay_text::TextMask,
     dst_x: i32,
     dst_y: i32,
     colorref: u32,
@@ -265,395 +250,334 @@ fn render_surface(
     let name_size = (13.5 * scale_f) as f32;
     let badge_size = (if badge_is_ascii { 11.5 } else { 11.0 } * scale_f) as f32;
 
-    unsafe {
-        let dc = CreateCompatibleDC(None);
-        if dc.is_invalid() {
-            return None;
+    let measure = MeasureDc::new()?;
+    let dc = measure.dc();
+    let name_mask = overlay_text::rasterize_aa_text(dc, name_face, name_size, 600, name);
+    // Reference cap-only mask (`"CL"`) gives the exact cap-top..baseline
+    // span in the same scratch coordinates so descenders (like `'p'` in
+    // `"Caps Lock"`) never push the title upward off the card centerline.
+    let name_cap_ref = overlay_text::rasterize_aa_text(dc, name_face, name_size, 600, "CL");
+    let badge_mask =
+        overlay_text::rasterize_aa_text(dc, &badge_face, badge_size, 400, active_badge);
+    // Measure both On and Off labels and lock the badge box to their max
+    // ink bounds so toggling state never jitters the pill width across
+    // languages, fonts, or DPI grid-fitting.
+    let other_badge_mask =
+        overlay_text::rasterize_aa_text(dc, &badge_face, badge_size, 400, other_badge);
+    // Symmetric optical-body reference (`"国"` for CJK, `"CL"` for Latin) so
+    // top-accent dots (`启` / `关`) don't push the badge text downward off the
+    // pill centerline, especially noticeable at 200% DPI.
+    let badge_ref = overlay_text::rasterize_aa_text(
+        dc,
+        &badge_face,
+        badge_size,
+        400,
+        if badge_is_ascii { "CL" } else { "国" },
+    );
+    drop(measure);
+    let name_w = name_mask.as_ref().map_or(scale(48), |m| m.w);
+    let (badge_min_x, badge_min_y, badge_tw, badge_th) = match (&badge_mask, &other_badge_mask) {
+        (Some(a), Some(b)) => {
+            let min_x = a.origin_x.min(b.origin_x);
+            let max_x = (a.origin_x + a.w).max(b.origin_x + b.w);
+            let min_y = a.origin_y.min(b.origin_y);
+            let max_y = (a.origin_y + a.h).max(b.origin_y + b.h);
+            (min_x, min_y, max_x - min_x, max_y - min_y)
         }
-        let name_mask = crate::paint::rasterize_aa_text(dc, name_face, name_size, 600, name);
-        // Reference cap-only mask (`"CL"`) gives the exact cap-top..baseline
-        // span in the same scratch coordinates so descenders (like `'p'` in
-        // `"Caps Lock"`) never push the title upward off the card centerline.
-        let name_cap_ref = crate::paint::rasterize_aa_text(dc, name_face, name_size, 600, "CL");
-        let badge_mask =
-            crate::paint::rasterize_aa_text(dc, &badge_face, badge_size, 400, active_badge);
-        // Measure both On and Off labels and lock the badge box to their max
-        // ink bounds so toggling state never jitters the pill width across
-        // languages, fonts, or DPI grid-fitting.
-        let other_badge_mask =
-            crate::paint::rasterize_aa_text(dc, &badge_face, badge_size, 400, other_badge);
-        // Symmetric optical-body reference (`"国"` for CJK, `"CL"` for Latin) so
-        // top-accent dots (`启` / `关`) don't push the badge text downward off the
-        // pill centerline, especially noticeable at 200% DPI.
-        let badge_ref = crate::paint::rasterize_aa_text(
-            dc,
-            &badge_face,
-            badge_size,
-            400,
-            if badge_is_ascii { "CL" } else { "国" },
-        );
-        let name_w = name_mask.as_ref().map_or(scale(48), |m| m.w);
-        let (badge_min_x, badge_min_y, badge_tw, badge_th) = match (&badge_mask, &other_badge_mask)
-        {
-            (Some(a), Some(b)) => {
-                let min_x = a.origin_x.min(b.origin_x);
-                let max_x = (a.origin_x + a.w).max(b.origin_x + b.w);
-                let min_y = a.origin_y.min(b.origin_y);
-                let max_y = (a.origin_y + a.h).max(b.origin_y + b.h);
-                (min_x, min_y, max_x - min_x, max_y - min_y)
-            }
-            (Some(a), None) => (a.origin_x, a.origin_y, a.w, a.h),
-            (None, Some(b)) => (b.origin_x, b.origin_y, b.w, b.h),
-            (None, None) => (0, 0, scale(24), scale(12)),
-        };
+        (Some(a), None) => (a.origin_x, a.origin_y, a.w, a.h),
+        (None, Some(b)) => (b.origin_x, b.origin_y, b.w, b.h),
+        (None, None) => (0, 0, scale(24), scale(12)),
+    };
 
-        let pad = scale(SHADOW_INSET);
-        let dot_d = scale(8);
-        let gap_dot = scale(8);
-        let gap_badge = scale(12);
-        let badge_px = scale(8);
-        let badge_w = badge_tw + badge_px * 2;
-        let badge_h = (badge_th + scale(8)).max(scale(22));
-        let height = scale(PILL_H).max(badge_h + scale(14));
-        // True concentric capsule ends: dot centered on left semicircle center
-        // (`left_pad + dot_d/2 == height/2`) and uniform top/bottom/right margin
-        // around the right inner pill (`badge_r + right_pad == height/2`).
-        let left_pad = ((height - dot_d) / 2).max(scale(14));
-        let right_pad = ((height - badge_h) / 2).max(scale(8));
-        let width = left_pad + dot_d + gap_dot + name_w + gap_badge + badge_w + right_pad;
-        let (sw, sh) = (width + 2 * pad, height + 2 * pad);
+    let pad = scale(SHADOW_INSET);
+    let dot_d = scale(8);
+    let gap_dot = scale(8);
+    let gap_badge = scale(12);
+    let badge_px = scale(8);
+    let badge_w = badge_tw + badge_px * 2;
+    let badge_h = (badge_th + scale(8)).max(scale(22));
+    let height = scale(PILL_H).max(badge_h + scale(14));
+    // True concentric capsule ends: dot centered on left semicircle center
+    // (`left_pad + dot_d/2 == height/2`) and uniform top/bottom/right margin
+    // around the right inner pill (`badge_r + right_pad == height/2`).
+    let left_pad = ((height - dot_d) / 2).max(scale(14));
+    let right_pad = ((height - badge_h) / 2).max(scale(8));
+    let width = left_pad + dot_d + gap_dot + name_w + gap_badge + badge_w + right_pad;
+    let (sw, sh) = (width + 2 * pad, height + 2 * pad);
 
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: 40,
-                biWidth: sw,
-                biHeight: -sh,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: 0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
-        let bitmap = match CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) {
-            Ok(b) => b,
-            Err(_) => {
-                let _ = DeleteDC(dc);
-                return None;
-            }
-        };
-        if bitmap.is_invalid() || bits.is_null() {
-            if !bitmap.is_invalid() {
-                let _ = DeleteObject(HGDIOBJ(bitmap.0));
-            }
-            let _ = DeleteDC(dc);
-            return None;
-        }
-        let old = SelectObject(dc, HGDIOBJ(bitmap.0));
-        let pixels = bits as *mut u8;
-        let count = (sw * sh * 4) as usize;
-        let slice = std::slice::from_raw_parts_mut(pixels, count);
+    let mut raw = LayeredSurface::new(sw, sh)?;
+    let slice = raw.bytes_mut();
 
-        // Unified semantic colors (Emerald when ON, elevated neutral badge when
-        // OFF matching `cpui::Badge`, system highlight pair in High Contrast).
-        let hc = crate::theme::contrast::active();
-        let (dot_color, badge_bg, badge_fg) = if on {
-            if hc {
-                (p.accent, p.accent, p.danger_text)
-            } else if dark {
-                (
-                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_DOT_ON_DARK_RGB),
-                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_ON_BG_DARK_RGB),
-                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_ON_FG_DARK_RGB),
-                )
-            } else {
-                (
-                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_DOT_ON_LIGHT_RGB),
-                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_ON_BG_LIGHT_RGB),
-                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_ON_FG_LIGHT_RGB),
-                )
-            }
-        } else if hc {
-            (p.muted, p.hover_surface, p.text2)
+    // Unified semantic colors (Emerald when ON, elevated neutral badge when
+    // OFF matching `cpui::Badge`, system highlight pair in High Contrast).
+    let hc = crate::theme::contrast::active();
+    let (dot_color, badge_bg, badge_fg) = if on {
+        if hc {
+            (p.accent, p.accent, p.danger_text)
         } else if dark {
             (
-                p.muted,
-                crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_OFF_BG_DARK_RGB),
-                crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_OFF_FG_DARK_RGB),
+                crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_DOT_ON_DARK_RGB),
+                crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_ON_BG_DARK_RGB),
+                crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_ON_FG_DARK_RGB),
             )
         } else {
-            (p.muted, p.hover_surface, p.text2)
-        };
+            (
+                crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_DOT_ON_LIGHT_RGB),
+                crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_ON_BG_LIGHT_RGB),
+                crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_ON_FG_LIGHT_RGB),
+            )
+        }
+    } else if hc {
+        (p.muted, p.hover_surface, p.text2)
+    } else if dark {
+        (
+            p.muted,
+            crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_OFF_BG_DARK_RGB),
+            crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_BADGE_OFF_FG_DARK_RGB),
+        )
+    } else {
+        (p.muted, p.hover_surface, p.text2)
+    };
 
-        let dot_cx = (pad + left_pad) as f64 + dot_d as f64 * 0.5;
-        let dot_cy = pad as f64 + height as f64 * 0.5;
-        let dot_r = 3.8 * scale_f;
+    let dot_cx = (pad + left_pad) as f64 + dot_d as f64 * 0.5;
+    let dot_cy = pad as f64 + height as f64 * 0.5;
+    let dot_r = 3.8 * scale_f;
 
-        let name_x = pad + left_pad + dot_d + gap_dot;
-        let badge_x = name_x + name_w + gap_badge;
-        let badge_cx = badge_x as f64 + badge_w as f64 * 0.5;
-        let badge_cy = dot_cy;
-        let badge_hw = badge_w as f64 * 0.5;
-        let badge_hh = badge_h as f64 * 0.5;
-        let badge_r = match hud_style.as_str() {
-            candykit_core::key_hud::STYLE_CAPSULE => badge_hh,
-            candykit_core::key_hud::STYLE_ELEVATED => (5.0 * scale_f).min(badge_hh),
-            _ => (4.0 * scale_f).min(badge_hh),
-        };
+    let name_x = pad + left_pad + dot_d + gap_dot;
+    let badge_x = name_x + name_w + gap_badge;
+    let badge_cx = badge_x as f64 + badge_w as f64 * 0.5;
+    let badge_cy = dot_cy;
+    let badge_hw = badge_w as f64 * 0.5;
+    let badge_hh = badge_h as f64 * 0.5;
+    let badge_r = match hud_style.as_str() {
+        candykit_core::key_hud::STYLE_CAPSULE => badge_hh,
+        candykit_core::key_hud::STYLE_ELEVATED => (5.0 * scale_f).min(badge_hh),
+        _ => (4.0 * scale_f).min(badge_hh),
+    };
 
-        // Pass 1: Fill opaque base + analytical subpixel SDF dot & badge
-        let (fb, fg, fr) = unpack_bgr(p.elevated);
-        let (db, dg, dr) = unpack_bgr(dot_color);
-        let (ab, ag, ar) = unpack_bgr(badge_bg);
-        let is_mech = hud_style == candykit_core::schema::HudStyle::Mechanical;
-        let is_elev = hud_style == candykit_core::schema::HudStyle::Elevated;
-        let is_flat = hud_style == candykit_core::schema::HudStyle::Flat;
-        let (mb, mg, mr) = if hc {
-            (fb, fg, fr)
-        } else if dark {
-            unpack_bgr(0x002B_201B) // #1B202B cool slate mechanical housing
-        } else {
-            unpack_bgr(0x00EB_DDD3) // #D3DDEB cool cobalt-tinted housing
-        };
-        let (eb, eg, er) = if hc {
-            (fb, fg, fr)
-        } else if dark {
-            unpack_bgr(0x001C_1512) // #12151C 3D keycap bottom skirt
-        } else {
-            unpack_bgr(0x00E6_D8CE) // #CED8E6 3D keycap bottom skirt
-        };
-        let (card_cx, card_cy) = (sw as f64 * 0.5, sh as f64 * 0.5);
-        let (card_hw_i, card_hh_i) = (width as f64 * 0.5, height as f64 * 0.5);
-        let elev_lip_y = card_cy + card_hh_i - 3.6 * scale_f;
-        for y in 0..sh {
-            let py = y as f64 + 0.5;
-            for x in 0..sw {
-                let px = x as f64 + 0.5;
-                let (mut b, mut g, mut r) = if is_mech {
-                    let dish_d = rounded_rect_sdf(
-                        px,
-                        py,
-                        card_cx,
-                        card_cy - 1.5 * scale_f,
-                        card_hw_i - 4.0 * scale_f,
-                        card_hh_i - 4.5 * scale_f,
-                        5.5 * scale_f,
-                    );
-                    let cov = (0.5 - dish_d).clamp(0.0, 1.0);
-                    (
-                        mb * (1.0 - cov) + fb * cov,
-                        mg * (1.0 - cov) + fg * cov,
-                        mr * (1.0 - cov) + fr * cov,
-                    )
-                } else if is_elev && py > elev_lip_y {
-                    let lip = ((py - elev_lip_y) / (1.0 * scale_f)).clamp(0.0, 1.0);
-                    (
-                        fb * (1.0 - lip) + eb * lip,
-                        fg * (1.0 - lip) + eg * lip,
-                        fr * (1.0 - lip) + er * lip,
-                    )
-                } else {
-                    (fb, fg, fr)
-                };
+    // Pass 1: Fill opaque base + analytical subpixel SDF dot & badge
+    let (fb, fg, fr) = unpack_bgr(p.elevated);
+    let (db, dg, dr) = unpack_bgr(dot_color);
+    let (ab, ag, ar) = unpack_bgr(badge_bg);
+    let is_mech = hud_style == candykit_core::schema::HudStyle::Mechanical;
+    let is_elev = hud_style == candykit_core::schema::HudStyle::Elevated;
+    let is_flat = hud_style == candykit_core::schema::HudStyle::Flat;
+    let (mb, mg, mr) = if hc {
+        (fb, fg, fr)
+    } else if dark {
+        unpack_bgr(0x002B_201B) // #1B202B cool slate mechanical housing
+    } else {
+        unpack_bgr(0x00EB_DDD3) // #D3DDEB cool cobalt-tinted housing
+    };
+    let (eb, eg, er) = if hc {
+        (fb, fg, fr)
+    } else if dark {
+        unpack_bgr(0x001C_1512) // #12151C 3D keycap bottom skirt
+    } else {
+        unpack_bgr(0x00E6_D8CE) // #CED8E6 3D keycap bottom skirt
+    };
+    let (card_cx, card_cy) = (sw as f64 * 0.5, sh as f64 * 0.5);
+    let (card_hw_i, card_hh_i) = (width as f64 * 0.5, height as f64 * 0.5);
+    let elev_lip_y = card_cy + card_hh_i - 3.6 * scale_f;
+    for y in 0..sh {
+        let py = y as f64 + 0.5;
+        for x in 0..sw {
+            let px = x as f64 + 0.5;
+            let (mut b, mut g, mut r) = if is_mech {
+                let dish_d = rounded_rect_sdf(
+                    px,
+                    py,
+                    card_cx,
+                    card_cy - 1.5 * scale_f,
+                    card_hw_i - 4.0 * scale_f,
+                    card_hh_i - 4.5 * scale_f,
+                    5.5 * scale_f,
+                );
+                let cov = (0.5 - dish_d).clamp(0.0, 1.0);
+                (
+                    mb * (1.0 - cov) + fb * cov,
+                    mg * (1.0 - cov) + fg * cov,
+                    mr * (1.0 - cov) + fr * cov,
+                )
+            } else if is_elev && py > elev_lip_y {
+                let lip = ((py - elev_lip_y) / (1.0 * scale_f)).clamp(0.0, 1.0);
+                (
+                    fb * (1.0 - lip) + eb * lip,
+                    fg * (1.0 - lip) + eg * lip,
+                    fr * (1.0 - lip) + er * lip,
+                )
+            } else {
+                (fb, fg, fr)
+            };
 
-                let dd = (px - dot_cx).hypot(py - dot_cy) - dot_r;
-                if dd < 1.0 {
-                    let cov = (0.5 - dd).clamp(0.0, 1.0);
-                    b = b * (1.0 - cov) + db * cov;
-                    g = g * (1.0 - cov) + dg * cov;
-                    r = r * (1.0 - cov) + dr * cov;
-                }
-
-                let bd = rounded_rect_sdf(px, py, badge_cx, badge_cy, badge_hw, badge_hh, badge_r);
-                if bd < 1.0 {
-                    let cov = (0.5 - bd).clamp(0.0, 1.0);
-                    b = b * (1.0 - cov) + ab * cov;
-                    g = g * (1.0 - cov) + ag * cov;
-                    r = r * (1.0 - cov) + ar * cov;
-                }
-
-                let idx = ((y * sw + x) * 4) as usize;
-                slice[idx] = b.round() as u8;
-                slice[idx + 1] = g.round() as u8;
-                slice[idx + 2] = r.round() as u8;
-                slice[idx + 3] = 255;
+            let dd = (px - dot_cx).hypot(py - dot_cy) - dot_r;
+            if dd < 1.0 {
+                let cov = (0.5 - dd).clamp(0.0, 1.0);
+                b = b * (1.0 - cov) + db * cov;
+                g = g * (1.0 - cov) + dg * cov;
+                r = r * (1.0 - cov) + dr * cov;
             }
-        }
 
-        // Pass 2: Composite tightly cropped antialiased glyph masks at exact optical centers
-        if let Some(mask) = &name_mask {
-            let cap_center_in_mask = if let Some(cap) = &name_cap_ref {
-                (cap.origin_y - mask.origin_y) as f64 + cap.h as f64 * 0.5
-            } else {
-                mask.h as f64 * 0.5
-            };
-            let ny = (pad as f64 + height as f64 * 0.5 - cap_center_in_mask).floor() as i32;
-            blend_text_mask(slice, sw, sh, mask, name_x, ny, p.text, dark);
-        }
-        if let Some(mask) = &badge_mask {
-            let same_len = badge_on.chars().count() == badge_off.chars().count();
-            let bx = if same_len {
-                (badge_cx - badge_tw as f64 * 0.5).round() as i32 + (mask.origin_x - badge_min_x)
-            } else {
-                (badge_cx - mask.w as f64 * 0.5).round() as i32
-            };
-            let badge_center_in_mask = if let Some(ref_mask) = &badge_ref {
-                (ref_mask.origin_y - mask.origin_y) as f64 + ref_mask.h as f64 * 0.5
-            } else {
-                (badge_min_y - mask.origin_y) as f64 + badge_th as f64 * 0.5
-            };
-            let by = (badge_cy - badge_center_in_mask).floor() as i32;
-            blend_text_mask(slice, sw, sh, mask, bx, by, badge_fg, dark);
-        }
-
-        // Pass 3: Compose unified HUD SDF (4 skins) + rim + shadow (premultiplied).
-        let (cx, cy) = (sw as f64 * 0.5, sh as f64 * 0.5);
-        let (card_hw, card_hh) = (width as f64 * 0.5, height as f64 * 0.5);
-        let radius = match hud_style.as_str() {
-            candykit_core::key_hud::STYLE_ELEVATED => (7.5 * scale_f).min(card_hh),
-            candykit_core::key_hud::STYLE_FLAT => (6.0 * scale_f).min(card_hh),
-            candykit_core::key_hud::STYLE_MECHANICAL => (9.0 * scale_f).min(card_hh),
-            _ => card_hh,
-        };
-        let border_w = if hc || hud_style == candykit_core::schema::HudStyle::Flat {
-            1.5 * scale_f
-        } else {
-            1.0 * scale_f
-        };
-        let rim_color = if hc {
-            p.border
-        } else if is_flat {
-            crate::ui::tokens::rgb_to_bgr(if dark { 0x424B5F } else { 0xB2BFD4 })
-        } else if dark {
-            crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_RIM_DARK_RGB)
-        } else {
-            p.border
-        };
-        let (bb, bg_, br_) = unpack_bgr(rim_color);
-        let (sb, sg, sr) = unpack_bgr(0x0019_0F0B); // #0B0F19 cool navy shadow
-
-        let no_shadow = hc || hud_style == candykit_core::schema::HudStyle::Flat;
-        let (ambient_str, contact_str) = if no_shadow {
-            (0.0, 0.0)
-        } else if dark {
-            (0.24, 0.14)
-        } else {
-            (0.095, 0.065)
-        };
-        let ambient_sigma = 5.6 * scale_f;
-        let ambient_dy = if hud_style == candykit_core::schema::HudStyle::Elevated {
-            4.2 * scale_f
-        } else {
-            2.8 * scale_f
-        };
-        let contact_sigma = 1.8 * scale_f;
-        let contact_dy = if hud_style == candykit_core::schema::HudStyle::Elevated {
-            2.5 * scale_f
-        } else {
-            1.0 * scale_f
-        };
-        let ambient_inv_2s2 = 1.0 / (2.0 * ambient_sigma * ambient_sigma);
-        let contact_inv_2s2 = 1.0 / (2.0 * contact_sigma * contact_sigma);
-        let ambient_cutoff = 3.5 * ambient_sigma;
-        let contact_cutoff = 3.5 * contact_sigma;
-
-        for y in 0..sh {
-            let py = y as f64 + 0.5;
-            for x in 0..sw {
-                let px = x as f64 + 0.5;
-                let d = rounded_rect_sdf(px, py, cx, cy, card_hw, card_hh, radius);
-                let coverage = (0.5 - d).clamp(0.0, 1.0);
-                let inner = (0.5 - d - border_w).clamp(0.0, 1.0);
-                let rim = coverage - inner;
-
-                let shadow = if coverage >= 1.0 || hc {
-                    0.0
-                } else {
-                    let sd1 =
-                        rounded_rect_sdf(px, py, cx, cy + ambient_dy, card_hw, card_hh, radius)
-                            .max(0.0);
-                    let s1 = if sd1 < ambient_cutoff {
-                        ambient_str * (-sd1 * sd1 * ambient_inv_2s2).exp()
-                    } else {
-                        0.0
-                    };
-                    let s2 = if sd1 < contact_cutoff + (ambient_dy - contact_dy).abs() {
-                        let sd2 =
-                            rounded_rect_sdf(px, py, cx, cy + contact_dy, card_hw, card_hh, radius)
-                                .max(0.0);
-                        if sd2 < contact_cutoff {
-                            contact_str * (-sd2 * sd2 * contact_inv_2s2).exp()
-                        } else {
-                            0.0
-                        }
-                    } else {
-                        0.0
-                    };
-                    (s1 + s2).min(0.36)
-                };
-
-                let shadow_w = shadow * (1.0 - coverage);
-                let alpha = (coverage + shadow_w).clamp(0.0, 1.0);
-                let alpha_u8 = (alpha * 255.0).round().clamp(0.0, 255.0) as u8;
-                let index = ((y * sw + x) * 4) as usize;
-                if alpha_u8 == 0 {
-                    slice[index] = 0;
-                    slice[index + 1] = 0;
-                    slice[index + 2] = 0;
-                    slice[index + 3] = 0;
-                    continue;
-                }
-                for (c, border_channel, shadow_channel) in
-                    [(0usize, bb, sb), (1, bg_, sg), (2, br_, sr)]
-                {
-                    let v = slice[index + c] as f64 * inner
-                        + border_channel * rim
-                        + shadow_channel * shadow_w;
-                    slice[index + c] = (v.round().clamp(0.0, 255.0) as u8).min(alpha_u8);
-                }
-                slice[index + 3] = alpha_u8;
+            let bd = rounded_rect_sdf(px, py, badge_cx, badge_cy, badge_hw, badge_hh, badge_r);
+            if bd < 1.0 {
+                let cov = (0.5 - bd).clamp(0.0, 1.0);
+                b = b * (1.0 - cov) + ab * cov;
+                g = g * (1.0 - cov) + ag * cov;
+                r = r * (1.0 - cov) + ar * cov;
             }
+
+            let idx = ((y * sw + x) * 4) as usize;
+            slice[idx] = b.round() as u8;
+            slice[idx + 1] = g.round() as u8;
+            slice[idx + 2] = r.round() as u8;
+            slice[idx + 3] = 255;
         }
-        Some(Surface {
-            dc,
-            bitmap,
-            old,
-            bits: bits as *const u8,
-            w: sw,
-            h: sh,
-            inset: pad,
-        })
     }
+
+    // Pass 2: Composite tightly cropped antialiased glyph masks at exact optical centers
+    if let Some(mask) = &name_mask {
+        let cap_center_in_mask = if let Some(cap) = &name_cap_ref {
+            (cap.origin_y - mask.origin_y) as f64 + cap.h as f64 * 0.5
+        } else {
+            mask.h as f64 * 0.5
+        };
+        let ny = (pad as f64 + height as f64 * 0.5 - cap_center_in_mask).floor() as i32;
+        blend_text_mask(slice, sw, sh, mask, name_x, ny, p.text, dark);
+    }
+    if let Some(mask) = &badge_mask {
+        let same_len = badge_on.chars().count() == badge_off.chars().count();
+        let bx = if same_len {
+            (badge_cx - badge_tw as f64 * 0.5).round() as i32 + (mask.origin_x - badge_min_x)
+        } else {
+            (badge_cx - mask.w as f64 * 0.5).round() as i32
+        };
+        let badge_center_in_mask = if let Some(ref_mask) = &badge_ref {
+            (ref_mask.origin_y - mask.origin_y) as f64 + ref_mask.h as f64 * 0.5
+        } else {
+            (badge_min_y - mask.origin_y) as f64 + badge_th as f64 * 0.5
+        };
+        let by = (badge_cy - badge_center_in_mask).floor() as i32;
+        blend_text_mask(slice, sw, sh, mask, bx, by, badge_fg, dark);
+    }
+
+    // Pass 3: Compose unified HUD SDF (4 skins) + rim + shadow (premultiplied).
+    let (cx, cy) = (sw as f64 * 0.5, sh as f64 * 0.5);
+    let (card_hw, card_hh) = (width as f64 * 0.5, height as f64 * 0.5);
+    let radius = match hud_style.as_str() {
+        candykit_core::key_hud::STYLE_ELEVATED => (7.5 * scale_f).min(card_hh),
+        candykit_core::key_hud::STYLE_FLAT => (6.0 * scale_f).min(card_hh),
+        candykit_core::key_hud::STYLE_MECHANICAL => (9.0 * scale_f).min(card_hh),
+        _ => card_hh,
+    };
+    let border_w = if hc || hud_style == candykit_core::schema::HudStyle::Flat {
+        1.5 * scale_f
+    } else {
+        1.0 * scale_f
+    };
+    let rim_color = if hc {
+        p.border
+    } else if is_flat {
+        crate::ui::tokens::rgb_to_bgr(if dark { 0x424B5F } else { 0xB2BFD4 })
+    } else if dark {
+        crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_RIM_DARK_RGB)
+    } else {
+        p.border
+    };
+    let (bb, bg_, br_) = unpack_bgr(rim_color);
+    let (sb, sg, sr) = unpack_bgr(0x0019_0F0B); // #0B0F19 cool navy shadow
+
+    let no_shadow = hc || hud_style == candykit_core::schema::HudStyle::Flat;
+    let (ambient_str, contact_str) = if no_shadow {
+        (0.0, 0.0)
+    } else if dark {
+        (0.24, 0.14)
+    } else {
+        (0.095, 0.065)
+    };
+    let ambient_sigma = 5.6 * scale_f;
+    let ambient_dy = if hud_style == candykit_core::schema::HudStyle::Elevated {
+        4.2 * scale_f
+    } else {
+        2.8 * scale_f
+    };
+    let contact_sigma = 1.8 * scale_f;
+    let contact_dy = if hud_style == candykit_core::schema::HudStyle::Elevated {
+        2.5 * scale_f
+    } else {
+        1.0 * scale_f
+    };
+    let ambient_inv_2s2 = 1.0 / (2.0 * ambient_sigma * ambient_sigma);
+    let contact_inv_2s2 = 1.0 / (2.0 * contact_sigma * contact_sigma);
+    let ambient_cutoff = 3.5 * ambient_sigma;
+    let contact_cutoff = 3.5 * contact_sigma;
+
+    for y in 0..sh {
+        let py = y as f64 + 0.5;
+        for x in 0..sw {
+            let px = x as f64 + 0.5;
+            let d = rounded_rect_sdf(px, py, cx, cy, card_hw, card_hh, radius);
+            let coverage = (0.5 - d).clamp(0.0, 1.0);
+            let inner = (0.5 - d - border_w).clamp(0.0, 1.0);
+            let rim = coverage - inner;
+
+            let shadow = if coverage >= 1.0 || hc {
+                0.0
+            } else {
+                let sd1 = rounded_rect_sdf(px, py, cx, cy + ambient_dy, card_hw, card_hh, radius)
+                    .max(0.0);
+                let s1 = if sd1 < ambient_cutoff {
+                    ambient_str * (-sd1 * sd1 * ambient_inv_2s2).exp()
+                } else {
+                    0.0
+                };
+                let s2 = if sd1 < contact_cutoff + (ambient_dy - contact_dy).abs() {
+                    let sd2 =
+                        rounded_rect_sdf(px, py, cx, cy + contact_dy, card_hw, card_hh, radius)
+                            .max(0.0);
+                    if sd2 < contact_cutoff {
+                        contact_str * (-sd2 * sd2 * contact_inv_2s2).exp()
+                    } else {
+                        0.0
+                    }
+                } else {
+                    0.0
+                };
+                (s1 + s2).min(0.36)
+            };
+
+            let shadow_w = shadow * (1.0 - coverage);
+            let alpha = (coverage + shadow_w).clamp(0.0, 1.0);
+            let alpha_u8 = (alpha * 255.0).round().clamp(0.0, 255.0) as u8;
+            let index = ((y * sw + x) * 4) as usize;
+            if alpha_u8 == 0 {
+                slice[index] = 0;
+                slice[index + 1] = 0;
+                slice[index + 2] = 0;
+                slice[index + 3] = 0;
+                continue;
+            }
+            for (c, border_channel, shadow_channel) in
+                [(0usize, bb, sb), (1, bg_, sg), (2, br_, sr)]
+            {
+                let v = slice[index + c] as f64 * inner
+                    + border_channel * rim
+                    + shadow_channel * shadow_w;
+                slice[index + c] = (v.round().clamp(0.0, 255.0) as u8).min(alpha_u8);
+            }
+            slice[index + 3] = alpha_u8;
+        }
+    }
+    Some(Surface {
+        raw,
+        w: sw,
+        h: sh,
+        inset: pad,
+    })
 }
 
 impl Surface {
-    unsafe fn present(&self, hwnd: HWND, position: (i32, i32), alpha: u8) -> bool {
-        unsafe {
-            UpdateLayeredWindow(
-                hwnd,
-                None,
-                Some(&POINT {
-                    x: position.0,
-                    y: position.1,
-                }),
-                Some(&SIZE {
-                    cx: self.w,
-                    cy: self.h,
-                }),
-                Some(self.dc),
-                Some(&POINT { x: 0, y: 0 }),
-                COLORREF(0),
-                Some(&BLENDFUNCTION {
-                    BlendOp: AC_SRC_OVER as u8,
-                    BlendFlags: 0,
-                    SourceConstantAlpha: alpha,
-                    AlphaFormat: AC_SRC_ALPHA as u8,
-                }),
-                windows::Win32::UI::WindowsAndMessaging::ULW_ALPHA,
-            )
-            .is_ok()
-        }
+    fn present(&self, hwnd: HWND, position: (i32, i32), alpha: u8) -> bool {
+        self.raw.present(hwnd, position.0, position.1, alpha)
     }
 
     /// Presents the surface scaled around its visual center (used by `ANIM_POP`).
@@ -665,129 +589,74 @@ impl Surface {
         alpha: u8,
         scale: f64,
     ) -> bool {
-        if (scale - 1.0).abs() < 0.002 || self.bits.is_null() || self.w <= 0 || self.h <= 0 {
-            return unsafe { self.present(hwnd, position, alpha) };
+        if (scale - 1.0).abs() < 0.002 || self.w <= 0 || self.h <= 0 {
+            return self.present(hwnd, position, alpha);
         }
-        unsafe {
-            let dc = CreateCompatibleDC(None);
-            if dc.is_invalid() {
-                return self.present(hwnd, position, alpha);
-            }
-            let info = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: 40,
-                    biWidth: self.w,
-                    biHeight: -self.h,
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: 0,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            let mut dst_ptr: *mut core::ffi::c_void = std::ptr::null_mut();
-            let Ok(bmp) = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut dst_ptr, None, 0)
-            else {
-                let _ = DeleteDC(dc);
-                return self.present(hwnd, position, alpha);
-            };
-            if bmp.is_invalid() || dst_ptr.is_null() {
-                if !bmp.is_invalid() {
-                    let _ = DeleteObject(HGDIOBJ(bmp.0));
-                }
-                let _ = DeleteDC(dc);
-                return self.present(hwnd, position, alpha);
-            }
-            let old = SelectObject(dc, HGDIOBJ(bmp.0));
-            let (w, h) = (self.w as usize, self.h as usize);
-            let src = std::slice::from_raw_parts(self.bits, w * h * 4);
-            let dst = std::slice::from_raw_parts_mut(dst_ptr as *mut u8, w * h * 4);
-            dst.fill(0);
+        let Some(mut scaled) = LayeredSurface::new(self.w, self.h) else {
+            return self.present(hwnd, position, alpha);
+        };
+        let (w, h) = (self.w as usize, self.h as usize);
+        let src = self.raw.bytes();
+        let dst = scaled.bytes_mut();
+        dst.fill(0);
 
-            let cx = w as f64 * 0.5;
-            let cy = h as f64 * 0.5;
-            let inv_s = 1.0 / scale;
-            let max_x = (w - 1) as isize;
-            let max_y = (h - 1) as isize;
-            for y in 0..h {
-                let sy = (y as f64 + 0.5 - cy) * inv_s + cy - 0.5;
-                let y0 = sy.floor() as isize;
-                let y1 = y0 + 1;
-                if y1 < 0 || y0 > max_y {
+        let cx = w as f64 * 0.5;
+        let cy = h as f64 * 0.5;
+        let inv_s = 1.0 / scale;
+        let max_x = (w - 1) as isize;
+        let max_y = (h - 1) as isize;
+        for y in 0..h {
+            let sy = (y as f64 + 0.5 - cy) * inv_s + cy - 0.5;
+            let y0 = sy.floor() as isize;
+            let y1 = y0 + 1;
+            if y1 < 0 || y0 > max_y {
+                continue;
+            }
+            let fy = sy - y0 as f64;
+            let cy0 = y0.clamp(0, max_y) as usize;
+            let cy1 = y1.clamp(0, max_y) as usize;
+            for x in 0..w {
+                let sx = (x as f64 + 0.5 - cx) * inv_s + cx - 0.5;
+                let x0 = sx.floor() as isize;
+                let x1 = x0 + 1;
+                if x1 < 0 || x0 > max_x {
                     continue;
                 }
-                let fy = sy - y0 as f64;
-                let cy0 = y0.clamp(0, max_y) as usize;
-                let cy1 = y1.clamp(0, max_y) as usize;
-                for x in 0..w {
-                    let sx = (x as f64 + 0.5 - cx) * inv_s + cx - 0.5;
-                    let x0 = sx.floor() as isize;
-                    let x1 = x0 + 1;
-                    if x1 < 0 || x0 > max_x {
-                        continue;
-                    }
-                    let fx = sx - x0 as f64;
-                    let cx0 = x0.clamp(0, max_x) as usize;
-                    let cx1 = x1.clamp(0, max_x) as usize;
-                    let i00 = (cy0 * w + cx0) * 4;
-                    let i10 = (cy0 * w + cx1) * 4;
-                    let i01 = (cy1 * w + cx0) * 4;
-                    let i11 = (cy1 * w + cx1) * 4;
-                    let w00 = (1.0 - fx) * (1.0 - fy);
-                    let w10 = fx * (1.0 - fy);
-                    let w01 = (1.0 - fx) * fy;
-                    let w11 = fx * fy;
-                    let di = (y * w + x) * 4;
-                    let a_val = (src[i00 + 3] as f64 * w00
-                        + src[i10 + 3] as f64 * w10
-                        + src[i01 + 3] as f64 * w01
-                        + src[i11 + 3] as f64 * w11)
+                let fx = sx - x0 as f64;
+                let cx0 = x0.clamp(0, max_x) as usize;
+                let cx1 = x1.clamp(0, max_x) as usize;
+                let i00 = (cy0 * w + cx0) * 4;
+                let i10 = (cy0 * w + cx1) * 4;
+                let i01 = (cy1 * w + cx0) * 4;
+                let i11 = (cy1 * w + cx1) * 4;
+                let w00 = (1.0 - fx) * (1.0 - fy);
+                let w10 = fx * (1.0 - fy);
+                let w01 = (1.0 - fx) * fy;
+                let w11 = fx * fy;
+                let di = (y * w + x) * 4;
+                let a_val = (src[i00 + 3] as f64 * w00
+                    + src[i10 + 3] as f64 * w10
+                    + src[i01 + 3] as f64 * w01
+                    + src[i11 + 3] as f64 * w11)
+                    .round()
+                    .clamp(0.0, 255.0) as u8;
+                if a_val == 0 {
+                    continue;
+                }
+                for c in 0..3 {
+                    let v = (src[i00 + c] as f64 * w00
+                        + src[i10 + c] as f64 * w10
+                        + src[i01 + c] as f64 * w01
+                        + src[i11 + c] as f64 * w11)
                         .round()
                         .clamp(0.0, 255.0) as u8;
-                    if a_val == 0 {
-                        continue;
-                    }
-                    for c in 0..3 {
-                        let v = (src[i00 + c] as f64 * w00
-                            + src[i10 + c] as f64 * w10
-                            + src[i01 + c] as f64 * w01
-                            + src[i11 + c] as f64 * w11)
-                            .round()
-                            .clamp(0.0, 255.0) as u8;
-                        dst[di + c] = v.min(a_val);
-                    }
-                    dst[di + 3] = a_val;
+                    dst[di + c] = v.min(a_val);
                 }
+                dst[di + 3] = a_val;
             }
-
-            let ok = UpdateLayeredWindow(
-                hwnd,
-                None,
-                Some(&POINT {
-                    x: position.0,
-                    y: position.1,
-                }),
-                Some(&SIZE {
-                    cx: self.w,
-                    cy: self.h,
-                }),
-                Some(dc),
-                Some(&POINT { x: 0, y: 0 }),
-                COLORREF(0),
-                Some(&BLENDFUNCTION {
-                    BlendOp: AC_SRC_OVER as u8,
-                    BlendFlags: 0,
-                    SourceConstantAlpha: alpha,
-                    AlphaFormat: AC_SRC_ALPHA as u8,
-                }),
-                windows::Win32::UI::WindowsAndMessaging::ULW_ALPHA,
-            )
-            .is_ok();
-            SelectObject(dc, old);
-            let _ = DeleteObject(HGDIOBJ(bmp.0));
-            let _ = DeleteDC(dc);
-            ok
         }
+
+        scaled.present(hwnd, position.0, position.1, alpha)
     }
 }
 
@@ -796,19 +665,6 @@ fn lock_key_name(vk: i32) -> &'static str {
         VK_CAPITAL => "Caps Lock",
         VK_NUMLOCK => "Num Lock",
         _ => "Scroll Lock",
-    }
-}
-
-pub(crate) fn client_area_animations() -> bool {
-    unsafe {
-        let mut value: i32 = 0;
-        let _ = SystemParametersInfoW(
-            SPI_GETCLIENTAREAANIMATION,
-            0,
-            Some(&mut value as *mut i32 as *mut core::ffi::c_void),
-            Default::default(),
-        );
-        value != 0
     }
 }
 

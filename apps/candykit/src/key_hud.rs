@@ -20,8 +20,8 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyboardLayout, HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey,
-    ToUnicodeEx, UnregisterHotKey, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    GetAsyncKeyState, GetKeyboardLayout, ToUnicodeEx, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN,
+    VK_SHIFT,
 };
 use windows::Win32::UI::Input::{
     GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT,
@@ -33,8 +33,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
     RI_MOUSE_MIDDLE_BUTTON_DOWN, RI_MOUSE_RIGHT_BUTTON_DOWN, RI_MOUSE_WHEEL, SMTO_ABORTIFHUNG,
     SendMessageTimeoutW,
 };
-
-pub const KEY_HUD_HOTKEY_ID: u32 = 14;
 
 const EM_GETPASSWORDCHAR: u32 = 0x00D2;
 const ES_PASSWORD: i32 = 0x0020;
@@ -159,26 +157,15 @@ pub fn sync_hotkey() -> Result<(), String> {
     {
         return Ok(());
     }
-    unsafe {
-        if HOTKEY_REGISTERED.swap(false, Ordering::SeqCst) {
-            let _ = UnregisterHotKey(Some(hwnd), KEY_HUD_HOTKEY_ID as i32);
-        }
+    if HOTKEY_REGISTERED.swap(false, Ordering::SeqCst) {
+        crate::system::unregister_hotkey("key_hud", "toggle");
     }
     crate::runtime::lock(&LAST_REGISTERED_HOTKEY).clear();
-    let Some((mods, vk)) = core_kh::parse_hotkey_spec(&spec) else {
+    if core_kh::parse_hotkey_spec(&spec).is_none() {
         crate::runtime::lock(&LAST_HOTKEY_CONFLICT).clear();
         return Ok(());
-    };
-    let ok = unsafe {
-        RegisterHotKey(
-            Some(hwnd),
-            KEY_HUD_HOTKEY_ID as i32,
-            HOT_KEY_MODIFIERS(mods | MOD_NOREPEAT.0),
-            u32::from(vk),
-        )
-        .is_ok()
-    };
-    if ok {
+    }
+    if crate::system::set_hotkey("key_hud", "toggle", &spec).is_ok() {
         HOTKEY_REGISTERED.store(true, Ordering::SeqCst);
         *crate::runtime::lock(&LAST_REGISTERED_HOTKEY) = spec;
         crate::runtime::lock(&LAST_HOTKEY_CONFLICT).clear();
@@ -195,11 +182,8 @@ pub fn sync_hotkey() -> Result<(), String> {
 }
 
 pub fn unregister_hotkey() {
-    let hwnd = crate::hwnd(&crate::HIDDEN);
-    if !hwnd.is_invalid() && HOTKEY_REGISTERED.swap(false, Ordering::SeqCst) {
-        unsafe {
-            let _ = UnregisterHotKey(Some(hwnd), KEY_HUD_HOTKEY_ID as i32);
-        }
+    if HOTKEY_REGISTERED.swap(false, Ordering::SeqCst) {
+        crate::system::unregister_hotkey("key_hud", "toggle");
     }
     crate::runtime::lock(&LAST_REGISTERED_HOTKEY).clear();
 }

@@ -1,7 +1,7 @@
 //! Context-menu execution: the `ctx` CLI arm, clipboard writes, rule
 //! spawning, and single-selection clipboard operations through IPC.
 //!
-//! Registry verbs launch `IdleTrigger.exe ctx ...`; with the tray running,
+//! Registry verbs launch `CandyKit.exe ctx ...`; with the tray running,
 //! the short-lived process forwards over the named pipe and the IPC server
 //! thread answers with the operation result without a UI round trip.
 //! Rule requests spawn their target directly from the

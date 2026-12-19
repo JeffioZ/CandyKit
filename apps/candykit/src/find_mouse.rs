@@ -10,13 +10,10 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::time::Instant;
 
 use candykit_core::schema::AppConfig;
-use windows::Win32::Foundation::{
-    COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
-};
+use candykit_platform::overlay::LayeredSurface;
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
-    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetMonitorInfoW,
-    HDC, HGDIOBJ, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, SelectObject,
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -30,9 +27,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     RI_MOUSE_HWHEEL, RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_MIDDLE_BUTTON_DOWN,
     RI_MOUSE_RIGHT_BUTTON_DOWN, RI_MOUSE_WHEEL, RegisterClassW, SM_CXVIRTUALSCREEN,
     SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_SHOWWINDOW, SetTimer, SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow,
-    WM_DESTROY, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    SWP_NOSIZE, SWP_SHOWWINDOW, SetTimer, SetWindowPos, ShowWindow, WM_DESTROY, WM_TIMER,
+    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    WS_POPUP,
 };
 use windows::core::PCWSTR;
 
@@ -80,12 +77,7 @@ struct OverlayState {
     last_drawn_pt: Option<(i32, i32)>,
     last_dirty: Option<(i32, i32, i32, i32)>,
     last_scrim_px: u32,
-    dib_w: i32,
-    dib_h: i32,
-    dc: isize,
-    bmp: isize,
-    old_bmp: isize,
-    bits: usize,
+    surface: Option<LayeredSurface>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -113,88 +105,30 @@ impl Default for OverlayState {
             last_drawn_pt: None,
             last_dirty: None,
             last_scrim_px: 0,
-            dib_w: 0,
-            dib_h: 0,
-            dc: 0,
-            bmp: 0,
-            old_bmp: 0,
-            bits: 0,
+            surface: None,
         }
     }
 }
 
 impl OverlayState {
     fn free_surface(&mut self) {
-        unsafe {
-            if self.dc != 0 {
-                let dc = HDC(self.dc as *mut _);
-                if self.old_bmp != 0 {
-                    SelectObject(dc, HGDIOBJ(self.old_bmp as *mut _));
-                }
-                if self.bmp != 0 {
-                    let _ = DeleteObject(HGDIOBJ(self.bmp as *mut _));
-                }
-                let _ = DeleteDC(dc);
-            }
-        }
-        self.dc = 0;
-        self.bmp = 0;
-        self.old_bmp = 0;
-        self.bits = 0;
-        self.dib_w = 0;
-        self.dib_h = 0;
+        self.surface = None;
         self.last_drawn_pt = None;
         self.last_dirty = None;
         self.last_scrim_px = 0;
     }
 
     fn ensure_surface(&mut self, w: i32, h: i32) -> bool {
-        if self.dc != 0 && self.dib_w == w && self.dib_h == h && self.bits != 0 {
+        if self
+            .surface
+            .as_ref()
+            .is_some_and(|s| s.width() == w && s.height() == h)
+        {
             return true;
         }
         self.free_surface();
-        if w <= 0 || h <= 0 {
-            return false;
-        }
-        unsafe {
-            let dc = CreateCompatibleDC(None);
-            if dc.is_invalid() {
-                return false;
-            }
-            let info = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: w,
-                    biHeight: -h,
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB.0,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
-            let Ok(bmp) = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0)
-            else {
-                let _ = DeleteDC(dc);
-                return false;
-            };
-            if bmp.is_invalid() || bits.is_null() {
-                if !bmp.is_invalid() {
-                    let _ = DeleteObject(HGDIOBJ(bmp.0));
-                }
-                let _ = DeleteDC(dc);
-                return false;
-            }
-            let old = SelectObject(dc, HGDIOBJ(bmp.0));
-            self.dc = dc.0 as isize;
-            self.bmp = bmp.0 as isize;
-            self.old_bmp = old.0 as isize;
-            self.bits = bits as usize;
-            self.dib_w = w;
-            self.dib_h = h;
-            true
-        }
+        self.surface = LayeredSurface::new(w, h);
+        self.surface.is_some()
     }
 }
 
@@ -730,15 +664,17 @@ fn paint_frame(hwnd: HWND) {
                 return;
             }
 
+            let st = &mut *st;
             // Center directly on the cursor hotspot pixel center (matching PowerToys
             // Find My Mouse) so arrow tips, I-beams, crosshairs, and custom cursors align.
             let dpi_scale = (st.radius_px / st.base_radius.max(1.0)).clamp(1.0, 3.0);
             let cx = (pt.x - st.mon_rect.left) as f32 + 0.5;
             let cy = (pt.y - st.mon_rect.top) as f32 + 0.5;
             let r = cur_r;
-            let pixels = unsafe {
-                std::slice::from_raw_parts_mut(st.bits as *mut u32, (w as usize) * (h as usize))
+            let Some(surface) = st.surface.as_mut() else {
+                return;
             };
+            let pixels = surface.pixels_mut();
 
             // Neutral charcoal scrim (50% max opacity) works cleanly on both light & dark desktops.
             let scrim_f = 0.50 * alpha;
@@ -843,30 +779,8 @@ fn paint_frame(hwnd: HWND) {
                 }
             }
 
-            let dst_pos = POINT {
-                x: st.mon_rect.left,
-                y: st.mon_rect.top,
-            };
-            let dst_size = SIZE { cx: w, cy: h };
-            let src_pos = POINT { x: 0, y: 0 };
-            let blend = BLENDFUNCTION {
-                BlendOp: AC_SRC_OVER as u8,
-                BlendFlags: 0,
-                SourceConstantAlpha: 255,
-                AlphaFormat: AC_SRC_ALPHA as u8,
-            };
-            unsafe {
-                let _ = UpdateLayeredWindow(
-                    hwnd,
-                    None,
-                    Some(&dst_pos),
-                    Some(&dst_size),
-                    Some(HDC(st.dc as *mut _)),
-                    Some(&src_pos),
-                    COLORREF(0),
-                    Some(&blend),
-                    ULW_ALPHA,
-                );
+            if let Some(surface) = st.surface.as_ref() {
+                let _ = surface.present(hwnd, st.mon_rect.left, st.mon_rect.top, 255);
             }
         }
     }

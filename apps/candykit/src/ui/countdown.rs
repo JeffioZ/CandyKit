@@ -19,10 +19,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::ui::tokens::{
-    CandyPalette, FS_CTRL, FS_MODAL, FS_SUB, L3_BORDER_DARK_RGB, R_ROW, build_cpui_theme,
-    candy_fonts, candy_locale, palette,
+    CandyPalette, FS_CTRL, FS_MODAL, L3_BORDER_DARK_RGB, R_ROW, build_cpui_theme, candy_fonts,
+    candy_locale, palette,
 };
-use crate::ui::widgets::{ContainerDynExt, UiDynExt, ghost_icon_btn};
+use crate::ui::widgets::{ContainerDynExt, UiDynExt, ghost_icon_btn, l3_semantic_pill};
 
 pub const CARD_W: f32 = 412.0;
 const CARD_H: f32 = 164.0;
@@ -242,20 +242,13 @@ pub fn render(
 
                             ui.row().items_center().gap(6.0).body(|ui| {
                                 // Tabular countdown pill
-                                ui.row()
-                                    .px(9.0)
-                                    .py(2.0)
-                                    .rounded(999.0)
-                                    .bg(chip_bg)
-                                    .border(1.0, chip_border)
-                                    .items_center()
-                                    .body(|ui| {
-                                        ui.text(&snap.remaining_pill)
-                                            .text_size(FS_SUB)
-                                            .font_semibold()
-                                            .tabular_nums(true)
-                                            .text_color(tone_fg);
-                                    });
+                                l3_semantic_pill(
+                                    ui,
+                                    &snap.remaining_pill,
+                                    chip_bg,
+                                    chip_border,
+                                    tone_fg,
+                                );
 
                                 if ghost_icon_btn(
                                     ui,

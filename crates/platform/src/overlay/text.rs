@@ -1,5 +1,5 @@
 //! Minimal GDI+ antialiased vector text rasterizer used exclusively by the
-//! retained Win32 layered lock-key HUD (`popups.rs`).
+//! retained Win32 layered HUDs (`popups/{lock_hud,key_hud}.rs`).
 //!
 //! Renders each text run onto a temporary `PixelFormat32bppPARGB` surface using
 //! `GenericTypographic` + `TextRenderingHintAntiAliasGridFit`, then crops strictly to

@@ -3,7 +3,7 @@
 //! State actions (stay awake / idle monitor overrides) are runtime overrides
 //! that never rewrite the user's manual toggles. Event actions go through
 //! the cancellable countdown window. Rules come from the normalized
-//! `idletrigger-core` model; occurrence bookkeeping lives in the data
+//! `candykit-core` model; occurrence bookkeeping lives in the data
 //! folder's `state.json` (`IdleTrigger.state.json` in legacy EXE-adjacent
 //! mode).
 
@@ -940,14 +940,14 @@ mod runtime_tests {
         let old_path = crate::runtime::lock(&STATE_PATH).take();
         let old_errors = std::mem::take(&mut *crate::runtime::lock(&SAVE_ERRORS));
         let directory = std::env::temp_dir().join(format!(
-            "IdleTrigger-checkpoint-{}-{}",
+            "CandyKit-checkpoint-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos(),
         ));
-        let path = directory.join("IdleTrigger.state.json");
+        let path = directory.join("CandyKit.state.json");
         // A directory at the destination makes the atomic replacement fail.
         std::fs::create_dir_all(&path).unwrap();
         *crate::runtime::lock(&STATE_PATH) = Some(path.clone());

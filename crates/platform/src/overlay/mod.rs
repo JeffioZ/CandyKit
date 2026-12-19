@@ -27,6 +27,38 @@ pub fn client_area_animations() -> bool {
     enabled != 0
 }
 
+/// Lightweight RAII compatible DC for GDI+ font measurement/rasterization
+/// before the final surface dimensions are known.
+pub struct MeasureDc(HDC);
+
+impl MeasureDc {
+    pub fn new() -> Option<Self> {
+        let dc = unsafe { CreateCompatibleDC(None) };
+        if dc.is_invalid() {
+            None
+        } else {
+            Some(Self(dc))
+        }
+    }
+
+    pub fn dc(&self) -> HDC {
+        self.dc_raw()
+    }
+
+    #[inline]
+    fn dc_raw(&self) -> HDC {
+        self.0
+    }
+}
+
+impl Drop for MeasureDc {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DeleteDC(self.0);
+        }
+    }
+}
+
 /// Top-down 32-bit premultiplied BGRA surface backed by a Win32 DIB section,
 /// ready to present to a layered HWND via `UpdateLayeredWindow`.
 pub struct LayeredSurface {
@@ -37,6 +69,8 @@ pub struct LayeredSurface {
     width: i32,
     height: i32,
 }
+
+unsafe impl Send for LayeredSurface {}
 
 impl LayeredSurface {
     pub fn new(width: i32, height: i32) -> Option<Self> {
@@ -68,6 +102,9 @@ impl LayeredSurface {
                 return None;
             };
             if bitmap.is_invalid() || raw_bits.is_null() {
+                if !bitmap.is_invalid() {
+                    let _ = DeleteObject(HGDIOBJ(bitmap.0));
+                }
                 let _ = DeleteDC(dc);
                 return None;
             }
@@ -98,6 +135,16 @@ impl LayeredSurface {
     pub fn pixels_mut(&mut self) -> &mut [u32] {
         let len = (self.width as usize) * (self.height as usize);
         unsafe { std::slice::from_raw_parts_mut(self.bits, len) }
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        let len = (self.width as usize) * (self.height as usize) * 4;
+        unsafe { std::slice::from_raw_parts(self.bits as *const u8, len) }
+    }
+
+    pub fn bytes_mut(&mut self) -> &mut [u8] {
+        let len = (self.width as usize) * (self.height as usize) * 4;
+        unsafe { std::slice::from_raw_parts_mut(self.bits as *mut u8, len) }
     }
 
     /// Presents this surface onto `hwnd` at screen position `(x, y)` with `alpha` (0..=255).

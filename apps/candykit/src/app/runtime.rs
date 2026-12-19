@@ -15,8 +15,10 @@ use crate::ui::state::ToastKind;
 static GLOBAL_RUNTIME: OnceLock<Arc<AppRuntime>> = OnceLock::new();
 
 pub struct AppRuntime {
+    #[allow(dead_code)] // Reserved for HostApi::module_data_dir
     paths: StoragePaths,
     config: RwLock<AppConfig>,
+    #[allow(dead_code)] // Reserved for runtime state migration
     state: RwLock<AppState>,
     bus: Arc<EventBus>,
     tasks: TaskRunner,
@@ -57,6 +59,7 @@ impl AppRuntime {
         })
     }
 
+    #[allow(dead_code)]
     pub fn paths(&self) -> &StoragePaths {
         &self.paths
     }
@@ -69,6 +72,7 @@ impl AppRuntime {
         &self.tasks
     }
 
+    #[allow(dead_code)]
     pub fn config(&self) -> AppConfig {
         self.config
             .read()
@@ -80,10 +84,12 @@ impl AppRuntime {
         *self.config.write().unwrap_or_else(|p| p.into_inner()) = next;
     }
 
+    #[allow(dead_code)]
     pub fn state(&self) -> AppState {
         self.state.read().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
+    #[allow(dead_code)]
     pub fn update_state(&self, f: impl FnOnce(&mut AppState)) {
         let mut guard = self.state.write().unwrap_or_else(|p| p.into_inner());
         f(&mut guard);
@@ -93,6 +99,7 @@ impl AppRuntime {
         self.registry.read().unwrap_or_else(|p| p.into_inner())
     }
 
+    #[allow(dead_code)]
     pub fn registry_mut(&self) -> std::sync::RwLockWriteGuard<'_, FeatureRegistry> {
         self.registry.write().unwrap_or_else(|p| p.into_inner())
     }

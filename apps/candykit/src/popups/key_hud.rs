@@ -185,9 +185,9 @@ unsafe extern "system" fn key_hud_wnd_proc(
 }
 
 struct MeasuredKeyRow {
-    chips: Vec<(Option<crate::paint::TextMask>, bool, i32)>,
-    plus_mask: Option<crate::paint::TextMask>,
-    count_mask: Option<crate::paint::TextMask>,
+    chips: Vec<(Option<overlay_text::TextMask>, bool, i32)>,
+    plus_mask: Option<overlay_text::TextMask>,
+    count_mask: Option<overlay_text::TextMask>,
     count_ref: Option<(i32, i32, i32, i32)>,
     count_w: i32,
     row_w: i32,
@@ -299,435 +299,402 @@ fn render_key_hud_surface(
     let gap_row = scale(8);
     let pad = scale(18);
 
-    unsafe {
-        let dc = CreateCompatibleDC(None);
-        if dc.is_invalid() {
-            return None;
-        }
+    let measure = MeasureDc::new()?;
+    let dc = measure.dc();
 
-        let mut rows = Vec::with_capacity(entries.len());
-        let mut max_row_w = scale(64);
-        for entry in entries {
-            let plus_mask = crate::paint::rasterize_aa_text(dc, &face, plus_fs, 500, "+");
-            let plus_w = plus_mask.as_ref().map_or(scale(8), |m| m.w);
-            let mut chips = Vec::with_capacity(entry.chips.len());
-            let is_single_capsule = is_capsule && entry.chips.len() == 1 && entry.count <= 1;
-            let mut w = if is_single_capsule {
-                scale(24)
+    let mut rows = Vec::with_capacity(entries.len());
+    let mut max_row_w = scale(64);
+    for entry in entries {
+        let plus_mask = overlay_text::rasterize_aa_text(dc, &face, plus_fs, 500, "+");
+        let plus_w = plus_mask.as_ref().map_or(scale(8), |m| m.w);
+        let mut chips = Vec::with_capacity(entry.chips.len());
+        let is_single_capsule = is_capsule && entry.chips.len() == 1 && entry.count <= 1;
+        let mut w = if is_single_capsule {
+            scale(24)
+        } else {
+            row_pad_x * 2
+        };
+        for (idx, chip) in entry.chips.iter().enumerate() {
+            if idx > 0 {
+                w += gap_chip + plus_w + gap_chip;
+            }
+            let mask = overlay_text::rasterize_aa_text(dc, &face, key_fs, 600, &chip.label);
+            let tw = mask.as_ref().map_or(scale(14), |m| m.w);
+            let cw = if is_single_capsule {
+                tw.max(scale(14))
             } else {
-                row_pad_x * 2
+                (tw + chip_px * 2).max(scale(26))
             };
-            for (idx, chip) in entry.chips.iter().enumerate() {
-                if idx > 0 {
-                    w += gap_chip + plus_w + gap_chip;
-                }
-                let mask = crate::paint::rasterize_aa_text(dc, &face, key_fs, 600, &chip.label);
-                let tw = mask.as_ref().map_or(scale(14), |m| m.w);
-                let cw = if is_single_capsule {
-                    tw.max(scale(14))
-                } else {
-                    (tw + chip_px * 2).max(scale(26))
-                };
-                w += cw;
-                chips.push((mask, chip.is_mod, cw));
-            }
-            if is_single_capsule {
-                w = w.max(scale(38));
-            }
-            let (count_mask, count_ref, count_w) = if entry.count > 1 {
-                let text = format!("×{}", entry.count);
-                let m = crate::paint::rasterize_aa_text(dc, &face, count_fs, 600, &text);
-                // Lock badge width & text layout origin per digit count (using widest
-                // "8" template) so repeated presses like ×2..×9 keep identical badge
-                // width, card position, and rock-steady glyph baseline/x-offset.
-                let digits = entry.count.to_string().len();
-                let ref_text = format!("×{}", "8".repeat(digits));
-                let ref_m = crate::paint::rasterize_aa_text(dc, &face, count_fs, 600, &ref_text);
-                let ref_w = ref_m.as_ref().map_or(scale(18), |rm| rm.w);
-                let cw = m.as_ref().map_or(scale(18), |mm| mm.w).max(ref_w) + scale(12);
-                let cref = ref_m.map(|rm| (rm.w, rm.h, rm.origin_x, rm.origin_y));
-                w += gap_chip + cw;
-                (m, cref, cw)
-            } else {
-                (None, None, 0)
-            };
-            max_row_w = max_row_w.max(w);
-            rows.push(MeasuredKeyRow {
-                chips,
-                plus_mask,
-                count_mask,
-                count_ref,
-                count_w,
-                row_w: w,
-            });
+            w += cw;
+            chips.push((mask, chip.is_mod, cw));
         }
-
-        let content_h = (rows.len() as i32) * row_h + ((rows.len() as i32) - 1).max(0) * gap_row;
-        let (sw, sh) = (max_row_w + pad * 2, content_h + pad * 2);
-
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: 40,
-                biWidth: sw,
-                biHeight: -sh,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: 0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
-        let bitmap = match CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) {
-            Ok(b) => b,
-            Err(_) => {
-                let _ = DeleteDC(dc);
-                return None;
-            }
-        };
-        if bitmap.is_invalid() || bits.is_null() {
-            if !bitmap.is_invalid() {
-                let _ = DeleteObject(HGDIOBJ(bitmap.0));
-            }
-            let _ = DeleteDC(dc);
-            return None;
+        if is_single_capsule {
+            w = w.max(scale(38));
         }
-        let old = SelectObject(dc, HGDIOBJ(bitmap.0));
-        let slice = std::slice::from_raw_parts_mut(bits as *mut u8, (sw * sh * 4) as usize);
-        slice.fill(0);
+        let (count_mask, count_ref, count_w) = if entry.count > 1 {
+            let text = format!("×{}", entry.count);
+            let m = overlay_text::rasterize_aa_text(dc, &face, count_fs, 600, &text);
+            // Lock badge width & text layout origin per digit count (using widest
+            // "8" template) so repeated presses like ×2..×9 keep identical badge
+            // width, card position, and rock-steady glyph baseline/x-offset.
+            let digits = entry.count.to_string().len();
+            let ref_text = format!("×{}", "8".repeat(digits));
+            let ref_m = overlay_text::rasterize_aa_text(dc, &face, count_fs, 600, &ref_text);
+            let ref_w = ref_m.as_ref().map_or(scale(18), |rm| rm.w);
+            let cw = m.as_ref().map_or(scale(18), |mm| mm.w).max(ref_w) + scale(12);
+            let cref = ref_m.map(|rm| (rm.w, rm.h, rm.origin_x, rm.origin_y));
+            w += gap_chip + cw;
+            (m, cref, cw)
+        } else {
+            (None, None, 0)
+        };
+        max_row_w = max_row_w.max(w);
+        rows.push(MeasuredKeyRow {
+            chips,
+            plus_mask,
+            count_mask,
+            count_ref,
+            count_w,
+            row_w: w,
+        });
+    }
 
-        let rim_color = if hc {
-            p.border
-        } else if is_flat {
-            crate::ui::tokens::rgb_to_bgr(if dark { 0x424B5F } else { 0xB2BFD4 })
+    drop(measure);
+    let content_h = (rows.len() as i32) * row_h + ((rows.len() as i32) - 1).max(0) * gap_row;
+    let (sw, sh) = (max_row_w + pad * 2, content_h + pad * 2);
+
+    let mut raw = LayeredSurface::new(sw, sh)?;
+    let slice = raw.bytes_mut();
+    slice.fill(0);
+
+    let rim_color = if hc {
+        p.border
+    } else if is_flat {
+        crate::ui::tokens::rgb_to_bgr(if dark { 0x424B5F } else { 0xB2BFD4 })
+    } else if dark {
+        crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_RIM_DARK_RGB)
+    } else {
+        p.border
+    };
+    let capsule_key_bg = if hc {
+        p.hover_surface
+    } else if dark {
+        crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_CAPSULE_KEY_DARK_RGB)
+    } else {
+        p.hover_surface
+    };
+    let (mod_bg, mod_fg, mod_rim) = if cfg.hud.key_cast.mod_accent {
+        if hc {
+            (p.accent, p.danger_text, p.accent)
+        } else if is_elev {
+            let prim = crate::ui::tokens::rgb_to_bgr(if dark { 0x6FA0FF } else { 0x2658D6 });
+            let on_p = crate::ui::tokens::rgb_to_bgr(if dark { 0x0B152E } else { 0xFFFFFF });
+            (prim, on_p, prim)
         } else if dark {
-            crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_RIM_DARK_RGB)
-        } else {
-            p.border
-        };
-        let capsule_key_bg = if hc {
-            p.hover_surface
-        } else if dark {
-            crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_CAPSULE_KEY_DARK_RGB)
-        } else {
-            p.hover_surface
-        };
-        let (mod_bg, mod_fg, mod_rim) = if cfg.hud.key_cast.mod_accent {
-            if hc {
-                (p.accent, p.danger_text, p.accent)
-            } else if is_elev {
-                let prim = crate::ui::tokens::rgb_to_bgr(if dark { 0x6FA0FF } else { 0x2658D6 });
-                let on_p = crate::ui::tokens::rgb_to_bgr(if dark { 0x0B152E } else { 0xFFFFFF });
-                (prim, on_p, prim)
-            } else if dark {
-                let bg = crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_BG_DARK_RGB);
-                let fg = crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_FG_DARK_RGB);
-                let rim = if is_flat {
-                    crate::ui::tokens::rgb_to_bgr(0x6FA0FF)
-                } else {
-                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_RIM_DARK_RGB)
-                };
-                (bg, fg, rim)
+            let bg = crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_BG_DARK_RGB);
+            let fg = crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_FG_DARK_RGB);
+            let rim = if is_flat {
+                crate::ui::tokens::rgb_to_bgr(0x6FA0FF)
             } else {
-                let bg = crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_BG_LIGHT_RGB);
-                let fg = crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_FG_LIGHT_RGB);
-                let rim = if is_flat {
-                    crate::ui::tokens::rgb_to_bgr(0x2658D6)
-                } else {
-                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_RIM_LIGHT_RGB)
-                };
-                (bg, fg, rim)
-            }
-        } else {
-            (
-                if is_capsule {
-                    capsule_key_bg
-                } else {
-                    p.elevated
-                },
-                p.text,
-                rim_color,
-            )
-        };
-        let key_bg = if is_capsule {
-            capsule_key_bg
-        } else {
-            p.elevated
-        };
-        let shadow_str = if hc || is_flat {
-            0.0
-        } else if dark {
-            0.24
-        } else {
-            0.12
-        };
-        let shadow_dy = if is_elev {
-            3.6 * scale_f
-        } else {
-            2.4 * scale_f
-        };
-        let border_w = if hc || is_flat {
-            1.5 * scale_f
-        } else {
-            1.0 * scale_f
-        };
-
-        let (_, anchor_col) = candykit_core::key_hud::anchor_grid(cfg.hud.anchor.as_str());
-
-        for (r_idx, row) in rows.iter().enumerate() {
-            let row_y = pad + (r_idx as i32) * (row_h + gap_row);
-            let row_x = match anchor_col {
-                0 => pad,
-                2 => sw - pad - row.row_w,
-                _ => (sw - row.row_w) / 2,
+                crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_RIM_DARK_RGB)
             };
-            let row_cy = row_y as f64 + row_h as f64 * 0.5;
-
-            let is_single_capsule = is_capsule && row.chips.len() == 1 && row.count_mask.is_none();
-
+            (bg, fg, rim)
+        } else {
+            let bg = crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_BG_LIGHT_RGB);
+            let fg = crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_FG_LIGHT_RGB);
+            let rim = if is_flat {
+                crate::ui::tokens::rgb_to_bgr(0x2658D6)
+            } else {
+                crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_RIM_LIGHT_RGB)
+            };
+            (bg, fg, rim)
+        }
+    } else {
+        (
             if is_capsule {
-                let single_is_mod = is_single_capsule && row.chips[0].1;
-                let (pill_bg, pill_rim) = if single_is_mod && cfg.hud.key_cast.mod_accent {
-                    (mod_bg, mod_rim)
+                capsule_key_bg
+            } else {
+                p.elevated
+            },
+            p.text,
+            rim_color,
+        )
+    };
+    let key_bg = if is_capsule {
+        capsule_key_bg
+    } else {
+        p.elevated
+    };
+    let shadow_str = if hc || is_flat {
+        0.0
+    } else if dark {
+        0.24
+    } else {
+        0.12
+    };
+    let shadow_dy = if is_elev {
+        3.6 * scale_f
+    } else {
+        2.4 * scale_f
+    };
+    let border_w = if hc || is_flat {
+        1.5 * scale_f
+    } else {
+        1.0 * scale_f
+    };
+
+    let (_, anchor_col) = candykit_core::key_hud::anchor_grid(cfg.hud.anchor.as_str());
+
+    for (r_idx, row) in rows.iter().enumerate() {
+        let row_y = pad + (r_idx as i32) * (row_h + gap_row);
+        let row_x = match anchor_col {
+            0 => pad,
+            2 => sw - pad - row.row_w,
+            _ => (sw - row.row_w) / 2,
+        };
+        let row_cy = row_y as f64 + row_h as f64 * 0.5;
+
+        let is_single_capsule = is_capsule && row.chips.len() == 1 && row.count_mask.is_none();
+
+        if is_capsule {
+            let single_is_mod = is_single_capsule && row.chips[0].1;
+            let (pill_bg, pill_rim) = if single_is_mod && cfg.hud.key_cast.mod_accent {
+                (mod_bg, mod_rim)
+            } else {
+                (p.elevated, rim_color)
+            };
+            fill_sdf_rect(
+                slice,
+                sw,
+                sh,
+                row_x as f64 + row.row_w as f64 * 0.5,
+                row_cy,
+                row.row_w as f64 * 0.5,
+                row_h as f64 * 0.5,
+                row_h as f64 * 0.5,
+                border_w,
+                pill_bg,
+                pill_rim,
+                shadow_str,
+                shadow_dy,
+                scale_f,
+            );
+        }
+
+        if is_single_capsule {
+            let (mask, is_mod, _) = &row.chips[0];
+            let fg = if *is_mod && cfg.hud.key_cast.mod_accent {
+                mod_fg
+            } else {
+                p.text
+            };
+            if let Some(m) = mask {
+                let tx = row_x + (row.row_w - m.w) / 2;
+                let ty = (row_cy - m.h as f64 * 0.5).round() as i32;
+                blend_text_mask(slice, sw, sh, m, tx, ty, fg, dark);
+            }
+            continue;
+        }
+
+        let mut cur_x = row_x + row_pad_x;
+        for (idx, (mask, is_mod, cw)) in row.chips.iter().enumerate() {
+            if idx > 0 {
+                cur_x += gap_chip;
+                if let Some(pm) = &row.plus_mask {
+                    let py = (row_cy - pm.h as f64 * 0.5).round() as i32;
+                    blend_text_mask(slice, sw, sh, pm, cur_x, py, p.text2, dark);
+                    cur_x += pm.w;
                 } else {
-                    (p.elevated, rim_color)
+                    cur_x += scale(8);
+                }
+                cur_x += gap_chip;
+            }
+
+            let chip_cx = cur_x as f64 + (*cw as f64) * 0.5;
+            let (c_bg, c_fg, c_rim) = if *is_mod {
+                (mod_bg, mod_fg, mod_rim)
+            } else {
+                (key_bg, p.text, rim_color)
+            };
+            let chip_r = if is_mech {
+                8.0 * scale_f
+            } else if is_capsule || is_elev {
+                7.0 * scale_f
+            } else {
+                6.0 * scale_f
+            };
+
+            if is_mech {
+                let base_bgr = if hc {
+                    p.elevated
+                } else if *is_mod && cfg.hud.key_cast.mod_accent {
+                    crate::ui::tokens::rgb_to_bgr(if dark {
+                        crate::ui::tokens::HUD_MOD_MECH_HOUSING_DARK_RGB
+                    } else {
+                        0xB5CCF7
+                    })
+                } else {
+                    crate::ui::tokens::rgb_to_bgr(if dark { 0x1B202B } else { 0xD3DDEB })
                 };
                 fill_sdf_rect(
                     slice,
                     sw,
                     sh,
-                    row_x as f64 + row.row_w as f64 * 0.5,
+                    chip_cx,
                     row_cy,
-                    row.row_w as f64 * 0.5,
-                    row_h as f64 * 0.5,
-                    row_h as f64 * 0.5,
+                    *cw as f64 * 0.5,
+                    chip_h as f64 * 0.5,
+                    chip_r,
                     border_w,
-                    pill_bg,
-                    pill_rim,
+                    base_bgr,
+                    c_rim,
                     shadow_str,
+                    shadow_dy,
+                    scale_f,
+                );
+                fill_sdf_rect(
+                    slice,
+                    sw,
+                    sh,
+                    chip_cx,
+                    row_cy - 1.5 * scale_f,
+                    (*cw as f64 * 0.5 - 3.0 * scale_f).max(2.0),
+                    (chip_h as f64 * 0.5 - 3.5 * scale_f).max(2.0),
+                    5.0 * scale_f,
+                    0.0,
+                    c_bg,
+                    c_bg,
+                    0.0,
+                    0.0,
+                    scale_f,
+                );
+            } else if is_elev {
+                let skirt_bgr = if hc {
+                    c_rim
+                } else if *is_mod && cfg.hud.key_cast.mod_accent {
+                    crate::ui::tokens::rgb_to_bgr(if dark { 0x3E6CE0 } else { 0x183D9E })
+                } else {
+                    crate::ui::tokens::rgb_to_bgr(if dark { 0x12151C } else { 0xCED8E6 })
+                };
+                fill_sdf_rect(
+                    slice,
+                    sw,
+                    sh,
+                    chip_cx,
+                    row_cy + 1.5 * scale_f,
+                    *cw as f64 * 0.5,
+                    chip_h as f64 * 0.5,
+                    chip_r,
+                    border_w,
+                    skirt_bgr,
+                    c_rim,
+                    shadow_str,
+                    shadow_dy,
+                    scale_f,
+                );
+                fill_sdf_rect(
+                    slice,
+                    sw,
+                    sh,
+                    chip_cx,
+                    row_cy - 1.5 * scale_f,
+                    *cw as f64 * 0.5,
+                    (chip_h as f64 * 0.5 - 1.5 * scale_f).max(2.0),
+                    chip_r,
+                    border_w,
+                    c_bg,
+                    c_rim,
+                    0.0,
+                    0.0,
+                    scale_f,
+                );
+            } else {
+                fill_sdf_rect(
+                    slice,
+                    sw,
+                    sh,
+                    chip_cx,
+                    row_cy,
+                    *cw as f64 * 0.5,
+                    chip_h as f64 * 0.5,
+                    chip_r,
+                    if is_capsule { 0.0 } else { border_w },
+                    c_bg,
+                    c_rim,
+                    if is_capsule { 0.0 } else { shadow_str },
                     shadow_dy,
                     scale_f,
                 );
             }
 
-            if is_single_capsule {
-                let (mask, is_mod, _) = &row.chips[0];
-                let fg = if *is_mod && cfg.hud.key_cast.mod_accent {
-                    mod_fg
-                } else {
-                    p.text
-                };
-                if let Some(m) = mask {
-                    let tx = row_x + (row.row_w - m.w) / 2;
-                    let ty = (row_cy - m.h as f64 * 0.5).round() as i32;
-                    blend_text_mask(slice, sw, sh, m, tx, ty, fg, dark);
-                }
-                continue;
+            if let Some(m) = mask {
+                let tx = (chip_cx - m.w as f64 * 0.5).round() as i32;
+                let ty = (row_cy - m.h as f64 * 0.5 - if is_mech { 1.0 * scale_f } else { 0.0 })
+                    .round() as i32;
+                blend_text_mask(slice, sw, sh, m, tx, ty, c_fg, dark);
             }
-
-            let mut cur_x = row_x + row_pad_x;
-            for (idx, (mask, is_mod, cw)) in row.chips.iter().enumerate() {
-                if idx > 0 {
-                    cur_x += gap_chip;
-                    if let Some(pm) = &row.plus_mask {
-                        let py = (row_cy - pm.h as f64 * 0.5).round() as i32;
-                        blend_text_mask(slice, sw, sh, pm, cur_x, py, p.text2, dark);
-                        cur_x += pm.w;
-                    } else {
-                        cur_x += scale(8);
-                    }
-                    cur_x += gap_chip;
-                }
-
-                let chip_cx = cur_x as f64 + (*cw as f64) * 0.5;
-                let (c_bg, c_fg, c_rim) = if *is_mod {
-                    (mod_bg, mod_fg, mod_rim)
-                } else {
-                    (key_bg, p.text, rim_color)
-                };
-                let chip_r = if is_mech {
-                    8.0 * scale_f
-                } else if is_capsule || is_elev {
-                    7.0 * scale_f
-                } else {
-                    6.0 * scale_f
-                };
-
-                if is_mech {
-                    let base_bgr = if hc {
-                        p.elevated
-                    } else if *is_mod && cfg.hud.key_cast.mod_accent {
-                        crate::ui::tokens::rgb_to_bgr(if dark {
-                            crate::ui::tokens::HUD_MOD_MECH_HOUSING_DARK_RGB
-                        } else {
-                            0xB5CCF7
-                        })
-                    } else {
-                        crate::ui::tokens::rgb_to_bgr(if dark { 0x1B202B } else { 0xD3DDEB })
-                    };
-                    fill_sdf_rect(
-                        slice,
-                        sw,
-                        sh,
-                        chip_cx,
-                        row_cy,
-                        *cw as f64 * 0.5,
-                        chip_h as f64 * 0.5,
-                        chip_r,
-                        border_w,
-                        base_bgr,
-                        c_rim,
-                        shadow_str,
-                        shadow_dy,
-                        scale_f,
-                    );
-                    fill_sdf_rect(
-                        slice,
-                        sw,
-                        sh,
-                        chip_cx,
-                        row_cy - 1.5 * scale_f,
-                        (*cw as f64 * 0.5 - 3.0 * scale_f).max(2.0),
-                        (chip_h as f64 * 0.5 - 3.5 * scale_f).max(2.0),
-                        5.0 * scale_f,
-                        0.0,
-                        c_bg,
-                        c_bg,
-                        0.0,
-                        0.0,
-                        scale_f,
-                    );
-                } else if is_elev {
-                    let skirt_bgr = if hc {
-                        c_rim
-                    } else if *is_mod && cfg.hud.key_cast.mod_accent {
-                        crate::ui::tokens::rgb_to_bgr(if dark { 0x3E6CE0 } else { 0x183D9E })
-                    } else {
-                        crate::ui::tokens::rgb_to_bgr(if dark { 0x12151C } else { 0xCED8E6 })
-                    };
-                    fill_sdf_rect(
-                        slice,
-                        sw,
-                        sh,
-                        chip_cx,
-                        row_cy + 1.5 * scale_f,
-                        *cw as f64 * 0.5,
-                        chip_h as f64 * 0.5,
-                        chip_r,
-                        border_w,
-                        skirt_bgr,
-                        c_rim,
-                        shadow_str,
-                        shadow_dy,
-                        scale_f,
-                    );
-                    fill_sdf_rect(
-                        slice,
-                        sw,
-                        sh,
-                        chip_cx,
-                        row_cy - 1.5 * scale_f,
-                        *cw as f64 * 0.5,
-                        (chip_h as f64 * 0.5 - 1.5 * scale_f).max(2.0),
-                        chip_r,
-                        border_w,
-                        c_bg,
-                        c_rim,
-                        0.0,
-                        0.0,
-                        scale_f,
-                    );
-                } else {
-                    fill_sdf_rect(
-                        slice,
-                        sw,
-                        sh,
-                        chip_cx,
-                        row_cy,
-                        *cw as f64 * 0.5,
-                        chip_h as f64 * 0.5,
-                        chip_r,
-                        if is_capsule { 0.0 } else { border_w },
-                        c_bg,
-                        c_rim,
-                        if is_capsule { 0.0 } else { shadow_str },
-                        shadow_dy,
-                        scale_f,
-                    );
-                }
-
-                if let Some(m) = mask {
-                    let tx = (chip_cx - m.w as f64 * 0.5).round() as i32;
-                    let ty = (row_cy - m.h as f64 * 0.5 - if is_mech { 1.0 * scale_f } else { 0.0 })
-                        .round() as i32;
-                    blend_text_mask(slice, sw, sh, m, tx, ty, c_fg, dark);
-                }
-                cur_x += *cw;
-            }
-
-            if let Some(cm) = &row.count_mask {
-                cur_x += gap_chip;
-                let bw = row.count_w;
-                let bh = scale(20);
-                let bcx = cur_x as f64 + bw as f64 * 0.5;
-                let (bg, rim, fg) = if hc {
-                    (p.accent, p.accent, p.danger_text)
-                } else if dark {
-                    (
-                        crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_BG_DARK_RGB),
-                        crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_RIM_DARK_RGB),
-                        crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_FG_DARK_RGB),
-                    )
-                } else {
-                    (
-                        crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_BG_LIGHT_RGB),
-                        crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_RIM_LIGHT_RGB),
-                        crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_FG_LIGHT_RGB),
-                    )
-                };
-                fill_sdf_rect(
-                    slice,
-                    sw,
-                    sh,
-                    bcx,
-                    row_cy,
-                    bw as f64 * 0.5,
-                    bh as f64 * 0.5,
-                    bh as f64 * 0.5,
-                    1.0 * scale_f,
-                    bg,
-                    rim,
-                    0.0,
-                    0.0,
-                    scale_f,
-                );
-                let (tx, ty) = if let Some((rw, rh, rox, roy)) = row.count_ref {
-                    let ref_tx = (bcx - rw as f64 * 0.5).round() as i32;
-                    let ref_ty = (row_cy - rh as f64 * 0.5).round() as i32;
-                    (ref_tx + (cm.origin_x - rox), ref_ty + (cm.origin_y - roy))
-                } else {
-                    (
-                        (bcx - cm.w as f64 * 0.5).round() as i32,
-                        (row_cy - cm.h as f64 * 0.5).round() as i32,
-                    )
-                };
-                blend_text_mask(slice, sw, sh, cm, tx, ty, fg, dark);
-            }
+            cur_x += *cw;
         }
 
-        Some((
-            Surface {
-                dc,
-                bitmap,
-                old,
-                bits: bits as *const u8,
-                w: sw,
-                h: sh,
-                inset: pad,
-            },
-            content_h,
-        ))
+        if let Some(cm) = &row.count_mask {
+            cur_x += gap_chip;
+            let bw = row.count_w;
+            let bh = scale(20);
+            let bcx = cur_x as f64 + bw as f64 * 0.5;
+            let (bg, rim, fg) = if hc {
+                (p.accent, p.accent, p.danger_text)
+            } else if dark {
+                (
+                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_BG_DARK_RGB),
+                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_RIM_DARK_RGB),
+                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_FG_DARK_RGB),
+                )
+            } else {
+                (
+                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_BG_LIGHT_RGB),
+                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_RIM_LIGHT_RGB),
+                    crate::ui::tokens::rgb_to_bgr(crate::ui::tokens::HUD_COUNT_FG_LIGHT_RGB),
+                )
+            };
+            fill_sdf_rect(
+                slice,
+                sw,
+                sh,
+                bcx,
+                row_cy,
+                bw as f64 * 0.5,
+                bh as f64 * 0.5,
+                bh as f64 * 0.5,
+                1.0 * scale_f,
+                bg,
+                rim,
+                0.0,
+                0.0,
+                scale_f,
+            );
+            let (tx, ty) = if let Some((rw, rh, rox, roy)) = row.count_ref {
+                let ref_tx = (bcx - rw as f64 * 0.5).round() as i32;
+                let ref_ty = (row_cy - rh as f64 * 0.5).round() as i32;
+                (ref_tx + (cm.origin_x - rox), ref_ty + (cm.origin_y - roy))
+            } else {
+                (
+                    (bcx - cm.w as f64 * 0.5).round() as i32,
+                    (row_cy - cm.h as f64 * 0.5).round() as i32,
+                )
+            };
+            blend_text_mask(slice, sw, sh, cm, tx, ty, fg, dark);
+        }
     }
+
+    Some((
+        Surface {
+            raw,
+            w: sw,
+            h: sh,
+            inset: pad,
+        },
+        content_h,
+    ))
 }
 
 pub fn show_key_hud(entries: &[crate::key_hud::KeyEntry]) {
