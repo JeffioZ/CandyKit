@@ -76,6 +76,18 @@ pub fn detect_local_target(kind: TargetKind, raw_path: &str) -> DetectedLocalInf
                 info.display_name = Some(name.to_string());
             }
         }
+        // Fallback for Go/Rust/NSIS binaries (e.g. winc.exe) that omit PE version resources
+        // but record `DisplayVersion` in Windows Uninstall registry.
+        if info.version.is_none()
+            && let Some(parent) = path.parent()
+            && let Some((reg_name, reg_ver)) = lookup_uninstall_version_for_dir(parent)
+        {
+            info.version = Some(reg_ver);
+            info.source = VersionSource::PeVersion;
+            if info.display_name.is_none() {
+                info.display_name = reg_name;
+            }
+        }
         if info.display_name.is_none()
             && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
         {
@@ -214,6 +226,16 @@ pub fn detect_local_target(kind: TargetKind, raw_path: &str) -> DetectedLocalInf
             if info.github_slug.is_none() {
                 info.github_slug = parsed.github_slug;
             }
+        }
+    }
+
+    if info.version.is_none()
+        && let Some((reg_name, reg_ver)) = lookup_uninstall_version_for_dir(path)
+    {
+        info.version = Some(reg_ver);
+        info.source = VersionSource::ManifestJson;
+        if info.display_name.is_none() {
+            info.display_name = reg_name;
         }
     }
 
@@ -692,6 +714,146 @@ fn find_main_exe_in_dir(dir: &Path, hint_stem: Option<&str>, display_name: &str)
     }
     exes.sort();
     exes.first().map(|p| p.to_string_lossy().to_string())
+}
+
+/// Looks up `DisplayVersion` (and `DisplayName`) from Windows Uninstall registry
+/// for an installation directory when the target EXE lacks embedded PE version info.
+fn lookup_uninstall_version_for_dir(target_dir: &Path) -> Option<(Option<String>, String)> {
+    use windows::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY,
+        REG_SAM_FLAGS, RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW,
+    };
+    use windows::core::{PCWSTR, PWSTR};
+
+    let target_norm = target_dir
+        .to_string_lossy()
+        .trim_end_matches(['\\', '/'])
+        .to_ascii_lowercase();
+    if target_norm.is_empty() {
+        return None;
+    }
+
+    const UNINSTALL_PATH: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
+    let hives: [(HKEY, REG_SAM_FLAGS); 3] = [
+        (HKEY_CURRENT_USER, KEY_READ),
+        (HKEY_LOCAL_MACHINE, KEY_READ | KEY_WOW64_64KEY),
+        (HKEY_LOCAL_MACHINE, KEY_READ | KEY_WOW64_32KEY),
+    ];
+
+    let read_sz = |hkey: HKEY, name: &str| -> Option<String> {
+        let w_name = candykit_platform::wide(name);
+        let mut buf = vec![0u16; 512];
+        let mut bytes = (buf.len() * 2) as u32;
+        let status = unsafe {
+            RegQueryValueExW(
+                hkey,
+                PCWSTR(w_name.as_ptr()),
+                None,
+                None,
+                Some(buf.as_mut_ptr().cast()),
+                Some(&mut bytes),
+            )
+        };
+        if status.is_err() || bytes < 2 {
+            return None;
+        }
+        let units = (bytes as usize / 2).min(buf.len());
+        let nul = buf[..units].iter().position(|&c| c == 0).unwrap_or(units);
+        let s = String::from_utf16_lossy(&buf[..nul]);
+        let trimmed = s.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    };
+
+    let matches_dir = |candidate: &str| -> bool {
+        let norm = candidate
+            .trim()
+            .trim_matches('"')
+            .trim_end_matches(['\\', '/'])
+            .to_ascii_lowercase();
+        norm == target_norm
+    };
+
+    let w_root = candykit_platform::wide(UNINSTALL_PATH);
+    for (root_hive, flags) in hives {
+        let mut parent = HKEY::default();
+        if unsafe {
+            RegOpenKeyExW(
+                root_hive,
+                PCWSTR(w_root.as_ptr()),
+                Some(0),
+                flags,
+                &mut parent,
+            )
+        }
+        .is_err()
+        {
+            continue;
+        }
+        let mut idx = 0u32;
+        let mut sub_buf = [0u16; 260];
+        let mut found = None;
+        loop {
+            let mut sub_len = sub_buf.len() as u32;
+            let res = unsafe {
+                RegEnumKeyExW(
+                    parent,
+                    idx,
+                    Some(PWSTR(sub_buf.as_mut_ptr())),
+                    &mut sub_len,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            };
+            idx += 1;
+            if res.is_err() {
+                break;
+            }
+            let sub_name = String::from_utf16_lossy(&sub_buf[..sub_len as usize]);
+            let w_sub = candykit_platform::wide(&sub_name);
+            let mut sub_key = HKEY::default();
+            if unsafe {
+                RegOpenKeyExW(parent, PCWSTR(w_sub.as_ptr()), Some(0), flags, &mut sub_key)
+            }
+            .is_err()
+            {
+                continue;
+            }
+
+            let dir_hit = read_sz(sub_key, "InstallLocation").is_some_and(|d| matches_dir(&d))
+                || read_sz(sub_key, "DisplayIcon")
+                    .and_then(|raw| clean_icon_spec_path(&raw))
+                    .and_then(|p| p.parent().map(|d| d.to_string_lossy().to_string()))
+                    .is_some_and(|d| matches_dir(&d))
+                || read_sz(sub_key, "UninstallString")
+                    .and_then(|raw| clean_icon_spec_path(&raw))
+                    .and_then(|p| p.parent().map(|d| d.to_string_lossy().to_string()))
+                    .is_some_and(|d| matches_dir(&d));
+
+            if dir_hit && let Some(ver) = read_sz(sub_key, "DisplayVersion") {
+                let name = read_sz(sub_key, "DisplayName");
+                found = Some((name, ver));
+            }
+            unsafe {
+                let _ = RegCloseKey(sub_key);
+            }
+            if found.is_some() {
+                break;
+            }
+        }
+        unsafe {
+            let _ = RegCloseKey(parent);
+        }
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
 }
 
 /// Parses optional YAML frontmatter (`--- ... ---`) from a `SKILL.md` file for
