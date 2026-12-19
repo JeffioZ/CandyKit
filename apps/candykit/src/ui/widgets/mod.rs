@@ -135,4 +135,5 @@ pub enum TagTone {
     Primary,
     Success,
     Warning,
+    Error,
 }

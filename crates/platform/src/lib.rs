@@ -4,7 +4,9 @@
 //! modular Rust APIs with zero hidden global application state.
 
 pub mod display;
+pub mod dpapi;
 pub mod dpi;
+pub mod file_version;
 pub mod gpu_activity;
 pub mod hotkeys;
 pub mod net;

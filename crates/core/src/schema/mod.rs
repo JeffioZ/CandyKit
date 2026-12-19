@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::automation::{self, Rule};
 use crate::ctx_menu::CtxRule;
 use crate::key_hud;
+use crate::repo_monitor::{GitHubAccelPrefs, MonitorSyncFrequency};
 pub use state::{AppState, load_state, save_state};
 pub use store::{LoadedConfig, load_config, save_config, serialize_config};
 pub use types::*;
@@ -44,6 +45,10 @@ pub struct AppConfig {
     pub theme: ThemeSection,
     pub hud: HudSection,
     pub ctx: CtxSection,
+    #[serde(default)]
+    pub github: GitHubSection,
+    #[serde(default)]
+    pub monitor: MonitorSection,
     /// Open extension table for future built-in modules and external plugins,
     /// keyed by `module_id`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -61,6 +66,8 @@ impl Default for AppConfig {
             theme: ThemeSection::default(),
             hud: HudSection::default(),
             ctx: CtxSection::default(),
+            github: GitHubSection::default(),
+            monitor: MonitorSection::default(),
             extensions: BTreeMap::new(),
         }
     }
@@ -396,6 +403,32 @@ impl Default for CtxEnhanceConfig {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GitHubSection {
+    pub accel: GitHubAccelPrefs,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MonitorSection {
+    pub sync_frequency: MonitorSyncFrequency,
+    #[serde(default = "default_true")]
+    pub check_on_open: bool,
+    #[serde(default = "default_true")]
+    pub notifications_enabled: bool,
+}
+
+impl Default for MonitorSection {
+    fn default() -> Self {
+        Self {
+            sync_frequency: MonitorSyncFrequency::Every6Hours,
+            check_on_open: true,
+            notifications_enabled: true,
+        }
+    }
+}
+
 impl AppConfig {
     /// Clamps numeric bounds and resets invalid time/hotkey strings to safe defaults.
     pub fn sanitized(mut self) -> Self {
@@ -433,6 +466,7 @@ impl AppConfig {
         if !matches!(self.ctx.enhance.tree_max_depth, 0 | 2 | 3 | 4 | 6) {
             self.ctx.enhance.tree_max_depth = 4;
         }
+        self.github.accel = self.github.accel.with_migrated_built_in_nodes();
         self
     }
 

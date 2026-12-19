@@ -24,6 +24,7 @@ impl ModuleId {
     pub const HUD: Self = Self(Cow::Borrowed("hud"));
     pub const STARTUP: Self = Self(Cow::Borrowed("startup"));
     pub const CTX: Self = Self(Cow::Borrowed("ctx"));
+    pub const MONITOR: Self = Self(Cow::Borrowed("monitor"));
     pub const SETTINGS: Self = Self(Cow::Borrowed("settings"));
 
     pub fn dynamic(id: impl Into<String>) -> Self {
@@ -173,6 +174,15 @@ impl FeatureRegistry {
             icon: IconName::Menu,
             has_page: true,
             order: 70,
+            is_plugin: false,
+        });
+        reg.register(FeatureMeta {
+            id: ModuleId::MONITOR,
+            category: FeatureCategory::SystemTools,
+            label: ModuleLabel::Key(MsgKey::PageMonitor),
+            icon: IconName::Download,
+            has_page: true,
+            order: 80,
             is_plugin: false,
         });
         reg.register(FeatureMeta {

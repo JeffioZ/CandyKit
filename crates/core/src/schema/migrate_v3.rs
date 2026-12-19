@@ -334,6 +334,8 @@ pub fn parse_v3_toml(raw: &str) -> Result<AppConfig, String> {
             },
             rules: flat.ctx_rules,
         },
+        github: def.github,
+        monitor: def.monitor,
         extensions: Default::default(),
     };
 

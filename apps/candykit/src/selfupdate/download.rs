@@ -160,6 +160,10 @@ pub(super) fn net_error(error: crate::net::NetError) -> String {
         crate::net::NetError::Status(status) => t_http_error(status),
         crate::net::NetError::Oversize => crate::t_pub("update_err_oversize"),
         crate::net::NetError::Write(detail) => crate::t_args("update_err_write", &[&detail]),
+        crate::net::NetError::Cancelled => crate::t_pub("update_err_network"),
+        crate::net::NetError::UnexpectedContentType(ct) => {
+            format!("{}: {ct}", crate::t_pub("update_err_network"))
+        }
     }
 }
 
@@ -206,12 +210,20 @@ pub(super) fn http_download(
     max_bytes: u64,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(), String> {
-    crate::net::http_download(url, DOWNLOAD_TIMEOUTS, path, max_bytes, progress).map_err(|error| {
-        match error {
-            // The download cap is about the EXE size, not a document body.
-            crate::net::NetError::Oversize => crate::t_pub("update_err_download_size"),
-            other => net_error(other),
-        }
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    crate::github::accel::accelerated_download(
+        url,
+        DOWNLOAD_TIMEOUTS,
+        path,
+        max_bytes,
+        &cancel,
+        progress,
+    )
+    .map(|_| ())
+    .map_err(|error| match error {
+        // The download cap is about the EXE size, not a document body.
+        crate::net::NetError::Oversize => crate::t_pub("update_err_download_size"),
+        other => net_error(other),
     })
 }
 

@@ -32,7 +32,8 @@ pub(super) fn fetch_sums_meta(version: &str, channel: &Channel) -> Result<Releas
         channel.repo
     );
     let sums_url = format!("{base}/SHA256SUMS.txt");
-    let response = http_get(&sums_url, CHECK_TIMEOUTS, 64 * 1024)?;
+    let response = crate::github::accel::accelerated_get(&sums_url, CHECK_TIMEOUTS, 64 * 1024)
+        .map_err(net_error)?;
     if response.status != 200 {
         return Err(t_http_error(response.status));
     }
@@ -132,7 +133,8 @@ pub(super) fn fetch_api_meta(version: &str, channel: &Channel) -> Result<Release
         "https://api.github.com/repos/{}/releases/tags/v{version}",
         channel.repo
     );
-    let response = http_get(&url, CHECK_TIMEOUTS, 1024 * 1024)?;
+    let response = crate::github::api::api_get_raw(&url, None)
+        .map_err(|e| format!("{}: {e}", crate::t_pub("update_err_network")))?;
     if response.status != 200 {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

@@ -698,6 +698,7 @@ pub fn render_mono_path_box(ui: &mut Ui<'_>, p: &CandyPalette, wrapped: &str, ra
                     .mono()
                     .text_size(FS_SUB)
                     .text_color(p.text2)
+                    .selectable()
                     .truncate();
             }
         });

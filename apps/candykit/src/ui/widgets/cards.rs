@@ -229,6 +229,9 @@ pub fn pill_tag(ui: &mut Ui<'_>, p: &CandyPalette, text: &str, tone: TagTone) {
         TagTone::Warning => {
             ui.badge(text).warning();
         }
+        TagTone::Error => {
+            ui.badge(text).danger();
+        }
     }
 }
 

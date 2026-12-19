@@ -37,7 +37,8 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
         | ConfirmModal::DiscardCtxMgrDrawer
         | ConfirmModal::DiscardAddNewMenuDrawer
         | ConfirmModal::DiscardAddSendToDrawer
-        | ConfirmModal::DiscardAddStartupDrawer => (
+        | ConfirmModal::DiscardAddStartupDrawer
+        | ConfirmModal::DiscardMonitorAddDrawer => (
             t_pub("drawer_discard_title"),
             t_pub("drawer_discard_body"),
             t_pub("btn_keep_editing"),
@@ -281,6 +282,16 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                         d.closing = true;
                     }
                     ui.close_dialog("startup_add_drawer");
+                }
+            }
+            ConfirmModal::DiscardMonitorAddDrawer => {
+                if let Some((target, win_h)) = state.pending_nav.take() {
+                    state.force_navigate_to(target, win_h);
+                } else {
+                    if let Some(d) = state.monitor.add_drawer.as_mut() {
+                        d.closing = true;
+                    }
+                    ui.close_dialog("monitor_add_drawer");
                 }
             }
             ConfirmModal::RestoreAllManaged => {
@@ -852,6 +863,23 @@ pub(super) fn execute_undo(state: &mut UiState, payload: UndoPayload) {
                 ch.wallpaper[0] = restore_light;
                 ch.wallpaper[1] = restore_dark;
                 crate::theme::engine::apply_current_side(ch);
+            }
+        }
+        UndoPayload::RestoreTrackedRepo {
+            index,
+            repo,
+            snapshot,
+        } => {
+            if !state.monitor.store.repos.iter().any(|r| r.id == repo.id) {
+                let pos = index.min(state.monitor.store.repos.len());
+                let repo_id = repo.id.clone();
+                state.monitor.store.repos.insert(pos, *repo);
+                if let Some(snap) = snapshot {
+                    state.monitor.store.snapshots.insert(repo_id, *snap);
+                }
+                if let Err(err) = crate::monitor::service::save_store(&state.monitor.store) {
+                    state.toast(ToastKind::Error, err);
+                }
             }
         }
     }

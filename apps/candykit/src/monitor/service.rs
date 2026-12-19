@@ -1,0 +1,373 @@
+//! Project update monitor persistence, local version refresh, and GitHub check orchestration.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use candykit_core::repo_monitor::{
+    CommitVersionOrder, RepoMonitorStore, RepoSnapshot, TargetKind, TrackedRepo,
+    load_monitor_store, pick_latest_release, save_monitor_store,
+};
+use candykit_core::version_compare;
+
+use crate::app::GenerationToken;
+use crate::github::api::{
+    self, CommitCompareResult, CommitsResult, ReleasesResult, RepoInfoResult,
+};
+use crate::monitor::detector;
+
+const CHECK_CONCURRENCY: usize = 3;
+
+pub fn now_unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+pub fn store_file_path() -> PathBuf {
+    crate::paths::resolve()
+        .module_data_dir("monitor")
+        .join("repo_monitor.json")
+}
+
+pub fn load_store() -> RepoMonitorStore {
+    let path = store_file_path();
+    match load_monitor_store(&path) {
+        Ok(store) => store,
+        Err(err) => {
+            crate::log_line(&format!(
+                "monitor: failed to load {}: {err}",
+                path.display()
+            ));
+            RepoMonitorStore::default()
+        }
+    }
+}
+
+pub fn save_store(store: &RepoMonitorStore) -> Result<(), String> {
+    let path = store_file_path();
+    save_monitor_store(&path, store).map_err(|e| e.to_string())
+}
+
+/// Re-scans local file/directory versions for all tracked repos (zero network).
+/// Returns `true` if any local version/name/commit changed.
+pub fn refresh_local_versions(store: &mut RepoMonitorStore) -> bool {
+    let mut changed = false;
+    for repo in &mut store.repos {
+        if repo.target_kind == TargetKind::WatchOnly || repo.local_path.trim().is_empty() {
+            continue;
+        }
+        let detected = detector::detect_local_target(repo.target_kind, &repo.local_path);
+        if repo.detected_version != detected.version {
+            repo.detected_version = detected.version;
+            changed = true;
+        }
+        if repo.detected_source != detected.source {
+            repo.detected_source = detected.source;
+            changed = true;
+        }
+        if repo.detected_commit != detected.git_commit {
+            repo.detected_commit = detected.git_commit;
+            changed = true;
+        }
+        if repo.detected_branch != detected.git_branch {
+            repo.detected_branch = detected.git_branch;
+            changed = true;
+        }
+        if repo.auto_note
+            && let Some(name) = detected.display_name
+            && repo.note_name.as_deref() != Some(name.as_str())
+        {
+            repo.note_name = Some(name);
+            changed = true;
+        }
+    }
+    changed
+}
+
+#[derive(Debug, Clone)]
+pub struct CheckRepoOutcome {
+    pub repo_id: String,
+    pub github_id: Option<u64>,
+    pub resolved_owner: Option<String>,
+    pub resolved_repo: Option<String>,
+    pub snapshot: RepoSnapshot,
+    pub error: Option<String>,
+}
+
+fn localize_gh_error(err: &api::GitHubError) -> String {
+    match err {
+        api::GitHubError::RateLimited => crate::t_pub("monitor_err_rate_limit"),
+        api::GitHubError::NotFound => crate::t_pub("monitor_err_not_found"),
+        api::GitHubError::Network(detail) => crate::t_args("monitor_err_network", &[detail]),
+        api::GitHubError::Parse(detail) => crate::t_args("monitor_err_parse", &[detail]),
+        api::GitHubError::Http(code) => crate::t_args("monitor_err_http", &[&code.to_string()]),
+    }
+}
+
+/// Checks a single repository against GitHub REST API (ETag-conditional).
+pub fn check_single_repo(repo: &TrackedRepo, prev: Option<&RepoSnapshot>) -> CheckRepoOutcome {
+    let mut snap = prev.cloned().unwrap_or_default();
+    let mut owner = repo.owner.clone();
+    let mut name = repo.repo.clone();
+    let mut github_id = repo.github_id;
+
+    // 1. Fetch repository metadata (with ETag)
+    match api::fetch_repo_info(&owner, &name, snap.etag.as_deref()) {
+        Ok(RepoInfoResult::NotModified) => {}
+        Ok(RepoInfoResult::Fetched { meta, etag }) => {
+            github_id = Some(meta.github_id);
+            owner = meta.owner;
+            name = meta.repo;
+            snap.stars = meta.stars;
+            snap.archived = meta.archived;
+            snap.description = meta.description;
+            snap.default_branch = meta.default_branch;
+            snap.html_url = meta.html_url;
+            snap.etag = etag;
+        }
+        Err(err) => {
+            let msg = localize_gh_error(&err);
+            snap.last_error = Some(msg.clone());
+            snap.last_sync_at = Some(now_unix_secs());
+            return CheckRepoOutcome {
+                repo_id: repo.id.clone(),
+                github_id,
+                resolved_owner: None,
+                resolved_repo: None,
+                snapshot: snap,
+                error: Some(msg),
+            };
+        }
+    }
+
+    // 2. Fetch releases page (with ETag)
+    match api::fetch_releases(&owner, &name, snap.release_page_etag.as_deref()) {
+        Ok(ReleasesResult::NotModified) => {}
+        Ok(ReleasesResult::Page { releases, etag }) => {
+            snap.release_page_etag = etag;
+            let picked = pick_latest_release(&releases, repo.include_prerelease);
+            if let Some(ref rel) = picked {
+                snap.activity.discover_release(&rel.tag_name);
+            }
+            snap.latest_release = picked;
+        }
+        Err(err) => {
+            let msg = localize_gh_error(&err);
+            snap.last_error = Some(msg.clone());
+            snap.last_sync_at = Some(now_unix_secs());
+            return CheckRepoOutcome {
+                repo_id: repo.id.clone(),
+                github_id,
+                resolved_owner: Some(owner),
+                resolved_repo: Some(name),
+                snapshot: snap,
+                error: Some(msg),
+            };
+        }
+    }
+
+    // 3. Same-baseline commit hash Compare API resolution (if needed)
+    if let (Some(rel), Some(local_ver)) = (&snap.latest_release, repo.effective_local_version()) {
+        let remote_ver = rel.comparable_version();
+        let already_cached = snap
+            .commit_version_order
+            .as_ref()
+            .is_some_and(|c| c.remote == remote_ver && c.local == local_ver);
+        if !already_cached
+            && let Some((r_hash, l_hash)) =
+                version_compare::comparable_commit_hashes(&remote_ver, local_ver)
+        {
+            match api::compare_commits(&owner, &name, &l_hash, &r_hash) {
+                CommitCompareResult::Ordered(ord) => {
+                    snap.commit_version_order = Some(CommitVersionOrder {
+                        remote: remote_ver,
+                        local: local_ver.to_string(),
+                        order: Some(ord),
+                    });
+                }
+                CommitCompareResult::Incomparable => {
+                    snap.commit_version_order = Some(CommitVersionOrder {
+                        remote: remote_ver,
+                        local: local_ver.to_string(),
+                        order: None,
+                    });
+                }
+                CommitCompareResult::Failed => {}
+            }
+        }
+    }
+
+    // 4. Commit fallback when no release exists and repo is a Git target (or WatchOnly without release)
+    let want_commits = snap.latest_release.is_none()
+        && ((repo.is_git_target() && repo.track_commits_fallback)
+            || repo.target_kind == TargetKind::WatchOnly);
+    if want_commits {
+        let branch = repo
+            .branch
+            .as_deref()
+            .or(repo.detected_branch.as_deref())
+            .or(snap.default_branch.as_deref());
+        if let Ok(CommitsResult::Page { commits, etag }) =
+            api::fetch_commits(&owner, &name, branch, snap.commits_etag.as_deref())
+        {
+            snap.commits_etag = etag;
+            if let Some(head) = commits.first() {
+                snap.last_commit_sha = Some(head.sha.clone());
+                snap.last_commit_date = head.date.clone();
+            }
+            snap.recent_commits = commits;
+        }
+    }
+
+    snap.last_error = None;
+    snap.last_sync_at = Some(now_unix_secs());
+
+    CheckRepoOutcome {
+        repo_id: repo.id.clone(),
+        github_id,
+        resolved_owner: Some(owner),
+        resolved_repo: Some(name),
+        snapshot: snap,
+        error: None,
+    }
+}
+
+/// Checks multiple repositories concurrently (up to `CHECK_CONCURRENCY = 3` workers).
+pub fn check_all_repos(
+    repos: Vec<TrackedRepo>,
+    snapshots: BTreeMap<String, RepoSnapshot>,
+    cancel: GenerationToken,
+) -> Vec<CheckRepoOutcome> {
+    if repos.is_empty() {
+        return Vec::new();
+    }
+    let queue = Arc::new(Mutex::new(repos));
+    let snaps = Arc::new(snapshots);
+    let results = Arc::new(Mutex::new(Vec::new()));
+
+    let worker_count = CHECK_CONCURRENCY.min(queue.lock().unwrap_or_else(|p| p.into_inner()).len());
+    let mut handles = Vec::with_capacity(worker_count);
+
+    for _ in 0..worker_count {
+        let q = Arc::clone(&queue);
+        let s = Arc::clone(&snaps);
+        let r = Arc::clone(&results);
+        let tok = cancel.clone();
+        handles.push(std::thread::spawn(move || {
+            loop {
+                if tok.is_cancelled() {
+                    break;
+                }
+                let next = {
+                    let mut guard = q.lock().unwrap_or_else(|p| p.into_inner());
+                    if guard.is_empty() {
+                        None
+                    } else {
+                        Some(guard.remove(0))
+                    }
+                };
+                let Some(repo) = next else {
+                    break;
+                };
+                let prev = s.get(&repo.id);
+                let outcome = check_single_repo(&repo, prev);
+                r.lock().unwrap_or_else(|p| p.into_inner()).push(outcome);
+            }
+        }));
+    }
+
+    for h in handles {
+        let _ = h.join();
+    }
+
+    Arc::try_unwrap(results)
+        .ok()
+        .and_then(|m| m.into_inner().ok())
+        .unwrap_or_default()
+}
+
+const ASSET_DOWNLOAD_TIMEOUTS: candykit_platform::net::Timeouts = (10_000, 10_000, 30_000, 60_000);
+const MAX_ASSET_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 2 GB cap
+
+/// Sanitizes an asset filename and downloads it into `target_dir` using the global
+/// GitHub acceleration engine. Never overwrites installed app binaries or executes installers.
+/// Returns `Ok((saved_path, used_mirror_host))`.
+pub fn download_asset_to_dir(
+    url: &str,
+    asset_name: &str,
+    target_dir: &Path,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<(PathBuf, Option<String>), String> {
+    let safe_name: String = asset_name
+        .chars()
+        .filter(|&c| !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .collect();
+    let safe_name = safe_name.trim().trim_matches('.');
+    if safe_name.is_empty() {
+        return Err("Invalid asset filename".into());
+    }
+    std::fs::create_dir_all(target_dir).map_err(|e| format!("Failed to create folder: {e}"))?;
+    let dest = target_dir.join(safe_name);
+    let part = target_dir.join(format!("{safe_name}.part"));
+    let _ = std::fs::remove_file(&part);
+
+    let mirror = crate::github::accel::accelerated_download(
+        url,
+        ASSET_DOWNLOAD_TIMEOUTS,
+        &part,
+        MAX_ASSET_BYTES,
+        cancel,
+        progress,
+    )
+    .map_err(|e| e.to_string())?;
+
+    if let Err(err) = std::fs::rename(&part, &dest) {
+        if dest.exists() {
+            let _ = std::fs::remove_file(&dest);
+            std::fs::rename(&part, &dest).map_err(|e| format!("Failed to save file: {e}"))?;
+        } else {
+            let _ = std::fs::remove_file(&part);
+            return Err(format!("Failed to save file: {err}"));
+        }
+    }
+    Ok((dest, mirror))
+}
+
+/// Extracts a stable Windows asset variant token (e.g. `x64-setup.exe`, `portable.zip`)
+/// by stripping version numbers so future releases auto-prioritize the same variant.
+pub fn extract_asset_variant_pattern(filename: &str) -> Option<String> {
+    let lower = filename.to_ascii_lowercase();
+    let tokens = [
+        "x64-setup",
+        "x64_setup",
+        "x64-portable",
+        "x64_portable",
+        "win64-portable",
+        "win64-setup",
+        "amd64-setup",
+        "x86-setup",
+        "x86-portable",
+        "portable",
+        "setup",
+        "installer",
+        "x64",
+        "x86_64",
+        "amd64",
+        "win64",
+        "x86",
+        "win32",
+    ];
+    for t in tokens {
+        if lower.contains(t) {
+            return Some(t.to_string());
+        }
+    }
+    Path::new(&lower)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|ext| format!(".{ext}"))
+}

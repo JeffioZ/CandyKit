@@ -4,6 +4,7 @@ pub mod ctx;
 pub use ctx as ctx_page;
 pub mod home;
 pub mod hud_page;
+pub mod monitor;
 pub mod power;
 pub mod settings_page;
 pub mod startup;

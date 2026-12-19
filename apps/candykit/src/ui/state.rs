@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use candykit_core::automation as auto;
 use candykit_core::ctx_menu as core_ctx;
+use candykit_core::repo_monitor as core_mon;
 
 use crate::automation::processes::PickItem;
 use crate::selfupdate::UpdateOffer;
@@ -19,6 +20,7 @@ pub enum Page {
     Hud,
     Startup,
     Ctx,
+    Monitor,
     Settings,
 }
 
@@ -349,6 +351,219 @@ impl Default for StartupUiState {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum MonitorFilter {
+    #[default]
+    All,
+    Updatable,
+    Latest,
+    Error,
+}
+
+#[derive(Clone)]
+pub struct MonitorAddDrawer {
+    pub editing_id: Option<String>,
+    pub target_kind: core_mon::TargetKind,
+    pub local_path: String,
+    pub repo_input: String,
+    pub note_name: String,
+    pub manual_version_on: bool,
+    pub manual_version: String,
+    pub include_prerelease: bool,
+    pub track_commits_fallback: bool,
+    /// Last path that was locally probed so typing/browsing triggers live preview.
+    pub last_probed_path: String,
+    pub last_probed_kind: core_mon::TargetKind,
+    pub detected: crate::monitor::detector::DetectedLocalInfo,
+    /// Async GitHub repository recommendation based on EXE / folder name.
+    pub suggesting: bool,
+    pub last_suggested_query: String,
+    pub suggestions: Vec<crate::github::api::RepoSuggestion>,
+    pub repo_auto_filled: bool,
+    /// Initial snapshot for dirty-check.
+    pub init_kind: core_mon::TargetKind,
+    pub init_path: String,
+    pub init_repo: String,
+    pub init_name: String,
+    pub init_manual_on: bool,
+    pub init_manual_ver: String,
+    pub init_pre: bool,
+    pub init_git_commit: bool,
+    pub error: Option<String>,
+    pub closing: bool,
+}
+
+impl MonitorAddDrawer {
+    pub fn new_empty(kind: core_mon::TargetKind) -> Self {
+        Self {
+            editing_id: None,
+            target_kind: kind,
+            local_path: String::new(),
+            repo_input: String::new(),
+            note_name: String::new(),
+            manual_version_on: false,
+            manual_version: String::new(),
+            include_prerelease: true,
+            track_commits_fallback: true,
+            last_probed_path: String::new(),
+            last_probed_kind: kind,
+            detected: crate::monitor::detector::DetectedLocalInfo::default(),
+            suggesting: false,
+            last_suggested_query: String::new(),
+            suggestions: Vec::new(),
+            repo_auto_filled: false,
+            init_kind: kind,
+            init_path: String::new(),
+            init_repo: String::new(),
+            init_name: String::new(),
+            init_manual_on: false,
+            init_manual_ver: String::new(),
+            init_pre: true,
+            init_git_commit: true,
+            error: None,
+            closing: false,
+        }
+    }
+
+    pub fn from_existing(repo: &core_mon::TrackedRepo) -> Self {
+        let manual_ver = repo.manual_version.clone().unwrap_or_default();
+        let manual_on = !manual_ver.trim().is_empty();
+        let note = if repo.auto_note {
+            String::new()
+        } else {
+            repo.note_name.clone().unwrap_or_default()
+        };
+        let repo_input = repo.slug();
+        let detected =
+            crate::monitor::detector::detect_local_target(repo.target_kind, &repo.local_path);
+        Self {
+            editing_id: Some(repo.id.clone()),
+            target_kind: repo.target_kind,
+            local_path: repo.local_path.clone(),
+            repo_input: repo_input.clone(),
+            note_name: note.clone(),
+            manual_version_on: manual_on,
+            manual_version: manual_ver.clone(),
+            include_prerelease: repo.include_prerelease,
+            track_commits_fallback: repo.track_commits_fallback,
+            last_probed_path: repo.local_path.clone(),
+            last_probed_kind: repo.target_kind,
+            detected,
+            suggesting: false,
+            last_suggested_query: String::new(),
+            suggestions: Vec::new(),
+            repo_auto_filled: false,
+            init_kind: repo.target_kind,
+            init_path: repo.local_path.clone(),
+            init_repo: repo_input,
+            init_name: note,
+            init_manual_on: manual_on,
+            init_manual_ver: manual_ver,
+            init_pre: repo.include_prerelease,
+            init_git_commit: repo.track_commits_fallback,
+            error: None,
+            closing: false,
+        }
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        if self.editing_id.is_none() {
+            // In Add mode, simply switching target-type tabs without typing anything
+            // should not trigger a "Discard unsaved changes?" confirmation.
+            return !self.local_path.trim().is_empty()
+                || !self.repo_input.trim().is_empty()
+                || !self.note_name.trim().is_empty()
+                || (self.manual_version_on && !self.manual_version.trim().is_empty());
+        }
+        self.target_kind != self.init_kind
+            || self.local_path != self.init_path
+            || self.repo_input != self.init_repo
+            || self.note_name != self.init_name
+            || self.manual_version_on != self.init_manual_on
+            || self.manual_version != self.init_manual_ver
+            || self.include_prerelease != self.init_pre
+            || self.track_commits_fallback != self.init_git_commit
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum LocalScanTab {
+    #[default]
+    InstalledApps,
+    AiAddons,
+}
+
+pub struct InstalledAppScanItem {
+    pub candidate: crate::monitor::detector::InstalledAppCandidate,
+    pub selected: bool,
+    pub already_tracked: bool,
+}
+
+pub struct AiAddonScanItem {
+    pub candidate: crate::monitor::detector::AiToolAddonCandidate,
+    pub selected: bool,
+    pub already_tracked: bool,
+}
+
+pub struct AiAddonScanModal {
+    pub tab: LocalScanTab,
+    pub scanning: bool,
+    pub query: String,
+    pub apps: Vec<InstalledAppScanItem>,
+    pub items: Vec<AiAddonScanItem>,
+    pub closing: bool,
+}
+
+pub struct ActiveAssetDownload {
+    pub repo_id: String,
+    pub asset_name: String,
+    pub cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pub done_bytes: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    pub total_bytes: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+#[derive(Default)]
+pub struct MonitorUiState {
+    pub loaded: bool,
+    pub checking: bool,
+    pub checking_since: Option<Instant>,
+    pub checking_single_id: Option<String>,
+    pub last_open_check_at: Option<Instant>,
+    pub store: core_mon::RepoMonitorStore,
+    pub query: String,
+    pub filter: MonitorFilter,
+    pub add_drawer: Option<MonitorAddDrawer>,
+    pub detail_id: Option<String>,
+    pub detail_closing: bool,
+    pub ai_scan_modal: Option<AiAddonScanModal>,
+    /// Drawer 3: Global GitHub Network & Token drawer state.
+    pub network_drawer_open: bool,
+    pub network_drawer_closing: bool,
+    pub token_input: String,
+    pub token_has_saved: bool,
+    pub token_verifying: bool,
+    pub token_username: Option<String>,
+    pub custom_node_input: String,
+    pub sub_url_input: String,
+    pub sub_fetching: bool,
+    /// In-place accelerated asset download state.
+    pub active_download: Option<ActiveAssetDownload>,
+    pub completed_downloads:
+        std::collections::HashMap<String, (std::path::PathBuf, Option<String>)>,
+    /// Lazy icon cache for tracked EXEs keyed by lowercase path.
+    pub exe_icons: std::collections::HashMap<String, (Option<cpui::Bitmap>, bool, bool)>,
+}
+
+impl MonitorUiState {
+    pub fn updatable_count(&self) -> usize {
+        self.store
+            .repos
+            .iter()
+            .filter(|r| core_mon::compute_status(r, self.store.snapshots.get(&r.id)).is_updatable())
+            .count()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum HudSubTab {
     #[default]
     Keyboard,
@@ -386,6 +601,11 @@ pub enum UndoPayload {
         light_was: bool,
         dark_was: bool,
     },
+    RestoreTrackedRepo {
+        index: usize,
+        repo: Box<core_mon::TrackedRepo>,
+        snapshot: Option<Box<core_mon::RepoSnapshot>>,
+    },
 }
 
 pub struct PendingToast {
@@ -415,6 +635,7 @@ pub enum ConfirmModal {
     DiscardAddNewMenuDrawer,
     DiscardAddSendToDrawer,
     DiscardAddStartupDrawer,
+    DiscardMonitorAddDrawer,
     ApplyPendingHklm,
     ApplyPendingStartup,
     RestoreAllManaged,
@@ -610,6 +831,8 @@ pub struct UiState {
     pub ctx_mgr: CtxManagerState,
     /// Startup Apps, Scheduled Tasks, and Windows Services page state.
     pub startup: StartupUiState,
+    /// Open-source Project Updates (GitHub) monitor page state.
+    pub monitor: MonitorUiState,
     /// Open-source licenses right-side sheet.
     pub licenses_open: bool,
     /// HUD page live preview key (VK_CAPITAL / VK_NUMLOCK / VK_SCROLL) and on/off state.
@@ -707,6 +930,7 @@ impl UiState {
             ctx_rules_filter_idx: 0,
             ctx_mgr: CtxManagerState::default(),
             startup: StartupUiState::default(),
+            monitor: MonitorUiState::default(),
             licenses_open: false,
             hud_preview_vk: crate::popups::VK_CAPITAL,
             hud_preview_on: true,
@@ -771,6 +995,11 @@ impl UiState {
                 .add_drawer
                 .as_ref()
                 .is_some_and(|d| !d.closing && d.is_dirty())
+            || self
+                .monitor
+                .add_drawer
+                .as_ref()
+                .is_some_and(|d| !d.closing && d.is_dirty())
             || !self.ctx_mgr.pending_hklm.is_empty()
             || !self.startup.pending_ops.is_empty()
             || self.ctx_mgr.op_busy
@@ -829,6 +1058,14 @@ impl UiState {
             self.open_confirm(ConfirmModal::DiscardAddStartupDrawer);
             return;
         }
+        if let Some(d) = self.monitor.add_drawer.as_ref()
+            && !d.closing
+            && d.is_dirty()
+        {
+            self.pending_nav = Some((next, window_h));
+            self.open_confirm(ConfirmModal::DiscardMonitorAddDrawer);
+            return;
+        }
         self.force_navigate_to(next, window_h);
     }
 
@@ -844,6 +1081,9 @@ impl UiState {
         self.page_scrolled = false;
         if next == Page::Settings {
             self.autostart_enabled = None;
+        }
+        if next == Page::Monitor {
+            crate::ui::pages::monitor::on_enter_page(self);
         }
         let _ = window_h;
         if let Some(d) = self.auto_drawer.as_mut()
@@ -896,6 +1136,26 @@ impl UiState {
             d.closing = true;
             self.close_dialog_queue.push("startup_add_drawer");
         }
+        if let Some(d) = self.monitor.add_drawer.as_mut()
+            && !d.closing
+        {
+            d.closing = true;
+            self.close_dialog_queue.push("monitor_add_drawer");
+        }
+        if self.monitor.detail_id.is_some() && !self.monitor.detail_closing {
+            self.monitor.detail_closing = true;
+            self.close_dialog_queue.push("monitor_detail_drawer");
+        }
+        if let Some(m) = self.monitor.ai_scan_modal.as_mut()
+            && !m.closing
+        {
+            m.closing = true;
+            self.close_dialog_queue.push("monitor_ai_scan_modal");
+        }
+        if self.monitor.network_drawer_open && !self.monitor.network_drawer_closing {
+            self.monitor.network_drawer_closing = true;
+            self.close_dialog_queue.push("monitor_network_drawer");
+        }
         if self.licenses_open {
             self.licenses_open = false;
             self.close_dialog_queue.push("licenses_drawer");
@@ -937,6 +1197,15 @@ impl UiState {
         self.startup.add_drawer = None;
         self.startup.pending_delete_app_id = None;
         self.startup.pending_ms_svc_op = None;
+        self.monitor.add_drawer = None;
+        self.monitor.detail_id = None;
+        self.monitor.detail_closing = false;
+        self.monitor.ai_scan_modal = None;
+        self.monitor.network_drawer_open = false;
+        self.monitor.network_drawer_closing = false;
+        self.monitor.token_input.clear();
+        self.monitor.exe_icons.clear();
+        self.monitor.exe_icons.shrink_to_fit();
         if self.startup.pending_ops.is_empty() {
             self.startup.snapshot = crate::startup::StartupSnapshot::default();
             self.startup.snapshot_version = self.startup.snapshot_version.wrapping_add(1);

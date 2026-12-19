@@ -435,6 +435,81 @@ impl App for CandyKitApp {
                             pages::auto::on_picker_finished(&mut self.state, *res);
                         }
                     }
+                    pages::monitor::SLOT_MONITOR_CHECK_ALL => {
+                        if let Ok(res) = payload
+                            .downcast::<(Vec<crate::monitor::service::CheckRepoOutcome>, bool)>()
+                        {
+                            let (outcomes, show_toast) = *res;
+                            pages::monitor::on_check_all_finished(
+                                &mut self.state,
+                                outcomes,
+                                show_toast,
+                            );
+                        }
+                    }
+                    pages::monitor::SLOT_MONITOR_CHECK_ONE => {
+                        if let Ok(res) =
+                            payload.downcast::<crate::monitor::service::CheckRepoOutcome>()
+                        {
+                            pages::monitor::on_check_one_finished(&mut self.state, *res);
+                        }
+                    }
+                    crate::monitor::scheduler::SLOT_MONITOR_BG_SYNC => {
+                        if let Ok(res) = payload
+                            .downcast::<Option<candykit_core::repo_monitor::RepoMonitorStore>>()
+                        {
+                            pages::monitor::on_bg_sync_finished(&mut self.state, *res);
+                        }
+                    }
+                    pages::monitor::SLOT_MONITOR_DOWNLOAD => {
+                        if let Ok(res) = payload.downcast::<pages::monitor::AssetDownloadResult>() {
+                            pages::monitor::on_download_finished(&mut self.state, *res);
+                        }
+                    }
+                    pages::monitor::SLOT_MONITOR_VERIFY_TOKEN => {
+                        if let Ok(res) =
+                            payload.downcast::<(String, crate::github::api::TokenValidation)>()
+                        {
+                            let (candidate, validation) = *res;
+                            pages::monitor::on_token_verified(
+                                &mut self.state,
+                                candidate,
+                                validation,
+                            );
+                        }
+                    }
+                    pages::monitor::SLOT_MONITOR_SPEED_TEST => {
+                        if let Ok(res) =
+                            payload.downcast::<crate::github::accel::AccelRuntimeState>()
+                        {
+                            pages::monitor::on_speed_test_finished(&mut self.state, *res);
+                        }
+                    }
+                    pages::monitor::SLOT_MONITOR_FETCH_SUB => {
+                        if let Ok(res) = payload.downcast::<Result<
+                            Vec<candykit_core::repo_monitor::AccelNode>,
+                            String,
+                        >>() {
+                            pages::monitor::on_sub_fetched(&mut self.state, *res);
+                        }
+                    }
+                    pages::monitor::SLOT_MONITOR_SUGGEST_REPO => {
+                        if let Ok(res) =
+                            payload.downcast::<(String, Vec<crate::github::api::RepoSuggestion>)>()
+                        {
+                            let (query, suggestions) = *res;
+                            pages::monitor::on_repo_suggested(&mut self.state, query, suggestions);
+                        }
+                    }
+                    pages::monitor::SLOT_MONITOR_LOCAL_SCAN => {
+                        if let Ok(res) = payload.downcast::<(
+                            Vec<crate::monitor::detector::InstalledAppCandidate>,
+                            Vec<crate::monitor::detector::AiToolAddonCandidate>,
+                        )>() {
+                            let (apps, addons) = *res;
+                            pages::monitor::on_local_scan_finished(&mut self.state, apps, addons);
+                        }
+                    }
                     _ => {}
                 },
                 crate::app::AppEvent::System(_) | crate::app::AppEvent::ModuleMessage { .. } => {}
@@ -803,6 +878,10 @@ impl App for CandyKitApp {
             || self.state.ctx_mgr.restore_sendto_modal_open
             || self.state.startup.detail.is_some()
             || self.state.startup.add_drawer.is_some()
+            || self.state.monitor.add_drawer.is_some()
+            || self.state.monitor.detail_id.is_some()
+            || self.state.monitor.ai_scan_modal.is_some()
+            || self.state.monitor.network_drawer_open
             || self.state.licenses_open;
         if !overlay_open {
             for (ch, page) in [
@@ -814,6 +893,7 @@ impl App for CandyKitApp {
                 ('6', Page::Startup),
                 ('7', Page::Ctx),
                 ('8', Page::Settings),
+                ('9', Page::Monitor),
             ] {
                 if ui.shortcut_pressed(Shortcut::command(ch)) {
                     self.state.navigate_to(page, lh);
@@ -882,7 +962,8 @@ impl App for CandyKitApp {
                 let has_sub_toolbar = matches!(
                     self.state.page,
                     Page::Auto | Page::Theme | Page::Hud | Page::Startup | Page::Ctx
-                );
+                ) || (self.state.page == Page::Monitor
+                    && !self.state.monitor.store.repos.is_empty());
                 if has_sub_toolbar {
                     ui.column().w_fill().px(20.0).pt(2.0).pb(8.0).body(|ui| {
                         match self.state.page {
@@ -895,6 +976,7 @@ impl App for CandyKitApp {
                                 pages::startup_page::render_header(ui, &p, &mut self.state)
                             }
                             Page::Ctx => pages::ctx_page::render_header(ui, &p, &mut self.state),
+                            Page::Monitor => pages::monitor::render_header(ui, &p, &mut self.state),
                             _ => {}
                         }
                     });
@@ -932,6 +1014,7 @@ impl App for CandyKitApp {
                             Page::Hud => pages::hud_page::render(ui, &p, &mut self.state),
                             Page::Startup => pages::startup_page::render(ui, &p, &mut self.state),
                             Page::Ctx => pages::ctx_page::render(ui, &p, &mut self.state),
+                            Page::Monitor => pages::monitor::render(ui, &p, &mut self.state),
                             Page::Settings => pages::settings_page::render(ui, &p, &mut self.state),
                         });
                     });
@@ -956,6 +1039,10 @@ impl App for CandyKitApp {
         pages::ctx_page::render_restore_sendto_modal(ui, &p, &mut self.state);
         pages::startup_page::render_detail_drawer(ui, &p, &mut self.state);
         pages::startup_page::render_add_drawer(ui, &p, &mut self.state);
+        pages::monitor::render_add_drawer(ui, &p, &mut self.state);
+        pages::monitor::render_detail_drawer(ui, &p, &mut self.state);
+        pages::monitor::render_network_drawer(ui, &p, &mut self.state);
+        pages::monitor::render_ai_scan_modal(ui, &p, &mut self.state);
         pages::settings_page::render_licenses_drawer(ui, &p, &mut self.state);
         render_confirm_dialog(ui, &mut self.state);
         render_update_modal(ui, &p, &mut self.state);
@@ -965,6 +1052,7 @@ impl App for CandyKitApp {
 fn render_left_rail(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: f32) {
     let ctx_pending = state.ctx_mgr.pending_hklm.len();
     let startup_pending = state.startup.pending_ops.len();
+    let monitor_updatable = state.monitor.updatable_count();
     let mut nav_page = state.page;
 
     // Map native cpui::sidebar_item geometry & selection surface to CandyKit tokens.
@@ -1036,6 +1124,7 @@ fn render_left_rail(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, wind
                     "hud" => Some(Page::Hud),
                     "startup" => Some(Page::Startup),
                     "ctx" => Some(Page::Ctx),
+                    "monitor" => Some(Page::Monitor),
                     "settings" => Some(Page::Settings),
                     _ => None,
                 };
@@ -1061,6 +1150,7 @@ fn render_left_rail(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, wind
                             let badge = match page {
                                 Page::Startup => startup_pending,
                                 Page::Ctx => ctx_pending,
+                                Page::Monitor => monitor_updatable,
                                 _ => 0,
                             };
                             if badge > 0 {
@@ -1257,6 +1347,7 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_
             Page::Hud => candykit_core::i18n::MsgKey::PageHud,
             Page::Startup => candykit_core::i18n::MsgKey::PageStartup,
             Page::Ctx => candykit_core::i18n::MsgKey::PageCtx,
+            Page::Monitor => candykit_core::i18n::MsgKey::PageMonitor,
             Page::Settings => candykit_core::i18n::MsgKey::PageSettings,
         },
     );
@@ -1279,11 +1370,16 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_
                 match state.page {
                     Page::Home => pages::home::render_topbar_pill(ui, p, state, window_h),
                     Page::Power => pages::power::render_topbar_pill(ui, p),
+                    Page::Monitor => pages::monitor::render_topbar_pill(ui, p, state),
                     _ => {}
                 }
             });
 
             ui.row().items_center().gap(4.0).body(|ui| {
+                if state.page == Page::Monitor {
+                    pages::monitor::render_topbar_actions(ui, p, state);
+                    ui.container(Style::default().w(1.0).h(14.0).mx(5.0).bg(p.divider));
+                }
                 let top_update_pill: Option<(String, String, bool)> =
                     if let Some((ver, pct)) = &downloading_update {
                         Some((

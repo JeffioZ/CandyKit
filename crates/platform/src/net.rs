@@ -6,15 +6,17 @@
 //! request handle rather than the shared session, so concurrent requests
 //! (e.g. a release download alongside an IP lookup) never block each other.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use windows::Win32::Networking::WinHttp::{
-    URL_COMPONENTS, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE,
-    WINHTTP_INTERNET_SCHEME_HTTPS, WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_QUERY_CONTENT_LENGTH,
+    URL_COMPONENTS, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ADDREQ_FLAG_ADD,
+    WINHTTP_ADDREQ_FLAG_REPLACE, WINHTTP_FLAG_SECURE, WINHTTP_INTERNET_SCHEME_HTTPS,
+    WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_CONTENT_TYPE,
     WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_QUERY_STATUS_CODE,
-    WinHttpCloseHandle, WinHttpConnect, WinHttpCrackUrl, WinHttpOpen, WinHttpOpenRequest,
-    WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
-    WinHttpSendRequest, WinHttpSetTimeouts,
+    WinHttpAddRequestHeaders, WinHttpCloseHandle, WinHttpConnect, WinHttpCrackUrl, WinHttpOpen,
+    WinHttpOpenRequest, WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData,
+    WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetTimeouts,
 };
 use windows::core::PCWSTR;
 
@@ -47,6 +49,10 @@ pub enum NetError {
     Oversize,
     /// Destination write failed during a streamed download.
     Write(String),
+    /// Operation was cancelled via the caller's `AtomicBool`.
+    Cancelled,
+    /// Streamed download received an unexpected content type (e.g. `text/html`).
+    UnexpectedContentType(String),
 }
 
 impl std::fmt::Display for NetError {
@@ -56,6 +62,8 @@ impl std::fmt::Display for NetError {
             NetError::Status(status) => write!(f, "HTTP {status}"),
             NetError::Oversize => f.write_str("response exceeded the size cap"),
             NetError::Write(detail) => write!(f, "write failed: {detail}"),
+            NetError::Cancelled => f.write_str("cancelled"),
+            NetError::UnexpectedContentType(ct) => write!(f, "unexpected content type: {ct}"),
         }
     }
 }
@@ -121,6 +129,7 @@ struct OpenRequest {
 fn open_get_request(
     session: *mut core::ffi::c_void,
     url: &str,
+    headers: &[(&str, &str)],
     timeouts: Timeouts,
 ) -> Result<OpenRequest, NetError> {
     unsafe {
@@ -185,6 +194,16 @@ fn open_get_request(
         }
         WinHttpSetTimeouts(request.0, timeouts.0, timeouts.1, timeouts.2, timeouts.3)
             .map_err(|error| NetError::Network(error.to_string()))?;
+        for (name, value) in headers {
+            let line = format!("{name}: {value}\r\n");
+            let wide_line: Vec<u16> = line.encode_utf16().collect();
+            WinHttpAddRequestHeaders(
+                request.0,
+                &wide_line,
+                WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE,
+            )
+            .map_err(|error| NetError::Network(error.to_string()))?;
+        }
         WinHttpSendRequest(request.0, None, None, 0, 0, 0)
             .map_err(|error| NetError::Network(error.to_string()))?;
         WinHttpReceiveResponse(request.0, std::ptr::null_mut())
@@ -260,11 +279,30 @@ fn query_headers_block(request: *mut core::ffi::c_void) -> Result<Vec<(String, S
 /// which releases/download needs to reach the CDN. HTTP statuses are returned
 /// as-is and judged by the caller.
 pub fn http_get(url: &str, timeouts: Timeouts, max_bytes: usize) -> Result<HttpResponse, NetError> {
+    http_get_with_headers(url, &[], timeouts, max_bytes)
+}
+
+/// One-shot GET with custom request headers (e.g. `Authorization`, `If-None-Match`,
+/// `Accept`). Returns HTTP status as-is (including `304 Not Modified` with empty
+/// body) and all response headers as lowercase name/value pairs.
+pub fn http_get_with_headers(
+    url: &str,
+    req_headers: &[(&str, &str)],
+    timeouts: Timeouts,
+    max_bytes: usize,
+) -> Result<HttpResponse, NetError> {
     let session = shared_session()?;
-    let opened = open_get_request(session, url, timeouts)?;
+    let opened = open_get_request(session, url, req_headers, timeouts)?;
     let request = opened.request.0;
     unsafe {
         let headers = query_headers_block(request)?;
+        if opened.status == 304 || opened.status == 204 {
+            return Ok(HttpResponse {
+                status: opened.status,
+                headers,
+                body: Vec::new(),
+            });
+        }
         let mut body = Vec::new();
         loop {
             let mut available: u32 = 0;
@@ -315,15 +353,69 @@ pub fn http_download(
     max_bytes: u64,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(), NetError> {
+    let never_cancel = AtomicBool::new(false);
+    http_download_cancellable(
+        url,
+        &[],
+        timeouts,
+        path,
+        max_bytes,
+        &never_cancel,
+        false,
+        progress,
+    )
+}
+
+/// Streams a response to `path` with cooperative cancellation (`cancel`),
+/// optional custom headers, and optional `text/html` interception (`reject_html`)
+/// to block captive/ad pages returned by broken mirrors.
+#[allow(clippy::too_many_arguments)]
+pub fn http_download_cancellable(
+    url: &str,
+    req_headers: &[(&str, &str)],
+    timeouts: Timeouts,
+    path: &std::path::Path,
+    max_bytes: u64,
+    cancel: &AtomicBool,
+    reject_html: bool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<(), NetError> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(NetError::Cancelled);
+    }
     let session = shared_session()?;
-    let opened = open_get_request(session, url, timeouts)?;
+    let opened = open_get_request(session, url, req_headers, timeouts)?;
+    if cancel.load(Ordering::Relaxed) {
+        return Err(NetError::Cancelled);
+    }
     if opened.status != 200 {
         return Err(NetError::Status(opened.status));
     }
     let request = opened.request.0;
+    if reject_html {
+        let mut ct_buf = vec![0u16; 256];
+        let mut ct_size = (ct_buf.len() * std::mem::size_of::<u16>()) as u32;
+        if unsafe {
+            WinHttpQueryHeaders(
+                request,
+                WINHTTP_QUERY_CONTENT_TYPE,
+                PCWSTR::null(),
+                Some(ct_buf.as_mut_ptr().cast()),
+                &mut ct_size,
+                std::ptr::null_mut(),
+            )
+            .is_ok()
+        } {
+            let units = (ct_size as usize / std::mem::size_of::<u16>()).min(ct_buf.len());
+            let ct = String::from_utf16_lossy(&ct_buf[..units]);
+            let ct_low = ct.trim().to_ascii_lowercase();
+            if ct_low.starts_with("text/html") || ct_low.contains("text/html") {
+                return Err(NetError::UnexpectedContentType(ct.trim().to_string()));
+            }
+        }
+    }
     // 'body breaks flow into `result` so the cleanup epilogue below sees every
-    // failure path; a plain return (like the code this replaced) would strand
-    // a partial file after the destination had been created.
+    // failure path; a plain return would strand a partial file.
     let result = 'body: {
         unsafe {
             let mut total: u64 = 0;
@@ -352,6 +444,9 @@ pub fn http_download(
             let mut done: u64 = 0;
             let mut buf = vec![0u8; 64 * 1024];
             loop {
+                if cancel.load(Ordering::Relaxed) {
+                    break 'body Err(NetError::Cancelled);
+                }
                 let mut available: u32 = 0;
                 if WinHttpQueryDataAvailable(request, &mut available).is_err() {
                     break 'body Err(NetError::Network("WinHttpQueryDataAvailable failed".into()));

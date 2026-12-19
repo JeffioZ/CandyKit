@@ -18,8 +18,8 @@ use windows::Win32::UI::HiDpi::{
     GetDpiForMonitor, GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi, MDT_EFFECTIVE_DPI,
 };
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
-    Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+    NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, FindWindowW, GetCursorPos, GetSystemMetrics, HICON, IMAGE_ICON, LR_DEFAULTCOLOR,
@@ -72,6 +72,31 @@ pub fn add(host: HWND) -> bool {
     ICON_SIZE.store(size, Ordering::SeqCst);
     *runtime::lock(&TIP) = TIP_DEFAULT.to_string();
     true
+}
+
+/// Displays a native Windows tray balloon / toast notification via `NIF_INFO`.
+pub fn show_balloon(title: &str, body: &str) {
+    let host = HWND(HOST.load(Ordering::SeqCst) as *mut core::ffi::c_void);
+    if host.is_invalid() {
+        return;
+    }
+    let mut nid = nid_base(host, NIF_INFO);
+    nid.dwInfoFlags = NIIF_INFO;
+    nid.szInfoTitle = make_wide_fixed(title);
+    nid.szInfo = make_wide_fixed(body);
+    let _ = notify(NIM_MODIFY, &nid);
+}
+
+fn make_wide_fixed<const N: usize>(text: &str) -> [u16; N] {
+    let mut buf = [0u16; N];
+    for (slot, unit) in buf
+        .iter_mut()
+        .take(N.saturating_sub(1))
+        .zip(text.encode_utf16())
+    {
+        *slot = unit;
+    }
+    buf
 }
 
 /// Removes the tray icon and frees its HICON. Call on the UI thread.
