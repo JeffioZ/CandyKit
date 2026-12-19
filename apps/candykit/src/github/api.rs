@@ -568,10 +568,22 @@ pub fn search_repositories(raw_query: &str) -> Vec<RepoSuggestion> {
         return Vec::new();
     }
     let encoded = percent_encode_query(&cleaned);
-    let url = format!(
-        "{API_BASE}/search/repositories?q={encoded}+in:name,description&sort=stars&order=desc&per_page=3"
-    );
-    let Ok(resp) = api_get(&url, None) else {
+    // Include forks (`fork:true`) because many active Windows community forks
+    // (e.g. `clsid2/mpc-hc`) are forks of archived upstream repos. Search `in:name`
+    // first for precision, falling back to `in:name,description` if empty.
+    let primary = run_repo_search(&format!(
+        "{API_BASE}/search/repositories?q={encoded}+in:name+fork:true&sort=stars&order=desc&per_page=6"
+    ));
+    if !primary.is_empty() {
+        return primary;
+    }
+    run_repo_search(&format!(
+        "{API_BASE}/search/repositories?q={encoded}+in:name,description+fork:true&sort=stars&order=desc&per_page=6"
+    ))
+}
+
+fn run_repo_search(url: &str) -> Vec<RepoSuggestion> {
+    let Ok(resp) = api_get(url, None) else {
         return Vec::new();
     };
     if resp.status != 200 {
@@ -611,6 +623,7 @@ pub fn search_repositories(raw_query: &str) -> Vec<RepoSuggestion> {
                 description,
             })
         })
+        .take(3)
         .collect()
 }
 
