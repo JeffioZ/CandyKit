@@ -695,31 +695,18 @@ pub fn render_restore_new_menu_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &
     if close_req {
         state.ctx_mgr.restore_new_modal_open = false;
         ui.close_dialog("restore_new_menu_modal");
-    } else if confirm_req {
+    } else if confirm_req && !state.ctx_mgr.op_busy {
         state.ctx_mgr.restore_new_modal_open = false;
         ui.close_dialog("restore_new_menu_modal");
         let items = state.ctx_mgr.items.clone();
         let keep_custom = state.ctx_mgr.keep_custom_on_restore;
-        let (tx, rx) = std::sync::mpsc::channel();
-        if std::thread::Builder::new()
-            .name("ctx-new-restore".into())
-            .spawn(move || {
+        state.ctx_mgr.op_busy = true;
+        crate::app::AppRuntime::global().tasks().spawn_latest(
+            crate::ui::pages::ctx::SLOT_CTX_OP,
+            move |_token| {
                 let result = crate::ctx::manager::restore_default_shellnew(&items, keep_custom);
-                let _ =
-                    tx.send(crate::ui::state::CtxMgrOpResult::RestoredDefaultNewMenu { result });
-                crate::ui::notify_refresh();
-            })
-            .is_ok()
-        {
-            state.ctx_mgr.op_busy = true;
-            state.ctx_mgr.op_rx = Some(rx);
-        } else {
-            state.toast(ToastKind::Warning, t_pub("ctxm_uac_failed"));
-        }
+                crate::ui::state::CtxMgrOpResult::RestoredDefaultNewMenu { result }
+            },
+        );
     }
 }
-
-// ============================================================================
-// Dedicated "Send To" (`SendTo`) Tab, Add Target Drawer,
-// and Restore System Default Preview Modal (Zero UAC)
-// ============================================================================

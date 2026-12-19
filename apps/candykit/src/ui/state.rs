@@ -121,9 +121,8 @@ pub enum CtxMgrOpResult {
 pub struct CtxManagerState {
     pub loaded: bool,
     pub scanning: bool,
-    pub scan_rx: Option<mpsc::Receiver<(Vec<crate::ctx::manager::ManagedEntry>, bool)>>,
     pub op_busy: bool,
-    pub op_rx: Option<mpsc::Receiver<CtxMgrOpResult>>,
+    pub pending_close_drawer: bool,
     pub items: Vec<crate::ctx::manager::ManagedEntry>,
     pub scene: candykit_core::ctx_catalog::SceneFilter,
     pub view_filter: CtxViewFilter,
@@ -156,7 +155,6 @@ pub struct CtxManagerState {
     pub ext_query: String,
     pub ext_scanned_for: String,
     pub ext_scanning: bool,
-    pub ext_scan_rx: Option<mpsc::Receiver<(String, Vec<crate::ctx::manager::ManagedEntry>)>>,
     pub ext_items: Vec<crate::ctx::manager::ManagedEntry>,
     pub options_drawer_open: bool,
     /// Lazy icon cache for Custom Rules (`自定义规则`) keyed by icon spec or command.
@@ -168,9 +166,8 @@ impl Default for CtxManagerState {
         Self {
             loaded: false,
             scanning: false,
-            scan_rx: None,
             op_busy: false,
-            op_rx: None,
+            pending_close_drawer: false,
             items: Vec::new(),
             scene: candykit_core::ctx_catalog::SceneFilter::All,
             view_filter: CtxViewFilter::All,
@@ -198,7 +195,6 @@ impl Default for CtxManagerState {
             ext_query: String::new(),
             ext_scanned_for: String::new(),
             ext_scanning: false,
-            ext_scan_rx: None,
             ext_items: Vec::new(),
             options_drawer_open: false,
             rule_icons: std::collections::HashMap::new(),
@@ -283,9 +279,7 @@ pub enum StartupOpResult {
 pub struct StartupUiState {
     pub loaded: bool,
     pub scanning: bool,
-    pub scan_rx: Option<mpsc::Receiver<(crate::startup::StartupSnapshot, bool)>>,
     pub op_busy: bool,
-    pub op_rx: Option<mpsc::Receiver<StartupOpResult>>,
     pub snapshot: crate::startup::StartupSnapshot,
     pub tab: StartupSubTab,
     pub app_query: String,
@@ -313,9 +307,7 @@ impl Default for StartupUiState {
         Self {
             loaded: false,
             scanning: false,
-            scan_rx: None,
             op_busy: false,
-            op_rx: None,
             snapshot: crate::startup::StartupSnapshot::default(),
             tab: StartupSubTab::Apps,
             app_query: String::new(),
@@ -922,7 +914,9 @@ impl UiState {
             self.ctx_mgr.items.shrink_to_fit();
             self.ctx_mgr.loaded = false;
             self.ctx_mgr.scanning = false;
-            self.ctx_mgr.scan_rx = None;
+            let tasks = crate::app::AppRuntime::global().tasks();
+            tasks.cancel(crate::ui::pages::ctx::SLOT_CTX_SCAN);
+            tasks.cancel(crate::ui::pages::ctx::SLOT_CTX_EXT_SCAN);
         }
         self.startup.detail = None;
         self.startup.detail_closing = false;
@@ -933,7 +927,9 @@ impl UiState {
             self.startup.snapshot = crate::startup::StartupSnapshot::default();
             self.startup.loaded = false;
             self.startup.scanning = false;
-            self.startup.scan_rx = None;
+            crate::app::AppRuntime::global()
+                .tasks()
+                .cancel(crate::ui::pages::startup::SLOT_STARTUP_SCAN);
         }
         self.licenses_open = false;
     }

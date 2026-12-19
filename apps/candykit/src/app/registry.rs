@@ -45,6 +45,18 @@ pub enum FeatureCategory {
     Preferences,
 }
 
+impl FeatureCategory {
+    pub const fn label_key(self) -> Option<MsgKey> {
+        match self {
+            Self::Overview | Self::Preferences => None,
+            Self::PowerAndAuto => Some(MsgKey::NavGroupPowerAuto),
+            Self::Appearance => Some(MsgKey::NavGroupAppearance),
+            Self::SystemTools => Some(MsgKey::NavGroupSystem),
+            Self::Plugins => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModuleLabel {
     /// Zero-allocation compile-time-verified i18n key for built-in modules.
@@ -104,7 +116,7 @@ impl FeatureRegistry {
             id: ModuleId::HOME,
             category: FeatureCategory::Overview,
             label: ModuleLabel::Key(MsgKey::NavHome),
-            icon: IconName::Home,
+            icon: IconName::Modules,
             has_page: true,
             order: 10,
             is_plugin: false,
@@ -112,7 +124,7 @@ impl FeatureRegistry {
         reg.register(FeatureMeta {
             id: ModuleId::POWER,
             category: FeatureCategory::PowerAndAuto,
-            label: ModuleLabel::Key(MsgKey::NavPower),
+            label: ModuleLabel::Key(MsgKey::PagePower),
             icon: IconName::Zap,
             has_page: true,
             order: 20,
@@ -121,8 +133,8 @@ impl FeatureRegistry {
         reg.register(FeatureMeta {
             id: ModuleId::AUTO,
             category: FeatureCategory::PowerAndAuto,
-            label: ModuleLabel::Key(MsgKey::NavAuto),
-            icon: IconName::Clock,
+            label: ModuleLabel::Key(MsgKey::PageAuto),
+            icon: IconName::Repeat,
             has_page: true,
             order: 30,
             is_plugin: false,
@@ -130,8 +142,8 @@ impl FeatureRegistry {
         reg.register(FeatureMeta {
             id: ModuleId::THEME,
             category: FeatureCategory::Appearance,
-            label: ModuleLabel::Key(MsgKey::NavTheme),
-            icon: IconName::Sun,
+            label: ModuleLabel::Key(MsgKey::PageTheme),
+            icon: IconName::Contrast,
             has_page: true,
             order: 40,
             is_plugin: false,
@@ -139,7 +151,7 @@ impl FeatureRegistry {
         reg.register(FeatureMeta {
             id: ModuleId::HUD,
             category: FeatureCategory::Appearance,
-            label: ModuleLabel::Key(MsgKey::NavHud),
+            label: ModuleLabel::Key(MsgKey::PageHud),
             icon: IconName::Keyboard,
             has_page: true,
             order: 50,
@@ -149,7 +161,7 @@ impl FeatureRegistry {
             id: ModuleId::STARTUP,
             category: FeatureCategory::SystemTools,
             label: ModuleLabel::Key(MsgKey::PageStartup),
-            icon: IconName::Play,
+            icon: IconName::Rocket,
             has_page: true,
             order: 60,
             is_plugin: false,
@@ -157,7 +169,7 @@ impl FeatureRegistry {
         reg.register(FeatureMeta {
             id: ModuleId::CTX,
             category: FeatureCategory::SystemTools,
-            label: ModuleLabel::Key(MsgKey::NavCtx),
+            label: ModuleLabel::Key(MsgKey::PageCtx),
             icon: IconName::Menu,
             has_page: true,
             order: 70,
@@ -166,8 +178,8 @@ impl FeatureRegistry {
         reg.register(FeatureMeta {
             id: ModuleId::SETTINGS,
             category: FeatureCategory::Preferences,
-            label: ModuleLabel::Key(MsgKey::NavSettings),
-            icon: IconName::Settings,
+            label: ModuleLabel::Key(MsgKey::PageSettings),
+            icon: IconName::Gear,
             has_page: true,
             order: 100,
             is_plugin: false,

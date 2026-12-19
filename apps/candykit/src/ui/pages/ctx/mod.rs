@@ -58,55 +58,43 @@ const SCOPES: [(&str, &str); 5] = [
     (core_ctx::SCOPE_ALL, "ctx_scope_all"),
 ];
 
+pub(crate) const SLOT_CTX_SCAN: &str = "ctx.scan";
+pub(crate) const SLOT_CTX_EXT_SCAN: &str = "ctx.ext_scan";
+pub(crate) const SLOT_CTX_OP: &str = "ctx.op";
+
 pub(crate) fn start_async_scan(state: &mut UiState, show_toast: bool) {
     if state.ctx_mgr.scanning {
         return;
     }
     state.ctx_mgr.scanning = true;
     let chinese = state.chinese;
-    let (tx, rx) = std::sync::mpsc::channel();
-    state.ctx_mgr.scan_rx = Some(rx);
-    let _ = std::thread::Builder::new()
-        .name("ctx-scan".into())
-        .spawn(move || {
-            let items = crate::ctx::manager::scan_all(chinese);
-            let _ = tx.send((items, show_toast));
-            crate::ui::notify_refresh();
+    crate::app::AppRuntime::global()
+        .tasks()
+        .spawn_latest(SLOT_CTX_SCAN, move |_token| {
+            (crate::ctx::manager::scan_all(chinese), show_toast)
         });
 }
 
-fn poll_async_scan(state: &mut UiState) {
-    let received = match state.ctx_mgr.scan_rx.as_ref().map(|rx| rx.try_recv()) {
-        Some(Ok(v)) => Some(v),
-        Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
-            state.ctx_mgr.scanning = false;
-            state.ctx_mgr.scan_rx = None;
-            return;
-        }
-        _ => None,
-    };
-    if let Some((items, show_toast)) = received {
-        let count = items.len();
-        state.ctx_mgr.items = items;
-        // Prune stale queued HKLM patches if the entry vanished externally or
-        // already matches the target state on disk.
-        state.ctx_mgr.pending_hklm.retain(|patch| {
-            state
-                .ctx_mgr
-                .items
-                .iter()
-                .find(|e| e.id == patch.id)
-                .is_some_and(|e| e.mode != patch.mode || e.title != patch.title)
-        });
-        state.ctx_mgr.loaded = true;
-        state.ctx_mgr.scanning = false;
-        state.ctx_mgr.scan_rx = None;
-        if show_toast {
-            state.toast(
-                ToastKind::Info,
-                t_args("ctxm_refreshed_toast", &[&count.to_string()]),
-            );
-        }
+pub(crate) fn on_scan_finished(state: &mut UiState, items: Vec<ManagedEntry>, show_toast: bool) {
+    let count = items.len();
+    state.ctx_mgr.items = items;
+    // Prune stale queued HKLM patches if the entry vanished externally or
+    // already matches the target state on disk.
+    state.ctx_mgr.pending_hklm.retain(|patch| {
+        state
+            .ctx_mgr
+            .items
+            .iter()
+            .find(|e| e.id == patch.id)
+            .is_some_and(|e| e.mode != patch.mode || e.title != patch.title)
+    });
+    state.ctx_mgr.loaded = true;
+    state.ctx_mgr.scanning = false;
+    if show_toast {
+        state.toast(
+            ToastKind::Info,
+            t_args("ctxm_refreshed_toast", &[&count.to_string()]),
+        );
     }
 }
 
@@ -118,38 +106,21 @@ pub(crate) fn start_async_ext_scan(state: &mut UiState, raw_ext: &str) {
     state.ctx_mgr.ext_query = ext.clone();
     state.ctx_mgr.ext_scanning = true;
     let chinese = state.chinese;
-    let (tx, rx) = std::sync::mpsc::channel();
-    state.ctx_mgr.ext_scan_rx = Some(rx);
-    let _ = std::thread::Builder::new()
-        .name("ctx-ext-scan".into())
-        .spawn(move || {
+    crate::app::AppRuntime::global()
+        .tasks()
+        .spawn_latest(SLOT_CTX_EXT_SCAN, move |_token| {
             let items = crate::ctx::manager::scan_extension(&ext, chinese);
-            let _ = tx.send((ext, items));
-            crate::ui::notify_refresh();
+            (ext, items)
         });
 }
 
-fn poll_async_ext_scan(state: &mut UiState) {
-    let received = match state.ctx_mgr.ext_scan_rx.as_ref().map(|rx| rx.try_recv()) {
-        Some(Ok(v)) => Some(v),
-        Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
-            state.ctx_mgr.ext_scanning = false;
-            state.ctx_mgr.ext_scan_rx = None;
-            return;
-        }
-        _ => None,
-    };
-    if let Some((ext, items)) = received {
-        state.ctx_mgr.ext_scanned_for = ext;
-        state.ctx_mgr.ext_items = items;
-        state.ctx_mgr.ext_scanning = false;
-        state.ctx_mgr.ext_scan_rx = None;
-    }
+pub(crate) fn on_ext_scan_finished(state: &mut UiState, ext: String, items: Vec<ManagedEntry>) {
+    state.ctx_mgr.ext_scanned_for = ext;
+    state.ctx_mgr.ext_items = items;
+    state.ctx_mgr.ext_scanning = false;
 }
 
 pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    poll_async_scan(state);
-    poll_async_ext_scan(state);
     let ctx_enabled = cfg_map(|c| c.ctx_menu_enabled);
     let master_disabled = !ctx_enabled;
 

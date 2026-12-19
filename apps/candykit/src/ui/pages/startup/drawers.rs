@@ -607,20 +607,16 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
         state.startup.pending_delete_app_id = Some(id);
         state.open_confirm(ConfirmModal::DeleteStartupApp);
     }
-    if let Some((full_path, name)) = run_task_req {
-        let (tx, rx) = std::sync::mpsc::channel();
-        if std::thread::Builder::new()
-            .name("startup-task-run".into())
-            .spawn(move || {
+    if let Some((full_path, name)) = run_task_req
+        && !state.startup.op_busy
+    {
+        state.startup.op_busy = true;
+        crate::app::AppRuntime::global()
+            .tasks()
+            .spawn_latest(SLOT_STARTUP_OP, move |_token| {
                 let result = crate::startup::tasks::run_task_now(&full_path);
-                let _ = tx.send(StartupOpResult::RunTaskNow { name, result });
-                crate::ui::notify_refresh();
-            })
-            .is_ok()
-        {
-            state.startup.op_busy = true;
-            state.startup.op_rx = Some(rx);
-        }
+                StartupOpResult::RunTaskNow { name, result }
+            });
     }
     if let Some((s, next_st)) = svc_type_req {
         let key = format!("svc_type:{}", s.id);

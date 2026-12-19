@@ -37,51 +37,30 @@ use crate::ui::widgets::{
 };
 use crate::{t_args, t_pub};
 
+pub(crate) const SLOT_STARTUP_SCAN: &str = "startup.scan";
+pub(crate) const SLOT_STARTUP_OP: &str = "startup.op";
+
 pub(crate) fn start_async_scan(state: &mut UiState, show_toast: bool) {
     if state.startup.scanning {
         return;
     }
     state.startup.scanning = true;
     let chinese = state.chinese;
-    let (tx, rx) = std::sync::mpsc::channel();
-    state.startup.scan_rx = Some(rx);
-    let _ = std::thread::Builder::new()
-        .name("startup-scan".into())
-        .spawn(move || {
-            let snap = crate::startup::scan_all(chinese);
-            let _ = tx.send((snap, show_toast));
-            crate::ui::notify_refresh();
+    crate::app::AppRuntime::global()
+        .tasks()
+        .spawn_latest(SLOT_STARTUP_SCAN, move |_token| {
+            (crate::startup::scan_all(chinese), show_toast)
         });
 }
 
-fn poll_async_scan(state: &mut UiState) {
-    match state.startup.scan_rx.as_ref().map(|rx| rx.try_recv()) {
-        Some(Ok((snap, _show_toast))) => {
-            state.startup.snapshot = snap;
-            state.startup.loaded = true;
-            state.startup.scanning = false;
-            state.startup.scan_rx = None;
-        }
-        Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
-            state.startup.scanning = false;
-            state.startup.scan_rx = None;
-        }
-        _ => {}
-    }
+pub(crate) fn on_scan_finished(state: &mut UiState, snap: crate::startup::StartupSnapshot) {
+    state.startup.snapshot = snap;
+    state.startup.loaded = true;
+    state.startup.scanning = false;
 }
 
-pub(crate) fn poll_startup_op(state: &mut UiState) {
-    let res = match state.startup.op_rx.as_ref().map(|rx| rx.try_recv()) {
-        Some(Ok(r)) => r,
-        Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
-            state.startup.op_busy = false;
-            state.startup.op_rx = None;
-            return;
-        }
-        _ => return,
-    };
+pub(crate) fn on_op_finished(state: &mut UiState, res: StartupOpResult) {
     state.startup.op_busy = false;
-    state.startup.op_rx = None;
     match res {
         StartupOpResult::AppliedBatch { count, result } => match result {
             Ok(()) => {
@@ -114,25 +93,16 @@ pub(crate) fn spawn_apply_pending(state: &mut UiState) {
     }
     let ops: Vec<PendingStartupOp> = state.startup.pending_ops.values().cloned().collect();
     let count = ops.len();
-    let (tx, rx) = std::sync::mpsc::channel();
-    if std::thread::Builder::new()
-        .name("startup-uac-apply".into())
-        .spawn(move || {
+    state.startup.op_busy = true;
+    crate::app::AppRuntime::global()
+        .tasks()
+        .spawn_latest(SLOT_STARTUP_OP, move |_token| {
             let result = crate::startup::apply_pending_batch(&ops);
-            let _ = tx.send(StartupOpResult::AppliedBatch { count, result });
-            crate::ui::notify_refresh();
-        })
-        .is_ok()
-    {
-        state.startup.op_busy = true;
-        state.startup.op_rx = Some(rx);
-    } else {
-        state.toast(ToastKind::Warning, t_pub("ctxm_uac_failed"));
-    }
+            StartupOpResult::AppliedBatch { count, result }
+        });
 }
 
 pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    poll_async_scan(state);
     if !state.startup.loaded && !state.startup.scanning {
         start_async_scan(state, false);
     }
