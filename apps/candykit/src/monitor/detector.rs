@@ -46,7 +46,7 @@ pub struct InstalledAppCandidate {
     pub version: Option<String>,
     pub exe_path: Option<String>,
     pub install_dir: Option<String>,
-    pub github_slug: (String, String),
+    pub github_slug: Option<(String, String)>,
 }
 
 /// Runs the local detection chain for a target path.
@@ -371,8 +371,10 @@ pub fn scan_ai_tool_addons() -> Vec<AiToolAddonCandidate> {
 }
 
 /// Scans Windows Uninstall registry hives (HKLM 64-bit, HKLM WOW6432, HKCU) for
-/// installed programs whose `URLInfoAbout` / `HelpLink` / `URLUpdateInfo` points
-/// to a GitHub repository. Zero network requests and zero false positives.
+/// user-installed programs. Programs with a `github.com` link in `URLInfoAbout` /
+/// `HelpLink` / `URLUpdateInfo` are marked as matched for one-click batch import;
+/// other regular programs (excluding system components and runtimes) are also listed
+/// so users can click "Use" to auto-locate their EXE without digging through folders.
 pub fn scan_installed_github_apps() -> Vec<InstalledAppCandidate> {
     use windows::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY,
@@ -416,8 +418,29 @@ pub fn scan_installed_github_apps() -> Vec<InstalledAppCandidate> {
         }
     };
 
+    let read_dword = |hkey: HKEY, name: &str| -> Option<u32> {
+        let w_name = candykit_platform::wide(name);
+        let mut val = 0u32;
+        let mut bytes = std::mem::size_of::<u32>() as u32;
+        let status = unsafe {
+            RegQueryValueExW(
+                hkey,
+                PCWSTR(w_name.as_ptr()),
+                None,
+                None,
+                Some((&mut val as *mut u32).cast()),
+                Some(&mut bytes),
+            )
+        };
+        if status.is_ok() && bytes == 4 {
+            Some(val)
+        } else {
+            None
+        }
+    };
+
     let mut out = Vec::new();
-    let mut seen_slugs = std::collections::HashSet::new();
+    let mut seen_keys = std::collections::HashSet::new();
     let w_root = candykit_platform::wide(UNINSTALL_PATH);
 
     for (root_hive, flags) in hives {
@@ -467,44 +490,56 @@ pub fn scan_installed_github_apps() -> Vec<InstalledAppCandidate> {
                 continue;
             }
 
-            let gh_slug = read_sz(sub_key, "URLInfoAbout")
-                .and_then(|u| parse_github_repo_slug(&u))
-                .or_else(|| read_sz(sub_key, "HelpLink").and_then(|u| parse_github_repo_slug(&u)))
-                .or_else(|| {
-                    read_sz(sub_key, "URLUpdateInfo").and_then(|u| parse_github_repo_slug(&u))
-                });
+            let is_sys = read_dword(sub_key, "SystemComponent") == Some(1)
+                || read_sz(sub_key, "ParentKeyName").is_some();
 
-            if let Some((owner, repo)) = gh_slug {
-                let slug_key = format!(
-                    "{}/{}",
-                    owner.to_ascii_lowercase(),
-                    repo.to_ascii_lowercase()
-                );
-                if seen_slugs.insert(slug_key) {
-                    let display_name =
-                        read_sz(sub_key, "DisplayName").unwrap_or_else(|| repo.clone());
-                    let reg_version = read_sz(sub_key, "DisplayVersion");
-                    let install_dir = read_sz(sub_key, "InstallLocation")
-                        .map(|s| s.trim_matches('"').to_string())
-                        .filter(|s| Path::new(s).is_dir());
-                    let exe_path = read_sz(sub_key, "DisplayIcon")
-                        .and_then(|raw| extract_exe_from_icon_spec(&raw));
-                    // Prefer live PE version from the EXE when available, else DisplayVersion
-                    let version = exe_path
-                        .as_deref()
-                        .and_then(|p| {
-                            candykit_platform::file_version::read_file_version(Path::new(p))
-                        })
-                        .and_then(|fv| fv.preferred_version().map(ToString::to_string))
-                        .or(reg_version);
-
-                    out.push(InstalledAppCandidate {
-                        display_name,
-                        version,
-                        exe_path,
-                        install_dir,
-                        github_slug: (owner, repo),
+            if !is_sys
+                && let Some(display_name) = read_sz(sub_key, "DisplayName")
+                && !is_noise_installed_app(&display_name)
+            {
+                let gh_slug = read_sz(sub_key, "URLInfoAbout")
+                    .and_then(|u| parse_github_repo_slug(&u))
+                    .or_else(|| {
+                        read_sz(sub_key, "HelpLink").and_then(|u| parse_github_repo_slug(&u))
+                    })
+                    .or_else(|| {
+                        read_sz(sub_key, "URLUpdateInfo").and_then(|u| parse_github_repo_slug(&u))
                     });
+
+                let reg_version = read_sz(sub_key, "DisplayVersion");
+                let install_dir = read_sz(sub_key, "InstallLocation")
+                    .map(|s| s.trim_matches('"').to_string())
+                    .filter(|s| Path::new(s).is_dir());
+                let display_icon = read_sz(sub_key, "DisplayIcon");
+                let exe_path = resolve_installed_app_exe(
+                    display_icon.as_deref(),
+                    install_dir.as_deref(),
+                    &display_name,
+                );
+
+                if gh_slug.is_some() || exe_path.is_some() || install_dir.is_some() {
+                    let dedup_key = if let Some((o, r)) = &gh_slug {
+                        format!("gh:{}/{}", o.to_ascii_lowercase(), r.to_ascii_lowercase())
+                    } else {
+                        format!("name:{}", display_name.to_ascii_lowercase())
+                    };
+                    if seen_keys.insert(dedup_key) {
+                        let version = exe_path
+                            .as_deref()
+                            .and_then(|p| {
+                                candykit_platform::file_version::read_file_version(Path::new(p))
+                            })
+                            .and_then(|fv| fv.preferred_version().map(ToString::to_string))
+                            .or(reg_version);
+
+                        out.push(InstalledAppCandidate {
+                            display_name,
+                            version,
+                            exe_path,
+                            install_dir,
+                            github_slug: gh_slug,
+                        });
+                    }
                 }
             }
 
@@ -519,14 +554,70 @@ pub fn scan_installed_github_apps() -> Vec<InstalledAppCandidate> {
     }
 
     out.sort_by(|a, b| {
-        a.display_name
-            .to_ascii_lowercase()
-            .cmp(&b.display_name.to_ascii_lowercase())
+        b.github_slug
+            .is_some()
+            .cmp(&a.github_slug.is_some())
+            .then_with(|| {
+                a.display_name
+                    .to_ascii_lowercase()
+                    .cmp(&b.display_name.to_ascii_lowercase())
+            })
     });
     out
 }
 
-fn extract_exe_from_icon_spec(raw: &str) -> Option<String> {
+fn is_noise_installed_app(name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    low.starts_with("microsoft visual c++")
+        || low.starts_with("microsoft .net ")
+        || low.starts_with("microsoft windows desktop runtime")
+        || low.starts_with("windows sdk")
+        || low.starts_with("windows software development kit")
+        || low.starts_with("update for ")
+        || low.starts_with("security update for ")
+        || low.starts_with("hotfix for ")
+        || low.contains("redistributable")
+        || low.contains("webview2 runtime")
+}
+
+/// Resolves the main `.exe` for an installed program from `DisplayIcon` (including
+/// `.ico` sibling lookup such as `winc.ico` -> `winc.exe`) or `InstallLocation`.
+fn resolve_installed_app_exe(
+    display_icon: Option<&str>,
+    install_dir: Option<&str>,
+    display_name: &str,
+) -> Option<String> {
+    if let Some(raw) = display_icon
+        && let Some(p) = clean_icon_spec_path(raw)
+    {
+        if p.is_file()
+            && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+            && !is_uninstaller_exe(&p)
+        {
+            return Some(p.to_string_lossy().to_string());
+        }
+        if let Some(parent) = p.parent()
+            && parent.is_dir()
+        {
+            let stem = p.file_stem().and_then(|s| s.to_str());
+            if let Some(found) = find_main_exe_in_dir(parent, stem, display_name) {
+                return Some(found);
+            }
+        }
+    }
+    if let Some(dir) = install_dir {
+        let p = Path::new(dir);
+        if p.is_dir() {
+            let folder = p.file_name().and_then(|s| s.to_str());
+            if let Some(found) = find_main_exe_in_dir(p, folder, display_name) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+fn clean_icon_spec_path(raw: &str) -> Option<PathBuf> {
     let trimmed = raw.trim();
     let path_part = if let Some(rest) = trimmed.strip_prefix('"') {
         rest.split('"').next().unwrap_or("")
@@ -534,12 +625,73 @@ fn extract_exe_from_icon_spec(raw: &str) -> Option<String> {
         trimmed.split(',').next().unwrap_or(trimmed)
     }
     .trim();
-    let p = Path::new(path_part);
-    if p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
-        Some(path_part.to_string())
-    } else {
+    if path_part.is_empty() {
         None
+    } else {
+        Some(PathBuf::from(path_part))
     }
+}
+
+fn is_uninstaller_exe(path: &Path) -> bool {
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    stem.starts_with("unins")
+        || stem.contains("uninstall")
+        || stem.contains("updater")
+        || stem == "update"
+        || stem == "crashreporter"
+}
+
+fn find_main_exe_in_dir(dir: &Path, hint_stem: Option<&str>, display_name: &str) -> Option<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return None;
+    };
+    let mut exes: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_file()
+                && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+                && !is_uninstaller_exe(p)
+        })
+        .collect();
+    if exes.is_empty() {
+        return None;
+    }
+    let dn_compact: String = display_name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if let Some(stem) = hint_stem
+        && let Some(hit) = exes.iter().find(|p| {
+            p.file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|s| s.eq_ignore_ascii_case(stem))
+        })
+    {
+        return Some(hit.to_string_lossy().to_string());
+    }
+    if !dn_compact.is_empty()
+        && let Some(hit) = exes.iter().find(|p| {
+            let s: String = p
+                .file_stem()
+                .and_then(|x| x.to_str())
+                .unwrap_or("")
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .collect::<String>()
+                .to_ascii_lowercase();
+            !s.is_empty() && (s == dn_compact || dn_compact.starts_with(&s))
+        })
+    {
+        return Some(hit.to_string_lossy().to_string());
+    }
+    exes.sort();
+    exes.first().map(|p| p.to_string_lossy().to_string())
 }
 
 /// Parses optional YAML frontmatter (`--- ... ---`) from a `SKILL.md` file for

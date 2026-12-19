@@ -1412,7 +1412,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
 
     let mut close_req = false;
     let mut import_req = false;
-    let mut pick_single_dir: Option<std::path::PathBuf> = None;
+    let mut pick_single: Option<(TargetKind, String, Option<String>)> = None;
     let mut select_all_req = false;
     let mut clear_sel_req = false;
     let mut drawn = false;
@@ -1487,21 +1487,25 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                 ui.column().w_fill().gap(6.0).body(|ui| {
                                     for item in &mut modal.apps {
                                         if !q_low.is_empty() {
-                                            let slug = format!(
-                                                "{}/{}",
-                                                item.candidate.github_slug.0,
-                                                item.candidate.github_slug.1
-                                            );
-                                            if !item
+                                            let hit_name = item
                                                 .candidate
                                                 .display_name
                                                 .to_ascii_lowercase()
-                                                .contains(&q_low)
-                                                && !slug.to_ascii_lowercase().contains(&q_low)
-                                            {
+                                                .contains(&q_low);
+                                            let hit_slug =
+                                                item.candidate.github_slug.as_ref().is_some_and(
+                                                    |(o, r)| {
+                                                        format!("{o}/{r}")
+                                                            .to_ascii_lowercase()
+                                                            .contains(&q_low)
+                                                    },
+                                                );
+                                            if !hit_name && !hit_slug {
                                                 continue;
                                             }
                                         }
+                                        let disabled = item.already_tracked
+                                            || item.candidate.github_slug.is_none();
                                         ui.row()
                                             .w_fill()
                                             .items_center()
@@ -1513,7 +1517,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             .py(7.0)
                                             .body(|ui| {
                                                 let mut cb = ui.checkbox(&mut item.selected, "");
-                                                if item.already_tracked {
+                                                if disabled {
                                                     cb = cb.disabled(true);
                                                 }
                                                 drop(cb);
@@ -1535,14 +1539,18 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                             }
                                                         },
                                                     );
-                                                    ui.text(format!(
-                                                        "{}/{}",
-                                                        item.candidate.github_slug.0,
-                                                        item.candidate.github_slug.1
-                                                    ))
-                                                    .text_size(FS_META)
-                                                    .text_color(p.text3)
-                                                    .truncate();
+                                                    if let Some((o, r)) =
+                                                        &item.candidate.github_slug
+                                                    {
+                                                        ui.text(format!("{o}/{r}"))
+                                                            .text_size(FS_META)
+                                                            .text_color(p.text3)
+                                                            .truncate();
+                                                    } else {
+                                                        ui.text(t_pub("monitor_ai_scan_no_repo"))
+                                                            .text_size(FS_META)
+                                                            .text_color(p.warning);
+                                                    }
                                                 });
 
                                                 if item.already_tracked {
@@ -1552,6 +1560,32 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                         &t_pub("monitor_ai_scan_tracked"),
                                                         TagTone::Neutral,
                                                     );
+                                                } else if item.candidate.github_slug.is_none()
+                                                    && ui
+                                                        .button(t_pub("monitor_ai_scan_pick_one"))
+                                                        .outline()
+                                                        .small()
+                                                        .clicked()
+                                                {
+                                                    if let Some(exe) = &item.candidate.exe_path {
+                                                        pick_single = Some((
+                                                            TargetKind::Exe,
+                                                            exe.clone(),
+                                                            Some(
+                                                                item.candidate.display_name.clone(),
+                                                            ),
+                                                        ));
+                                                    } else if let Some(dir) =
+                                                        &item.candidate.install_dir
+                                                    {
+                                                        pick_single = Some((
+                                                            TargetKind::Directory,
+                                                            dir.clone(),
+                                                            Some(
+                                                                item.candidate.display_name.clone(),
+                                                            ),
+                                                        ));
+                                                    }
                                                 }
                                             });
                                     }
@@ -1660,8 +1694,14 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                         .small()
                                                         .clicked()
                                                 {
-                                                    pick_single_dir =
-                                                        Some(item.candidate.install_dir.clone());
+                                                    pick_single = Some((
+                                                        TargetKind::Directory,
+                                                        item.candidate
+                                                            .install_dir
+                                                            .to_string_lossy()
+                                                            .to_string(),
+                                                        None,
+                                                    ));
                                                 }
                                             });
                                     }
@@ -1676,7 +1716,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
             let sel_apps = modal
                 .apps
                 .iter()
-                .filter(|i| i.selected && !i.already_tracked)
+                .filter(|i| i.selected && !i.already_tracked && i.candidate.github_slug.is_some())
                 .count();
             let sel_addons = modal
                 .items
@@ -1714,7 +1754,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
         match modal.tab {
             LocalScanTab::InstalledApps => {
                 for it in &mut modal.apps {
-                    if !it.already_tracked {
+                    if !it.already_tracked && it.candidate.github_slug.is_some() {
                         it.selected = true;
                     }
                 }
@@ -1743,15 +1783,27 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
         }
     }
 
-    if let Some(dir) = pick_single_dir {
+    if let Some((kind, path_str, note_hint)) = pick_single {
         if let Some(d) = state.monitor.add_drawer.as_mut() {
-            d.target_kind = TargetKind::Directory;
-            d.local_path = dir.to_string_lossy().to_string();
+            d.target_kind = kind;
+            d.local_path = path_str;
             d.last_probed_path.clear();
+            d.last_suggested_query.clear();
+            d.suggestions.clear();
+            d.repo_input.clear();
+            d.repo_auto_filled = false;
+            if let Some(n) = note_hint
+                && d.note_name.trim().is_empty()
+            {
+                d.note_name = n;
+            }
             d.error = None;
         } else {
-            let mut drawer = MonitorAddDrawer::new_empty(TargetKind::Directory);
-            drawer.local_path = dir.to_string_lossy().to_string();
+            let mut drawer = MonitorAddDrawer::new_empty(kind);
+            drawer.local_path = path_str;
+            if let Some(n) = note_hint {
+                drawer.note_name = n;
+            }
             state.monitor.add_drawer = Some(drawer);
             state.open_dialog_queue.push("monitor_add_drawer");
         }
@@ -1765,7 +1817,9 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
             if !item.selected || item.already_tracked {
                 continue;
             }
-            let (owner, repo_name) = &item.candidate.github_slug;
+            let Some((owner, repo_name)) = &item.candidate.github_slug else {
+                continue;
+            };
             let (target_kind, local_path, manual_version, detected) =
                 if let Some(exe) = &item.candidate.exe_path {
                     let det = detector::detect_local_target(TargetKind::Exe, exe);

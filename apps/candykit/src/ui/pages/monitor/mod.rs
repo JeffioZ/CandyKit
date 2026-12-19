@@ -466,27 +466,34 @@ pub(crate) fn on_local_scan_finished(
     let mut apps: Vec<InstalledAppScanItem> = app_candidates
         .into_iter()
         .map(|c| {
-            let slug_low = format!(
-                "{}/{}",
-                c.github_slug.0.to_ascii_lowercase(),
-                c.github_slug.1.to_ascii_lowercase()
-            );
-            let already = existing_slugs.contains(&slug_low)
-                || c.exe_path
+            let already_by_slug = c.github_slug.as_ref().is_some_and(|(o, r)| {
+                let slug_low = format!("{}/{}", o.to_ascii_lowercase(), r.to_ascii_lowercase());
+                existing_slugs.contains(&slug_low)
+            });
+            let already_by_path = c
+                .exe_path
+                .as_deref()
+                .is_some_and(|p| existing_paths.contains(&p.to_ascii_lowercase()))
+                || c.install_dir
                     .as_deref()
-                    .is_some_and(|p| existing_paths.contains(&p.to_ascii_lowercase()));
+                    .is_some_and(|d| existing_paths.contains(&d.to_ascii_lowercase()));
             InstalledAppScanItem {
                 candidate: c,
                 selected: false,
-                already_tracked: already,
+                already_tracked: already_by_slug || already_by_path,
             }
         })
         .collect();
+    // Sort: matched & not yet tracked -> unmatched & not yet tracked -> already tracked
     apps.sort_by_key(|it| {
-        (
-            u8::from(it.already_tracked),
-            it.candidate.display_name.to_ascii_lowercase(),
-        )
+        let bucket = if it.already_tracked {
+            2u8
+        } else if it.candidate.github_slug.is_some() {
+            0
+        } else {
+            1
+        };
+        (bucket, it.candidate.display_name.to_ascii_lowercase())
     });
 
     let mut items: Vec<AiAddonScanItem> = addon_candidates
