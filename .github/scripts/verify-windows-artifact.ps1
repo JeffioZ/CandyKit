@@ -56,6 +56,9 @@ $systemDlls = @(
     # wintrust.dll: WinVerifyTrust and CryptCATAdmin* for Authenticode and
     # Windows Catalog signature checks in Startup Manager; inbox system DLL.
     'wintrust.dll',
+    # crypt32.dll: DPAPI (CryptProtectData / CryptUnprotectData) for user-scoped
+    # encrypted GitHub PAT storage; inbox Windows system DLL.
+    'crypt32.dll',
     'wtsapi32.dll',
     # cpui / winit / accesskit inbox Windows system DLLs (Windows 10 1607+):
     # UI Automation, Per-Monitor DPI scaling, and IME input handling.
