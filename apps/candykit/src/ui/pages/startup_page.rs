@@ -24,9 +24,9 @@ use crate::ui::tokens::{
 };
 use crate::ui::widgets::{
     AppIconStyle, ContainerDynExt, SheetDynExt, TagTone, UiDynExt, chip_button, ghost_accent_btn,
-    ghost_icon_btn, l1_card, loading_state, pill_tag, render_app_icon, render_mono_path_box,
-    row_divider, segmented_theme, select_index, sheet_canvas_theme, sheet_card, sheet_inner_theme,
-    vertical_row_divider, wrap_win_path,
+    ghost_icon_btn, l1_card, loading_state, outline_icon_btn, pill_tag, render_app_icon,
+    render_mono_path_box, row_divider, segmented_theme, select_index, sheet_canvas_theme,
+    sheet_card, sheet_inner_theme, vertical_row_divider, wrap_win_path,
 };
 use crate::{t_args, t_pub};
 
@@ -163,19 +163,14 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     }
                 }
 
-                let mut refresh_btn = ui
-                    .button(t_pub("ctxm_rescan"))
-                    .outline()
-                    .small()
-                    .w(28.0)
-                    .icon(IconName::Refresh)
-                    .icon_only()
-                    .tooltip(t_pub("ctxm_rescan"))
-                    .focusable_when_disabled(true);
-                if state.startup.scanning || busy {
-                    refresh_btn = refresh_btn.disabled(true);
-                }
-                if refresh_btn.clicked() && !state.startup.scanning && !busy {
+                let refresh_disabled = state.startup.scanning || busy;
+                if outline_icon_btn(
+                    ui,
+                    IconName::Refresh,
+                    &t_pub("ctxm_rescan"),
+                    refresh_disabled,
+                ) && !refresh_disabled
+                {
                     start_async_scan(state, false);
                 }
             });

@@ -318,8 +318,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
                                 };
                                 let mut btn = ui
                                     .row()
-                                    .w(22.0)
-                                    .h(22.0)
+                                    .w(20.0)
+                                    .h(20.0)
                                     .rounded(5.0)
                                     .items_center()
                                     .justify_center()
@@ -329,7 +329,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
                                 }
                                 let resp = btn.body_with_response(|ui| {
                                     ui.icon(IconName::Close)
-                                        .size(11.0)
+                                        .size(12.0)
                                         .text_color(if highlighted { danger_fg } else { p.text3 });
                                 });
                                 if resp.hovered() {

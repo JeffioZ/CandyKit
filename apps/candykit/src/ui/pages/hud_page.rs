@@ -927,8 +927,8 @@ fn render_keyboard_tab(
                                 let dot = if active { p.primary } else { p.text3 };
                                 let mut cell = ui
                                     .row()
-                                    .w(22.0)
-                                    .h(22.0)
+                                    .w(24.0)
+                                    .h(24.0)
                                     .rounded(5.0)
                                     .bg(bg)
                                     .items_center()
@@ -947,7 +947,7 @@ fn render_keyboard_tab(
                                 };
                                 let resp = cell.body_with_response(|ui| {
                                     ui.container(
-                                        Style::default().w(7.0).h(7.0).rounded(99.0).bg(dot),
+                                        Style::default().w(8.0).h(8.0).rounded(99.0).bg(dot),
                                     );
                                 });
                                 ui.tooltip_with(&resp, t_pub(lk));
@@ -1415,7 +1415,7 @@ fn render_find_mouse_specimen(
                 disc = disc.border(1.5, p.primary);
             }
             disc.body(|ui| {
-                ui.container(Style::default().w(7.0).h(7.0).rounded(99.0).bg(dot_bg));
+                ui.container(Style::default().w(8.0).h(8.0).rounded(99.0).bg(dot_bg));
             });
             ui.column().gap(2.0).body(|ui| {
                 ui.text(t_pub("fmm_section"))

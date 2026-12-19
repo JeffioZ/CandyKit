@@ -100,8 +100,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 .border(1.0, p.outline)
                 .rounded(R_CARD)
                 .px(14.0)
-                .py(10.5)
-                .gap(7.5);
+                .py(10.0)
+                .gap(8.0);
             if !p.dark {
                 card = card.shadow(4.0, 1.0, p.shadow_card);
             }
@@ -310,8 +310,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 .border(1.0, p.outline)
                 .rounded(R_CARD)
                 .px(14.0)
-                .py(10.5)
-                .gap(7.5);
+                .py(10.0)
+                .gap(8.0);
             if !p.dark {
                 card = card.shadow(4.0, 1.0, p.shadow_card);
             }
@@ -865,7 +865,7 @@ fn home_nav_row(
             .items_center()
             .gap(11.0)
             .px(9.0)
-            .py(5.5)
+            .py(5.0)
             .rounded(R_ROW)
             .row_interactive(p)
             .body_with_response(|ui| {
@@ -940,7 +940,7 @@ fn home_feature_row(
                 .items_center()
                 .gap(11.0)
                 .px(9.0)
-                .py(5.5)
+                .py(5.0)
                 .rounded(R_ROW)
                 .row_interactive(p)
                 .body_with_response(|ui| {

@@ -757,7 +757,9 @@ pub fn animated_paused_banner(
     });
 }
 
-/// `30×30` icon badge using native `ui.icon(...)` with smooth `150ms` lit blend.
+/// `32×32` icon badge using native `ui.icon(...)` with smooth `150ms` lit blend.
+/// Uses `32×32` with a `16px` icon so the `8px` inset stays an exact whole
+/// physical pixel at every Windows DPI scale (100/125/150/175/200%).
 pub fn animated_icon_badge(
     ui: &mut Ui<'_>,
     key: impl Hash,
@@ -778,8 +780,8 @@ pub fn animated_icon_badge(
         (p.l2.mix(p.primary, t), p.text2.mix(p.on_primary, t))
     };
     ui.row()
-        .w(30.0)
-        .h(30.0)
+        .w(32.0)
+        .h(32.0)
         .rounded(R_CTRL)
         .bg(bg)
         .items_center()
@@ -789,18 +791,21 @@ pub fn animated_icon_badge(
         });
 }
 
-/// `28×28` subtle row icon container using native `ui.icon(...)`.
+/// `32×32` subtle row icon container using native `ui.icon(...)`.
+/// Uses `32×32` with a `16px` icon so the `8px` inset (and `16px` icon grid)
+/// lands on exact whole physical pixels at 100/125/150/175/200% DPI without
+/// `round_half_up` downward/rightward bias.
 pub fn row_icon_box(ui: &mut Ui<'_>, p: &CandyPalette, icon: IconName) {
     ui.row()
-        .w(28.0)
-        .h(28.0)
+        .w(32.0)
+        .h(32.0)
         .rounded(R_CTRL)
         .bg(p.l0)
         .border(1.0, p.divider)
         .items_center()
         .justify_center()
         .body(|ui| {
-            ui.icon(icon).size(14.0).text_color(p.text2);
+            ui.icon(icon).size(16.0).text_color(p.text2);
         });
 }
 
@@ -949,42 +954,46 @@ pub fn int_input_gated(
         }
         was_focused = focused;
 
-        let dec_btn = ui
-            .button(dec_lbl)
-            .outline()
-            .small()
-            .icon(IconName::Minus)
-            .icon_only()
-            .tooltip(dec_lbl)
-            .disabled(!parent_disabled && *value <= lo)
-            .response();
-        if stepper_repeat(ui, ("int_dec", key), &dec_btn) && !parent_disabled {
-            let next = value.saturating_sub(1).clamp(lo, hi);
-            if next != *value {
-                *value = next;
-                changed = true;
+        let mut stepper_th = ui.theme();
+        stepper_th.font_size_sm = 14.0;
+        ui.with_theme_body(stepper_th, |ui| {
+            let dec_btn = ui
+                .button(dec_lbl)
+                .outline()
+                .small()
+                .icon(IconName::Minus)
+                .icon_only()
+                .tooltip(dec_lbl)
+                .disabled(!parent_disabled && *value <= lo)
+                .response();
+            if stepper_repeat(ui, ("int_dec", key), &dec_btn) && !parent_disabled {
+                let next = value.saturating_sub(1).clamp(lo, hi);
+                if next != *value {
+                    *value = next;
+                    changed = true;
+                }
+                buf = value.to_string();
+                last_synced = *value;
             }
-            buf = value.to_string();
-            last_synced = *value;
-        }
-        let inc_btn = ui
-            .button(inc_lbl)
-            .outline()
-            .small()
-            .icon(IconName::Plus)
-            .icon_only()
-            .tooltip(inc_lbl)
-            .disabled(!parent_disabled && *value >= hi)
-            .response();
-        if stepper_repeat(ui, ("int_inc", key), &inc_btn) && !parent_disabled {
-            let next = value.saturating_add(1).clamp(lo, hi);
-            if next != *value {
-                *value = next;
-                changed = true;
+            let inc_btn = ui
+                .button(inc_lbl)
+                .outline()
+                .small()
+                .icon(IconName::Plus)
+                .icon_only()
+                .tooltip(inc_lbl)
+                .disabled(!parent_disabled && *value >= hi)
+                .response();
+            if stepper_repeat(ui, ("int_inc", key), &inc_btn) && !parent_disabled {
+                let next = value.saturating_add(1).clamp(lo, hi);
+                if next != *value {
+                    *value = next;
+                    changed = true;
+                }
+                buf = value.to_string();
+                last_synced = *value;
             }
-            buf = value.to_string();
-            last_synced = *value;
-        }
+        });
     });
 
     ui.local_mut(
@@ -1213,9 +1222,10 @@ pub fn sheet_inner_theme(ui: &Ui<'_>, p: &CandyPalette) -> cpui::Theme {
     t
 }
 
-/// Quiet native `cpui::Button::ghost()` compact icon button (full focus ring &
-/// AccessKit support). When `danger` is true, hover fades into soft semantic
-/// rose (`p.error_bg`) while remaining calm at rest.
+/// Quiet native `cpui::Button::ghost()` compact icon button (`28×28` with a
+/// `16px` icon via `font_size_sm = 14.0` so insets land on whole physical
+/// pixels at 100/150/200% DPI). When `danger` is true, hover fades into soft
+/// semantic rose (`p.error_bg`) while remaining calm at rest.
 pub fn ghost_icon_btn(
     ui: &mut Ui<'_>,
     p: &CandyPalette,
@@ -1224,23 +1234,15 @@ pub fn ghost_icon_btn(
     danger: bool,
     disabled: bool,
 ) -> bool {
+    let mut th = ui.theme();
+    th.font_size_sm = 14.0;
     if danger && !disabled {
-        let mut th = ui.theme();
         th.muted = p.error_bg;
-        let mut clicked = false;
-        ui.with_theme_body(th, |ui| {
-            clicked = ui
-                .button(tip)
-                .ghost()
-                .small()
-                .icon(icon)
-                .icon_only()
-                .tooltip(tip)
-                .clicked();
-        });
-        clicked
-    } else {
-        ui.button(tip)
+    }
+    let mut clicked = false;
+    ui.with_theme_body(th, |ui| {
+        clicked = ui
+            .button(tip)
             .ghost()
             .small()
             .icon(icon)
@@ -1248,8 +1250,31 @@ pub fn ghost_icon_btn(
             .tooltip(tip)
             .disabled(disabled)
             .focusable_when_disabled(true)
-            .clicked()
-    }
+            .clicked();
+    });
+    clicked
+}
+
+/// Outlined native `cpui::Button::outline()` compact `28×28` icon button with
+/// a `16px` icon (`font_size_sm = 14.0`) for crisp pixel-centered alignment.
+pub fn outline_icon_btn(ui: &mut Ui<'_>, icon: IconName, tip: &str, disabled: bool) -> bool {
+    let mut th = ui.theme();
+    th.font_size_sm = 14.0;
+    let mut clicked = false;
+    ui.with_theme_body(th, |ui| {
+        clicked = ui
+            .button(tip)
+            .outline()
+            .small()
+            .w(28.0)
+            .icon(icon)
+            .icon_only()
+            .tooltip(tip)
+            .disabled(disabled)
+            .focusable_when_disabled(true)
+            .clicked();
+    });
+    clicked
 }
 
 /// Native `cpui::Button::ghost().small()` tinted in Mineral Cobalt brand accent
@@ -1289,17 +1314,18 @@ pub struct AppIconStyle {
 }
 
 impl AppIconStyle {
-    /// Standard `26×26` row icon with a filled rounded fallback slot.
+    /// Standard `28×28` row icon with a filled rounded fallback slot (`16px`
+    /// glyph/fallback so insets land on whole physical pixels at 100/150/200% DPI).
     pub fn filled(fallback: IconName, bg: cpui::Color, fg: cpui::Color) -> Self {
         Self {
-            box_px: 26.0,
-            glyph_px: 15.0,
+            box_px: 28.0,
+            glyph_px: 16.0,
             fallback,
             fallback_bg: bg,
             fallback_fg: fg,
             fallback_border: None,
             fallback_radius: 7.0,
-            fallback_icon_px: 14.0,
+            fallback_icon_px: 16.0,
         }
     }
 
@@ -1313,7 +1339,7 @@ impl AppIconStyle {
             fallback_fg: p.text3,
             fallback_border: Some(p.outline),
             fallback_radius: 6.0,
-            fallback_icon_px: glyph_px * 0.78,
+            fallback_icon_px: 16.0,
         }
     }
 }

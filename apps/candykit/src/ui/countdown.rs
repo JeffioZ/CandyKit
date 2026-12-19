@@ -212,8 +212,8 @@ pub fn render(
             .drag_window()
             .body(|ui| {
                 ui.row()
-                    .w(34.0)
-                    .h(34.0)
+                    .w(32.0)
+                    .h(32.0)
                     .rounded(R_ROW)
                     .bg(chip_bg)
                     .border(1.0, chip_border)

@@ -16,10 +16,10 @@ use crate::ui::tokens::{
 };
 use crate::ui::widgets::{
     AppIconStyle, ContainerDynExt, SheetDynExt, TagTone, UiDynExt, chip_button, ghost_accent_btn,
-    ghost_icon_btn, l1_card, loading_state, pill_tag, render_app_icon, render_mono_path_box,
-    row_divider, section_label, section_label_first, segmented_theme, select_index, setting_row,
-    setting_switch_row, sheet_canvas_theme, sheet_card, sheet_inner_theme, vertical_row_divider,
-    wrap_win_path,
+    ghost_icon_btn, l1_card, loading_state, outline_icon_btn, pill_tag, render_app_icon,
+    render_mono_path_box, row_divider, section_label, section_label_first, segmented_theme,
+    select_index, setting_row, setting_switch_row, sheet_canvas_theme, sheet_card,
+    sheet_inner_theme, vertical_row_divider, wrap_win_path,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -247,34 +247,20 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 }
 
                 // Options drawer icon button (fixed 28x28 square so flex never squashes it)
-                if ui
-                    .button(t_pub("ctx_tab_options"))
-                    .outline()
-                    .small()
-                    .w(28.0)
-                    .icon(IconName::Gear)
-                    .icon_only()
-                    .tooltip(t_pub("ctx_tab_options"))
-                    .clicked()
-                {
+                if outline_icon_btn(ui, IconName::Gear, &t_pub("ctx_tab_options"), false) {
                     state.ctx_mgr.options_drawer_open = true;
                     state.open_dialog_queue.push("ctx_options_drawer");
                 }
 
                 // Permanently right-anchored Refresh button (fixed 28x28 square)
-                let mut refresh_btn = ui
-                    .button(t_pub("ctxm_rescan"))
-                    .outline()
-                    .small()
-                    .w(28.0)
-                    .icon(IconName::Refresh)
-                    .icon_only()
-                    .tooltip(t_pub("ctxm_rescan"))
-                    .focusable_when_disabled(true);
-                if state.ctx_mgr.scanning || busy {
-                    refresh_btn = refresh_btn.disabled(true);
-                }
-                if refresh_btn.clicked() && !state.ctx_mgr.scanning && !busy {
+                let refresh_disabled = state.ctx_mgr.scanning || busy;
+                if outline_icon_btn(
+                    ui,
+                    IconName::Refresh,
+                    &t_pub("ctxm_rescan"),
+                    refresh_disabled,
+                ) && !refresh_disabled
+                {
                     start_async_scan(state, true);
                     if state.ctx_tab == CtxSubTab::Manage
                         && state.ctx_mgr.scene == SceneFilter::ByExtension
@@ -654,7 +640,7 @@ fn render_rules_list(
                                 rule_icon.and_then(|(b, _, _)| b.as_ref()),
                                 rule_icon.is_some_and(|(_, l, _)| *l),
                                 rule_icon.is_some_and(|(_, _, d)| *d),
-                                AppIconStyle::outlined(p, IconName::Terminal, 26.0, 15.0),
+                                AppIconStyle::outlined(p, IconName::Terminal, 28.0, 16.0),
                             );
                             ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
                                 ui.row().items_center().gap(7.0).body(|ui| {
@@ -1373,15 +1359,12 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                 drawer.error = None;
                                             }
                                             let browse_prog_tip = t_pub("ctx_browse_title");
-                                            if ui
-                                                .button(&browse_prog_tip)
-                                                .outline()
-                                                .small()
-                                                .icon(IconName::Folder)
-                                                .icon_only()
-                                                .tooltip(&browse_prog_tip)
-                                                .clicked()
-                                            {
+                                            if outline_icon_btn(
+                                                ui,
+                                                IconName::Folder,
+                                                &browse_prog_tip,
+                                                false,
+                                            ) {
                                                 pending_dialog = Some(1);
                                             }
                                         });
@@ -1598,15 +1581,12 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                             ));
                                                         let browse_icon_tip =
                                                             t_pub("ctx_browse_icon_title");
-                                                        if ui
-                                                            .button(&browse_icon_tip)
-                                                            .outline()
-                                                            .small()
-                                                            .icon(IconName::Folder)
-                                                            .icon_only()
-                                                            .tooltip(&browse_icon_tip)
-                                                            .clicked()
-                                                        {
+                                                        if outline_icon_btn(
+                                                            ui,
+                                                            IconName::Folder,
+                                                            &browse_icon_tip,
+                                                            false,
+                                                        ) {
                                                             pending_dialog = Some(2);
                                                         }
                                                     },
@@ -1632,15 +1612,12 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                         ));
                                                         let browse_work_tip =
                                                             t_pub("ctx_browse_work_title");
-                                                        if ui
-                                                            .button(&browse_work_tip)
-                                                            .outline()
-                                                            .small()
-                                                            .icon(IconName::Folder)
-                                                            .icon_only()
-                                                            .tooltip(&browse_work_tip)
-                                                            .clicked()
-                                                        {
+                                                        if outline_icon_btn(
+                                                            ui,
+                                                            IconName::Folder,
+                                                            &browse_work_tip,
+                                                            false,
+                                                        ) {
                                                             pending_dialog = Some(3);
                                                         }
                                                     },
@@ -2456,7 +2433,7 @@ fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         .rounded(R_ROW)
                         .row_interactive(p)
                         .body_with_response(|ui| {
-                            render_entry_icon_well(ui, p, item, 26.0, 19.0);
+                            render_entry_icon_well(ui, p, item, 28.0, 20.0);
                             ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
                                 ui.row().items_center().gap(6.0).body(|ui| {
                                     ui.text(&eff_title)
@@ -2591,7 +2568,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                     .gap(10.0)
                                     .w(Sizing::FILL)
                                     .body(|ui| {
-                                        render_entry_icon_well(ui, p, &entry, 34.0, 24.0);
+                                        render_entry_icon_well(ui, p, &entry, 32.0, 24.0);
                                         ui.column().w(Sizing::FILL).gap(3.0).body(|ui| {
                                             ui.text(&eff_title)
                                                 .text_size(FS_MODAL)
@@ -3224,7 +3201,7 @@ fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 .rounded(R_ROW)
                                 .row_interactive(p)
                                 .body_with_response(|ui| {
-                                    render_entry_icon_well(ui, p, item, 26.0, 15.0);
+                                    render_entry_icon_well(ui, p, item, 28.0, 16.0);
                                     let mut text_col = ui.column().w(Sizing::FILL).gap(1.0);
                                     if live_disabled {
                                         text_col = text_col.opacity(0.54);
@@ -4243,7 +4220,7 @@ fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 .rounded(R_ROW)
                                 .row_interactive(p)
                                 .body_with_response(|ui| {
-                                    render_entry_icon_well(ui, p, item, 26.0, 15.0);
+                                    render_entry_icon_well(ui, p, item, 28.0, 16.0);
                                     let mut text_col = ui.column().w(Sizing::FILL).gap(1.0);
                                     if live_disabled {
                                         text_col = text_col.opacity(0.54);

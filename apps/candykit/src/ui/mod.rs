@@ -1218,6 +1218,7 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_
                 });
                 let hc = crate::theme::contrast::active();
                 let mut pin_th = ui.theme();
+                pin_th.font_size_sm = 14.0;
                 if state.pinned {
                     if hc {
                         pin_th.secondary = p.primary;
