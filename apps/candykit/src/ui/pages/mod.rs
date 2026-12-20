@@ -9,4 +9,5 @@ pub mod power;
 pub mod settings_page;
 pub mod startup;
 pub use startup as startup_page;
+pub(crate) mod table;
 pub mod theme_page;

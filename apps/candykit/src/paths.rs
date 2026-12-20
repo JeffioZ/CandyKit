@@ -1,6 +1,6 @@
 //! Session data-path adapter delegating to `candykit_platform::paths::StoragePaths`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub(crate) use candykit_platform::paths::StoragePaths;
 
@@ -34,7 +34,7 @@ pub(crate) fn panic_file_dir() -> Option<PathBuf> {
 }
 
 /// Establishes the session storage location (creating the root directory if needed).
-pub(crate) fn establish(_exe_dir: &Path) -> (StoragePaths, Vec<String>) {
+pub(crate) fn establish() -> (StoragePaths, Vec<String>) {
     let paths = resolve();
     let mut notes = Vec::new();
     if let Err(err) = std::fs::create_dir_all(paths.root()) {

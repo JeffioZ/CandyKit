@@ -1,8 +1,8 @@
-//! CandyKit (v3.0, upgraded from IdleTrigger) — lightweight native Windows
-//! power, day/night theme, automation, context-menu, and screen HUD utility.
+//! CandyKit v4 — lightweight native Windows power, day/night theme, automation,
+//! context-menu, startup, screen HUD, and GitHub project-update utility.
 //!
 //! Hybrid architecture:
-//! - Unique fixed-size main window (`700 × 540`, pin state remembered in `state.json`)
+//! - Unique fixed-size main window (`860 × 540`, pin state remembered in `state.json`)
 //!   and custom opaque rounded tray menu (`ui/tray_menu.rs`) rendered with
 //!   `cpui` (CPU software rendering, system fonts, zero WebView).
 //! - Lightweight Win32 system layer hosted on the main message-pumping thread:
@@ -231,9 +231,7 @@ pub(crate) fn hwnd(slot: &AtomicIsize) -> HWND {
     HWND(slot.load(Ordering::SeqCst) as *mut core::ffi::c_void)
 }
 
-pub(crate) fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain([0]).collect()
-}
+pub(crate) use candykit_platform::wide;
 
 fn parse_startup_args(raw_args: &[std::ffi::OsString]) -> (bool, u64, Vec<String>) {
     let mut start_minimized = false;
@@ -314,11 +312,6 @@ fn main() {
         std::process::exit(ipc::run_cli(&cli_args));
     }
 
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|p| p.to_path_buf()))
-        .unwrap_or_else(|| PathBuf::from("."));
-
     let _instance_guard = match single_instance::acquire() {
         Ok(Some(guard)) => guard,
         Ok(None) => {
@@ -336,12 +329,8 @@ fn main() {
         }
     };
 
-    let (data_location, relocate_notes) = paths::establish(&exe_dir);
-    let _runtime = app::AppRuntime::init(
-        data_location.clone(),
-        schema::AppConfig::default(),
-        schema::AppState::default(),
-    );
+    let (data_location, relocate_notes) = paths::establish();
+    let _runtime = app::AppRuntime::init();
     let config_path = data_location.config_file();
     let (loaded_app, source_text, load_error, migrated_from_v3) =
         match schema::load_config(&config_path) {

@@ -22,7 +22,7 @@ use candykit_core::repo_monitor::{
     parse_accel_json_urls,
 };
 use candykit_platform::net::{
-    HttpResponse, NetError, Timeouts, http_download_cancellable, http_get_with_headers,
+    NetError, Timeouts, http_download_cancellable, http_get_with_headers,
 };
 
 const PROBE_TARGET_URL: &str = "https://raw.githubusercontent.com/JeffioZ/CandyTick/main/LICENSE";
@@ -105,7 +105,11 @@ pub fn is_acceleratable_url(url: &str, has_auth_header: bool) -> bool {
         return false;
     }
     let trimmed = url.trim();
-    if trimmed.len() <= 8 || !trimmed[..8].eq_ignore_ascii_case("https://") {
+    if trimmed.len() <= 8
+        || !trimmed
+            .get(..8)
+            .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+    {
         return false;
     }
     let rest = &trimmed[8..];
@@ -267,67 +271,6 @@ pub fn report_node_failure(node_id: &str, blocked_html: bool) {
     }
 }
 
-/// Real 4KB GET probe (no `Range` header; rejects `text/html` and verifies expected marker).
-fn probe_url(url: &str) -> AccelProbeResult {
-    let start = Instant::now();
-    let resp = http_get_with_headers(
-        url,
-        &[("Cache-Control", "no-cache")],
-        PROBE_TIMEOUTS,
-        PROBE_MAX_READ_BYTES,
-    );
-    let elapsed = start.elapsed().as_millis().max(1) as u32;
-    let tested_at = now_ms();
-    match resp {
-        Ok(r) => {
-            if r.header("content-type")
-                .is_some_and(|ct| ct.to_ascii_lowercase().contains("text/html"))
-            {
-                return AccelProbeResult {
-                    status: AccelProbeStatus::Blocked,
-                    latency_ms: None,
-                    tested_at_ms: tested_at,
-                };
-            }
-            if r.status != 200 && r.status != 206 {
-                return AccelProbeResult {
-                    status: AccelProbeStatus::Timeout,
-                    latency_ms: None,
-                    tested_at_ms: tested_at,
-                };
-            }
-            let text = String::from_utf8_lossy(&r.body);
-            if text.contains(PROBE_EXPECTED_MARKER) {
-                AccelProbeResult {
-                    status: AccelProbeStatus::Available,
-                    latency_ms: Some(elapsed),
-                    tested_at_ms: tested_at,
-                }
-            } else {
-                AccelProbeResult {
-                    status: AccelProbeStatus::Blocked,
-                    latency_ms: None,
-                    tested_at_ms: tested_at,
-                }
-            }
-        }
-        Err(NetError::Oversize) => {
-            // If probe target exceeded 4KB without HTML, it's still responsive;
-            // however our LICENSE target is ~35KB, so let's allow up to 64KB in probe_url_capped.
-            AccelProbeResult {
-                status: AccelProbeStatus::Timeout,
-                latency_ms: None,
-                tested_at_ms: tested_at,
-            }
-        }
-        Err(_) => AccelProbeResult {
-            status: AccelProbeStatus::Timeout,
-            latency_ms: None,
-            tested_at_ms: tested_at,
-        },
-    }
-}
-
 /// Probes `url` using a bounded GET (64KB cap covers the full LICENSE file cleanly
 /// while still inspecting the first 4KB prefix for `PROBE_EXPECTED_MARKER`).
 fn probe_url_checked(url: &str) -> AccelProbeResult {
@@ -374,35 +317,44 @@ fn probe_url_checked(url: &str) -> AccelProbeResult {
                 }
             }
         }
-        Err(_) => {
-            let _ = probe_url; // keep helper referenced if needed
-            AccelProbeResult {
-                status: AccelProbeStatus::Timeout,
-                latency_ms: None,
-                tested_at_ms: tested_at,
-            }
-        }
+        Err(_) => AccelProbeResult {
+            status: AccelProbeStatus::Timeout,
+            latency_ms: None,
+            tested_at_ms: tested_at,
+        },
     }
+}
+
+/// Atomically claims the speed-test slot under `RUNTIME` lock.
+/// Returns `true` if the caller owns the run and must execute `run_speed_test_reserved`.
+fn reserve_speed_test(total: usize) -> bool {
+    let started = now_ms();
+    let mut rt = RUNTIME.lock().unwrap_or_else(|p| p.into_inner());
+    if rt.testing {
+        return false;
+    }
+    rt.testing = true;
+    rt.test_done = 0;
+    rt.test_total = total;
+    rt.has_ever_tested = true;
+    rt.last_test_started_at_ms = started;
+    rt.cooldown_until_ms.clear();
+    true
 }
 
 /// Runs a 4-way concurrent speed test across direct + all configured nodes.
 /// Publishes `AppEvent::UiRefresh` as each node finishes so UI updates live.
 pub fn run_speed_test_blocking(prefs: &GitHubAccelPrefs) -> AccelRuntimeState {
+    let total = prefs.nodes.len() + 1;
+    if !reserve_speed_test(total) {
+        return runtime_snapshot();
+    }
+    run_speed_test_reserved(prefs)
+}
+
+fn run_speed_test_reserved(prefs: &GitHubAccelPrefs) -> AccelRuntimeState {
     let nodes = prefs.nodes.clone();
     let total = nodes.len() + 1;
-    let started = now_ms();
-    {
-        let mut rt = RUNTIME.lock().unwrap_or_else(|p| p.into_inner());
-        if rt.testing {
-            return rt.clone();
-        }
-        rt.testing = true;
-        rt.test_done = 0;
-        rt.test_total = total;
-        rt.has_ever_tested = true;
-        rt.last_test_started_at_ms = started;
-        rt.cooldown_until_ms.clear();
-    }
     crate::app::AppRuntime::global()
         .bus()
         .publish(crate::app::AppEvent::UiRefresh);
@@ -479,10 +431,10 @@ pub fn ensure_ready_for_download(prefs: &GitHubAccelPrefs) {
     let now = now_ms();
     let rt = runtime_snapshot();
     let stale = is_probe_stale(&rt, now);
-    if stale && !rt.testing {
+    if stale && reserve_speed_test(prefs.nodes.len() + 1) {
         let p_clone = prefs.clone();
         std::thread::spawn(move || {
-            let _ = run_speed_test_blocking(&p_clone);
+            let _ = run_speed_test_reserved(&p_clone);
         });
     }
     if fastest_available_node(prefs, &rt).is_some() {
@@ -495,61 +447,6 @@ pub fn ensure_ready_for_download(prefs: &GitHubAccelPrefs) {
             break;
         }
         std::thread::sleep(Duration::from_millis(40));
-    }
-}
-
-/// Accelerated GET for whitelisted public GitHub static resources (e.g. `SHA256SUMS.txt`).
-/// Falls back to direct when `fallback_to_direct` is enabled or URL is not whitelisted.
-pub fn accelerated_get(
-    url: &str,
-    timeouts: Timeouts,
-    max_bytes: usize,
-) -> Result<HttpResponse, NetError> {
-    if !is_acceleratable_url(url, false) {
-        return http_get_with_headers(url, &[], timeouts, max_bytes);
-    }
-    let prefs = current_prefs();
-    if !prefs.enabled {
-        return http_get_with_headers(url, &[], timeouts, max_bytes);
-    }
-    let rt = runtime_snapshot();
-    let candidates = candidate_nodes_for_request(&prefs, &rt);
-    if candidates.is_empty() {
-        return http_get_with_headers(url, &[], timeouts, max_bytes);
-    }
-
-    let mut last_err = None;
-    for node in candidates.into_iter().take(MAX_ACCEL_ATTEMPTS) {
-        let accel_url = build_accelerated_url(&node.url, url);
-        match http_get_with_headers(&accel_url, &[], timeouts, max_bytes) {
-            Ok(resp) => {
-                let is_html = resp
-                    .header("content-type")
-                    .is_some_and(|ct| ct.to_ascii_lowercase().contains("text/html"));
-                if (resp.status == 200 || resp.status == 304) && !is_html {
-                    report_node_success(&node.id);
-                    return Ok(resp);
-                }
-                if is_html || resp.status != 404 {
-                    report_node_failure(&node.id, is_html);
-                }
-                last_err = Some(if is_html {
-                    NetError::UnexpectedContentType("text/html".into())
-                } else {
-                    NetError::Status(resp.status)
-                });
-            }
-            Err(err) => {
-                report_node_failure(&node.id, false);
-                last_err = Some(err);
-            }
-        }
-    }
-
-    if prefs.fallback_to_direct {
-        http_get_with_headers(url, &[], timeouts, max_bytes)
-    } else {
-        Err(last_err.unwrap_or_else(|| NetError::Network("all acceleration nodes failed".into())))
     }
 }
 
@@ -620,15 +517,20 @@ pub fn accelerated_download(
         http_download_cancellable(url, &[], timeouts, path, max_bytes, cancel, false, progress)?;
         Ok(None)
     } else {
-        Err(last_err.unwrap_or_else(|| NetError::Network("all acceleration nodes failed".into())))
+        Err(last_err
+            .unwrap_or_else(|| NetError::Network(crate::t_pub("monitor_err_all_nodes_failed"))))
     }
 }
 
 /// Fetches a remote HTTPS JSON node subscription (512KB cap, rejects HTML).
 pub fn fetch_remote_subscription(raw_url: &str) -> Result<Vec<AccelNode>, String> {
     let trimmed = raw_url.trim();
-    if trimmed.len() <= 8 || !trimmed[..8].eq_ignore_ascii_case("https://") {
-        return Err("Subscription URL must use HTTPS".into());
+    if trimmed.len() <= 8
+        || !trimmed
+            .get(..8)
+            .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+    {
+        return Err(crate::t_pub("monitor_sub_err_https"));
     }
     let resp = http_get_with_headers(
         trimmed,
@@ -644,9 +546,9 @@ pub fn fetch_remote_subscription(raw_url: &str) -> Result<Vec<AccelNode>, String
         .header("content-type")
         .is_some_and(|ct| ct.to_ascii_lowercase().contains("text/html"))
     {
-        return Err("Unexpected HTML response".into());
+        return Err(crate::t_pub("monitor_sub_err_html"));
     }
-    let text = std::str::from_utf8(&resp.body).map_err(|_| "Invalid UTF-8 response".to_string())?;
+    let text = std::str::from_utf8(&resp.body).map_err(|_| crate::t_pub("monitor_sub_err_utf8"))?;
     let urls = parse_accel_json_urls(text)
         .unwrap_or_default()
         .into_iter()
@@ -659,7 +561,7 @@ pub fn fetch_remote_subscription(raw_url: &str) -> Result<Vec<AccelNode>, String
         }
     }
     if dedup.is_empty() {
-        return Err("No valid HTTPS nodes found in JSON".into());
+        return Err(crate::t_pub("monitor_sub_err_no_nodes"));
     }
     Ok(dedup
         .into_iter()
@@ -680,4 +582,19 @@ fn fnv1a_hex(s: &str) -> String {
         h = h.wrapping_mul(0x100000001b3);
     }
     format!("{h:08x}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn acceleratable_url_rejects_non_ascii_without_panicking() {
+        assert!(!is_acceleratable_url("中文中文中文中文", false));
+        assert!(!is_acceleratable_url("ab中文cdefghij", false));
+        assert!(!is_acceleratable_url(
+            "https://github.com/o/r/releases/download/v1/a.exe",
+            true
+        ));
+    }
 }

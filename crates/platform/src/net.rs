@@ -12,11 +12,13 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use windows::Win32::Networking::WinHttp::{
     URL_COMPONENTS, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ADDREQ_FLAG_ADD,
     WINHTTP_ADDREQ_FLAG_REPLACE, WINHTTP_FLAG_SECURE, WINHTTP_INTERNET_SCHEME_HTTPS,
-    WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_CONTENT_TYPE,
-    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_QUERY_STATUS_CODE,
-    WinHttpAddRequestHeaders, WinHttpCloseHandle, WinHttpConnect, WinHttpCrackUrl, WinHttpOpen,
-    WinHttpOpenRequest, WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData,
-    WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetTimeouts,
+    WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_REDIRECT_POLICY,
+    WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP, WINHTTP_QUERY_CONTENT_LENGTH,
+    WINHTTP_QUERY_CONTENT_TYPE, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_RAW_HEADERS_CRLF,
+    WINHTTP_QUERY_STATUS_CODE, WinHttpAddRequestHeaders, WinHttpCloseHandle, WinHttpConnect,
+    WinHttpCrackUrl, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable,
+    WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
+    WinHttpSetOption, WinHttpSetTimeouts,
 };
 use windows::core::PCWSTR;
 
@@ -194,7 +196,18 @@ fn open_get_request(
         }
         WinHttpSetTimeouts(request.0, timeouts.0, timeouts.1, timeouts.2, timeouts.3)
             .map_err(|error| NetError::Network(error.to_string()))?;
+        let redirect_policy: u32 = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+        let _ = WinHttpSetOption(
+            Some(request.0),
+            WINHTTP_OPTION_REDIRECT_POLICY,
+            Some(&redirect_policy.to_ne_bytes()),
+        );
         for (name, value) in headers {
+            if name.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0'))
+                || value.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0'))
+            {
+                return Err(NetError::Network("invalid request header".into()));
+            }
             let line = format!("{name}: {value}\r\n");
             let wide_line: Vec<u16> = line.encode_utf16().collect();
             WinHttpAddRequestHeaders(
@@ -419,21 +432,27 @@ pub fn http_download_cancellable(
     let result = 'body: {
         unsafe {
             let mut total: u64 = 0;
-            let mut total_size: u32 = 0;
-            let mut total_size_bytes = std::mem::size_of::<u32>() as u32;
+            let mut cl_buf = [0u16; 32];
+            let mut cl_bytes = (cl_buf.len() * std::mem::size_of::<u16>()) as u32;
             if WinHttpQueryHeaders(
                 request,
-                WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
+                WINHTTP_QUERY_CONTENT_LENGTH,
                 PCWSTR::null(),
-                Some((&mut total_size as *mut u32).cast()),
-                &mut total_size_bytes,
+                Some(cl_buf.as_mut_ptr().cast()),
+                &mut cl_bytes,
                 std::ptr::null_mut(),
             )
             .is_ok()
             {
-                total = u64::from(total_size);
-                if total > max_bytes {
-                    break 'body Err(NetError::Oversize);
+                let cl_len = (cl_bytes as usize) / std::mem::size_of::<u16>();
+                if let Ok(parsed) = String::from_utf16_lossy(&cl_buf[..cl_len])
+                    .trim()
+                    .parse::<u64>()
+                {
+                    total = parsed;
+                    if total > max_bytes {
+                        break 'body Err(NetError::Oversize);
+                    }
                 }
             }
 

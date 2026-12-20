@@ -45,6 +45,10 @@ dark_time = "19:00"
 ip_location = false
 dark_on_battery = false
 skip_fullscreen = true
+# light_wallpaper = ""       # 浅色时使用的壁纸路径（留空 = 不切换）
+# dark_wallpaper = ""        # 深色时使用的壁纸路径
+# light_cursor_scheme = ""   # 浅色时使用的鼠标指针方案名
+# dark_cursor_scheme = ""    # 深色时使用的鼠标指针方案名
 
 [hud]
 style = "capsule"         # "capsule" | "elevated" | "flat" | "mechanical"
@@ -69,6 +73,7 @@ mouse_combo = true
 max_history = 2
 duration_ms = 1600
 password_safe = true
+# hotkey = ""                # 开关按键提示的全局快捷键（建议在「屏幕提示」页录制）
 
 [hud.find_mouse]
 enabled = false
@@ -110,3 +115,19 @@ tree_ignore_noise = true
 # command = "notepad.exe"
 # args = '"%1"'
 # selection_mode = "each"
+
+# GitHub 下载加速（用于「项目更新」下载与 CandyKit 自更新安装包；SHA256SUMS 校验文件始终直连 GitHub）
+[github.accel]
+enabled = false
+routing = "auto"            # "auto" | "fixed"
+fallback_to_direct = true   # 加速节点全部失败时回退直连
+# fixed_node = ""           # routing = "fixed" 时使用的节点 id
+# subscription_url = ""     # 远程 HTTPS JSON 节点订阅地址
+# download_dir = ""         # 留空使用默认下载目录
+# 内置节点列表（nodes / built_in_revision）由 CandyKit 自动维护，一般无需手动编辑。
+
+# 项目更新（GitHub 版本监测）
+[monitor]
+sync_frequency = "every6_hours"  # "manual" | "every1_hour" | "every3_hours" | "every6_hours" | "every12_hours" | "daily"
+check_on_open = true             # 打开「项目更新」页且距上次检查满 5 分钟时静默刷新
+notifications_enabled = true     # 发现新版本时发送托盘通知

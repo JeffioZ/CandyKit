@@ -7,22 +7,10 @@
 
 use super::*;
 
-fn kv_row(ui: &mut Ui<'_>, p: &CandyPalette, k: &str, v: &str) {
-    ui.row()
-        .w_fill()
-        .justify_between()
-        .items_center()
-        .gap(10.0)
-        .py(3.0)
-        .body(|ui| {
-            ui.text(k).text_size(FS_CTRL).text_color(p.text3);
-            ui.text(v)
-                .text_size(FS_CTRL)
-                .tabular_nums(true)
-                .text_color(p.text1)
-                .truncate();
-        });
-}
+use crate::ui::widgets::{
+    drawer_error_dock, drawer_header, drawer_header_with, drawer_kv_group, drawer_kv_row,
+    text_display_cols,
+};
 
 // ============================================================================
 // Drawer 1: Add / Edit Project (404px)
@@ -122,30 +110,9 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
                         // Drawer header
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .pb(10.0)
-                            .body(|ui| {
-                                ui.text(&title)
-                                    .w(Sizing::FILL)
-                                    .text_size(FS_MODAL)
-                                    .font_semibold()
-                                    .text_color(p.text1)
-                                    .truncate();
-                                if ghost_icon_btn(
-                                    ui,
-                                    p,
-                                    IconName::Close,
-                                    &t_pub("btn_close"),
-                                    false,
-                                    false,
-                                ) {
-                                    request_close = true;
-                                }
-                            });
-                        ui.separator();
+                        if drawer_header(ui, p, &title) {
+                            request_close = true;
+                        }
 
                         // Scrollable cards
                         ui.scroll()
@@ -153,8 +120,9 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                             .h(Sizing::FILL)
                             .py(12.0)
                             .pr(10.0)
+                            .gap(12.0)
                             .body(|ui| {
-                                ui.column().w_fill().gap(10.0).body(|ui| {
+                                ui.column().w_fill().gap(12.0).body(|ui| {
                                     // Card 1: Local Target & Version Detection
                                     sheet_card(ui, p, &t_pub("monitor_sec_local"), |ui| {
                                         ui.row().w_fill().justify_between().items_center().body(
@@ -226,7 +194,6 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                                             .w(Sizing::FILL);
                                                         if ui
                                                             .button(t_pub("btn_browse"))
-                                                            .outline()
                                                             .small()
                                                             .clicked()
                                                         {
@@ -260,7 +227,6 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                                                 .button(t_pub(
                                                                     "monitor_plugin_data_fix",
                                                                 ))
-                                                                .outline()
                                                                 .small()
                                                                 .clicked()
                                                             {
@@ -308,36 +274,49 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                                                 }
                                                             });
                                                         if has_det {
-                                                            if let Some(ver) =
-                                                                &draft.detected.version
-                                                            {
-                                                                kv_row(
-                                                                    ui,
-                                                                    p,
-                                                                    &t_pub("monitor_detect_ver"),
-                                                                    ver,
-                                                                );
-                                                            }
-                                                            if let Some(br) =
-                                                                &draft.detected.git_branch
-                                                            {
-                                                                let val = match &draft
-                                                                    .detected
-                                                                    .git_commit
+                                                            drawer_kv_group(ui, |ui| {
+                                                                let mut prev = false;
+                                                                if let Some(ver) =
+                                                                    &draft.detected.version
                                                                 {
-                                                                    Some(sha) => format!(
-                                                                        "{br} ({})",
-                                                                        &sha[..sha.len().min(7)]
-                                                                    ),
-                                                                    None => br.clone(),
-                                                                };
-                                                                kv_row(
-                                                                    ui,
-                                                                    p,
-                                                                    &t_pub("monitor_detect_branch"),
-                                                                    &val,
-                                                                );
-                                                            }
+                                                                    drawer_kv_row(
+                                                                        ui,
+                                                                        p,
+                                                                        &t_pub(
+                                                                            "monitor_detect_ver",
+                                                                        ),
+                                                                        ver,
+                                                                    );
+                                                                    prev = true;
+                                                                }
+                                                                if let Some(br) =
+                                                                    &draft.detected.git_branch
+                                                                {
+                                                                    if prev {
+                                                                        ui.separator();
+                                                                    }
+                                                                    let val = match &draft
+                                                                        .detected
+                                                                        .git_commit
+                                                                    {
+                                                                        Some(sha) => format!(
+                                                                            "{br} ({})",
+                                                                            sha.chars()
+                                                                                .take(7)
+                                                                                .collect::<String>()
+                                                                        ),
+                                                                        None => br.clone(),
+                                                                    };
+                                                                    drawer_kv_row(
+                                                                        ui,
+                                                                        p,
+                                                                        &t_pub(
+                                                                            "monitor_detect_branch",
+                                                                        ),
+                                                                        &val,
+                                                                    );
+                                                                }
+                                                            });
                                                         } else {
                                                             ui.text(t_pub("monitor_detect_none"))
                                                                 .text_size(FS_SUB)
@@ -456,11 +435,22 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                                                     .items_center()
                                                                     .gap(6.0)
                                                                     .body(|ui| {
-                                                                        ui.text(&sug.full_name)
+                                                                        let mut n_el = ui
+                                                                            .text(&sug.full_name)
+                                                                            .w(Sizing::FILL)
                                                                             .text_size(FS_SUB)
                                                                             .font_medium()
                                                                             .text_color(p.text1)
                                                                             .truncate();
+                                                                        if text_display_cols(
+                                                                            &sug.full_name,
+                                                                        ) >= 16
+                                                                        {
+                                                                            n_el = n_el.tooltip(
+                                                                                &sug.full_name,
+                                                                            );
+                                                                        }
+                                                                        drop(n_el);
                                                                         ui.text(format_stars(
                                                                             sug.stars,
                                                                         ))
@@ -470,10 +460,17 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                                                     });
                                                                 if let Some(desc) = &sug.description
                                                                 {
-                                                                    ui.text(desc)
+                                                                    let mut d_el = ui
+                                                                        .text(desc)
+                                                                        .w_fill()
                                                                         .text_size(FS_META)
                                                                         .text_color(p.text3)
                                                                         .truncate();
+                                                                    if text_display_cols(desc) >= 20
+                                                                    {
+                                                                        d_el = d_el.tooltip(desc);
+                                                                    }
+                                                                    drop(d_el);
                                                                 }
                                                             });
                                                         if resp.clicked() {
@@ -555,9 +552,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
 
                         // Docked validation error above footer
                         if let Some(err) = &draft.error {
-                            ui.column().w_fill().pb(8.0).body(|ui| {
-                                ui.alert(err).danger();
-                            });
+                            drawer_error_dock(ui, err);
                         }
 
                         ui.separator();
@@ -698,6 +693,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                             }
                         }
                     }
+                    state.monitor.frozen_order = None;
                     edit_id
                 } else {
                     let now = service::now_unix_secs();
@@ -728,6 +724,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                         detected_branch: detected.git_branch,
                     };
                     state.monitor.store.repos.push(tracked);
+                    state.monitor.frozen_order = None;
                     new_id
                 };
 
@@ -843,47 +840,32 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
                         // Header
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .gap(4.0)
-                            .pb(10.0)
-                            .body(|ui| {
-                                ui.text(t_pub("monitor_detail_title"))
-                                    .w(Sizing::FILL)
-                                    .text_size(FS_MODAL)
-                                    .font_semibold()
-                                    .text_color(p.text1)
-                                    .truncate();
-                                let pin_tip = t_pub(if repo.pinned_at.is_some() {
-                                    "monitor_btn_unpin"
-                                } else {
-                                    "monitor_btn_pin"
-                                });
-                                if ghost_icon_btn(ui, p, IconName::Pin, &pin_tip, false, false) {
-                                    toggle_pin = true;
-                                }
-                                if ghost_icon_btn(
-                                    ui,
-                                    p,
-                                    IconName::Close,
-                                    &t_pub("btn_close"),
-                                    false,
-                                    false,
-                                ) {
-                                    request_close = true;
-                                }
+                        if drawer_header_with(ui, p, &t_pub("monitor_detail_title"), |ui| {
+                            let pin_tip = t_pub(if repo.pinned_at.is_some() {
+                                "monitor_btn_unpin"
+                            } else {
+                                "monitor_btn_pin"
                             });
-                        ui.separator();
+                            if crate::ui::widgets::pin_toggle_icon_btn(
+                                ui,
+                                p,
+                                repo.pinned_at.is_some(),
+                                &pin_tip,
+                            ) {
+                                toggle_pin = true;
+                            }
+                        }) {
+                            request_close = true;
+                        }
 
                         ui.scroll()
                             .w_fill()
                             .h(Sizing::FILL)
                             .py(12.0)
                             .pr(10.0)
+                            .gap(12.0)
                             .body(|ui| {
-                                ui.column().w_fill().gap(10.0).body(|ui| {
+                                ui.column().w_fill().gap(12.0).body(|ui| {
                                     // Summary card
                                     sheet_card(ui, p, "", |ui| {
                                         ui.row().w_fill().items_center().gap(10.0).body(|ui| {
@@ -905,76 +887,94 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             render_app_icon(ui, p, bmp, lg, dg, style);
 
                                             ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
-                                                ui.text(repo.display_name())
+                                                let dname = repo.display_name();
+                                                let mut dn_el = ui
+                                                    .text(dname)
+                                                    .w(Sizing::FILL)
                                                     .text_size(FS_BODY)
                                                     .font_semibold()
                                                     .text_color(p.text1)
                                                     .truncate();
-                                                ui.text(repo.slug())
+                                                if text_display_cols(dname) >= 14 {
+                                                    dn_el = dn_el.tooltip(dname);
+                                                }
+                                                drop(dn_el);
+                                                let slug = repo.slug();
+                                                let mut sl_el = ui
+                                                    .text(&slug)
+                                                    .w(Sizing::FILL)
                                                     .text_size(FS_SUB)
                                                     .text_color(p.text3)
                                                     .truncate();
+                                                if text_display_cols(&slug) >= 16 {
+                                                    sl_el = sl_el.tooltip(&slug);
+                                                }
+                                                drop(sl_el);
                                             });
                                             let (st_lbl, st_tone) = status_badge(status);
                                             pill_tag(ui, p, &st_lbl, st_tone);
                                         });
 
-                                        row_divider(ui, p);
+                                        ui.separator();
 
-                                        let local_v = repo
-                                            .effective_local_version()
-                                            .map(version_compare::display_version_short)
-                                            .map(ToString::to_string)
-                                            .or_else(|| {
-                                                repo.detected_commit
-                                                    .as_deref()
-                                                    .map(|s| s.chars().take(7).collect())
-                                            })
-                                            .unwrap_or_else(|| "—".into());
-                                        kv_row(
-                                            ui,
-                                            p,
-                                            &t_pub("monitor_detail_local_ver"),
-                                            &local_v,
-                                        );
-
-                                        let remote_v = snap
-                                            .as_ref()
-                                            .and_then(|s| {
-                                                if let Some(rel) = &s.latest_release {
-                                                    Some(
-                                                        version_compare::display_version_short(
-                                                            &rel.comparable_version(),
-                                                        )
-                                                        .to_string(),
-                                                    )
-                                                } else {
-                                                    s.last_commit_sha
+                                        drawer_kv_group(ui, |ui| {
+                                            let local_v = repo
+                                                .effective_local_version()
+                                                .map(version_compare::display_version_short)
+                                                .map(ToString::to_string)
+                                                .or_else(|| {
+                                                    repo.detected_commit
                                                         .as_deref()
-                                                        .map(|c| c.chars().take(7).collect())
-                                                }
-                                            })
-                                            .unwrap_or_else(|| "—".into());
-                                        kv_row(
-                                            ui,
-                                            p,
-                                            &t_pub("monitor_detail_remote_ver"),
-                                            &remote_v,
-                                        );
-
-                                        if let Some(date_str) = snap.as_ref().and_then(|s| {
-                                            s.latest_release
-                                                .as_ref()
-                                                .and_then(|r| r.effective_time_str())
-                                                .or(s.last_commit_date.as_deref())
-                                        }) {
-                                            kv_row(
+                                                        .map(|s| s.chars().take(7).collect())
+                                                })
+                                                .unwrap_or_else(|| "—".into());
+                                            drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub("monitor_detail_published"),
-                                                &format_date_short(date_str),
+                                                &t_pub("monitor_detail_local_ver"),
+                                                &local_v,
                                             );
-                                        }
+
+                                            ui.separator();
+                                            let remote_v = snap
+                                                .as_ref()
+                                                .and_then(|s| {
+                                                    if let Some(rel) = &s.latest_release {
+                                                        Some(
+                                                            version_compare::display_version_short(
+                                                                &rel.comparable_version(),
+                                                            )
+                                                            .to_string(),
+                                                        )
+                                                    } else {
+                                                        s.last_commit_sha
+                                                            .as_deref()
+                                                            .map(|c| c.chars().take(7).collect())
+                                                    }
+                                                })
+                                                .unwrap_or_else(|| "—".into());
+                                            drawer_kv_row(
+                                                ui,
+                                                p,
+                                                &t_pub("monitor_detail_remote_ver"),
+                                                &remote_v,
+                                            );
+
+                                            if let Some(date_str) = snap.as_ref().and_then(|s| {
+                                                s.latest_release
+                                                    .as_ref()
+                                                    .and_then(|r| r.effective_time_str())
+                                                    .or(s.last_commit_date.as_deref())
+                                            }) {
+                                                ui.separator();
+                                                drawer_kv_row(
+                                                    ui,
+                                                    p,
+                                                    &t_pub("monitor_detail_published"),
+                                                    &format_date_short(date_str),
+                                                );
+                                            }
+                                        });
 
                                         if !repo.local_path.is_empty() {
                                             row_divider(ui, p);
@@ -983,21 +983,13 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                     .text_size(FS_SUB)
                                                     .font_medium()
                                                     .text_color(p.text2);
-                                                ui.column()
-                                                    .w_fill()
-                                                    .bg(p.l2)
-                                                    .border(1.0, p.outline)
-                                                    .rounded(R_CTRL)
-                                                    .px(10.0)
-                                                    .py(8.0)
-                                                    .body(|ui| {
-                                                        ui.text(&repo.local_path)
-                                                            .w_fill()
-                                                            .mono()
-                                                            .text_size(FS_SUB)
-                                                            .text_color(p.text2)
-                                                            .selectable();
-                                                    });
+                                                crate::ui::widgets::render_mono_path_box(
+                                                    ui,
+                                                    p,
+                                                    &repo.local_path,
+                                                    crate::ui::widgets::MONO_PATH_COLS_CARD,
+                                                    R_CTRL,
+                                                );
                                                 ui.row().body(|ui| {
                                                     if ghost_accent_btn(
                                                         ui,
@@ -1062,8 +1054,10 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                                 rid == &detail_id
                                                                     && aname == &asset.name
                                                             });
-                                                        let done_entry =
-                                                            completed_dls.get(&asset.name);
+                                                        let done_entry = completed_dls.get(&(
+                                                            detail_id.clone(),
+                                                            asset.name.clone(),
+                                                        ));
                                                         ui.column()
                                                             .w_fill()
                                                             .gap(6.0)
@@ -1130,7 +1124,6 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                                                 .button(t_pub(
                                                                                     "monitor_dl_cancel",
                                                                                 ))
-                                                                                .outline()
                                                                                 .small()
                                                                                 .clicked()
                                                                             {
@@ -1245,11 +1238,18 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                         .py(6.0)
                                                         .gap(2.0)
                                                         .body(|ui| {
-                                                            ui.text(c.subject())
+                                                            let subj = c.subject();
+                                                            let mut c_el = ui
+                                                                .text(subj)
+                                                                .w_fill()
                                                                 .text_size(FS_SUB)
                                                                 .font_medium()
                                                                 .text_color(p.text1)
                                                                 .truncate();
+                                                            if text_display_cols(subj) >= 18 {
+                                                                c_el = c_el.tooltip(subj);
+                                                            }
+                                                            drop(c_el);
                                                             let meta = match (&c.author, &c.date) {
                                                                 (Some(a), Some(d)) => format!(
                                                                     "{} · {a} · {}",
@@ -1324,7 +1324,8 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             .h(28.0)
                                             .px(10.0)
                                             .rounded(R_CTRL)
-                                            .bg(p.l2)
+                                            .bg(p.l0)
+                                            .border(1.0, p.outline)
                                             .items_center()
                                             .gap(6.0)
                                             .body(|ui| {
@@ -1335,6 +1336,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             });
                                     } else if ui
                                         .button(t_pub("monitor_detail_recheck"))
+                                        .outline()
                                         .small()
                                         .clicked()
                                     {
@@ -1374,6 +1376,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
             } else {
                 Some(service::now_unix_secs())
             };
+            state.monitor.frozen_order = None;
         }
         let _ = service::save_store(&state.monitor.store);
     }
@@ -1420,15 +1423,26 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
     ui.dialog("monitor_ai_scan_modal").children(|ui| {
         drawn = true;
         ui.column().w(430.0).gap(10.0).body(|ui| {
-            ui.text(t_pub("monitor_ai_scan_title"))
-                .text_size(FS_MODAL)
-                .font_semibold()
-                .text_color(p.text1);
+            ui.row()
+                .w_fill()
+                .justify_between()
+                .items_center()
+                .gap(8.0)
+                .body(|ui| {
+                    ui.text(t_pub("monitor_ai_scan_title"))
+                        .text_size(FS_MODAL)
+                        .font_semibold()
+                        .text_color(p.text1);
+                    if ghost_icon_btn(ui, p, IconName::Close, &t_pub("btn_close"), false, false) {
+                        close_req = true;
+                    }
+                });
 
             if modal.scanning {
                 ui.column()
                     .w_fill()
-                    .py(36.0)
+                    .h(256.0)
+                    .justify_center()
                     .items_center()
                     .gap(10.0)
                     .body(|ui| {
@@ -1476,14 +1490,21 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                 match modal.tab {
                     LocalScanTab::InstalledApps => {
                         if modal.apps.is_empty() {
-                            ui.text(t_pub("monitor_ai_scan_apps_empty"))
-                                .text_size(FS_CTRL)
-                                .text_color(p.text2);
+                            ui.column()
+                                .w_fill()
+                                .h(240.0)
+                                .justify_center()
+                                .items_center()
+                                .body(|ui| {
+                                    ui.empty(t_pub("monitor_ai_scan_apps_empty"))
+                                        .icon(IconName::Search);
+                                });
                         } else {
                             ui.text(t_pub("monitor_ai_scan_apps_hint"))
                                 .text_size(FS_META)
                                 .text_color(p.text3);
-                            ui.scroll().w_fill().max_h(240.0).body(|ui| {
+                            let mut matched = 0usize;
+                            ui.scroll().w_fill().h(240.0).body(|ui| {
                                 ui.column().w_fill().gap(6.0).body(|ui| {
                                     for item in &mut modal.apps {
                                         if !q_low.is_empty() {
@@ -1504,9 +1525,11 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 continue;
                                             }
                                         }
+                                        matched += 1;
                                         let disabled = item.already_tracked
                                             || item.candidate.github_slug.is_none();
-                                        ui.row()
+                                        let mut row = ui
+                                            .row()
                                             .w_fill()
                                             .items_center()
                                             .gap(8.0)
@@ -1514,80 +1537,104 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             .border(1.0, p.outline)
                                             .rounded(R_CTRL)
                                             .px(9.0)
-                                            .py(7.0)
-                                            .body(|ui| {
-                                                let mut cb = ui.checkbox(&mut item.selected, "");
-                                                if disabled {
-                                                    cb = cb.disabled(true);
-                                                }
-                                                drop(cb);
+                                            .py(7.0);
+                                        if !disabled {
+                                            row = row.row_interactive(p);
+                                        }
+                                        let prev_sel = item.selected;
+                                        let row_resp = row.body_with_response(|ui| {
+                                            let mut cb = ui.checkbox(&mut item.selected, "");
+                                            if disabled {
+                                                cb = cb.disabled(true);
+                                            }
+                                            drop(cb);
 
-                                                ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
-                                                    ui.row().w_fill().items_center().gap(6.0).body(
-                                                        |ui| {
-                                                            ui.text(&item.candidate.display_name)
-                                                                .text_size(FS_CTRL)
-                                                                .font_medium()
-                                                                .text_color(p.text1)
-                                                                .truncate();
-                                                            if let Some(v) = &item.candidate.version
-                                                            {
-                                                                ui.text(v)
-                                                                    .text_size(FS_META)
-                                                                    .tabular_nums(true)
-                                                                    .text_color(p.text3);
-                                                            }
-                                                        },
-                                                    );
-                                                    if let Some((o, r)) =
-                                                        &item.candidate.github_slug
-                                                    {
-                                                        ui.text(format!("{o}/{r}"))
-                                                            .text_size(FS_META)
-                                                            .text_color(p.text3)
+                                            ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
+                                                ui.row().w_fill().items_center().gap(6.0).body(
+                                                    |ui| {
+                                                        let mut dn_el = ui
+                                                            .text(&item.candidate.display_name)
+                                                            .text_size(FS_CTRL)
+                                                            .font_medium()
+                                                            .text_color(p.text1)
                                                             .truncate();
-                                                    } else {
-                                                        ui.text(t_pub("monitor_ai_scan_no_repo"))
-                                                            .text_size(FS_META)
-                                                            .text_color(p.warning);
+                                                        if text_display_cols(
+                                                            &item.candidate.display_name,
+                                                        ) >= 18
+                                                        {
+                                                            dn_el = dn_el.tooltip(
+                                                                &item.candidate.display_name,
+                                                            );
+                                                        }
+                                                        drop(dn_el);
+                                                        if let Some(v) = &item.candidate.version {
+                                                            ui.text(v)
+                                                                .text_size(FS_META)
+                                                                .tabular_nums(true)
+                                                                .text_color(p.text3);
+                                                        }
+                                                    },
+                                                );
+                                                if let Some((o, r)) = &item.candidate.github_slug {
+                                                    let slug = format!("{o}/{r}");
+                                                    let mut sl_el = ui
+                                                        .text(&slug)
+                                                        .text_size(FS_META)
+                                                        .text_color(p.text3)
+                                                        .truncate();
+                                                    if text_display_cols(&slug) >= 20 {
+                                                        sl_el = sl_el.tooltip(&slug);
                                                     }
-                                                });
-
-                                                if item.already_tracked {
-                                                    pill_tag(
-                                                        ui,
-                                                        p,
-                                                        &t_pub("monitor_ai_scan_tracked"),
-                                                        TagTone::Neutral,
-                                                    );
-                                                } else if item.candidate.github_slug.is_none()
-                                                    && ui
-                                                        .button(t_pub("monitor_ai_scan_pick_one"))
-                                                        .outline()
-                                                        .small()
-                                                        .clicked()
-                                                {
-                                                    if let Some(exe) = &item.candidate.exe_path {
-                                                        pick_single = Some((
-                                                            TargetKind::Exe,
-                                                            exe.clone(),
-                                                            Some(
-                                                                item.candidate.display_name.clone(),
-                                                            ),
-                                                        ));
-                                                    } else if let Some(dir) =
-                                                        &item.candidate.install_dir
-                                                    {
-                                                        pick_single = Some((
-                                                            TargetKind::Directory,
-                                                            dir.clone(),
-                                                            Some(
-                                                                item.candidate.display_name.clone(),
-                                                            ),
-                                                        ));
-                                                    }
+                                                    drop(sl_el);
+                                                } else {
+                                                    ui.text(t_pub("monitor_ai_scan_no_repo"))
+                                                        .text_size(FS_META)
+                                                        .text_color(p.warning);
                                                 }
                                             });
+
+                                            if item.already_tracked {
+                                                pill_tag(
+                                                    ui,
+                                                    p,
+                                                    &t_pub("monitor_ai_scan_tracked"),
+                                                    TagTone::Neutral,
+                                                );
+                                            } else if item.candidate.github_slug.is_none()
+                                                && ui
+                                                    .button(t_pub("monitor_ai_scan_pick_one"))
+                                                    .small()
+                                                    .clicked()
+                                            {
+                                                if let Some(exe) = &item.candidate.exe_path {
+                                                    pick_single = Some((
+                                                        TargetKind::Exe,
+                                                        exe.clone(),
+                                                        Some(item.candidate.display_name.clone()),
+                                                    ));
+                                                } else if let Some(dir) =
+                                                    &item.candidate.install_dir
+                                                {
+                                                    pick_single = Some((
+                                                        TargetKind::Directory,
+                                                        dir.clone(),
+                                                        Some(item.candidate.display_name.clone()),
+                                                    ));
+                                                }
+                                            }
+                                        });
+                                        if !disabled
+                                            && row_resp.clicked()
+                                            && item.selected == prev_sel
+                                        {
+                                            item.selected = !item.selected;
+                                        }
+                                    }
+                                    if matched == 0 {
+                                        ui.column().w_fill().py(40.0).items_center().body(|ui| {
+                                            ui.empty(t_pub("monitor_no_match"))
+                                                .icon(IconName::Search);
+                                        });
                                     }
                                 });
                             });
@@ -1595,11 +1642,18 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                     }
                     LocalScanTab::AiAddons => {
                         if modal.items.is_empty() {
-                            ui.text(t_pub("monitor_ai_scan_empty"))
-                                .text_size(FS_CTRL)
-                                .text_color(p.text2);
+                            ui.column()
+                                .w_fill()
+                                .h(256.0)
+                                .justify_center()
+                                .items_center()
+                                .body(|ui| {
+                                    ui.empty(t_pub("monitor_ai_scan_empty"))
+                                        .icon(IconName::Search);
+                                });
                         } else {
-                            ui.scroll().w_fill().max_h(250.0).body(|ui| {
+                            let mut matched = 0usize;
+                            ui.scroll().w_fill().h(256.0).body(|ui| {
                                 ui.column().w_fill().gap(6.0).body(|ui| {
                                     for item in &mut modal.items {
                                         if !q_low.is_empty() {
@@ -1625,9 +1679,11 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 continue;
                                             }
                                         }
+                                        matched += 1;
                                         let disabled = item.already_tracked
                                             || item.candidate.github_slug.is_none();
-                                        ui.row()
+                                        let mut row = ui
+                                            .row()
                                             .w_fill()
                                             .items_center()
                                             .gap(8.0)
@@ -1635,75 +1691,103 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             .border(1.0, p.outline)
                                             .rounded(R_CTRL)
                                             .px(9.0)
-                                            .py(7.0)
-                                            .body(|ui| {
-                                                let mut cb = ui.checkbox(&mut item.selected, "");
-                                                if disabled {
-                                                    cb = cb.disabled(true);
-                                                }
-                                                drop(cb);
+                                            .py(7.0);
+                                        if !disabled {
+                                            row = row.row_interactive(p);
+                                        }
+                                        let prev_sel = item.selected;
+                                        let row_resp = row.body_with_response(|ui| {
+                                            let mut cb = ui.checkbox(&mut item.selected, "");
+                                            if disabled {
+                                                cb = cb.disabled(true);
+                                            }
+                                            drop(cb);
 
-                                                ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
-                                                    ui.row().w_fill().items_center().gap(6.0).body(
-                                                        |ui| {
-                                                            ui.text(&item.candidate.display_name)
-                                                                .text_size(FS_CTRL)
-                                                                .font_medium()
-                                                                .text_color(p.text1)
-                                                                .truncate();
-                                                            pill_tag(
-                                                                ui,
-                                                                p,
-                                                                item.candidate.tool_name,
-                                                                TagTone::Neutral,
-                                                            );
-                                                            if let Some(v) = &item.candidate.version
-                                                            {
-                                                                ui.text(v)
-                                                                    .text_size(FS_META)
-                                                                    .tabular_nums(true)
-                                                                    .text_color(p.text3);
-                                                            }
-                                                        },
-                                                    );
-                                                    if let Some((o, r)) =
-                                                        &item.candidate.github_slug
-                                                    {
-                                                        ui.text(format!("{o}/{r}"))
-                                                            .text_size(FS_META)
-                                                            .text_color(p.text3)
+                                            ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
+                                                ui.row().w_fill().items_center().gap(6.0).body(
+                                                    |ui| {
+                                                        let mut dn_el = ui
+                                                            .text(&item.candidate.display_name)
+                                                            .text_size(FS_CTRL)
+                                                            .font_medium()
+                                                            .text_color(p.text1)
                                                             .truncate();
-                                                    } else {
-                                                        ui.text(t_pub("monitor_ai_scan_no_repo"))
-                                                            .text_size(FS_META)
-                                                            .text_color(p.warning);
+                                                        if text_display_cols(
+                                                            &item.candidate.display_name,
+                                                        ) >= 18
+                                                        {
+                                                            dn_el = dn_el.tooltip(
+                                                                &item.candidate.display_name,
+                                                            );
+                                                        }
+                                                        drop(dn_el);
+                                                        pill_tag(
+                                                            ui,
+                                                            p,
+                                                            item.candidate.tool_name,
+                                                            TagTone::Neutral,
+                                                        );
+                                                        if let Some(v) = &item.candidate.version {
+                                                            ui.text(v)
+                                                                .text_size(FS_META)
+                                                                .tabular_nums(true)
+                                                                .text_color(p.text3);
+                                                        }
+                                                    },
+                                                );
+                                                if let Some((o, r)) = &item.candidate.github_slug {
+                                                    let slug = format!("{o}/{r}");
+                                                    let mut sl_el = ui
+                                                        .text(&slug)
+                                                        .text_size(FS_META)
+                                                        .text_color(p.text3)
+                                                        .truncate();
+                                                    if text_display_cols(&slug) >= 20 {
+                                                        sl_el = sl_el.tooltip(&slug);
                                                     }
-                                                });
-
-                                                if item.already_tracked {
-                                                    pill_tag(
-                                                        ui,
-                                                        p,
-                                                        &t_pub("monitor_ai_scan_tracked"),
-                                                        TagTone::Neutral,
-                                                    );
-                                                } else if item.candidate.github_slug.is_none()
-                                                    && ui
-                                                        .button(t_pub("monitor_ai_scan_pick_one"))
-                                                        .outline()
-                                                        .small()
-                                                        .clicked()
-                                                {
-                                                    pick_single = Some((
-                                                        TargetKind::Directory,
-                                                        item.candidate
-                                                            .install_dir
-                                                            .to_string_lossy()
-                                                            .to_string(),
-                                                        None,
-                                                    ));
+                                                    drop(sl_el);
+                                                } else {
+                                                    ui.text(t_pub("monitor_ai_scan_no_repo"))
+                                                        .text_size(FS_META)
+                                                        .text_color(p.warning);
                                                 }
                                             });
+
+                                            if item.already_tracked {
+                                                pill_tag(
+                                                    ui,
+                                                    p,
+                                                    &t_pub("monitor_ai_scan_tracked"),
+                                                    TagTone::Neutral,
+                                                );
+                                            } else if item.candidate.github_slug.is_none()
+                                                && ui
+                                                    .button(t_pub("monitor_ai_scan_pick_one"))
+                                                    .small()
+                                                    .clicked()
+                                            {
+                                                pick_single = Some((
+                                                    TargetKind::Directory,
+                                                    item.candidate
+                                                        .install_dir
+                                                        .to_string_lossy()
+                                                        .to_string(),
+                                                    None,
+                                                ));
+                                            }
+                                        });
+                                        if !disabled
+                                            && row_resp.clicked()
+                                            && item.selected == prev_sel
+                                        {
+                                            item.selected = !item.selected;
+                                        }
+                                    }
+                                    if matched == 0 {
+                                        ui.column().w_fill().py(40.0).items_center().body(|ui| {
+                                            ui.empty(t_pub("monitor_no_match"))
+                                                .icon(IconName::Search);
+                                        });
                                     }
                                 });
                             });
@@ -1922,6 +2006,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
         if let Err(err) = service::save_store(&state.monitor.store) {
             state.toast(ToastKind::Error, err);
         } else if added > 0 {
+            state.monitor.frozen_order = None;
             state.toast(
                 ToastKind::Success,
                 t_args("monitor_ai_scan_imported", &[&added.to_string()]),

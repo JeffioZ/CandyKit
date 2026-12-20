@@ -136,30 +136,35 @@ fn run_overdue_sync(
         return None;
     }
 
+    // Reload latest store before merging so user add/edit/pin/delete changes
+    // made while network requests were in flight are never clobbered.
+    let mut latest = service::load_store();
     let mut newly_notified: Vec<(String, String)> = Vec::new();
     for outcome in outcomes {
-        if let Some(repo) = store.repos.iter_mut().find(|r| r.id == outcome.repo_id) {
-            if let Some(local) = outcome.refreshed_local {
-                service::apply_detected_local(repo, local);
-            }
-            if let Some(gid) = outcome.github_id {
-                repo.github_id = Some(gid);
-            }
-            if let Some(owner) = outcome.resolved_owner {
-                repo.owner = owner;
-            }
-            if let Some(name) = outcome.resolved_repo {
-                repo.repo = name;
-            }
+        let Some(repo) = latest.repos.iter_mut().find(|r| r.id == outcome.repo_id) else {
+            // Repo was deleted while background sync was in flight; skip it.
+            continue;
+        };
+        if let Some(local) = outcome.refreshed_local {
+            service::apply_detected_local(repo, local);
         }
-        store
+        if let Some(gid) = outcome.github_id {
+            repo.github_id = Some(gid);
+        }
+        if let Some(owner) = outcome.resolved_owner {
+            repo.owner = owner;
+        }
+        if let Some(name) = outcome.resolved_repo {
+            repo.repo = name;
+        }
+        latest
             .snapshots
             .insert(outcome.repo_id.clone(), outcome.snapshot);
 
         // Deduplicated notification check per (repo_id, tag_or_sha)
         if notifications_on
-            && let Some(repo) = store.repos.iter().find(|r| r.id == outcome.repo_id)
-            && let Some(snap) = store.snapshots.get_mut(&outcome.repo_id)
+            && let Some(repo) = latest.repos.iter().find(|r| r.id == outcome.repo_id)
+            && let Some(snap) = latest.snapshots.get_mut(&outcome.repo_id)
         {
             let status = core_mon::compute_status(repo, Some(snap));
             let marker = match status {
@@ -182,7 +187,7 @@ fn run_overdue_sync(
         }
     }
 
-    let _ = service::save_store(&store);
+    let _ = service::save_store(&latest);
 
     if !newly_notified.is_empty() {
         let title = crate::t_pub("monitor_notify_title");
@@ -199,5 +204,5 @@ fn run_overdue_sync(
         crate::tray::show_balloon(&title, &body);
     }
 
-    Some(store)
+    Some(latest)
 }

@@ -8,6 +8,7 @@
 mod drawers;
 mod markdown;
 mod network_drawer;
+mod sort;
 
 pub use drawers::{render_add_drawer, render_ai_scan_modal, render_detail_drawer};
 pub use network_drawer::render_network_drawer;
@@ -19,8 +20,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use candykit_core::repo_monitor::{
-    self as core_mon, AccelNode, AccelNodeSource, MonitorStatus, RepoMonitorStore, RepoSnapshot,
-    TargetKind, TrackedRepo, VersionSource,
+    self as core_mon, AccelNode, AccelNodeSource, MonitorGroup, MonitorStatus, RepoMonitorStore,
+    RepoSnapshot, TargetKind, TrackedRepo, VersionSource,
 };
 use candykit_core::version_compare;
 use cpui::{FileDialog, IconName, Side, Sizing, Ui};
@@ -37,7 +38,8 @@ use crate::ui::tokens::{CandyPalette, FS_BODY, FS_CTRL, FS_META, FS_MODAL, FS_SU
 use crate::ui::widgets::{
     AppIconStyle, ContainerDynExt, SheetDynExt, TagTone, UiDynExt, ghost_accent_btn,
     ghost_icon_btn, l1_card, outline_icon_btn, pill_tag, render_app_icon, row_divider,
-    segmented_theme, sheet_canvas_theme, sheet_card, sheet_inner_theme,
+    section_label, section_label_first, segmented_theme, sheet_canvas_theme, sheet_card,
+    sheet_inner_theme,
 };
 use crate::{t_args, t_pub};
 
@@ -81,6 +83,7 @@ pub(crate) fn on_repo_suggested(
 }
 
 pub(crate) struct AssetDownloadResult {
+    pub repo_id: String,
     pub asset_name: String,
     pub result: Result<(PathBuf, Option<String>), String>,
     pub cancelled: bool,
@@ -112,6 +115,7 @@ pub(crate) fn start_asset_download(
     let cancel = Arc::new(AtomicBool::new(false));
     let done_bytes = Arc::new(AtomicU64::new(0));
     let total_bytes = Arc::new(AtomicU64::new(0));
+    let repo_id_for_task = repo_id.clone();
     state.monitor.active_download = Some(ActiveAssetDownload {
         repo_id,
         asset_name: asset_name.clone(),
@@ -146,6 +150,7 @@ pub(crate) fn start_asset_download(
             );
             let cancelled = cancel.load(Ordering::Relaxed);
             AssetDownloadResult {
+                repo_id: repo_id_for_task,
                 asset_name,
                 result: res,
                 cancelled,
@@ -164,7 +169,7 @@ pub(crate) fn on_download_finished(state: &mut UiState, res: AssetDownloadResult
             state
                 .monitor
                 .completed_downloads
-                .insert(res.asset_name.clone(), (path, mirror));
+                .insert((res.repo_id, res.asset_name.clone()), (path, mirror));
             state.toast(
                 ToastKind::Success,
                 t_args("monitor_dl_done", &[&res.asset_name]),
@@ -191,6 +196,7 @@ pub(crate) fn on_token_verified(
                 }
                 crate::github::save_token_username(username.as_deref());
                 state.monitor.token_has_saved = true;
+                state.monitor.token_unreadable = false;
                 state.monitor.token_username = username.clone();
                 state.monitor.token_input.clear();
                 if let Some(u) = username {
@@ -257,6 +263,7 @@ pub(crate) fn on_bg_sync_finished(state: &mut UiState, updated: Option<RepoMonit
     if let Some(store) = updated {
         state.monitor.store = store;
         state.monitor.loaded = true;
+        state.monitor.frozen_order = None;
     }
 }
 
@@ -382,6 +389,7 @@ pub(crate) fn on_check_all_finished(
 ) {
     state.monitor.checking = false;
     state.monitor.checking_since = None;
+    state.monitor.frozen_order = None;
     let total = outcomes.len();
     let failed = outcomes.iter().filter(|o| o.error.is_some()).count();
     for outcome in outcomes {
@@ -565,10 +573,10 @@ pub fn render_topbar_pill(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
         return;
     }
     let label = t_args("monitor_topbar_updatable", &[&updatable.to_string()]);
-    pill_tag(ui, p, &label, TagTone::Primary);
+    let _ = crate::ui::topbar_pill(ui, p, &label, false, true);
 }
 
-pub fn render_topbar_actions(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
+fn render_toolbar_actions(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let busy = state.monitor.checking || state.monitor.checking_single_id.is_some();
 
     if ui
@@ -598,7 +606,7 @@ pub fn render_topbar_actions(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
             .w(28.0)
             .h(28.0)
             .rounded(R_CTRL)
-            .bg(p.l1)
+            .bg(if p.dark { p.l2 } else { p.l1 })
             .border(1.0, p.outline)
             .items_center()
             .justify_center()
@@ -621,27 +629,68 @@ pub fn render_topbar_actions(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
 }
 
 // ============================================================================
-// Sticky sub-toolbar (search + 4-way Segmented filter)
+// Sticky sub-toolbar (filter segments + toolbar actions; search below when non-empty)
 // ============================================================================
 
 pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    ui.row().w_fill().items_center().gap(10.0).body(|ui| {
-        ui.text_input(&mut state.monitor.query)
-            .placeholder(t_pub("monitor_search_ph"))
-            .small()
-            .w(Sizing::FILL);
+    let empty = state.monitor.store.repos.is_empty();
+    let total_cnt = state.monitor.store.repos.len();
+    let mut updatable_cnt = 0usize;
+    let mut latest_cnt = 0usize;
+    let mut error_cnt = 0usize;
+    for r in &state.monitor.store.repos {
+        let st = core_mon::compute_status(r, state.monitor.store.snapshots.get(&r.id));
+        if st.is_updatable() {
+            updatable_cnt += 1;
+        } else if st == MonitorStatus::UpToDate {
+            latest_cnt += 1;
+        } else if st.is_error() {
+            error_cnt += 1;
+        }
+    }
 
-        let seg_th = segmented_theme(ui, p);
-        ui.with_theme_body(seg_th, |ui| {
-            ui.segmented(&mut state.monitor.filter)
-                .small()
-                .children(|g| {
-                    g.item(MonitorFilter::All, t_pub("monitor_filter_all"));
-                    g.item(MonitorFilter::Updatable, t_pub("monitor_filter_updatable"));
-                    g.item(MonitorFilter::Latest, t_pub("monitor_filter_latest"));
-                    g.item(MonitorFilter::Error, t_pub("monitor_filter_error"));
+    ui.column().w_fill().gap(8.0).body(|ui| {
+        ui.row()
+            .w_fill()
+            .justify_between()
+            .items_center()
+            .gap(8.0)
+            .body(|ui| {
+                if !empty {
+                    let all_lbl = format!("{} ({total_cnt})", t_pub("monitor_filter_all"));
+                    let upd_lbl =
+                        format!("{} ({updatable_cnt})", t_pub("monitor_filter_updatable"));
+                    let lat_lbl = format!("{} ({latest_cnt})", t_pub("monitor_filter_latest"));
+                    let err_lbl = format!("{} ({error_cnt})", t_pub("monitor_filter_error"));
+                    let show_err = error_cnt > 0 || state.monitor.filter == MonitorFilter::Error;
+                    let seg_th = segmented_theme(ui, p);
+                    ui.with_theme_body(seg_th, |ui| {
+                        ui.segmented(&mut state.monitor.filter)
+                            .small()
+                            .children(|g| {
+                                g.item(MonitorFilter::All, &all_lbl);
+                                g.item(MonitorFilter::Updatable, &upd_lbl);
+                                g.item(MonitorFilter::Latest, &lat_lbl);
+                                if show_err {
+                                    g.item(MonitorFilter::Error, &err_lbl);
+                                }
+                            });
+                    });
+                } else {
+                    ui.spacer();
+                }
+
+                ui.row().items_center().gap(6.0).body(|ui| {
+                    render_toolbar_actions(ui, p, state);
                 });
-        });
+            });
+
+        if !empty {
+            ui.text_input(&mut state.monitor.query)
+                .placeholder(t_pub("monitor_search_ph"))
+                .small()
+                .w_fill();
+        }
     });
 }
 
@@ -676,27 +725,6 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         state.monitor.add_drawer = Some(drawer);
         state.open_dialog_queue.push("monitor_add_drawer");
     }
-    if let Some([path]) = ui.file_dialog_result("monitor_empty_pick_dir") {
-        let mut drawer = MonitorAddDrawer::new_empty(TargetKind::Directory);
-        drawer.local_path = path.to_string_lossy().to_string();
-        let detected = detector::detect_local_target(TargetKind::Directory, &drawer.local_path);
-        if let Some((o, r)) = &detected.github_slug {
-            drawer.repo_input = format!("{o}/{r}");
-        } else if let Some(q) = detected
-            .search_hint
-            .clone()
-            .or_else(|| detected.display_name.clone())
-            .filter(|s| s.len() >= 2)
-        {
-            drawer.suggesting = true;
-            drawer.last_suggested_query = q.clone();
-            start_repo_suggest(q);
-        }
-        drawer.last_probed_path = drawer.local_path.clone();
-        drawer.detected = detected;
-        state.monitor.add_drawer = Some(drawer);
-        state.open_dialog_queue.push("monitor_add_drawer");
-    }
 
     if state.monitor.store.repos.is_empty() {
         render_empty_state(ui, p, state);
@@ -706,7 +734,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let q_low = state.monitor.query.trim().to_ascii_lowercase();
     let filter = state.monitor.filter;
 
-    let mut indices: Vec<usize> = state
+    let indices: Vec<usize> = state
         .monitor
         .store
         .repos
@@ -734,38 +762,89 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         .map(|(i, _)| i)
         .collect();
 
-    // Sort: Pinned first (newest pin first), then updatable, then display name
-    indices.sort_by(|&a, &b| {
-        let ra = &state.monitor.store.repos[a];
-        let rb = &state.monitor.store.repos[b];
-        let pin_a = ra.pinned_at.unwrap_or(0);
-        let pin_b = rb.pinned_at.unwrap_or(0);
-        pin_b.cmp(&pin_a).then_with(|| {
-            let sa = core_mon::compute_status(ra, state.monitor.store.snapshots.get(&ra.id));
-            let sb = core_mon::compute_status(rb, state.monitor.store.snapshots.get(&rb.id));
-            sb.is_updatable().cmp(&sa.is_updatable()).then_with(|| {
-                ra.display_name()
-                    .to_ascii_lowercase()
-                    .cmp(&rb.display_name().to_ascii_lowercase())
-            })
-        })
-    });
-
     if indices.is_empty() {
+        state.monitor.frozen_order = None;
         l1_card(ui, p, |ui| {
-            ui.column()
-                .w_fill()
-                .py(36.0)
-                .items_center()
-                .gap(6.0)
-                .body(|ui| {
-                    ui.text(t_pub("monitor_no_match"))
-                        .text_size(FS_CTRL)
-                        .text_color(p.text3);
+            let mut clear = false;
+            ui.empty(t_pub("monitor_no_match"))
+                .icon(IconName::Search)
+                .children(|ui| {
+                    if ui.button(t_pub("btn_clear_filters")).small().clicked() {
+                        clear = true;
+                    }
                 });
+            if clear {
+                state.monitor.query.clear();
+                state.monitor.filter = MonitorFilter::All;
+            }
         });
         return;
     }
+
+    // Group & sort using locale-aware natural comparison; freeze order during
+    // an active "Check All" run so rows never jump around as results arrive.
+    let collator = sort::NameCollator::for_lang(state.lang);
+    let key = (filter, q_low.clone());
+    if !state.monitor.checking || state.monitor.frozen_key != key {
+        state.monitor.frozen_order = None;
+    }
+    let grouped: Vec<(MonitorGroup, Vec<usize>)> = if state.monitor.checking {
+        if let Some(frozen) = &state.monitor.frozen_order {
+            let visible_map: HashMap<&str, usize> = indices
+                .iter()
+                .map(|&idx| (state.monitor.store.repos[idx].id.as_str(), idx))
+                .collect();
+            let mut out = Vec::with_capacity(frozen.len());
+            for (g, ids) in frozen {
+                let list: Vec<usize> = ids
+                    .iter()
+                    .filter_map(|id| visible_map.get(id.as_str()).copied())
+                    .collect();
+                if !list.is_empty() {
+                    out.push((*g, list));
+                }
+            }
+            if out.is_empty() {
+                core_mon::group_and_sort(
+                    &state.monitor.store.repos,
+                    &state.monitor.store.snapshots,
+                    &indices,
+                    &|a, b| collator.compare(a, b),
+                )
+            } else {
+                out
+            }
+        } else {
+            let computed = core_mon::group_and_sort(
+                &state.monitor.store.repos,
+                &state.monitor.store.snapshots,
+                &indices,
+                &|a, b| collator.compare(a, b),
+            );
+            state.monitor.frozen_order = Some(
+                computed
+                    .iter()
+                    .map(|(g, list)| {
+                        (
+                            *g,
+                            list.iter()
+                                .map(|&i| state.monitor.store.repos[i].id.clone())
+                                .collect(),
+                        )
+                    })
+                    .collect(),
+            );
+            state.monitor.frozen_key = key;
+            computed
+        }
+    } else {
+        core_mon::group_and_sort(
+            &state.monitor.store.repos,
+            &state.monitor.store.snapshots,
+            &indices,
+            &|a, b| collator.compare(a, b),
+        )
+    };
 
     // Pre-populate EXE icons lazily for visible EXE rows.
     let exe_paths: Vec<String> = indices
@@ -786,166 +865,199 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let busy_all = state.monitor.checking;
     let checking_one = state.monitor.checking_single_id.clone();
 
-    l1_card(ui, p, |ui| {
-        for (pos, &idx) in indices.iter().enumerate() {
-            if pos > 0 {
-                row_divider(ui, p);
-            }
-            let repo = &state.monitor.store.repos[idx];
-            let snap = state.monitor.store.snapshots.get(&repo.id);
-            let status = core_mon::compute_status(repo, snap);
-            let is_row_busy = busy_all || checking_one.as_deref() == Some(repo.id.as_str());
+    let show_group_headers = filter == MonitorFilter::All;
+    let sections: Vec<(Option<MonitorGroup>, Vec<usize>)> = if show_group_headers {
+        grouped.into_iter().map(|(g, l)| (Some(g), l)).collect()
+    } else {
+        let flat: Vec<usize> = grouped.into_iter().flat_map(|(_, l)| l).collect();
+        vec![(None, flat)]
+    };
 
-            let icon_entry = if repo.target_kind == TargetKind::Exe && !repo.local_path.is_empty() {
-                state
-                    .monitor
-                    .exe_icons
-                    .get(&repo.local_path.to_ascii_lowercase())
+    for (sec_idx, (group_opt, list)) in sections.into_iter().enumerate() {
+        if let Some(group) = group_opt {
+            let label = match group {
+                MonitorGroup::Pinned => t_pub("monitor_group_pinned"),
+                MonitorGroup::Updates => t_pub("monitor_group_updates"),
+                MonitorGroup::Attention => t_pub("monitor_group_attention"),
+                MonitorGroup::Others => t_pub("monitor_group_others"),
+            };
+            if sec_idx == 0 {
+                section_label_first(ui, p, &label);
             } else {
-                None
-            };
-            let (bmp, light_g, dark_g) = match icon_entry {
-                Some((b, l, d)) => (b.as_ref(), *l, *d),
-                None => (None, false, false),
-            };
+                section_label(ui, p, &label);
+            }
+        }
+        l1_card(ui, p, |ui| {
+            for (pos, &idx) in list.iter().enumerate() {
+                if pos > 0 {
+                    row_divider(ui, p);
+                }
+                let repo = &state.monitor.store.repos[idx];
+                let snap = state.monitor.store.snapshots.get(&repo.id);
+                let status = core_mon::compute_status(repo, snap);
+                let is_row_busy = busy_all || checking_one.as_deref() == Some(repo.id.as_str());
 
-            let fallback_icon = match repo.target_kind {
-                TargetKind::Exe => IconName::Terminal,
-                TargetKind::Directory => IconName::Folder,
-                TargetKind::WatchOnly => IconName::Globe,
-            };
+                let icon_entry =
+                    if repo.target_kind == TargetKind::Exe && !repo.local_path.is_empty() {
+                        state
+                            .monitor
+                            .exe_icons
+                            .get(&repo.local_path.to_ascii_lowercase())
+                    } else {
+                        None
+                    };
+                let (bmp, light_g, dark_g) = match icon_entry {
+                    Some((b, l, d)) => (b.as_ref(), *l, *d),
+                    None => (None, false, false),
+                };
 
-            let version_line = format_version_summary(repo, snap, status);
-            let last_error_msg = snap.and_then(|s| s.last_error.clone());
-            let source_label = version_source_label(repo.effective_version_source());
-            let (st_label, st_tone) = status_badge(status);
-            let is_prerelease = snap
-                .and_then(|s| s.latest_release.as_ref())
-                .is_some_and(|rel| rel.prerelease);
-            let is_pinned = repo.pinned_at.is_some();
-            let repo_id_for_row = repo.id.clone();
-            let repo_slug = repo.slug();
-            let display_name = repo.display_name().to_string();
+                let fallback_icon = match repo.target_kind {
+                    TargetKind::Exe => IconName::Terminal,
+                    TargetKind::Directory => IconName::Folder,
+                    TargetKind::WatchOnly => IconName::Globe,
+                };
 
-            ui.row().w_fill().items_center().p(3.0).gap(4.0).body(|ui| {
-                // Left clickable area opens detail drawer
-                let row_resp = ui
-                    .row()
-                    .w(Sizing::FILL)
-                    .items_center()
-                    .gap(10.0)
-                    .px(9.0)
-                    .py(7.0)
-                    .rounded(R_ROW)
-                    .hover(|s| s.bg(p.row_hover))
-                    .active(|s| s.bg(p.row_active))
-                    .body_with_response(|ui| {
-                        // 32×32 logical px icon slot (R_CTRL 8px, 16px icon)
-                        let icon_style = AppIconStyle {
-                            box_px: 32.0,
-                            glyph_px: 16.0,
-                            fallback: fallback_icon,
-                            fallback_bg: if p.dark { p.l2 } else { p.l0 },
-                            fallback_fg: p.text2,
-                            fallback_border: Some(p.outline),
-                            fallback_radius: R_CTRL,
-                            fallback_icon_px: 16.0,
-                        };
-                        render_app_icon(ui, p, bmp, light_g, dark_g, icon_style);
+                let version_line = format_version_summary(repo, snap, status);
+                let last_error_msg = snap.and_then(|s| s.last_error.clone());
+                let source_label = version_source_label(repo.effective_version_source());
+                let (st_label, st_tone) = status_badge(status);
+                let is_prerelease = snap
+                    .and_then(|s| s.latest_release.as_ref())
+                    .is_some_and(|rel| rel.prerelease);
+                let is_pinned = repo.pinned_at.is_some();
+                let repo_id_for_row = repo.id.clone();
+                let repo_slug = repo.slug();
+                let display_name = repo.display_name().to_string();
 
-                        // Middle 2-line metadata
-                        ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
-                            ui.row().w_fill().items_center().gap(6.0).body(|ui| {
-                                ui.text(&display_name)
-                                    .text_size(FS_BODY)
-                                    .font_medium()
-                                    .text_color(p.text1)
-                                    .truncate();
-                                ui.text(&repo_slug)
-                                    .text_size(FS_SUB)
-                                    .text_color(p.text3)
-                                    .truncate();
-                                if is_pinned {
-                                    pill_tag(ui, p, &t_pub("monitor_tag_pinned"), TagTone::Neutral);
-                                }
-                                if is_prerelease {
-                                    pill_tag(
-                                        ui,
-                                        p,
-                                        &t_pub("monitor_tag_prerelease"),
-                                        TagTone::Warning,
-                                    );
-                                }
-                            });
-                            ui.row().w_fill().items_center().gap(6.0).body(|ui| {
-                                if let Some(ref err_msg) = last_error_msg {
-                                    ui.text(err_msg)
-                                        .text_size(FS_SUB)
-                                        .text_color(p.error)
+                ui.row().w_fill().items_center().p(3.0).gap(4.0).body(|ui| {
+                    // Left clickable area opens detail drawer
+                    let row_resp = ui
+                        .row()
+                        .w(Sizing::FILL)
+                        .items_center()
+                        .gap(10.0)
+                        .px(9.0)
+                        .py(7.0)
+                        .rounded(R_ROW)
+                        .hover(|s| s.bg(p.row_hover))
+                        .active(|s| s.bg(p.row_active))
+                        .body_with_response(|ui| {
+                            // Unified 28×28 logical px icon slot matching Startup & Context Menu
+                            let icon_style = AppIconStyle::outlined(p, fallback_icon, 28.0, 15.0);
+                            render_app_icon(ui, p, bmp, light_g, dark_g, icon_style);
+
+                            // Middle 2-line metadata
+                            ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
+                                ui.row().w_fill().items_center().gap(6.0).body(|ui| {
+                                    let mut dn_el = ui
+                                        .text(&display_name)
+                                        .text_size(FS_BODY)
+                                        .font_medium()
+                                        .text_color(p.text1)
                                         .truncate();
-                                } else {
-                                    ui.text(&version_line)
-                                        .text_size(FS_SUB)
-                                        .tabular_nums(true)
-                                        .text_color(p.text2)
-                                        .truncate();
-                                    if repo.effective_version_source() == VersionSource::Manual
-                                        && let Some(src) = source_label
-                                    {
-                                        ui.text("·").text_size(FS_META).text_color(p.text3);
-                                        ui.text(src).text_size(FS_META).text_color(p.text3);
+                                    if crate::ui::widgets::text_display_cols(&display_name) >= 18 {
+                                        dn_el = dn_el.tooltip(&display_name);
                                     }
-                                }
+                                    drop(dn_el);
+                                    let mut sl_el = ui
+                                        .text(&repo_slug)
+                                        .text_size(FS_SUB)
+                                        .text_color(p.text3)
+                                        .truncate();
+                                    if crate::ui::widgets::text_display_cols(&repo_slug) >= 18 {
+                                        sl_el = sl_el.tooltip(&repo_slug);
+                                    }
+                                    drop(sl_el);
+                                    if is_pinned {
+                                        pill_tag(
+                                            ui,
+                                            p,
+                                            &t_pub("monitor_tag_pinned"),
+                                            TagTone::Neutral,
+                                        );
+                                    }
+                                    if is_prerelease {
+                                        pill_tag(
+                                            ui,
+                                            p,
+                                            &t_pub("monitor_tag_prerelease"),
+                                            TagTone::Warning,
+                                        );
+                                    }
+                                });
+                                ui.row().w_fill().items_center().gap(6.0).body(|ui| {
+                                    if let Some(ref err_msg) = last_error_msg {
+                                        let err_resp = ui.row().w_fill().body_with_response(|ui| {
+                                            ui.text(err_msg)
+                                                .text_size(FS_SUB)
+                                                .text_color(p.error)
+                                                .truncate();
+                                        });
+                                        ui.tooltip_with(&err_resp, err_msg);
+                                    } else {
+                                        ui.text(&version_line)
+                                            .text_size(FS_SUB)
+                                            .tabular_nums(true)
+                                            .text_color(p.text2)
+                                            .truncate();
+                                        if repo.effective_version_source() == VersionSource::Manual
+                                            && let Some(src) = source_label
+                                        {
+                                            ui.text("·").text_size(FS_META).text_color(p.text3);
+                                            ui.text(src).text_size(FS_META).text_color(p.text3);
+                                        }
+                                    }
+                                });
                             });
-                        });
 
-                        let pill_resp = ui.row().items_center().body_with_response(|ui| {
-                            pill_tag(ui, p, &st_label, st_tone);
+                            let pill_resp = ui.row().items_center().body_with_response(|ui| {
+                                pill_tag(ui, p, &st_label, st_tone);
+                            });
+                            if let Some(ref err_msg) = last_error_msg {
+                                ui.tooltip_with(&pill_resp, err_msg);
+                            }
                         });
-                        if let Some(ref err_msg) = last_error_msg {
-                            ui.tooltip_with(&pill_resp, err_msg);
+                    if row_resp.clicked() {
+                        open_detail_id = Some(repo_id_for_row.clone());
+                    }
+
+                    // Trailing light icon actions (Check + Delete)
+                    ui.row().items_center().gap(2.0).pr(4.0).body(|ui| {
+                        if is_row_busy {
+                            ui.row()
+                                .w(26.0)
+                                .h(26.0)
+                                .items_center()
+                                .justify_center()
+                                .body(|ui| {
+                                    ui.spinner().size(13.0);
+                                });
+                        } else if ghost_icon_btn(
+                            ui,
+                            p,
+                            IconName::Refresh,
+                            &t_pub("monitor_btn_check_one"),
+                            false,
+                            false,
+                        ) {
+                            check_one_id = Some(repo_id_for_row.clone());
+                        }
+                        if ghost_icon_btn(
+                            ui,
+                            p,
+                            IconName::Trash,
+                            &t_pub("monitor_btn_delete"),
+                            true,
+                            is_row_busy,
+                        ) && !is_row_busy
+                        {
+                            delete_idx = Some(idx);
                         }
                     });
-                if row_resp.clicked() {
-                    open_detail_id = Some(repo_id_for_row.clone());
-                }
-
-                // Trailing light icon actions (Check + Delete)
-                ui.row().items_center().gap(2.0).pr(4.0).body(|ui| {
-                    if is_row_busy {
-                        ui.row()
-                            .w(26.0)
-                            .h(26.0)
-                            .items_center()
-                            .justify_center()
-                            .body(|ui| {
-                                ui.spinner().size(13.0);
-                            });
-                    } else if ghost_icon_btn(
-                        ui,
-                        p,
-                        IconName::Refresh,
-                        &t_pub("monitor_btn_check_one"),
-                        false,
-                        false,
-                    ) {
-                        check_one_id = Some(repo_id_for_row.clone());
-                    }
-                    if ghost_icon_btn(
-                        ui,
-                        p,
-                        IconName::Trash,
-                        &t_pub("monitor_btn_delete"),
-                        is_row_busy,
-                        true,
-                    ) && !is_row_busy
-                    {
-                        delete_idx = Some(idx);
-                    }
                 });
-            });
-        }
-    });
+            }
+        });
+    }
 
     if let Some(id) = open_detail_id {
         // Mark release/commit as viewed when opening detail drawer
@@ -969,6 +1081,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     if let Some(idx) = delete_idx
         && idx < state.monitor.store.repos.len()
     {
+        state.monitor.frozen_order = None;
         let removed = state.monitor.store.repos.remove(idx);
         let removed_snap = state.monitor.store.snapshots.remove(&removed.id);
         let title = removed.display_name().to_string();

@@ -13,13 +13,17 @@ use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
     MonitorFromPoint, MonitorFromWindow,
 };
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey,
+    RegCreateKeyExW, RegSetValueExW,
+};
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::UI::HiDpi::{
     GetDpiForMonitor, GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi, MDT_EFFECTIVE_DPI,
 };
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY,
-    NOTIFYICONDATAW, Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_LARGE_ICON, NIIF_USER, NIM_ADD,
+    NIM_DELETE, NIM_MODIFY, NIN_BALLOONUSERCLICK, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, FindWindowW, GetCursorPos, GetSystemMetrics, HICON, IMAGE_ICON, LR_DEFAULTCOLOR,
@@ -42,6 +46,7 @@ const TIP_DEFAULT: &str = "CandyKit";
 
 static HOST: AtomicIsize = AtomicIsize::new(0);
 static ICON: AtomicIsize = AtomicIsize::new(0);
+static BALLOON_ICON: AtomicIsize = AtomicIsize::new(0);
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static THEME_DARK: AtomicBool = AtomicBool::new(false);
 static ICON_SIZE: AtomicI32 = AtomicI32::new(0);
@@ -74,16 +79,120 @@ pub fn add(host: HWND) -> bool {
     true
 }
 
-/// Displays a native Windows tray balloon / toast notification via `NIF_INFO`.
+const NOTIFY_ICON_PNG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/notify-icon.png"));
+
+fn write_reg_sz(hkey: HKEY, name: &str, value: &str) {
+    let val_name = wide(name);
+    let val_data = wide(value);
+    unsafe {
+        let bytes = std::slice::from_raw_parts(
+            val_data.as_ptr() as *const u8,
+            val_data.len() * std::mem::size_of::<u16>(),
+        );
+        let _ = RegSetValueExW(
+            hkey,
+            PCWSTR(val_name.as_ptr()),
+            Some(0),
+            REG_SZ,
+            Some(bytes),
+        );
+    }
+}
+
+/// Ensures Windows 10/11 toast headers show "CandyKit" + CandyKit's own crisp
+/// PNG icon instead of the raw AppUserModelID and generic placeholder glyph.
+/// Writes only under HKCU and `<data_dir>/notify-icon.png` once per process.
+fn ensure_aumid_display_name() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let icon_path = crate::paths::resolve().root().join("notify-icon.png");
+        let icon_ready = if std::fs::metadata(&icon_path)
+            .is_ok_and(|m| m.len() == NOTIFY_ICON_PNG.len() as u64)
+        {
+            true
+        } else {
+            if let Some(parent) = icon_path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            std::fs::write(&icon_path, NOTIFY_ICON_PNG).is_ok()
+        };
+
+        unsafe {
+            let subkey = wide("Software\\Classes\\AppUserModelId\\JeffioZ.CandyKit");
+            let mut hkey = HKEY::default();
+            if RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                PCWSTR(subkey.as_ptr()),
+                Some(0),
+                PCWSTR::null(),
+                REG_OPTION_NON_VOLATILE,
+                KEY_SET_VALUE,
+                None,
+                &mut hkey,
+                None,
+            )
+            .is_ok()
+            {
+                write_reg_sz(hkey, "DisplayName", "CandyKit");
+                if icon_ready {
+                    let uri = icon_path.to_string_lossy();
+                    write_reg_sz(hkey, "IconUri", &uri);
+                    write_reg_sz(hkey, "IconBackgroundColor", "0");
+                }
+                let _ = RegCloseKey(hkey);
+            }
+        }
+    });
+}
+
+fn balloon_icon_size(_host: HWND) -> i32 {
+    // Load the native 256×256 PNG frame from `app.ico` so Windows 10/11's
+    // Direct2D toast compositor downsamples smoothly with zero aliasing.
+    256
+}
+
+fn get_or_load_balloon_icon(host: HWND) -> Option<HICON> {
+    let existing = BALLOON_ICON.load(Ordering::SeqCst);
+    if existing != 0 {
+        return Some(HICON(existing as *mut core::ffi::c_void));
+    }
+    let loaded = load_resource_hicon(1, balloon_icon_size(host))?;
+    if BALLOON_ICON
+        .compare_exchange(0, loaded.0 as isize, Ordering::SeqCst, Ordering::SeqCst)
+        .is_ok()
+    {
+        Some(loaded)
+    } else {
+        unsafe {
+            let _ = DestroyIcon(loaded);
+        }
+        Some(HICON(
+            BALLOON_ICON.load(Ordering::SeqCst) as *mut core::ffi::c_void
+        ))
+    }
+}
+
+/// Displays a native Windows tray balloon / toast notification via `NIF_INFO`
+/// using CandyKit's own cached large color app icon (falls back to `NIIF_INFO`
+/// if Explorer rejects the custom icon).
 pub fn show_balloon(title: &str, body: &str) {
     let host = HWND(HOST.load(Ordering::SeqCst) as *mut core::ffi::c_void);
     if host.is_invalid() {
         return;
     }
+    ensure_aumid_display_name();
     let mut nid = nid_base(host, NIF_INFO);
-    nid.dwInfoFlags = NIIF_INFO;
     nid.szInfoTitle = make_wide_fixed(title);
     nid.szInfo = make_wide_fixed(body);
+    if let Some(hicon) = get_or_load_balloon_icon(host) {
+        nid.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
+        nid.hBalloonIcon = hicon;
+        if notify(NIM_MODIFY, &nid) {
+            return;
+        }
+    }
+    nid.dwInfoFlags = NIIF_INFO;
+    nid.hBalloonIcon = HICON::default();
     let _ = notify(NIM_MODIFY, &nid);
 }
 
@@ -103,21 +212,21 @@ fn make_wide_fixed<const N: usize>(text: &str) -> [u16; N] {
 pub fn remove() {
     let host = HWND(HOST.swap(0, Ordering::SeqCst) as *mut core::ffi::c_void);
     let icon = HICON(ICON.swap(0, Ordering::SeqCst) as *mut core::ffi::c_void);
+    let balloon_icon = HICON(BALLOON_ICON.swap(0, Ordering::SeqCst) as *mut core::ffi::c_void);
     ICON_SIZE.store(0, Ordering::SeqCst);
-    if host.is_invalid() {
-        if !icon.is_invalid() {
-            unsafe {
-                let _ = DestroyIcon(icon);
-            }
-        }
-        return;
+    if !host.is_invalid() {
+        let mut nid = nid_base(host, NIF_ICON);
+        nid.hIcon = icon;
+        let _ = notify(NIM_DELETE, &nid);
     }
-    let mut nid = nid_base(host, NIF_ICON);
-    nid.hIcon = icon;
-    let _ = notify(NIM_DELETE, &nid);
     if !icon.is_invalid() {
         unsafe {
             let _ = DestroyIcon(icon);
+        }
+    }
+    if !balloon_icon.is_invalid() {
+        unsafe {
+            let _ = DestroyIcon(balloon_icon);
         }
     }
 }
@@ -173,6 +282,7 @@ pub fn handle_callback(_wparam: WPARAM, lparam: LPARAM) {
             crate::toggle_panel();
         }
         WM_RBUTTONUP | WM_CONTEXTMENU => open_custom_tray_menu(),
+        NIN_BALLOONUSERCLICK => crate::ui::open_page(crate::ui::state::Page::Monitor),
         _ => {}
     }
 }

@@ -143,93 +143,11 @@ pub(crate) fn validate_exe_path(path: &Path) -> Result<auto::ProcessTarget, Stri
     })
 }
 
-/// Reads the `FileDescription` string from a PE version resource.
+/// Reads the `FileDescription` string from a PE version resource via the
+/// shared bounds-checked `candykit_platform::file_version` reader.
 pub(crate) fn file_description(path: &str) -> Option<String> {
-    use windows::core::PCWSTR;
-    unsafe {
-        let wide_path = wide(path);
-        let size = windows::Win32::Storage::FileSystem::GetFileVersionInfoSizeW(
-            PCWSTR(wide_path.as_ptr()),
-            None,
-        );
-        if size == 0 || size > 16 * 1024 * 1024 {
-            return None;
-        }
-        let mut data = vec![0u8; size as usize];
-        if windows::Win32::Storage::FileSystem::GetFileVersionInfoW(
-            PCWSTR(wide_path.as_ptr()),
-            None,
-            size,
-            data.as_mut_ptr().cast(),
-        )
-        .is_err()
-        {
-            return None;
-        }
-        let mut block: *mut core::ffi::c_void = std::ptr::null_mut();
-        let mut len: u32 = 0;
-        let query = windows::core::w!("\\VarFileInfo\\Translation");
-        if !windows::Win32::Storage::FileSystem::VerQueryValueW(
-            data.as_ptr().cast(),
-            query,
-            &mut block,
-            &mut len,
-        )
-        .as_bool()
-            || len < 4
-        {
-            return None;
-        }
-        let start = data.as_ptr() as usize;
-        let end = start + data.len();
-        if block.is_null()
-            || (block as usize) < start
-            || (block as usize)
-                .checked_add(len as usize)
-                .is_none_or(|p| p > end)
-        {
-            return None;
-        }
-        for index in 0..(len / 4) as usize {
-            let lang = (block as *const u16).add(index * 2).read_unaligned();
-            let code_page = (block as *const u16).add(index * 2 + 1).read_unaligned();
-            let sub = format!(
-                "\\StringFileInfo\\{:04x}{:04x}\\FileDescription",
-                lang, code_page
-            );
-            let sub_wide = wide(&sub);
-            let mut text: *mut core::ffi::c_void = std::ptr::null_mut();
-            let mut text_len: u32 = 0;
-            if !windows::Win32::Storage::FileSystem::VerQueryValueW(
-                data.as_ptr().cast(),
-                PCWSTR(sub_wide.as_ptr()),
-                &mut text,
-                &mut text_len,
-            )
-            .as_bool()
-                || text.is_null()
-            {
-                continue;
-            }
-            if (text as usize) < start
-                || (text_len as usize)
-                    .checked_mul(2)
-                    .and_then(|bytes| (text as usize).checked_add(bytes))
-                    .is_none_or(|p| p > end)
-            {
-                continue;
-            }
-            let chars: Vec<u16> = (0..text_len as usize)
-                .map(|i| (text as *const u16).add(i).read_unaligned())
-                .collect();
-            let trimmed = String::from_utf16_lossy(&chars)
-                .trim_matches('\0')
-                .trim()
-                .to_string();
-            if !trimmed.is_empty() {
-                return Some(crate::automation::rules::clean_single_line(&trimmed));
-            }
-        }
-        None
-    }
+    candykit_platform::file_version::read_file_version(Path::new(path))
+        .and_then(|info| info.file_description)
+        .map(|desc| crate::automation::rules::clean_single_line(&desc))
+        .filter(|desc| !desc.is_empty())
 }

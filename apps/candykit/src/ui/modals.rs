@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ui::widgets::l3_semantic_pill;
+use cpui::IconName;
 
 pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
     let Some(kind) = state.confirm_modal else {
@@ -264,8 +265,8 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                 }
             }
             ConfirmModal::DiscardAutoDrawer => {
-                if let Some((target, win_h)) = state.pending_nav.take() {
-                    state.force_navigate_to(target, win_h);
+                if let Some(target) = state.pending_nav.take() {
+                    state.force_navigate_to(target);
                 } else {
                     if let Some(d) = state.auto_drawer.as_mut() {
                         d.closing = true;
@@ -274,8 +275,8 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                 }
             }
             ConfirmModal::DiscardCtxDrawer => {
-                if let Some((target, win_h)) = state.pending_nav.take() {
-                    state.force_navigate_to(target, win_h);
+                if let Some(target) = state.pending_nav.take() {
+                    state.force_navigate_to(target);
                 } else {
                     if let Some(d) = state.ctx_drawer.as_mut() {
                         d.closing = true;
@@ -284,16 +285,16 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                 }
             }
             ConfirmModal::DiscardCtxMgrDrawer => {
-                if let Some((target, win_h)) = state.pending_nav.take() {
-                    state.force_navigate_to(target, win_h);
+                if let Some(target) = state.pending_nav.take() {
+                    state.force_navigate_to(target);
                 } else {
                     state.ctx_mgr.sheet_closing = true;
                     ui.close_dialog("ctx_mgr_drawer");
                 }
             }
             ConfirmModal::DiscardAddNewMenuDrawer => {
-                if let Some((target, win_h)) = state.pending_nav.take() {
-                    state.force_navigate_to(target, win_h);
+                if let Some(target) = state.pending_nav.take() {
+                    state.force_navigate_to(target);
                 } else {
                     if let Some(d) = state.ctx_mgr.add_new_drawer.as_mut() {
                         d.closing = true;
@@ -302,8 +303,8 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                 }
             }
             ConfirmModal::DiscardAddSendToDrawer => {
-                if let Some((target, win_h)) = state.pending_nav.take() {
-                    state.force_navigate_to(target, win_h);
+                if let Some(target) = state.pending_nav.take() {
+                    state.force_navigate_to(target);
                 } else {
                     if let Some(d) = state.ctx_mgr.add_sendto_drawer.as_mut() {
                         d.closing = true;
@@ -312,8 +313,8 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                 }
             }
             ConfirmModal::DiscardAddStartupDrawer => {
-                if let Some((target, win_h)) = state.pending_nav.take() {
-                    state.force_navigate_to(target, win_h);
+                if let Some(target) = state.pending_nav.take() {
+                    state.force_navigate_to(target);
                 } else {
                     if let Some(d) = state.startup.add_drawer.as_mut() {
                         d.closing = true;
@@ -322,8 +323,8 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                 }
             }
             ConfirmModal::DiscardMonitorAddDrawer => {
-                if let Some((target, win_h)) = state.pending_nav.take() {
-                    state.force_navigate_to(target, win_h);
+                if let Some(target) = state.pending_nav.take() {
+                    state.force_navigate_to(target);
                 } else {
                     if let Some(d) = state.monitor.add_drawer.as_mut() {
                         d.closing = true;
@@ -527,7 +528,7 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
     }
 }
 
-pub(super) fn on_ctx_mgr_op_finished(state: &mut UiState, res: state::CtxMgrOpResult) {
+pub(crate) fn on_ctx_mgr_op_finished(state: &mut UiState, res: state::CtxMgrOpResult) {
     state.ctx_mgr.op_busy = false;
     match res {
         state::CtxMgrOpResult::AppliedHklm {
@@ -593,8 +594,8 @@ pub(super) fn on_ctx_mgr_op_finished(state: &mut UiState, res: state::CtxMgrOpRe
                         state.ctx_tab = next_tab;
                         state.reset_scroll = true;
                     }
-                    if let Some((next_page, wh)) = state.pending_nav.take() {
-                        state.force_navigate_to(next_page, wh);
+                    if let Some(next_page) = state.pending_nav.take() {
+                        state.force_navigate_to(next_page);
                     }
                 }
                 Err(err) => {
@@ -929,6 +930,7 @@ pub(super) fn execute_undo(state: &mut UiState, payload: UndoPayload) {
                 if let Some(snap) = snapshot {
                     state.monitor.store.snapshots.insert(repo_id, *snap);
                 }
+                state.monitor.frozen_order = None;
                 if let Err(err) = crate::monitor::service::save_store(&state.monitor.store) {
                     state.toast(ToastKind::Error, err);
                 }

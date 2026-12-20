@@ -24,6 +24,7 @@ pub const R_SM: f32 = 6.0;
 // ---- Unified Control Width Tokens (Spec §3.2) ------------------------------
 /// Compact standard width for numeric inputs (`56 + 4 + 28 + 4 + 28 = 120px`)
 /// and all standard single-value dropdowns so adjacent controls align cleanly.
+pub const SIDEBAR_W: f32 = 176.0;
 pub const W_CTRL_SM: f32 = 120.0;
 /// Wide selector width for long filenames and system cursor scheme names.
 pub const W_CTRL_LG: f32 = 180.0;

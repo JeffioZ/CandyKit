@@ -58,7 +58,7 @@ pub(super) fn desired_entries() -> Result<BTreeMap<String, ValueMap>, String> {
     {
         return Err(crate::t_pub("ctx_config_blocked"));
     }
-    let (enabled, copy, submenu, grouped, enh) = crate::runtime::config_snapshot()
+    let (enabled, copy, submenu, grouped, enh) = crate::runtime::config_app()
         .as_ref()
         .map(|c| {
             (

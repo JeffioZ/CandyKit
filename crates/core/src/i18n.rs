@@ -1,4 +1,4 @@
-//! IdleTrigger / CandyKit i18n: locale loading and string lookup.
+//! CandyKit i18n: locale loading and string lookup.
 //!
 //! Compiles `en.json`, `zh-CN.json`, `zh-TW.json`, `ja.json`, and `ko.json` into one
 //! LZ4-compressed table. Missing keys in non-English locales fall back to

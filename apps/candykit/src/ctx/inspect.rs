@@ -13,9 +13,7 @@ use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection,
     DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDIBits, GetObjectW, HGDIOBJ, SelectObject,
 };
-use windows::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_NORMAL, GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
-};
+use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
 use windows::Win32::UI::Shell::{
     ExtractIconExW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_USEFILEATTRIBUTES,
     SHGetFileInfoW, SHLoadIndirectString,
@@ -84,92 +82,20 @@ pub struct PeVersionInfo {
 }
 
 /// Reads PE version strings from an `.exe` or `.dll` without executing any code.
+/// Delegates to the shared bounds-checked `candykit_platform::file_version` reader.
 pub fn read_pe_version_info(path: &str) -> PeVersionInfo {
     let expanded = expand_env_vars(path.trim().trim_matches('"'));
     let p = Path::new(&expanded);
     if !p.is_absolute() || !p.is_file() {
         return PeVersionInfo::default();
     }
-    let w_path = wide(&expanded);
-    let mut handle = 0u32;
-    let size = unsafe { GetFileVersionInfoSizeW(PCWSTR(w_path.as_ptr()), Some(&mut handle)) };
-    if size == 0 || size > 4 * 1024 * 1024 {
+    let Some(info) = candykit_platform::file_version::read_file_version(p) else {
         return PeVersionInfo::default();
-    }
-    let mut buf = vec![0u8; size as usize];
-    let ok = unsafe {
-        GetFileVersionInfoW(
-            PCWSTR(w_path.as_ptr()),
-            Some(0),
-            size,
-            buf.as_mut_ptr() as *mut core::ffi::c_void,
-        )
-        .is_ok()
     };
-    if !ok {
-        return PeVersionInfo::default();
-    }
-
-    // Query VarFileInfo\Translation to discover language/codepage pairs.
-    let mut lang_cp: Vec<(u16, u16)> = Vec::new();
-    let mut trans_ptr: *mut core::ffi::c_void = std::ptr::null_mut();
-    let mut trans_len = 0u32;
-    let w_trans = wide("\\VarFileInfo\\Translation");
-    let has_trans = unsafe {
-        VerQueryValueW(
-            buf.as_ptr() as *const core::ffi::c_void,
-            PCWSTR(w_trans.as_ptr()),
-            &mut trans_ptr,
-            &mut trans_len,
-        )
-        .as_bool()
-    };
-    if has_trans && !trans_ptr.is_null() && trans_len >= 4 {
-        let count = (trans_len as usize) / 4;
-        let pairs = unsafe { std::slice::from_raw_parts(trans_ptr as *const u16, count * 2) };
-        for chunk in pairs.as_chunks::<2>().0 {
-            lang_cp.push((chunk[0], chunk[1]));
-        }
-    }
-    // Common fallbacks (Simplified Chinese, US English Unicode, Neutral)
-    lang_cp.push((0x0804, 0x04B0));
-    lang_cp.push((0x0409, 0x04B0));
-    lang_cp.push((0x0409, 0x04E4));
-
-    let query_field = |field: &str| -> String {
-        for &(lang, cp) in &lang_cp {
-            let sub = format!("\\StringFileInfo\\{lang:04x}{cp:04x}\\{field}");
-            let w_sub = wide(&sub);
-            let mut ptr: *mut core::ffi::c_void = std::ptr::null_mut();
-            let mut len = 0u32;
-            let found = unsafe {
-                VerQueryValueW(
-                    buf.as_ptr() as *const core::ffi::c_void,
-                    PCWSTR(w_sub.as_ptr()),
-                    &mut ptr,
-                    &mut len,
-                )
-                .as_bool()
-            };
-            if found && !ptr.is_null() && len > 1 {
-                let slice = unsafe { std::slice::from_raw_parts(ptr as *const u16, len as usize) };
-                let end = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
-                let s = String::from_utf16_lossy(&slice[..end]).trim().to_string();
-                let is_placeholder = s.starts_with("TODO:")
-                    || s.starts_with("TODO ")
-                    || (s.starts_with('<') && s.ends_with('>'));
-                if !s.is_empty() && !is_placeholder {
-                    return s;
-                }
-            }
-        }
-        String::new()
-    };
-
     PeVersionInfo {
-        file_desc: query_field("FileDescription"),
-        product_name: query_field("ProductName"),
-        company_name: query_field("CompanyName"),
+        file_desc: info.file_description.unwrap_or_default(),
+        product_name: info.product_name.unwrap_or_default(),
+        company_name: info.company_name.unwrap_or_default(),
     }
 }
 
@@ -424,34 +350,7 @@ fn resolve_icon_file(path: &str) -> Option<PathBuf> {
 }
 
 fn expand_env_vars(raw: &str) -> String {
-    if !raw.contains('%') {
-        return raw.to_string();
-    }
-    let mut out = String::with_capacity(raw.len());
-    let mut rest = raw;
-    while let Some(start) = rest.find('%') {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 1..];
-        if let Some(end) = after.find('%') {
-            let var = &after[..end];
-            if !var.is_empty()
-                && let Ok(val) = std::env::var(var)
-            {
-                out.push_str(&val);
-            } else {
-                out.push('%');
-                out.push_str(var);
-                out.push('%');
-            }
-            rest = &after[end + 1..];
-        } else {
-            out.push_str(&rest[start..]);
-            rest = "";
-            break;
-        }
-    }
-    out.push_str(rest);
-    out
+    candykit_platform::reg::expand_env_vars(raw)
 }
 
 /// Extracts a 24×24 RGBA icon from an icon spec (`"file.exe,0"`), executable, DLL,

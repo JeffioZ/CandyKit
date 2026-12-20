@@ -6,13 +6,11 @@ use cpui::{IconName, Side, Sizing, Ui};
 
 use crate::selfupdate::Phase;
 use crate::ui::state::{ConfirmModal, ToastKind, UiState};
-use crate::ui::tokens::{
-    CandyPalette, FS_BODY, FS_META, FS_MODAL, FS_SUB, R_CTRL, R_ROW, W_CTRL_SM,
-};
+use crate::ui::tokens::{CandyPalette, FS_BODY, FS_META, FS_SUB, R_CTRL, R_ROW, W_CTRL_SM};
 use crate::ui::widgets::{
-    ContainerDynExt, SheetDynExt, TagTone, UiDynExt, draw_brand_logo, ghost_icon_btn, l1_card,
-    pill_tag, row_divider, section_label, section_label_first, select_index, setting_row,
-    setting_switch_row, sheet_canvas_theme, sheet_inner_theme,
+    ContainerDynExt, SheetDynExt, TagTone, UiDynExt, draw_brand_logo, l1_card, pill_tag,
+    row_divider, section_label, section_label_first, select_index, setting_row, setting_switch_row,
+    sheet_canvas_theme, sheet_inner_theme,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -458,30 +456,9 @@ pub fn render_licenses_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
             .body(|ui| {
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        // Header (10px bottom spacing before full-width separator)
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .pb(10.0)
-                            .body(|ui| {
-                                ui.text(t_pub("licenses_title"))
-                                    .text_size(FS_MODAL)
-                                    .font_semibold()
-                                    .text_color(p.text1);
-                                if ghost_icon_btn(
-                                    ui,
-                                    p,
-                                    IconName::Close,
-                                    &t_pub("btn_close"),
-                                    false,
-                                    false,
-                                ) {
-                                    close_now = true;
-                                }
-                            });
-
-                        ui.separator();
+                        if crate::ui::widgets::drawer_header(ui, p, &t_pub("licenses_title")) {
+                            close_now = true;
+                        }
 
                         ui.scroll()
                             .w_fill()
@@ -584,10 +561,16 @@ pub fn render_licenses_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                                                 ui.text("·")
                                                                     .text_size(FS_SUB)
                                                                     .text_color(p.text3);
-                                                                ui.text(t_pub(dep.desc_key))
+                                                                let desc = t_pub(dep.desc_key);
+                                                                let mut d_el = ui
+                                                                    .text(&desc)
                                                                     .text_size(FS_SUB)
                                                                     .text_color(p.text2)
                                                                     .truncate();
+                                                                if crate::ui::widgets::text_display_cols(&desc) >= 16 {
+                                                                    d_el = d_el.tooltip(&desc);
+                                                                }
+                                                                drop(d_el);
                                                             });
                                                     })
                                                     .clicked();

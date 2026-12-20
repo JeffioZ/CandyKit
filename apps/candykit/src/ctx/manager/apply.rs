@@ -169,8 +169,24 @@ pub fn run_elevated_script(body: &str) -> Result<(), String> {
     static SCRIPT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let seq = SCRIPT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let temp_path =
-        std::env::temp_dir().join(format!("candykit-ctx-ops-{}-{seq}.txt", std::process::id()));
+    // Write the op list into CandyKit's private data directory (not the shared
+    // `%TEMP%`) under an unpredictable name to shrink the pre-UAC tamper window.
+    let nonce = {
+        use std::hash::{BuildHasher, Hasher};
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u64(seq);
+        h.write_u32(std::process::id());
+        h.write_u128(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0),
+        );
+        h.finish()
+    };
+    let ops_dir = crate::paths::resolve().root().join("elevated");
+    std::fs::create_dir_all(&ops_dir).map_err(|e| e.to_string())?;
+    let temp_path = ops_dir.join(format!("candykit-ctx-ops-{nonce:016x}.txt"));
     std::fs::write(&temp_path, body).map_err(|e| e.to_string())?;
 
     let w_verb = wide("runas");
@@ -225,7 +241,7 @@ pub fn add_custom_shellnew(
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'+'));
     if !valid_ext {
-        return Err("Invalid file extension".into());
+        return Err(crate::t_pub("ctxm_err_invalid_ext"));
     }
     let clean_name = name.trim().replace(['\t', '\r', '\n'], " ");
     let clean_tpl = template_path
@@ -470,18 +486,18 @@ pub fn is_valid_sendto_name(name: &str) -> bool {
 pub fn add_custom_sendto(name: &str, target_path: &str, args: &str) -> Result<String, String> {
     let clean_name = name.trim();
     if !is_valid_sendto_name(clean_name) {
-        return Err("Invalid shortcut name".into());
+        return Err(crate::t_pub("ctxm_err_invalid_name"));
     }
     let clean_target = crate::reg::expand_env_vars(target_path.trim().trim_matches('"'));
     if clean_target.is_empty() || !Path::new(&clean_target).exists() {
-        return Err("Target path does not exist".into());
+        return Err(crate::t_pub("ctxm_err_target_missing"));
     }
     let dir = sendto_dir().ok_or_else(|| "APPDATA unavailable".to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let filename = format!("{clean_name}.lnk");
     let lnk_path = dir.join(&filename);
     if lnk_path.exists() {
-        return Err(format!("{filename} already exists"));
+        return Err(crate::t_args("ctxm_err_exists", &[&filename]));
     }
     create_lnk_shortcut(&lnk_path, &clean_target, args.trim(), SENDTO_CUSTOM_MARKER)?;
     notify_assoc_changed();
@@ -495,7 +511,7 @@ pub fn delete_custom_sendto(filename: &str) -> Result<(), String> {
         || filename.contains('/')
         || filename.contains("..")
     {
-        return Err("Invalid filename".into());
+        return Err(crate::t_pub("ctxm_err_invalid_name"));
     }
     let dir = sendto_dir().ok_or_else(|| "APPDATA unavailable".to_string())?;
     let active = dir.join(filename);
@@ -648,6 +664,15 @@ pub fn run_elevated_ops(args: &[OsString]) -> i32 {
     let Some(path) = args.first() else {
         return 1;
     };
+    // Defense-in-depth: only accept op files produced by `run_elevated_script`.
+    let path_ref = std::path::Path::new(path);
+    let name_ok = path_ref
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with("candykit-ctx-ops-") && n.ends_with(".txt"));
+    if !name_ok {
+        return 1;
+    }
     let Ok(content) = std::fs::read_to_string(path) else {
         return 1;
     };
@@ -860,7 +885,7 @@ pub fn can_delete(entry: &ManagedEntry) -> bool {
 /// Permanently removes a non-builtin entry. Returns `Ok(needs_explorer_refresh)`.
 pub fn delete_entry(entry: &ManagedEntry) -> Result<bool, String> {
     if !can_delete(entry) {
-        return Err("Built-in or modern system entries cannot be deleted".into());
+        return Err(crate::t_pub("ctxm_err_protected_entry"));
     }
     if entry.kind == EntryKind::SendTo {
         let p = Path::new(&entry.reg_path);
@@ -871,7 +896,7 @@ pub fn delete_entry(entry: &ManagedEntry) -> Result<bool, String> {
         return Ok(false);
     }
     if entry.delete_keys.is_empty() {
-        return Err("Registry location unavailable".into());
+        return Err(crate::t_pub("ctxm_err_reg_unavailable"));
     }
     let mut hklm_keys = Vec::new();
     for (is_hklm, subkey) in &entry.delete_keys {

@@ -23,12 +23,9 @@ static TOKEN_REJECTED: AtomicBool = AtomicBool::new(false);
 static RATE_LIMIT: Mutex<Option<RateLimitInfo>> = Mutex::new(None);
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct RateLimitInfo {
     pub limit: u32,
-    pub used: u32,
     pub remaining: u32,
-    pub reset_at: Option<u64>,
     pub authenticated: bool,
 }
 
@@ -53,17 +50,14 @@ impl std::fmt::Display for GitHubError {
     }
 }
 
-#[allow(dead_code)]
 pub fn is_token_rejected() -> bool {
     TOKEN_REJECTED.load(Ordering::Relaxed)
 }
 
-#[allow(dead_code)]
 pub fn clear_token_rejected() {
     TOKEN_REJECTED.store(false, Ordering::Relaxed);
 }
 
-#[allow(dead_code)]
 pub fn rate_limit_snapshot() -> Option<RateLimitInfo> {
     RATE_LIMIT.lock().unwrap_or_else(|p| p.into_inner()).clone()
 }
@@ -79,20 +73,11 @@ fn update_rate_limit(resp: &HttpResponse, authenticated: bool) {
     let remaining = resp
         .header("x-ratelimit-remaining")
         .and_then(|v| v.parse::<u32>().ok());
-    let used = resp
-        .header("x-ratelimit-used")
-        .and_then(|v| v.parse::<u32>().ok());
-    let reset_at = resp
-        .header("x-ratelimit-reset")
-        .and_then(|v| v.parse::<u64>().ok());
 
     if let (Some(limit), Some(remaining)) = (limit, remaining) {
-        let used = used.unwrap_or_else(|| limit.saturating_sub(remaining));
         let info = RateLimitInfo {
             limit,
-            used,
             remaining,
-            reset_at,
             authenticated,
         };
         *RATE_LIMIT.lock().unwrap_or_else(|p| p.into_inner()) = Some(info);
@@ -426,7 +411,7 @@ pub fn fetch_commits(
         && !b.trim().is_empty()
     {
         url.push_str("&sha=");
-        url.push_str(b.trim());
+        url.push_str(&percent_encode_query(b.trim()));
     }
     let resp = api_get(&url, etag)?;
     if resp.status == 304 {
@@ -508,7 +493,11 @@ pub fn compare_commits(
     if !has_usable_token() && rate_limit_snapshot().is_some_and(|rl| rl.remaining <= 5) {
         return CommitCompareResult::Failed;
     }
-    let url = format!("{API_BASE}/repos/{owner}/{repo}/compare/{base_sha}...{head_sha}?per_page=1");
+    let url = format!(
+        "{API_BASE}/repos/{owner}/{repo}/compare/{}...{}?per_page=1",
+        percent_encode_query(base_sha),
+        percent_encode_query(head_sha)
+    );
     let Ok(resp) = api_get(&url, None) else {
         return CommitCompareResult::Failed;
     };

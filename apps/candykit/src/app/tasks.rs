@@ -44,7 +44,6 @@ impl TaskRunner {
     }
 
     /// Returns the latest active generation for `slot` (0 if never scheduled).
-    #[allow(dead_code)] // Reserved for generation-checked task consumers
     pub fn current_generation(&self, slot: &str) -> u64 {
         self.slots
             .lock()

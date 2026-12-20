@@ -32,7 +32,9 @@ pub(super) fn fetch_sums_meta(version: &str, channel: &Channel) -> Result<Releas
         channel.repo
     );
     let sums_url = format!("{base}/SHA256SUMS.txt");
-    let response = crate::github::accel::accelerated_get(&sums_url, CHECK_TIMEOUTS, 64 * 1024)
+    // Security: SHA256SUMS.txt is the sole integrity trust anchor for self-update.
+    // Never fetch it through third-party acceleration mirrors — always hit github.com directly.
+    let response = candykit_platform::net::http_get(&sums_url, CHECK_TIMEOUTS, 64 * 1024)
         .map_err(net_error)?;
     if response.status != 200 {
         return Err(t_http_error(response.status));

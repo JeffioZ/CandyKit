@@ -93,6 +93,8 @@ fn main() {
     resource.set_version_info(winresource::VersionInfo::FILEVERSION, packed);
     resource.set_version_info(winresource::VersionInfo::PRODUCTVERSION, packed);
 
+    extract_notify_png("../../build/windows/icons/app.ico");
+
     if let Err(err) = resource.compile() {
         panic!("winresource failed: {err}");
     }
@@ -106,6 +108,53 @@ fn main() {
     println!("cargo:rerun-if-changed=../../build/windows/icons/app-dark.ico");
     println!("cargo:rerun-if-changed=../../build/windows/icons/tray-dark.ico");
     println!("cargo:rerun-if-changed=../../build/windows/icons/tray-light.ico");
+}
+
+/// Extracts the 256×256 PNG frame from `app.ico` into `$OUT_DIR/notify-icon.png`
+/// so Windows 10/11 toast headers (`AppUserModelId\...\IconUri`) can render a
+/// crisp CandyKit app icon instead of the default generic placeholder glyph.
+fn extract_notify_png(ico_path: &str) {
+    let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR not set");
+    let dst = std::path::Path::new(&out_dir).join("notify-icon.png");
+    let bytes = std::fs::read(ico_path).expect("failed to read app.ico");
+    assert!(bytes.len() >= 6, "app.ico header truncated");
+    let count = u16::from_le_bytes([bytes[4], bytes[5]]) as usize;
+    let mut png: Option<&[u8]> = None;
+    for i in 0..count {
+        let entry = 6 + i * 16;
+        if entry + 16 > bytes.len() {
+            break;
+        }
+        let w = bytes[entry];
+        let h = bytes[entry + 1];
+        let size = u32::from_le_bytes([
+            bytes[entry + 8],
+            bytes[entry + 9],
+            bytes[entry + 10],
+            bytes[entry + 11],
+        ]) as usize;
+        let offset = u32::from_le_bytes([
+            bytes[entry + 12],
+            bytes[entry + 13],
+            bytes[entry + 14],
+            bytes[entry + 15],
+        ]) as usize;
+        if w == 0
+            && h == 0
+            && offset
+                .checked_add(size)
+                .is_some_and(|end| end <= bytes.len())
+            && bytes[offset..].starts_with(b"\x89PNG\r\n\x1a\n")
+        {
+            png = Some(&bytes[offset..offset + size]);
+            break;
+        }
+    }
+    let frame = png.expect("256x256 PNG frame missing from app.ico");
+    let unchanged = std::fs::read(&dst).is_ok_and(|cur| cur == frame);
+    if !unchanged {
+        std::fs::write(&dst, frame).expect("failed to write notify-icon.png");
+    }
 }
 
 /// "1.2.3-beta" → "1.2.3.0".

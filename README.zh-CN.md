@@ -12,7 +12,7 @@
 
 <p><strong>轻量级原生 Windows 桌面效率与电源自动化工具，一个 EXE 即可使用。</strong></p>
 
-<p>防止电脑在工作期间自动睡眠，在键鼠真实空闲后执行电源动作，<br>定时或按日出日落切换 Windows 昼夜主题，按条件运行自动任务，管理右键菜单并提供键盘与鼠标屏幕提示。</p>
+<p>防止电脑在工作期间自动睡眠，在键鼠真实空闲后执行电源动作，<br>定时或按日出日落切换 Windows 昼夜主题，按条件运行自动任务，管理启动项与右键菜单，<br>跟踪 GitHub 项目更新，并提供键盘与鼠标屏幕提示。</p>
 
 <p>
   <a href="https://github.com/JeffioZ/CandyKit/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/JeffioZ/CandyKit?display_name=tag&amp;sort=semver&amp;style=flat&amp;color=2658D6"></a>
@@ -30,10 +30,10 @@
 </div>
 
 > [!NOTE]
-> **v3.0 更名与界面重构（原 IdleTrigger）**
-> - **更名原因**：早期只做空闲触发与防休眠，如今功能已覆盖电源管理、昼夜主题、自动任务、右键菜单与屏幕提示，因此从 v3.0 起更名为 **CandyKit**（与移动端项目 CandyTick 共用同一套图标与配色语言）。
-> - **新界面**：以 7 页主窗口、右侧滑出抽屉与自定义圆角托盘菜单取代旧版浮层，内置限时保持唤醒快捷档位；缩回托盘后自动回收界面内存，同时保持约 4 MiB 的单文件体量。
-> - **旧版升级**：无论是从 `v2.8.0` 还是更早版本升级，直接替换运行即可自动迁移原有配置、开机自启与资源管理器右键菜单，无需重新设置。
+> **v4.0：启动管理、项目更新与分区配置文件**
+> - **新增页面**：**启动管理**可管理开机自启、计划任务与系统服务；**项目更新**可跟踪本地软件、项目目录或 GitHub 仓库的 Release 与提交，并直接下载新版文件。主窗口调整为 `860 × 540`，侧栏共 9 个页面。
+> - **从 v3.x 升级**：替换 EXE 后运行即可。v3 的扁平 `config.toml` 会一次性迁移为 v4 分区格式，原文件备份为 `config.v3.bak`。
+> - **原 IdleTrigger**：v3.0 起更名为 CandyKit（与移动端项目 CandyTick 共用图标与配色）。v4 不再迁移 IdleTrigger 时期的数据目录，也不再识别其运行实例；如需保留 IdleTrigger 设置，请先运行一次 v3.x 版本再升级。
 
 ## 🖥️ 界面预览
 
@@ -64,7 +64,7 @@
   <a href="docs/images/settings-zh-dark.png"><img src="docs/images/settings-zh-dark.png" alt="深色模式下的应用设置页" width="32%"></a>
 </p>
 
-<p align="center"><sub><a href="docs/screenshots.md#简体中文">打开完整 7 页浅色 / 深色对照图库 →</a></sub></p>
+<p align="center"><sub><a href="docs/screenshots.md#简体中文">打开完整浅色 / 深色对照图库 →</a></sub></p>
 
 </details>
 
@@ -78,9 +78,11 @@
 | 🔁&nbsp;**自&#8288;动&#8288;任&#8288;务** | 按进程、计划、锁屏/解锁、睡眠恢复或低电量自动控制电源与系统动作，提供多组内置模板与抽屉式进程选择器。 |
 | 📂&nbsp;**右&#8288;键&#8288;菜&#8288;单** | 只读扫描并管理 Win11 新菜单、经典项、COM 扩展与按扩展名查询；提供独立的 **新建菜单** 与 **发送到** 页签（支持恢复系统默认），内置复制路径、哈希、解除锁定、目录树等 11 项增强与自定义规则（见[指南](docs/user-guide.zh-CN.md#右键菜单)）。 |
 | ⌨️&nbsp;**屏&#8288;幕&#8288;提&#8288;示** | **键盘提示**（锁定键浮卡与可选按键提示，支持 4 套样式、9 宫格停靠与密码框自动静默）和 **鼠标提示**（跨多屏「查找鼠标」聚光灯，双击左 Ctrl 或晃动鼠标即可定位光标）。 |
-| 🔄&nbsp;**自&#8288;动&#8288;更&#8288;新** | 支持后台静默检查与手动检查，确认后自动下载、完成 SHA-256 校验并重启更新。 |
+| 🚀&nbsp;**启&#8288;动&#8288;管&#8288;理** | 启用、禁用、添加或删除开机自启项（注册表 Run 键、启动文件夹、商店应用），管理计划任务，启动/停止系统服务或修改启动类型；需要管理员权限的改动先暂存，再通过一次 UAC 确认统一应用（见[指南](docs/user-guide.zh-CN.md#启动管理)）。 |
+| 📦&nbsp;**项&#8288;目&#8288;更&#8288;新** | 为本地 EXE、项目目录或仅关注的仓库跟踪 GitHub Release 与提交，查看更新说明并直接下载 Windows 安装文件；可批量导入已安装软件与 AI 插件，发现新版时托盘通知（见[指南](docs/user-guide.zh-CN.md#项目更新)）。 |
+| 🔄&nbsp;**自&#8288;动&#8288;更&#8288;新** | 支持后台静默检查与手动检查，确认后自动下载、完成 SHA-256 校验并重启更新；可选通过 HTTPS 镜像加速下载。 |
 
-**轻量免安装：** CandyKit 基于 Rust 与 [`cpui`](https://github.com/DEEIX-AI/cpui) 构建，免安装单文件 EXE，仅使用 Windows 系统字体，无需安装器、后台服务、WebView、模拟键鼠或额外运行时。所有配置以可读的 TOML 文件保存在 `%LOCALAPPDATA%\CandyKit`。
+**轻量免安装：** CandyKit 基于 Rust 与 [`cpui`](https://github.com/DEEIX-AI/cpui) 构建，免安装单文件 EXE，仅使用 Windows 系统字体，无需安装器、后台服务、WebView、模拟键鼠或额外运行时。所有配置以可读的 TOML 文件保存在 `%LOCALAPPDATA%\CandyKit`（便携模式下为 EXE 旁的 `data` 目录）。
 
 > **系统要求：** 64 位 Windows 10 1607 / Windows Server 2016 及以上（x64）。
 
@@ -94,16 +96,16 @@
 
 | 文档 | 说明 |
 | --- | --- |
-| 📖&nbsp;[使用指南](docs/user-guide.zh-CN.md) | 功能说明、自动任务、右键菜单、屏幕提示与命令行用法 |
+| 📖&nbsp;[使用指南](docs/user-guide.zh-CN.md) | 功能说明、自动任务、启动管理、右键菜单、项目更新、屏幕提示与命令行用法 |
 | 📝&nbsp;[配置参考](CandyKit.example.toml) | 所有 TOML 字段的中英文说明 |
 | 🎨&nbsp;[设计规范](DESIGN.md) | CandyKit 矿钴色阶、布局与动效体系 |
 | 🛠️&nbsp;[开发指南](docs/development.md) | 架构说明、构建验证与诊断开关 |
-| 🔒&nbsp;[隐私说明](docs/privacy.md) | 仅有的两项联网行为，以及留在本机的数据 |
+| 🔒&nbsp;[隐私说明](docs/privacy.md) | 全部联网行为，以及留在本机的数据 |
 | 🗂️&nbsp;[文档索引](docs/README.md) | 全部文档、界面截图与发布清单 |
 
 ## 🤝 致谢
 
-CandyKit 使用 [cpui](https://github.com/DEEIX-AI/cpui)、[windows-rs](https://crates.io/crates/windows) 与 [toml_edit](https://crates.io/crates/toml_edit) 等开源库（完整开源协议清单可在应用内 **设置 → 开源许可** 查看）。保持唤醒功能受 [NoSleep](https://github.com/CHerSun/NoSleep) 启发；Windows 11 主题修复为独立实现，其刷新思路参考了 [Auto Dark Mode 的 DWM 刷新策略](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs)。
+CandyKit 使用 [cpui](https://github.com/DEEIX-AI/cpui)、[windows-rs](https://crates.io/crates/windows) 与 [serde](https://serde.rs) / [toml](https://github.com/toml-rs/toml) 等开源库（完整开源协议清单可在应用内 **设置 → 开源许可** 查看）。保持唤醒功能受 [NoSleep](https://github.com/CHerSun/NoSleep) 启发；Windows 11 主题修复为独立实现，其刷新思路参考了 [Auto Dark Mode 的 DWM 刷新策略](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs)。
 
 ## 📄 许可证
 

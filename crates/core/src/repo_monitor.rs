@@ -266,10 +266,11 @@ fn remap_fixed_node(current_id: &str, old_url: Option<&str>, next_nodes: &[Accel
 /// - Always ends with `/`
 pub fn normalize_accel_node_url(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
-    if trimmed.len() <= 8 {
-        return None;
-    }
-    if !trimmed[..8].eq_ignore_ascii_case("https://") {
+    if trimmed.len() <= 8
+        || !trimmed
+            .get(..8)
+            .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+    {
         return None;
     }
     let rest = &trimmed[8..];
@@ -391,7 +392,9 @@ fn extract_urls_from_json_array(arr: &[serde_json::Value]) -> Vec<String> {
                     .map(ToString::to_string)
                     .or_else(|| {
                         obj.get("host").and_then(|v| v.as_str()).map(|h| {
-                            if h.len() >= 8 && h[..8].eq_ignore_ascii_case("https://") {
+                            if h.get(..8)
+                                .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+                            {
                                 h.to_string()
                             } else {
                                 format!("https://{h}/")
@@ -598,10 +601,9 @@ pub struct CommitRecord {
 
 impl CommitRecord {
     pub fn short_sha(&self) -> &str {
-        if self.sha.len() >= 7 {
-            &self.sha[..7]
-        } else {
-            &self.sha
+        match self.sha.char_indices().nth(7) {
+            Some((idx, _)) => &self.sha[..idx],
+            None => &self.sha,
         }
     }
 
@@ -830,6 +832,127 @@ impl MonitorStatus {
     pub const fn is_error(self) -> bool {
         matches!(self, Self::CheckFailed | Self::Uncomparable)
     }
+}
+
+/// Display group used in the Project Updates "All" view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MonitorGroup {
+    Pinned,
+    Updates,
+    Attention,
+    Others,
+}
+
+fn update_timestamp_unix(snap: Option<&RepoSnapshot>) -> Option<i64> {
+    let snap = snap?;
+    snap.latest_release
+        .as_ref()
+        .and_then(ReleaseRecord::effective_time_unix)
+        .or_else(|| {
+            snap.last_commit_date
+                .as_deref()
+                .and_then(parse_iso8601_unix)
+        })
+}
+
+/// Partitions `indices` into display groups and sorts each group according to
+/// CandyKit's v4 Project Updates rules:
+/// 1. `Pinned` — all pinned repos (newest pin first, tie-break by `name_cmp`)
+/// 2. `Updates` — `UpdateAvailable` / `NewCommits` (newest release/commit time first,
+///    missing timestamps last, tie-break by `name_cmp`)
+/// 3. `Attention` — `CheckFailed` before `Uncomparable`, each sorted by `name_cmp`
+/// 4. `Others` — `Unchecked` first, then `UpToDate` / `WatchOnly`, sorted by `name_cmp`
+///
+/// Empty groups are omitted from the returned vector.
+pub fn group_and_sort(
+    repos: &[TrackedRepo],
+    snapshots: &BTreeMap<String, RepoSnapshot>,
+    indices: &[usize],
+    name_cmp: &dyn Fn(&str, &str) -> std::cmp::Ordering,
+) -> Vec<(MonitorGroup, Vec<usize>)> {
+    let mut pinned = Vec::new();
+    let mut updates = Vec::new();
+    let mut attention = Vec::new();
+    let mut others = Vec::new();
+
+    for &idx in indices {
+        let Some(repo) = repos.get(idx) else {
+            continue;
+        };
+        if repo.pinned_at.is_some() {
+            pinned.push(idx);
+            continue;
+        }
+        let st = compute_status(repo, snapshots.get(&repo.id));
+        if st.is_updatable() {
+            updates.push(idx);
+        } else if st.is_error() {
+            attention.push(idx);
+        } else {
+            others.push(idx);
+        }
+    }
+
+    pinned.sort_by(|&a, &b| {
+        let ra = &repos[a];
+        let rb = &repos[b];
+        rb.pinned_at
+            .unwrap_or(0)
+            .cmp(&ra.pinned_at.unwrap_or(0))
+            .then_with(|| name_cmp(ra.display_name(), rb.display_name()))
+    });
+
+    updates.sort_by(|&a, &b| {
+        let ra = &repos[a];
+        let rb = &repos[b];
+        let ta = update_timestamp_unix(snapshots.get(&ra.id));
+        let tb = update_timestamp_unix(snapshots.get(&rb.id));
+        match (ta, tb) {
+            (Some(a_ts), Some(b_ts)) => b_ts.cmp(&a_ts),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        }
+        .then_with(|| name_cmp(ra.display_name(), rb.display_name()))
+    });
+
+    attention.sort_by(|&a, &b| {
+        let ra = &repos[a];
+        let rb = &repos[b];
+        let rank = |r: &TrackedRepo| match compute_status(r, snapshots.get(&r.id)) {
+            MonitorStatus::CheckFailed => 0u8,
+            MonitorStatus::Uncomparable => 1u8,
+            _ => 2u8,
+        };
+        rank(ra)
+            .cmp(&rank(rb))
+            .then_with(|| name_cmp(ra.display_name(), rb.display_name()))
+    });
+
+    others.sort_by(|&a, &b| {
+        let ra = &repos[a];
+        let rb = &repos[b];
+        let rank = |r: &TrackedRepo| match compute_status(r, snapshots.get(&r.id)) {
+            MonitorStatus::Unchecked => 0u8,
+            _ => 1u8,
+        };
+        rank(ra)
+            .cmp(&rank(rb))
+            .then_with(|| name_cmp(ra.display_name(), rb.display_name()))
+    });
+
+    let mut out = Vec::with_capacity(4);
+    for (group, list) in [
+        (MonitorGroup::Pinned, pinned),
+        (MonitorGroup::Updates, updates),
+        (MonitorGroup::Attention, attention),
+        (MonitorGroup::Others, others),
+    ] {
+        if !list.is_empty() {
+            out.push((group, list));
+        }
+    }
+    out
 }
 
 /// Evaluates the display status of a tracked repository given its latest snapshot.
@@ -1223,6 +1346,175 @@ pub fn save_monitor_store(path: &Path, store: &RepoMonitorStore) -> Result<(), C
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn non_ascii_urls_never_panic_on_byte_slicing() {
+        // Byte offset 8 lands inside a multi-byte char for these inputs.
+        for raw in [
+            "中文中文中文",
+            "https：//镜像.example/",
+            "ab中文cdefgh",
+            "ééééé",
+        ] {
+            assert_eq!(normalize_accel_node_url(raw), None);
+        }
+        let json: Vec<serde_json::Value> =
+            serde_json::from_str(r#"[{"host": "中文中文中文"}, {"host": "mirror.example"}]"#)
+                .unwrap();
+        let urls = extract_urls_from_json_array(&json);
+        assert_eq!(urls.len(), 2);
+        assert!(urls.iter().all(|u| u.starts_with("https://")));
+    }
+
+    #[test]
+    fn short_sha_is_char_boundary_safe() {
+        let mut c = CommitRecord {
+            sha: "0123456789abcdef".into(),
+            ..Default::default()
+        };
+        assert_eq!(c.short_sha(), "0123456");
+        c.sha = "中文中文中文中文".into();
+        assert_eq!(c.short_sha(), "中文中文中文中");
+        c.sha = "abc".into();
+        assert_eq!(c.short_sha(), "abc");
+    }
+
+    fn mk_repo(
+        id: &str,
+        name: &str,
+        local_ver: Option<&str>,
+        pinned_at: Option<u64>,
+    ) -> TrackedRepo {
+        TrackedRepo {
+            id: id.into(),
+            owner: "o".into(),
+            repo: id.into(),
+            note_name: Some(name.into()),
+            target_kind: if local_ver.is_some() {
+                TargetKind::Exe
+            } else {
+                TargetKind::WatchOnly
+            },
+            detected_version: local_ver.map(str::to_string),
+            pinned_at,
+            ..Default::default()
+        }
+    }
+
+    fn mk_release_snap(tag: &str, published_at: Option<&str>) -> RepoSnapshot {
+        RepoSnapshot {
+            last_sync_at: Some(1_700_000_000),
+            latest_release: Some(ReleaseRecord {
+                tag_name: tag.into(),
+                published_at: published_at.map(str::to_string),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn group_and_sort_orders_all_seven_statuses_and_pins() {
+        let mut repos = vec![
+            mk_repo("latest_b", "Beta", Some("1.0.0"), None),
+            mk_repo("latest_a", "Alpha", Some("1.0.0"), None),
+            mk_repo("watch", "Watcher", None, None),
+            mk_repo("unchecked", "NewApp", Some("1.0.0"), None),
+            mk_repo("uncomp", "Mystery", None, None),
+            mk_repo("failed", "Broken", Some("1.0.0"), None),
+            mk_repo("upd_old", "OldUpd", Some("1.0.0"), None),
+            mk_repo("upd_new", "NewUpd", Some("1.0.0"), None),
+            mk_repo("upd_notime", "NoTimeUpd", Some("1.0.0"), None),
+            mk_repo("pin_early", "PinEarly", Some("1.0.0"), Some(100)),
+            mk_repo("pin_late", "PinLate", Some("1.0.0"), Some(200)),
+        ];
+        // Make "uncomp" an Exe without a detected version so it evaluates as Uncomparable.
+        repos[4].target_kind = TargetKind::Exe;
+
+        let mut snaps = BTreeMap::new();
+        snaps.insert(
+            "latest_b".into(),
+            mk_release_snap("v1.0.0", Some("2026-01-01T00:00:00Z")),
+        );
+        snaps.insert(
+            "latest_a".into(),
+            mk_release_snap("v1.0.0", Some("2026-01-01T00:00:00Z")),
+        );
+        snaps.insert(
+            "watch".into(),
+            mk_release_snap("v1.0.0", Some("2026-01-01T00:00:00Z")),
+        );
+        snaps.insert(
+            "uncomp".into(),
+            mk_release_snap("v2.0.0", Some("2026-01-01T00:00:00Z")),
+        );
+        snaps.insert(
+            "failed".into(),
+            RepoSnapshot {
+                last_sync_at: Some(1_700_000_000),
+                last_error: Some("timeout".into()),
+                ..Default::default()
+            },
+        );
+        snaps.insert(
+            "upd_old".into(),
+            mk_release_snap("v2.0.0", Some("2026-01-02T00:00:00Z")),
+        );
+        snaps.insert(
+            "upd_new".into(),
+            mk_release_snap("v2.0.0", Some("2026-05-01T00:00:00Z")),
+        );
+        snaps.insert("upd_notime".into(), mk_release_snap("v2.0.0", None));
+        // Pinned repo with an update still stays in Pinned group.
+        snaps.insert(
+            "pin_early".into(),
+            mk_release_snap("v9.0.0", Some("2026-12-01T00:00:00Z")),
+        );
+        snaps.insert(
+            "pin_late".into(),
+            mk_release_snap("v1.0.0", Some("2026-01-01T00:00:00Z")),
+        );
+
+        let all_idx: Vec<usize> = (0..repos.len()).collect();
+        let groups = group_and_sort(&repos, &snaps, &all_idx, &|a, b| {
+            a.to_ascii_lowercase().cmp(&b.to_ascii_lowercase())
+        });
+
+        let ids_by_group: Vec<(MonitorGroup, Vec<&str>)> = groups
+            .into_iter()
+            .map(|(g, list)| (g, list.into_iter().map(|i| repos[i].id.as_str()).collect()))
+            .collect();
+
+        assert_eq!(
+            ids_by_group,
+            vec![
+                (MonitorGroup::Pinned, vec!["pin_late", "pin_early"]),
+                (
+                    MonitorGroup::Updates,
+                    vec!["upd_new", "upd_old", "upd_notime"]
+                ),
+                (MonitorGroup::Attention, vec!["failed", "uncomp"]),
+                (
+                    MonitorGroup::Others,
+                    vec!["unchecked", "latest_a", "latest_b", "watch"]
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn group_and_sort_respects_injected_name_comparator() {
+        let repos = vec![
+            mk_repo("a", "v10", Some("1.0.0"), None),
+            mk_repo("b", "v9", Some("1.0.0"), None),
+        ];
+        let mut snaps = BTreeMap::new();
+        snaps.insert("a".into(), mk_release_snap("v1.0.0", None));
+        snaps.insert("b".into(), mk_release_snap("v1.0.0", None));
+        // Reverse-lex comparator proves caller comparator is invoked.
+        let groups = group_and_sort(&repos, &snaps, &[0, 1], &|a, b| b.cmp(a));
+        assert_eq!(groups, vec![(MonitorGroup::Others, vec![1, 0])]);
+    }
 
     #[test]
     fn parses_various_github_slugs() {

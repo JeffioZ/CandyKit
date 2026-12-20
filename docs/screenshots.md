@@ -1,8 +1,8 @@
 # Screenshots / 界面截图
 
-All 7 pages of CandyKit across light and dark themes, in English and Simplified Chinese. Click any image to view full resolution.
+CandyKit has 9 sidebar pages. This gallery shows 7 of them in light and dark themes, in English and Simplified Chinese; screenshots for **Startup** and **Project Updates** (new in v4.0) are still pending. Click any image to view full resolution.
 
-CandyKit 全部 7 个界面的浅色与深色对照预览（英文 / 简体中文），点击图片可查看大图。
+CandyKit 侧栏共有 9 个页面。此处提供其中 7 个页面的浅色与深色对照图（英文 / 简体中文），v4.0 新增的 **启动管理** 与 **项目更新** 截图尚未补齐。点击图片可查看大图。
 
 [English](#english) · [简体中文](#简体中文)
 
@@ -10,7 +10,7 @@ CandyKit 全部 7 个界面的浅色与深色对照预览（英文 / 简体中�
 
 ## English
 
-[Overview](#overview) · [Power](#power) · [Day/Night](#daynight) · [Automatic Tasks](#automatic-tasks) · [Context Menu](#context-menu) · [Screen HUD](#screen-hud) · [Settings](#settings)
+[Overview](#overview) · [Power](#power) · [Day/Night](#daynight) · [Automatic Tasks](#automatic-tasks) · [Context Menu](#context-menu) · [Screen HUD](#screen-hud) · [Startup](#startup) · [Project Updates](#project-updates) · [Settings](#settings)
 
 ### Overview
 
@@ -60,6 +60,18 @@ Live preview and settings for Lock Key Notice, Keystroke HUD, and Find My Mouse 
 | :---: | :---: |
 | <img alt="CandyKit Screen HUD — Light (English)" src="images/hud-en-light.png" width="440"> | <img alt="CandyKit Screen HUD — Dark (English)" src="images/hud-en-dark.png" width="440"> |
 
+### Startup
+
+Startup apps, scheduled tasks, and Windows services, with admin changes applied through a single UAC prompt.
+
+> Screenshots pending. TODO (maintainer): add `images/startup-en-light.png` and `images/startup-en-dark.png`.
+
+### Project Updates
+
+GitHub release and commit tracking for local apps, folders, and repositories, with release notes, asset downloads, and download acceleration settings.
+
+> Screenshots pending. TODO (maintainer): add `images/monitor-en-light.png` and `images/monitor-en-dark.png`.
+
 ### Settings
 
 Language, global hotkeys, sign-in autostart, data folder, reset, and in-app update check.
@@ -72,7 +84,7 @@ Language, global hotkeys, sign-in autostart, data folder, reset, and in-app upda
 
 ## 简体中文
 
-[概览](#概览) · [电源管理](#电源管理) · [昼夜主题](#昼夜主题) · [自动任务](#自动任务) · [右键菜单](#右键菜单) · [屏幕提示](#屏幕提示) · [应用设置](#应用设置)
+[概览](#概览) · [电源管理](#电源管理) · [昼夜主题](#昼夜主题) · [自动任务](#自动任务) · [右键菜单](#右键菜单) · [屏幕提示](#屏幕提示) · [启动管理](#启动管理) · [项目更新](#项目更新) · [应用设置](#应用设置)
 
 ### 概览
 
@@ -121,6 +133,18 @@ Windows 资源管理器菜单管理（支持 Win11 新菜单与经典菜单）�
 | 浅色 | 深色 |
 | :---: | :---: |
 | <img alt="CandyKit 屏幕提示 — 浅色（简体中文）" src="images/hud-zh-light.png" width="440"> | <img alt="CandyKit 屏幕提示 — 深色（简体中文）" src="images/hud-zh-dark.png" width="440"> |
+
+### 启动管理
+
+管理开机自启、计划任务与系统服务，需要管理员权限的改动通过一次 UAC 确认统一应用。
+
+> 截图待补。TODO（维护者）：添加 `images/startup-zh-light.png` 与 `images/startup-zh-dark.png`。
+
+### 项目更新
+
+为本地软件、项目目录和 GitHub 仓库跟踪 Release 与提交，可查看更新说明、下载安装文件并设置下载加速。
+
+> 截图待补。TODO（维护者）：添加 `images/monitor-zh-light.png` 与 `images/monitor-zh-dark.png`。
 
 ### 应用设置
 

@@ -12,7 +12,7 @@
 
 <p><strong>Native Windows desktop utility &amp; power automation in one standalone EXE.</strong></p>
 
-<p>Prevent automatic sleep while you work, run power actions after real input inactivity,<br>schedule Windows day/night themes, automate tasks, manage Explorer's context menu, and show keyboard &amp; mouse HUDs.</p>
+<p>Prevent automatic sleep while you work, run power actions after real input inactivity,<br>schedule Windows day/night themes, automate tasks, manage startup items and Explorer's context menu,<br>track GitHub project updates, and show keyboard &amp; mouse HUDs.</p>
 
 <p>
   <a href="https://github.com/JeffioZ/CandyKit/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/JeffioZ/CandyKit?display_name=tag&amp;sort=semver&amp;style=flat&amp;color=2658D6"></a>
@@ -30,10 +30,10 @@
 </div>
 
 > [!NOTE]
-> **v3.0 Rename & UI Rebuild (formerly IdleTrigger)**
-> - **Why the rename:** Expanded from an idle-trigger and stay-awake utility into a desktop toolkit covering power management, day/night themes, automatic tasks, Explorer context menus, and screen HUD, the app is named **CandyKit** starting with v3.0 (sharing its icon and color language with its sister mobile app CandyTick).
-> - **New interface:** Replaces the legacy tray popup with a 7-page main window, slide-over editor drawers, and a custom rounded tray menu with quick timed Stay Awake presets. Hiding to the tray automatically releases UI memory while keeping the app a single ~4 MiB EXE.
-> - **Upgrading from IdleTrigger:** Whether upgrading from `v2.8.0` or an earlier version, replace the binary and launch—your settings, sign-in autostart entry, and Explorer context-menu rules migrate automatically.
+> **v4.0: Startup, Project Updates, and a sectioned config file**
+> - **New pages:** **Startup** manages startup apps, scheduled tasks, and Windows services; **Project Updates** tracks GitHub releases or commits for local apps, folders, and repositories and downloads new assets in place. The main window is now `860 × 540` with 9 sidebar pages.
+> - **Upgrading from v3.x:** replace the EXE and launch. The flat v3 `config.toml` is migrated once to the sectioned v4 format, and the original file is kept as `config.v3.bak`.
+> - **Formerly IdleTrigger:** the app was renamed CandyKit in v3.0 (it shares its icon and color language with the mobile app CandyTick). v4 no longer migrates IdleTrigger-era data folders or instances; to keep IdleTrigger settings, run a v3.x release once before upgrading.
 
 ## 🖥️ Interface Preview
 
@@ -64,7 +64,7 @@
   <a href="docs/images/settings-en-dark.png"><img src="docs/images/settings-en-dark.png" alt="Settings page — Dark" width="32%"></a>
 </p>
 
-<p align="center"><sub><a href="docs/screenshots.md#english">Open full 7-page Light &amp; Dark gallery →</a></sub></p>
+<p align="center"><sub><a href="docs/screenshots.md#english">Open the full Light &amp; Dark gallery →</a></sub></p>
 
 </details>
 
@@ -78,9 +78,11 @@
 | 🔁&nbsp;**Automatic&nbsp;Tasks** | Automate power states or system actions by process, schedule, lock/unlock, resume, or battery level using editable templates and an inline process picker. |
 | 📂&nbsp;**Context&nbsp;Menu** | Read-only scanner &amp; manager for Win11 Modern, classic, COM, and by-extension menus, dedicated **New Menu** &amp; **Send To** tabs with Restore Defaults, 11 built-in enhancements (Copy Path/Content, Hash, Unblock, Folder Tree, Terminal, Take Ownership, and more), and custom rules ([guide](docs/user-guide.md#explorer-context-menu)). |
 | ⌨️&nbsp;**Screen&nbsp;HUD** | **Keyboard** notices (lock-key pills + optional Keystroke HUD with 4 styles, 9-grid placement, and password-field silence) and **Mouse** locator (optional multi-monitor **Find My Mouse** spotlight via double-tap Left Ctrl or mouse shake). |
-| 🔄&nbsp;**Self-Update** | Quiet background checks with on-demand checks from the tray or Settings; confirm once to download, verify with SHA-256, and restart. |
+| 🚀&nbsp;**Startup** | Enable, disable, add, or delete startup apps (registry Run keys, Startup folders, Store apps), manage scheduled tasks, and start/stop Windows services or change their startup type. Admin changes are queued and applied with one UAC prompt ([guide](docs/user-guide.md#startup-management)). |
+| 📦&nbsp;**Project&nbsp;Updates** | Track GitHub releases or commits for local EXEs, project folders, or watch-only repos; read release notes, download Windows assets in place, bulk-import installed apps and AI plugins, and get tray notifications ([guide](docs/user-guide.md#project-updates)). |
+| 🔄&nbsp;**Self-Update** | Quiet background checks with on-demand checks from the tray or Settings; confirm once to download, verify with SHA-256, and restart. Optional download acceleration through HTTPS mirrors. |
 
-**Lightweight and self-contained:** CandyKit is a single standalone native Windows EXE built with Rust and [`cpui`](https://github.com/DEEIX-AI/cpui). It uses system fonts only and needs no installer, background service, WebView, simulated input, or extra runtime. All settings stay in a readable TOML file inside `%LOCALAPPDATA%\CandyKit`.
+**Lightweight and self-contained:** CandyKit is a single standalone native Windows EXE built with Rust and [`cpui`](https://github.com/DEEIX-AI/cpui). It uses system fonts only and needs no installer, background service, WebView, simulated input, or extra runtime. All settings stay in a readable TOML file inside `%LOCALAPPDATA%\CandyKit` (or a `data` folder beside the EXE in portable mode).
 
 > **System requirements:** 64-bit Windows 10 1607 / Windows Server 2016 or later (x64).
 
@@ -94,11 +96,11 @@
 
 | Document | Covers |
 | --- | --- |
-| 📖&nbsp;[User guide](docs/user-guide.md) | Features, automatic tasks, context menu, HUD, and CLI |
+| 📖&nbsp;[User guide](docs/user-guide.md) | Features, automatic tasks, startup, context menu, Project Updates, HUD, and CLI |
 | 📝&nbsp;[Configuration reference](CandyKit.example.toml) | Every TOML field in English and Chinese |
 | 🎨&nbsp;[Design specification](DESIGN.md) | Mineral Cobalt tokens, layout, and motion |
 | 🛠️&nbsp;[Development guide](docs/development.md) | Architecture, builds, verification, and diagnostics |
-| 🔒&nbsp;[Privacy statement](docs/privacy.md) | The only two network features and what stays on your PC |
+| 🔒&nbsp;[Privacy statement](docs/privacy.md) | Every network feature and what stays on your PC |
 | 🗂️&nbsp;[Documentation index](docs/README.md) | Full doc list, screenshots, and release checklist |
 
 ## 🤝 Credits

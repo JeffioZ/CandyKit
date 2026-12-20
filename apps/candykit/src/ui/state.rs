@@ -531,6 +531,11 @@ pub struct MonitorUiState {
     pub store: core_mon::RepoMonitorStore,
     pub query: String,
     pub filter: MonitorFilter,
+    /// Frozen grouped display order `(group, repo_ids)` held while `checking` is
+    /// in flight so rows do not jump mid-check; cleared on completion or edits.
+    pub frozen_order: Option<Vec<(candykit_core::repo_monitor::MonitorGroup, Vec<String>)>>,
+    /// Filter/query snapshot that produced `frozen_order`; any change invalidates it.
+    pub frozen_key: (MonitorFilter, String),
     pub add_drawer: Option<MonitorAddDrawer>,
     pub detail_id: Option<String>,
     pub detail_closing: bool,
@@ -540,6 +545,7 @@ pub struct MonitorUiState {
     pub network_drawer_closing: bool,
     pub token_input: String,
     pub token_has_saved: bool,
+    pub token_unreadable: bool,
     pub token_verifying: bool,
     pub token_username: Option<String>,
     pub custom_node_input: String,
@@ -548,7 +554,7 @@ pub struct MonitorUiState {
     /// In-place accelerated asset download state.
     pub active_download: Option<ActiveAssetDownload>,
     pub completed_downloads:
-        std::collections::HashMap<String, (std::path::PathBuf, Option<String>)>,
+        std::collections::HashMap<(String, String), (std::path::PathBuf, Option<String>)>,
     /// Pending confirmation payload `(dir, file_count, total_bytes)` for clearing downloaded files.
     pub pending_clear_dl_dir: Option<(std::path::PathBuf, usize, u64)>,
     /// Lazy icon cache for tracked EXEs keyed by lowercase path.
@@ -822,8 +828,6 @@ pub struct UiState {
     pub toasts: Vec<PendingToast>,
     /// Last undoable deletion payload and creation time for `AppAction::Undo` / `Ctrl+Z`.
     pub last_undo: Option<(UndoPayload, Instant)>,
-    /// Last observed logical main-window height (used by `OpenPage` when main window is open).
-    pub last_window_h: f32,
     /// Active automation drawer.
     pub auto_drawer: Option<AutoDrawer>,
     pub auto_filter_idx: usize,
@@ -850,7 +854,7 @@ pub struct UiState {
     /// Active confirmation alert dialog.
     pub confirm_modal: Option<ConfirmModal>,
     /// Deferred page navigation waiting for a dirty-drawer discard confirmation.
-    pub pending_nav: Option<(Page, f32)>,
+    pub pending_nav: Option<Page>,
     /// Cached Windows sign-in autostart flag (avoids per-frame registry reads on Settings).
     pub autostart_enabled: Option<bool>,
     /// Pending Win32 dialog trigger flags consumed inside `ui()`.
@@ -926,7 +930,6 @@ impl UiState {
             lang: crate::current_lang(),
             toasts: Vec::new(),
             last_undo: None,
-            last_window_h: 540.0,
             auto_drawer: None,
             auto_filter_idx: 0,
             ctx_drawer: None,
@@ -1012,7 +1015,7 @@ impl UiState {
     /// Switches active page with rail-indicator glide, scroll reset, and
     /// automatic drawer dismissal. Prompts before discarding unsaved drawer edits.
     /// Queued HKLM context menu changes stay preserved across page switches.
-    pub fn navigate_to(&mut self, next: Page, window_h: f32) {
+    pub fn navigate_to(&mut self, next: Page) {
         if self.page == next {
             return;
         }
@@ -1020,7 +1023,7 @@ impl UiState {
             && !d.closing
             && d.is_dirty()
         {
-            self.pending_nav = Some((next, window_h));
+            self.pending_nav = Some(next);
             self.open_confirm(ConfirmModal::DiscardAutoDrawer);
             return;
         }
@@ -1028,12 +1031,12 @@ impl UiState {
             && !d.closing
             && d.is_dirty()
         {
-            self.pending_nav = Some((next, window_h));
+            self.pending_nav = Some(next);
             self.open_confirm(ConfirmModal::DiscardCtxDrawer);
             return;
         }
         if self.ctx_mgr.has_dirty_rename() {
-            self.pending_nav = Some((next, window_h));
+            self.pending_nav = Some(next);
             self.open_confirm(ConfirmModal::DiscardCtxMgrDrawer);
             return;
         }
@@ -1041,7 +1044,7 @@ impl UiState {
             && !d.closing
             && d.is_dirty()
         {
-            self.pending_nav = Some((next, window_h));
+            self.pending_nav = Some(next);
             self.open_confirm(ConfirmModal::DiscardAddNewMenuDrawer);
             return;
         }
@@ -1049,7 +1052,7 @@ impl UiState {
             && !d.closing
             && d.is_dirty()
         {
-            self.pending_nav = Some((next, window_h));
+            self.pending_nav = Some(next);
             self.open_confirm(ConfirmModal::DiscardAddSendToDrawer);
             return;
         }
@@ -1057,7 +1060,7 @@ impl UiState {
             && !d.closing
             && d.is_dirty()
         {
-            self.pending_nav = Some((next, window_h));
+            self.pending_nav = Some(next);
             self.open_confirm(ConfirmModal::DiscardAddStartupDrawer);
             return;
         }
@@ -1065,15 +1068,15 @@ impl UiState {
             && !d.closing
             && d.is_dirty()
         {
-            self.pending_nav = Some((next, window_h));
+            self.pending_nav = Some(next);
             self.open_confirm(ConfirmModal::DiscardMonitorAddDrawer);
             return;
         }
-        self.force_navigate_to(next, window_h);
+        self.force_navigate_to(next);
     }
 
     /// Unconditionally switches active page and dismisses any open drawers.
-    pub fn force_navigate_to(&mut self, next: Page, window_h: f32) {
+    pub fn force_navigate_to(&mut self, next: Page) {
         if self.page == next {
             return;
         }
@@ -1088,7 +1091,6 @@ impl UiState {
         if next == Page::Monitor {
             crate::ui::pages::monitor::on_enter_page(self);
         }
-        let _ = window_h;
         if let Some(d) = self.auto_drawer.as_mut()
             && !d.closing
         {
@@ -1180,8 +1182,10 @@ impl UiState {
         self.ctx_mgr.selected_id = None;
         self.ctx_mgr.sheet_closing = false;
         self.ctx_mgr.add_new_drawer = None;
+        self.ctx_mgr.add_sendto_drawer = None;
         self.ctx_mgr.options_drawer_open = false;
         self.ctx_mgr.restore_new_modal_open = false;
+        self.ctx_mgr.restore_sendto_modal_open = false;
         self.ctx_mgr.pending_delete_id = None;
         self.ctx_mgr.pending_delete_custom = None;
         self.ctx_mgr.rule_icons.clear();

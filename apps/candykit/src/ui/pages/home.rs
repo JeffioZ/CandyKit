@@ -29,7 +29,7 @@ fn local_now_minutes() -> i32 {
     i32::from(now.wHour) * 60 + i32::from(now.wMinute)
 }
 
-pub fn render_topbar_pill(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: f32) {
+pub fn render_topbar_pill(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let threshold = cfg_map(|c| c.power.battery_threshold);
     let (on_ac, bat_pct) = crate::power_supply_snapshot();
     // Only show the power-supply pill on battery-equipped devices
@@ -76,11 +76,11 @@ pub fn render_topbar_pill(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
         });
     ui.tooltip_with(&pill_resp, t_pub("tip_home_power_supply"));
     if pill_resp.clicked() {
-        state.navigate_to(Page::Power, window_h);
+        state.navigate_to(Page::Power);
     }
 }
 
-pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: f32) {
+pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let cfg = cfg_map(Clone::clone);
     let power = crate::effective_power_state();
     let timed = crate::timed_nosleep_state();
@@ -620,7 +620,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             reduced,
         );
         if nav {
-            state.navigate_to(Page::Power, window_h);
+            state.navigate_to(Page::Power);
         }
         if let Some(next) = tog {
             toggle_idle(state, next);
@@ -650,7 +650,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 &t_pub("auto_enable_sub"),
                 reduced,
             ) {
-                state.navigate_to(Page::Auto, window_h);
+                state.navigate_to(Page::Auto);
             }
         } else {
             let (auto_tag, auto_tone) = if cfg.automation.enabled {
@@ -682,7 +682,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 reduced,
             );
             if nav {
-                state.navigate_to(Page::Auto, window_h);
+                state.navigate_to(Page::Auto);
             }
             if let Some(next) = tog {
                 if let Err(err) = crate::edit_config(|c| c.automation.enabled = next) {
@@ -750,7 +750,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             reduced,
         );
         if nav {
-            state.navigate_to(Page::Ctx, window_h);
+            state.navigate_to(Page::Ctx);
         }
         if let Some(next) = tog {
             if let Err(err) = crate::edit_config(|c| c.ctx.enabled = next) {
@@ -834,7 +834,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             &hud_sub,
             reduced,
         ) {
-            state.navigate_to(Page::Hud, window_h);
+            state.navigate_to(Page::Hud);
         }
 
         row_divider(ui, p);
@@ -851,7 +851,31 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
             &t_pub("home_startup_sub"),
             reduced,
         ) {
-            state.navigate_to(Page::Startup, window_h);
+            state.navigate_to(Page::Startup);
+        }
+
+        row_divider(ui, p);
+
+        // Row 6: Project Updates (pure navigation row with updatable count badge)
+        let mon_updatable = state.monitor.updatable_count();
+        let mon_tag = (mon_updatable > 0)
+            .then(|| t_args("monitor_topbar_updatable", &[&mon_updatable.to_string()]));
+        if home_nav_row(
+            ui,
+            p,
+            "monitor",
+            IconName::Download,
+            &t_pub("page_monitor"),
+            mon_tag.as_deref(),
+            if mon_updatable > 0 {
+                TagTone::Primary
+            } else {
+                TagTone::Neutral
+            },
+            &t_pub("home_monitor_sub"),
+            reduced,
+        ) {
+            state.navigate_to(Page::Monitor);
         }
     });
 }

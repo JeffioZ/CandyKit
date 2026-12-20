@@ -1,8 +1,8 @@
 //! Automatic-task model, validation, and normalization.
 //!
-//! String-based enums and stable TOML field names preserve existing
-//! `IdleTrigger.toml` rule lists. Runtime-state loading also supports
-//! earlier `IdleTrigger.state.json` occurrence formats.
+//! String-based enums and stable TOML field names keep rule lists written by
+//! earlier CandyKit versions loadable. Runtime-state loading also accepts
+//! older `state.json` occurrence formats.
 
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -631,7 +631,7 @@ pub fn weekday_key(day_of_week_sunday_zero: usize) -> &'static str {
     ALL_DAYS[day_of_week_sunday_zero % 7]
 }
 
-/// Scheduler bookkeeping kept outside `IdleTrigger.toml`.
+/// Scheduler bookkeeping kept outside `config.toml` (persisted in `state.json`).
 #[derive(Debug, Clone, Default)]
 pub struct RuntimeState {
     pub last_occurrences: BTreeMap<String, String>,

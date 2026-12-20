@@ -61,7 +61,21 @@ pub fn load_config(path: &Path) -> Result<LoadedConfig, CoreError> {
         detail: err.to_string(),
     })?;
 
-    if table.contains_key("schema_version") {
+    let has_v4_section = [
+        "app",
+        "power",
+        "idle",
+        "automation",
+        "theme",
+        "hud",
+        "ctx",
+        "github",
+        "monitor",
+    ]
+    .iter()
+    .any(|k| matches!(table.get(*k), Some(toml::Value::Table(_))));
+
+    if table.contains_key("schema_version") || has_v4_section {
         let parsed: AppConfig =
             toml::from_str(raw_trimmed).map_err(|err| CoreError::ParseConfig {
                 path: path.to_path_buf(),

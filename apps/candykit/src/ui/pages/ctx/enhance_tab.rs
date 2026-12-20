@@ -359,8 +359,7 @@ pub(super) fn render_options_tab(
     master_disabled: bool,
 ) {
     // ---- Card 1: CandyKit Context Menu -------------------------------------
-    section_label_first(ui, p, &t_pub("ctx_opt_candy_section"));
-    l1_card(ui, p, |ui| {
+    sheet_list_card(ui, p, &t_pub("ctx_opt_candy_section"), |ui| {
         let mut enabled = cfg.ctx.enabled;
         if setting_switch_row(
             ui,
@@ -418,8 +417,7 @@ pub(super) fn render_options_tab(
     });
 
     // ---- Card 2: System Context Menu Settings ------------------------------
-    section_label(ui, p, &t_pub("ctx_opt_sys_section"));
-    l1_card(ui, p, |ui| {
+    sheet_list_card(ui, p, &t_pub("ctx_opt_sys_section"), |ui| {
         if crate::system::is_windows_11() {
             let classic_state = crate::ctx::menu::classic_state();
             let mut classic_on = matches!(
@@ -487,33 +485,15 @@ pub fn render_options_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
             .body(|ui| {
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .pb(10.0)
-                            .body(|ui| {
-                                ui.text(t_pub("ctx_tab_options"))
-                                    .text_size(FS_MODAL)
-                                    .font_semibold()
-                                    .text_color(p.text1);
-                                if ghost_icon_btn(
-                                    ui,
-                                    p,
-                                    IconName::Close,
-                                    &t_pub("btn_close"),
-                                    false,
-                                    false,
-                                ) {
-                                    close_req = true;
-                                }
-                            });
-                        ui.separator();
+                        if drawer_header(ui, p, &t_pub("ctx_tab_options")) {
+                            close_req = true;
+                        }
                         ui.scroll()
                             .w_fill()
                             .h(Sizing::FILL)
                             .py(12.0)
                             .pr(10.0)
+                            .gap(12.0)
                             .body(|ui| {
                                 render_options_tab(ui, p, state, &cfg, master_disabled);
                             });

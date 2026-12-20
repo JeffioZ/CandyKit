@@ -21,7 +21,7 @@ use cpui::{
 };
 
 use super::tokens::{
-    CandyPalette, FS_BODY, FS_CTRL, FS_META, FS_SUB, R_CARD, R_CTRL, R_SHEET_CARD, decel,
+    CandyPalette, FS_BODY, FS_CTRL, FS_META, FS_MODAL, FS_SUB, R_CARD, R_CTRL, R_SHEET_CARD, decel,
 };
 
 /// Single non-generic instantiation of `Container::children` so hundreds of

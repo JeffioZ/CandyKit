@@ -1,38 +1,7 @@
 use super::*;
 
-fn kv_row(ui: &mut Ui<'_>, p: &CandyPalette, k: &str, v: &str) {
-    ui.row()
-        .w_fill()
-        .justify_between()
-        .items_center()
-        .gap(10.0)
-        .py(4.0)
-        .body(|ui| {
-            ui.text(k).text_size(FS_CTRL).text_color(p.text3);
-            ui.text(v)
-                .text_size(FS_CTRL)
-                .tabular_nums(true)
-                .text_color(p.text1)
-                .truncate();
-        });
-}
-
 fn code_box(ui: &mut Ui<'_>, p: &CandyPalette, text: &str) {
-    let wrapped = wrap_win_path(text, 40);
-    render_mono_path_box(ui, p, &wrapped, R_CTRL);
-}
-
-fn kv_pill_row(ui: &mut Ui<'_>, p: &CandyPalette, k: &str, v: &str, tone: TagTone) {
-    ui.row()
-        .w_fill()
-        .justify_between()
-        .items_center()
-        .gap(10.0)
-        .py(4.0)
-        .body(|ui| {
-            ui.text(k).text_size(FS_CTRL).text_color(p.text3);
-            pill_tag(ui, p, v, tone);
-        });
+    render_mono_path_box(ui, p, text, MONO_PATH_COLS_CARD, R_CTRL);
 }
 
 pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
@@ -82,45 +51,25 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                             return;
                         };
                         ui.column().fill().body(|ui| {
-                            ui.row()
-                                .w_fill()
-                                .justify_between()
-                                .items_center()
-                                .pb(10.0)
-                                .body(|ui| {
-                                    ui.text(&item.name)
-                                        .w(Sizing::FILL)
-                                        .text_size(FS_MODAL)
-                                        .font_semibold()
-                                        .text_color(p.text1)
-                                        .truncate();
-                                    if ghost_icon_btn(
-                                        ui,
-                                        p,
-                                        IconName::Close,
-                                        &t_pub("btn_close"),
-                                        false,
-                                        false,
-                                    ) {
-                                        request_close = true;
-                                    }
-                                });
-                            ui.separator();
+                            if drawer_header(ui, p, &item.name) {
+                                request_close = true;
+                            }
                             ui.scroll()
                                 .w_fill()
                                 .h(Sizing::FILL)
                                 .py(12.0)
                                 .pr(10.0)
+                                .gap(12.0)
                                 .body(|ui| {
-                                    ui.column().w_fill().gap(10.0).body(|ui| {
-                                        sheet_card(ui, p, "", |ui| {
-                                            kv_row(
+                                    sheet_card(ui, p, "", |ui| {
+                                        drawer_kv_group(ui, |ui| {
+                                            drawer_kv_row(
                                                 ui,
                                                 p,
                                                 &t_pub("startup_kv_publisher"),
                                                 &item.publisher,
                                             );
-                                            row_divider(ui, p);
+                                            ui.separator();
                                             let loc_s = if item.requires_admin {
                                                 format!(
                                                     "{} ({})",
@@ -130,9 +79,14 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             } else {
                                                 loc_label(item.location)
                                             };
-                                            kv_row(ui, p, &t_pub("startup_kv_location"), &loc_s);
-                                            row_divider(ui, p);
-                                            kv_pill_row(
+                                            drawer_kv_row(
+                                                ui,
+                                                p,
+                                                &t_pub("startup_kv_location"),
+                                                &loc_s,
+                                            );
+                                            ui.separator();
+                                            drawer_kv_pill_row(
                                                 ui,
                                                 p,
                                                 &t_pub("startup_kv_sig"),
@@ -147,7 +101,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                     TagTone::Neutral
                                                 },
                                             );
-                                            row_divider(ui, p);
+                                            ui.separator();
                                             let (st_s, st_tone) = if item.broken {
                                                 (t_pub("startup_status_broken"), TagTone::Warning)
                                             } else if item.enabled {
@@ -155,7 +109,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             } else {
                                                 (t_pub("startup_status_disabled"), TagTone::Neutral)
                                             };
-                                            kv_pill_row(
+                                            drawer_kv_pill_row(
                                                 ui,
                                                 p,
                                                 &t_pub("startup_kv_state"),
@@ -163,50 +117,49 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 st_tone,
                                             );
                                         });
-                                        sheet_card(ui, p, &t_pub("startup_kv_cmd"), |ui| {
-                                            ui.column().w_fill().gap(8.0).body(|ui| {
-                                                code_box(ui, p, &item.command);
-                                                ui.row().w_fill().gap(6.0).body(|ui| {
-                                                    if !item.target_path.is_empty()
-                                                        && !item.broken
-                                                        && ghost_accent_btn(
-                                                            ui,
-                                                            p,
-                                                            &t_pub("ctxm_open_file_loc"),
-                                                            None,
-                                                        )
-                                                    {
-                                                        open_file_req =
-                                                            Some(item.target_path.clone());
-                                                    }
-                                                    let copy_lbl = if copied_active {
-                                                        t_pub("startup_copied")
-                                                    } else {
-                                                        t_pub("startup_copy_cmd")
-                                                    };
-                                                    if ghost_accent_btn(ui, p, &copy_lbl, None) {
-                                                        copy_req = Some(item.command.clone());
-                                                    }
-                                                });
-                                                ui.text(t_pub("startup_kv_source"))
-                                                    .text_size(FS_SUB)
-                                                    .font_medium()
-                                                    .text_color(p.text2);
-                                                code_box(ui, p, &item.reg_source);
-                                                if item.reg_source.starts_with("HK") {
-                                                    ui.row().w_fill().gap(6.0).body(|ui| {
-                                                        if ghost_accent_btn(
-                                                            ui,
-                                                            p,
-                                                            &t_pub("ctxm_open_reg"),
-                                                            None,
-                                                        ) {
-                                                            open_reg_req =
-                                                                Some(item.reg_source.clone());
-                                                        }
-                                                    });
+                                    });
+                                    sheet_card(ui, p, &t_pub("startup_kv_cmd"), |ui| {
+                                        ui.column().w_fill().gap(8.0).body(|ui| {
+                                            code_box(ui, p, &item.command);
+                                            ui.row().w_fill().gap(6.0).body(|ui| {
+                                                if !item.target_path.is_empty()
+                                                    && !item.broken
+                                                    && ghost_accent_btn(
+                                                        ui,
+                                                        p,
+                                                        &t_pub("ctxm_open_file_loc"),
+                                                        None,
+                                                    )
+                                                {
+                                                    open_file_req = Some(item.target_path.clone());
+                                                }
+                                                let copy_lbl = if copied_active {
+                                                    t_pub("startup_copied")
+                                                } else {
+                                                    t_pub("startup_copy_cmd")
+                                                };
+                                                if ghost_accent_btn(ui, p, &copy_lbl, None) {
+                                                    copy_req = Some(item.command.clone());
                                                 }
                                             });
+                                            ui.text(t_pub("startup_kv_source"))
+                                                .text_size(FS_SUB)
+                                                .font_medium()
+                                                .text_color(p.text2);
+                                            code_box(ui, p, &item.reg_source);
+                                            if item.reg_source.starts_with("HK") {
+                                                ui.row().w_fill().gap(6.0).body(|ui| {
+                                                    if ghost_accent_btn(
+                                                        ui,
+                                                        p,
+                                                        &t_pub("ctxm_open_reg"),
+                                                        None,
+                                                    ) {
+                                                        open_reg_req =
+                                                            Some(item.reg_source.clone());
+                                                    }
+                                                });
+                                            }
                                         });
                                     });
                                 });
@@ -253,49 +206,32 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                             return;
                         };
                         ui.column().fill().body(|ui| {
-                            ui.row()
-                                .w_fill()
-                                .justify_between()
-                                .items_center()
-                                .pb(10.0)
-                                .body(|ui| {
-                                    ui.text(&t.name)
-                                        .w(Sizing::FILL)
-                                        .text_size(FS_MODAL)
-                                        .font_semibold()
-                                        .text_color(p.text1)
-                                        .truncate();
-                                    if ghost_icon_btn(
-                                        ui,
-                                        p,
-                                        IconName::Close,
-                                        &t_pub("btn_close"),
-                                        false,
-                                        false,
-                                    ) {
-                                        request_close = true;
-                                    }
-                                });
-                            ui.separator();
+                            if drawer_header(ui, p, &t.name) {
+                                request_close = true;
+                            }
                             ui.scroll()
                                 .w_fill()
                                 .h(Sizing::FILL)
                                 .py(12.0)
                                 .pr(10.0)
+                                .gap(12.0)
                                 .body(|ui| {
-                                    ui.column().w_fill().gap(10.0).body(|ui| {
-                                        sheet_card(ui, p, "", |ui| {
-                                            kv_row(ui, p, &t_pub("startup_task_path"), &t.folder);
-                                            row_divider(ui, p);
-                                            kv_row(ui, p, &t_pub("startup_task_author"), &t.author);
-                                            row_divider(ui, p);
-                                            kv_row(
+                                    sheet_card(ui, p, "", |ui| {
+                                        drawer_kv_group(ui, |ui| {
+                                            drawer_kv_row(
+                                                ui,
+                                                p,
+                                                &t_pub("startup_task_author"),
+                                                &t.author,
+                                            );
+                                            ui.separator();
+                                            drawer_kv_row(
                                                 ui,
                                                 p,
                                                 &t_pub("startup_task_trigger"),
                                                 &t.trigger_text,
                                             );
-                                            row_divider(ui, p);
+                                            ui.separator();
                                             let res_s = format!(
                                                 "{} · {}",
                                                 t.last_run,
@@ -304,39 +240,64 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                     state.lang
                                                 )
                                             );
-                                            kv_row(ui, p, &t_pub("startup_task_last"), &res_s);
-                                            row_divider(ui, p);
-                                            kv_row(ui, p, &t_pub("startup_task_next"), &t.next_run);
+                                            drawer_kv_row(
+                                                ui,
+                                                p,
+                                                &t_pub("startup_task_last"),
+                                                &res_s,
+                                            );
+                                            ui.separator();
+                                            drawer_kv_row(
+                                                ui,
+                                                p,
+                                                &t_pub("startup_task_next"),
+                                                &t.next_run,
+                                            );
                                         });
-                                        sheet_card(ui, p, &t_pub("startup_task_exec"), |ui| {
-                                            ui.column().w_fill().gap(8.0).body(|ui| {
-                                                let cmd_s = if t.command.is_empty() {
-                                                    "—"
-                                                } else {
-                                                    &t.command
-                                                };
-                                                code_box(ui, p, cmd_s);
-                                                ui.row().w_fill().gap(6.0).pt(2.0).body(|ui| {
-                                                    if !t.target_path.is_empty()
-                                                        && ghost_accent_btn(
-                                                            ui,
-                                                            p,
-                                                            &t_pub("ctxm_open_file_loc"),
-                                                            None,
-                                                        )
-                                                    {
-                                                        open_file_req = Some(t.target_path.clone());
-                                                    }
-                                                    if ghost_accent_btn(
+                                    });
+                                    sheet_card(ui, p, &t_pub("startup_task_exec"), |ui| {
+                                        ui.column().w_fill().gap(8.0).body(|ui| {
+                                            let cmd_s = if t.command.is_empty() {
+                                                "—"
+                                            } else {
+                                                &t.command
+                                            };
+                                            code_box(ui, p, cmd_s);
+                                            ui.row().w_fill().gap(6.0).body(|ui| {
+                                                if !t.target_path.is_empty()
+                                                    && ghost_accent_btn(
                                                         ui,
                                                         p,
-                                                        &t_pub("startup_open_taskschd"),
+                                                        &t_pub("ctxm_open_file_loc"),
                                                         None,
-                                                    ) {
-                                                        open_sched_req = true;
+                                                    )
+                                                {
+                                                    open_file_req = Some(t.target_path.clone());
+                                                }
+                                                if !t.command.is_empty() {
+                                                    let copy_lbl = if copied_active {
+                                                        t_pub("startup_copied")
+                                                    } else {
+                                                        t_pub("startup_copy_cmd")
+                                                    };
+                                                    if ghost_accent_btn(ui, p, &copy_lbl, None) {
+                                                        copy_req = Some(t.command.clone());
                                                     }
-                                                });
+                                                }
+                                                if ghost_accent_btn(
+                                                    ui,
+                                                    p,
+                                                    &t_pub("startup_open_taskschd"),
+                                                    None,
+                                                ) {
+                                                    open_sched_req = true;
+                                                }
                                             });
+                                            ui.text(t_pub("startup_task_path"))
+                                                .text_size(FS_SUB)
+                                                .font_medium()
+                                                .text_color(p.text2);
+                                            code_box(ui, p, &t.folder);
                                         });
                                     });
                                 });
@@ -392,52 +353,31 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                         };
 
                         ui.column().fill().body(|ui| {
-                            ui.row()
-                                .w_fill()
-                                .justify_between()
-                                .items_center()
-                                .pb(10.0)
-                                .body(|ui| {
-                                    ui.text(&s.display_name)
-                                        .w(Sizing::FILL)
-                                        .text_size(FS_MODAL)
-                                        .font_semibold()
-                                        .text_color(p.text1)
-                                        .truncate();
-                                    if ghost_icon_btn(
-                                        ui,
-                                        p,
-                                        IconName::Close,
-                                        &t_pub("btn_close"),
-                                        false,
-                                        false,
-                                    ) {
-                                        request_close = true;
-                                    }
-                                });
-                            ui.separator();
+                            if drawer_header(ui, p, &s.display_name) {
+                                request_close = true;
+                            }
                             ui.scroll()
                                 .w_fill()
                                 .h(Sizing::FILL)
                                 .py(12.0)
                                 .pr(10.0)
+                                .gap(12.0)
                                 .body(|ui| {
-                                    ui.column().w_fill().gap(10.0).body(|ui| {
-                                        if s.is_protected {
-                                            ui.alert(t_pub("startup_svc_protected_alert"))
-                                                .warning();
-                                        } else if s.is_microsoft {
-                                            ui.alert(t_pub("startup_svc_ms_alert")).warning();
-                                        }
+                                    if s.is_protected {
+                                        ui.alert(t_pub("startup_svc_protected_alert")).warning();
+                                    } else if s.is_microsoft {
+                                        ui.alert(t_pub("startup_svc_ms_alert")).warning();
+                                    }
 
-                                        sheet_card(ui, p, "", |ui| {
-                                            kv_row(
+                                    sheet_card(ui, p, "", |ui| {
+                                        drawer_kv_group(ui, |ui| {
+                                            drawer_kv_row(
                                                 ui,
                                                 p,
                                                 &t_pub("startup_svc_id"),
                                                 &s.service_name,
                                             );
-                                            row_divider(ui, p);
+                                            ui.separator();
                                             let run_s = if let Some(pid) = s.pid {
                                                 format!(
                                                     "{} (PID {pid})",
@@ -446,17 +386,35 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             } else {
                                                 t_pub("startup_state_stopped")
                                             };
-                                            kv_row(ui, p, &t_pub("startup_kv_state"), &run_s);
-                                            row_divider(ui, p);
+                                            drawer_kv_row(
+                                                ui,
+                                                p,
+                                                &t_pub("startup_kv_state"),
+                                                &run_s,
+                                            );
+                                            ui.separator();
+                                            drawer_kv_row(
+                                                ui,
+                                                p,
+                                                &t_pub("startup_svc_account"),
+                                                if s.account.is_empty() {
+                                                    "—"
+                                                } else {
+                                                    &s.account
+                                                },
+                                            );
+                                            ui.separator();
                                             ui.row()
                                                 .w_fill()
                                                 .justify_between()
                                                 .items_center()
-                                                .py(4.0)
+                                                .gap(12.0)
+                                                .py(6.0)
                                                 .body(|ui| {
                                                     ui.text(t_pub("startup_svc_start_type"))
                                                         .text_size(FS_CTRL)
-                                                        .text_color(p.text3);
+                                                        .text_color(p.text3)
+                                                        .truncate();
                                                     let labels = [
                                                         t_pub("startup_svc_auto"),
                                                         t_pub("startup_svc_delayed"),
@@ -482,31 +440,22 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                         svc_type_req = Some((s.clone(), next_st));
                                                     }
                                                 });
-                                            row_divider(ui, p);
-                                            kv_row(
-                                                ui,
-                                                p,
-                                                &t_pub("startup_svc_account"),
-                                                if s.account.is_empty() {
-                                                    "—"
-                                                } else {
-                                                    &s.account
-                                                },
-                                            );
                                         });
+                                    });
 
-                                        sheet_card(ui, p, &t_pub("startup_svc_desc_hdr"), |ui| {
-                                            ui.column().w_fill().gap(8.0).body(|ui| {
-                                                if !s.description.is_empty() {
-                                                    ui.text(&s.description)
-                                                        .text_size(FS_SUB)
-                                                        .text_color(p.text2);
-                                                }
-                                                ui.text(t_pub("startup_svc_bin"))
+                                    sheet_card(ui, p, &t_pub("startup_svc_desc_hdr"), |ui| {
+                                        ui.column().w_fill().gap(8.0).body(|ui| {
+                                            if !s.description.is_empty() {
+                                                ui.text(&s.description)
                                                     .text_size(FS_SUB)
-                                                    .font_medium()
                                                     .text_color(p.text2);
-                                                code_box(ui, p, &s.binary_path);
+                                            }
+                                            ui.text(t_pub("startup_svc_bin"))
+                                                .text_size(FS_SUB)
+                                                .font_medium()
+                                                .text_color(p.text2);
+                                            code_box(ui, p, &s.binary_path);
+                                            ui.row().w_fill().gap(6.0).body(|ui| {
                                                 if !s.target_path.is_empty()
                                                     && ghost_accent_btn(
                                                         ui,
@@ -516,6 +465,16 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                     )
                                                 {
                                                     open_file_req = Some(s.target_path.clone());
+                                                }
+                                                if !s.binary_path.is_empty() {
+                                                    let copy_lbl = if copied_active {
+                                                        t_pub("startup_copied")
+                                                    } else {
+                                                        t_pub("startup_copy_cmd")
+                                                    };
+                                                    if ghost_accent_btn(ui, p, &copy_lbl, None) {
+                                                        copy_req = Some(s.binary_path.clone());
+                                                    }
                                                 }
                                             });
                                         });
@@ -596,11 +555,12 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
     if let Some(txt) = copy_req {
         crate::startup::copy_text_to_clipboard(&txt);
         state.startup.copied_until = Some(Instant::now() + Duration::from_millis(1400));
-        let _ = std::thread::Builder::new()
-            .name("copied-reset".into())
-            .spawn(|| {
+        // Single-slot timer: the finished task wakes cpui to clear the "copied" state;
+        // repeated copies supersede the previous timer instead of stacking threads.
+        crate::app::AppRuntime::global()
+            .tasks()
+            .spawn_latest("startup.copied_reset", |_token| {
                 std::thread::sleep(Duration::from_millis(1450));
-                crate::ui::notify_refresh();
             });
     }
     if let Some(id) = delete_app_req {
@@ -726,114 +686,88 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                 };
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .pb(10.0)
-                            .body(|ui| {
-                                ui.text(t_pub("startup_add_title"))
-                                    .text_size(FS_MODAL)
-                                    .font_semibold()
-                                    .text_color(p.text1);
-                                if ghost_icon_btn(
-                                    ui,
-                                    p,
-                                    IconName::Close,
-                                    &t_pub("btn_close"),
-                                    false,
-                                    false,
-                                ) {
-                                    request_close = true;
-                                }
-                            });
-                        ui.separator();
+                        if drawer_header(ui, p, &t_pub("startup_add_title")) {
+                            request_close = true;
+                        }
 
                         ui.scroll()
                             .w_fill()
                             .h(Sizing::FILL)
                             .py(12.0)
                             .pr(10.0)
+                            .gap(12.0)
                             .body(|ui| {
                                 sheet_card(ui, p, "", |ui| {
-                                    ui.column().w_fill().gap(10.0).body(|ui| {
-                                        ui.column().w_fill().gap(4.0).body(|ui| {
-                                            ui.text(t_pub("startup_add_field_name"))
-                                                .text_size(FS_SUB)
-                                                .font_medium()
-                                                .text_color(p.text2);
+                                    ui.column().w_fill().gap(4.0).body(|ui| {
+                                        ui.text(t_pub("startup_add_field_name"))
+                                            .text_size(FS_SUB)
+                                            .font_medium()
+                                            .text_color(p.text2);
+                                        if ui
+                                            .text_input(&mut drawer.name)
+                                            .placeholder(t_pub("startup_add_name_ph"))
+                                            .small()
+                                            .w_fill()
+                                            .changed()
+                                        {
+                                            drawer.error = None;
+                                        }
+                                    });
+                                    ui.column().w_fill().gap(4.0).body(|ui| {
+                                        ui.text(t_pub("startup_add_field_cmd"))
+                                            .text_size(FS_SUB)
+                                            .font_medium()
+                                            .text_color(p.text2);
+                                        ui.row().w_fill().gap(6.0).body(|ui| {
                                             if ui
-                                                .text_input(&mut drawer.name)
-                                                .placeholder(t_pub("startup_add_name_ph"))
+                                                .text_input(&mut drawer.command)
+                                                .placeholder("C:\\Program Files\\...\\app.exe")
                                                 .small()
-                                                .w_fill()
+                                                .w(Sizing::FILL)
                                                 .changed()
                                             {
                                                 drawer.error = None;
                                             }
-                                        });
-                                        ui.column().w_fill().gap(4.0).body(|ui| {
-                                            ui.text(t_pub("startup_add_field_cmd"))
-                                                .text_size(FS_SUB)
-                                                .font_medium()
-                                                .text_color(p.text2);
-                                            ui.row().w_fill().gap(6.0).body(|ui| {
-                                                if ui
-                                                    .text_input(&mut drawer.command)
-                                                    .placeholder("C:\\Program Files\\...\\app.exe")
-                                                    .small()
-                                                    .w(Sizing::FILL)
-                                                    .changed()
-                                                {
-                                                    drawer.error = None;
-                                                }
-                                                if ui
-                                                    .button(t_pub("btn_browse"))
-                                                    .outline()
-                                                    .small()
-                                                    .clicked()
-                                                {
-                                                    browse_req = true;
-                                                }
-                                            });
-                                        });
-                                        ui.column().w_fill().gap(4.0).body(|ui| {
-                                            ui.text(t_pub("startup_add_field_scope"))
-                                                .text_size(FS_SUB)
-                                                .font_medium()
-                                                .text_color(p.text2);
-                                            let labels = [
-                                                t_pub("startup_add_scope_hkcu"),
-                                                t_pub("startup_add_scope_hklm"),
-                                            ];
-                                            let refs = [labels[0].as_str(), labels[1].as_str()];
-                                            if let Some(next) = select_index(
-                                                ui,
-                                                drawer.loc_idx,
-                                                &refs,
-                                                Sizing::FILL,
-                                                false,
-                                                None,
-                                            ) {
-                                                drawer.loc_idx = next;
-                                                drawer.error = None;
+                                            if ui.button(t_pub("btn_browse")).small().clicked() {
+                                                browse_req = true;
                                             }
                                         });
+                                    });
+                                    ui.column().w_fill().gap(4.0).body(|ui| {
+                                        ui.text(t_pub("startup_add_field_scope"))
+                                            .text_size(FS_SUB)
+                                            .font_medium()
+                                            .text_color(p.text2);
+                                        let labels = [
+                                            t_pub("startup_add_scope_hkcu"),
+                                            t_pub("startup_add_scope_hklm"),
+                                        ];
+                                        let refs = [labels[0].as_str(), labels[1].as_str()];
+                                        if let Some(next) = select_index(
+                                            ui,
+                                            drawer.loc_idx,
+                                            &refs,
+                                            Sizing::FILL,
+                                            false,
+                                            None,
+                                        ) {
+                                            drawer.loc_idx = next;
+                                            drawer.error = None;
+                                        }
                                     });
                                 });
                             });
 
                         if let Some(err) = drawer.error.as_deref() {
-                            ui.column().w_fill().pb(8.0).body(|ui| {
-                                ui.alert(err).danger();
-                            });
+                            drawer_error_dock(ui, err);
                         }
 
                         ui.separator();
                         ui.row()
                             .w_fill()
-                            .justify_between()
+                            .justify_end()
                             .items_center()
+                            .gap(8.0)
                             .pt(10.0)
                             .body(|ui| {
                                 if ui
@@ -914,12 +848,17 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
         } else {
             d.closing = true;
             ui.close_dialog("startup_add_drawer");
+            let toast_name = name.clone();
             let op = PendingStartupOp::AddApp {
                 name,
                 command: cmd,
                 location: loc,
             };
             state.startup.pending_ops.insert(op.dedup_key(), op);
+            state.toast(
+                ToastKind::Info,
+                t_args("startup_add_queued", &[&toast_name]),
+            );
         }
     }
 

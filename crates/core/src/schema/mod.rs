@@ -7,7 +7,6 @@
 //!   `[extensions.<module_id>]` without touching core schema definitions.
 
 pub mod migrate_v3;
-pub mod state;
 pub mod store;
 pub mod types;
 
@@ -19,7 +18,6 @@ use crate::automation::{self, Rule};
 use crate::ctx_menu::CtxRule;
 use crate::key_hud;
 use crate::repo_monitor::{GitHubAccelPrefs, MonitorSyncFrequency};
-pub use state::{AppState, load_state, save_state};
 pub use store::{LoadedConfig, load_config, save_config, serialize_config};
 pub use types::*;
 
@@ -533,5 +531,46 @@ mod tests {
         assert!(migrated.hud.key_cast.enabled);
         assert!(migrated.ctx.enhance.copy_tree);
         assert_eq!(migrated.ctx.enhance.tree_max_depth, 6);
+    }
+
+    #[test]
+    fn example_config_parses_with_every_section() {
+        let text = include_str!("../../../../CandyKit.example.toml");
+        let parsed: AppConfig = toml::from_str(text).expect("example config must parse");
+        assert_eq!(parsed.schema_version, SCHEMA_VERSION);
+        assert_eq!(
+            parsed.monitor.sync_frequency,
+            crate::repo_monitor::MonitorSyncFrequency::Every6Hours
+        );
+        assert!(parsed.monitor.check_on_open);
+        assert!(!parsed.github.accel.enabled);
+        assert!(parsed.github.accel.fallback_to_direct);
+        assert!(
+            !parsed.github.accel.nodes.is_empty(),
+            "built-in nodes fill in when omitted"
+        );
+    }
+
+    #[test]
+    fn v4_sections_without_schema_version_are_not_treated_as_v3() {
+        let dir = std::env::temp_dir().join(format!(
+            "candykit-schema-test-{}-{}",
+            std::process::id(),
+            line!()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(
+            &path,
+            "[power]\nstay_awake = true\nbattery_threshold = 42\n\n[theme]\nenabled = true\n",
+        )
+        .unwrap();
+        let loaded = load_config(&path).expect("load");
+        assert!(!loaded.migrated_from_v3);
+        assert!(loaded.config.power.stay_awake);
+        assert_eq!(loaded.config.power.battery_threshold, 42);
+        assert!(loaded.config.theme.enabled);
+        assert!(!dir.join("config.v3.bak").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

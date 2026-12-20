@@ -323,6 +323,53 @@ pub fn check_all_repos(
 const ASSET_DOWNLOAD_TIMEOUTS: candykit_platform::net::Timeouts = (10_000, 10_000, 30_000, 60_000);
 const MAX_ASSET_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 2 GB cap
 
+/// Sanitizes a GitHub release asset filename for safe Windows filesystem use.
+/// Strips illegal path characters & ASCII control chars, and prefixes Windows
+/// reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1..9`, `LPT1..9`).
+pub fn sanitize_asset_filename(asset_name: &str) -> Option<String> {
+    let cleaned: String = asset_name
+        .chars()
+        .filter(|&c| {
+            !c.is_control() && !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let stem = trimmed.split('.').next().unwrap_or(trimmed).trim();
+    let is_reserved = matches!(
+        stem.to_ascii_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    );
+    if is_reserved {
+        Some(format!("_{trimmed}"))
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
 /// Sanitizes an asset filename and downloads it into `target_dir` using the global
 /// GitHub acceleration engine. Never overwrites installed app binaries or executes installers.
 /// Returns `Ok((saved_path, used_mirror_host))`.
@@ -333,16 +380,11 @@ pub fn download_asset_to_dir(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(PathBuf, Option<String>), String> {
-    let safe_name: String = asset_name
-        .chars()
-        .filter(|&c| !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
-        .collect();
-    let safe_name = safe_name.trim().trim_matches('.');
-    if safe_name.is_empty() {
-        return Err("Invalid asset filename".into());
-    }
-    std::fs::create_dir_all(target_dir).map_err(|e| format!("Failed to create folder: {e}"))?;
-    let dest = target_dir.join(safe_name);
+    let safe_name = sanitize_asset_filename(asset_name)
+        .ok_or_else(|| crate::t_pub("monitor_err_invalid_filename"))?;
+    std::fs::create_dir_all(target_dir)
+        .map_err(|e| crate::t_args("monitor_err_create_dir", &[&e.to_string()]))?;
+    let dest = target_dir.join(&safe_name);
     let part = target_dir.join(format!("{safe_name}.part"));
     let _ = std::fs::remove_file(&part);
 
@@ -359,10 +401,11 @@ pub fn download_asset_to_dir(
     if let Err(err) = std::fs::rename(&part, &dest) {
         if dest.exists() {
             let _ = std::fs::remove_file(&dest);
-            std::fs::rename(&part, &dest).map_err(|e| format!("Failed to save file: {e}"))?;
+            std::fs::rename(&part, &dest)
+                .map_err(|e| crate::t_args("monitor_err_save_file", &[&e.to_string()]))?;
         } else {
             let _ = std::fs::remove_file(&part);
-            return Err(format!("Failed to save file: {err}"));
+            return Err(crate::t_args("monitor_err_save_file", &[&err.to_string()]));
         }
     }
     Ok((dest, mirror))
@@ -454,4 +497,36 @@ pub fn clear_download_dir(dir: &Path) -> (usize, usize) {
         }
     }
     (deleted, failed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize_asset_filename;
+
+    #[test]
+    fn asset_names_are_sanitized_for_windows() {
+        assert_eq!(
+            sanitize_asset_filename("app-x64.zip").as_deref(),
+            Some("app-x64.zip")
+        );
+        assert_eq!(
+            sanitize_asset_filename("..\\..\\evil.exe").as_deref(),
+            Some("evil.exe")
+        );
+        assert_eq!(
+            sanitize_asset_filename("a\u{0}b\u{1f}c.txt").as_deref(),
+            Some("abc.txt")
+        );
+        assert_eq!(
+            sanitize_asset_filename("NUL.exe").as_deref(),
+            Some("_NUL.exe")
+        );
+        assert_eq!(sanitize_asset_filename("com1").as_deref(), Some("_com1"));
+        assert_eq!(
+            sanitize_asset_filename("COM10.zip").as_deref(),
+            Some("COM10.zip")
+        );
+        assert_eq!(sanitize_asset_filename(" ... "), None);
+        assert_eq!(sanitize_asset_filename("<>|"), None);
+    }
 }

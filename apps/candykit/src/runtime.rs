@@ -30,10 +30,6 @@ pub(crate) fn config_writer() -> std::sync::MutexGuard<'static, ()> {
     lock(&CONFIG_WRITER)
 }
 
-pub(crate) fn config_snapshot() -> Option<AppConfig> {
-    lock(&CONFIG_APP).clone()
-}
-
 pub(crate) fn config_app() -> Option<AppConfig> {
     lock(&CONFIG_APP).clone()
 }
@@ -62,8 +58,7 @@ pub(crate) fn initialize_config(
 ) {
     let _writer = config_writer();
     *lock(&CONFIG_PATH) = Some(path);
-    *lock(&CONFIG_APP) = Some(app.clone());
-    crate::app::AppRuntime::global().set_config(app);
+    *lock(&CONFIG_APP) = Some(app);
     *lock(&CONFIG_SOURCE) = source_text;
     CONFIG_LOAD_FAILED.store(load_failed, Ordering::SeqCst);
     CTX_SYNC_BLOCKED.store(load_failed, Ordering::SeqCst);
@@ -245,8 +240,7 @@ pub(crate) fn commit_config(
     let written = schema::save_config(&path, &app_cfg)
         .map_err(|e| crate::t_args("msg_config_save_failed", &[&e.to_string()]))?;
     *lock(&CONFIG_SOURCE) = Some(written);
-    *lock(&CONFIG_APP) = Some(app_cfg.clone());
-    crate::app::AppRuntime::global().set_config(app_cfg);
+    *lock(&CONFIG_APP) = Some(app_cfg);
     CTX_SYNC_BLOCKED.store(false, Ordering::SeqCst);
     crate::automation::reload_rules();
     crate::ctx::exec::reload_rules();
@@ -305,8 +299,7 @@ pub(crate) fn reset_settings() -> Result<(), String> {
     let written = schema::save_config(&path, &next_app)
         .map_err(|e| crate::t_args("msg_config_save_failed", &[&e.to_string()]))?;
     *lock(&CONFIG_SOURCE) = Some(written);
-    *lock(&CONFIG_APP) = Some(next_app.clone());
-    crate::app::AppRuntime::global().set_config(next_app);
+    *lock(&CONFIG_APP) = Some(next_app);
     *lock(&LAST_RELOAD_ERROR) = None;
     CONFIG_LOAD_FAILED.store(false, Ordering::SeqCst);
     CTX_SYNC_BLOCKED.store(false, Ordering::SeqCst);
@@ -411,7 +404,6 @@ pub(crate) fn reload_config() -> Result<(AppConfig, bool), String> {
         .as_ref()
         .is_some_and(|c| c.power.stay_awake);
     *lock(&CONFIG_APP) = Some(loaded.config.clone());
-    crate::app::AppRuntime::global().set_config(loaded.config.clone());
     *lock(&CONFIG_SOURCE) = loaded.source_text;
     *lock(&LAST_RELOAD_ERROR) = None;
     CONFIG_LOAD_FAILED.store(false, Ordering::SeqCst);

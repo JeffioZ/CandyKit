@@ -576,7 +576,7 @@ pub fn add_startup_app(loc: StartupLocation, name: &str, command: &str) -> Resul
     let name = name.trim();
     let command = command.trim();
     if name.is_empty() || command.is_empty() {
-        return Err("Startup name and command must not be empty".into());
+        return Err(crate::t_pub("startup_err_empty"));
     }
     let root = match loc {
         StartupLocation::HkcuRun => HKEY_CURRENT_USER,

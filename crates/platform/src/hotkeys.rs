@@ -73,8 +73,16 @@ impl HotkeyRegistry {
             return Err(format!("invalid hotkey spec: {trimmed}"));
         };
 
-        let id = self.next_id;
-        self.next_id = self.next_id.wrapping_add(1).max(100);
+        // Win32 application hotkey IDs must stay within 0x0000..=0xBFFF;
+        // wrap inside 100..=0xBFFF and skip IDs still held by live bindings.
+        let mut id = self.next_id;
+        for _ in 0..0xBFFF {
+            if !self.by_id.contains_key(&id) {
+                break;
+            }
+            id = if id >= 0xBFFF { 100 } else { id + 1 };
+        }
+        self.next_id = if id >= 0xBFFF { 100 } else { id + 1 };
 
         let flags = HOT_KEY_MODIFIERS(mods) | MOD_NOREPEAT;
         unsafe { RegisterHotKey(Some(hwnd), id, flags, u32::from(vk)) }

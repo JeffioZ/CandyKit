@@ -156,149 +156,153 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
     let mut toggle_req: Option<usize> = None;
 
     const ROW_H: f32 = 52.0;
-    let uac_h = if !state.ctx_mgr.pending_hklm.is_empty() || !state.startup.pending_ops.is_empty() {
-        48.0
-    } else {
-        0.0
-    };
-    let max_h = (state.last_window_h - 226.0 - uac_h).max(160.0);
-    let list_h = (filtered.len() as f32 * ROW_H).min(max_h);
+    l1_virtual_list(
+        ui,
+        p,
+        "list_avail_h:startup_apps",
+        filtered.len(),
+        ROW_H,
+        |ui, pos| {
+            let idx = filtered[pos];
+            let item = &state.startup.snapshot.apps[idx];
+            let toggle_key = format!("app_toggle:{}", item.id);
+            let del_key = format!("app_del:{}", item.id);
+            let pending_toggle = state.startup.pending_ops.get(&toggle_key);
+            let pending_del = state.startup.pending_ops.contains_key(&del_key);
+            let shown_on = match pending_toggle {
+                Some(PendingStartupOp::ToggleApp { enable, .. }) => *enable,
+                _ => item.enabled,
+            };
 
-    l1_card(ui, p, |ui| {
-        ui.list(filtered.len())
-            .row_height(ROW_H)
-            .h(list_h)
-            .show(|ui, pos| {
-                let idx = filtered[pos];
-                let item = &state.startup.snapshot.apps[idx];
-                let toggle_key = format!("app_toggle:{}", item.id);
-                let del_key = format!("app_del:{}", item.id);
-                let pending_toggle = state.startup.pending_ops.get(&toggle_key);
-                let pending_del = state.startup.pending_ops.contains_key(&del_key);
-                let shown_on = match pending_toggle {
-                    Some(PendingStartupOp::ToggleApp { enable, .. }) => *enable,
-                    _ => item.enabled,
-                };
+            ui.column().w_fill().h(ROW_H).body(|ui| {
+                if pos > 0 {
+                    row_divider(ui, p);
+                }
+                ui.row()
+                    .w_fill()
+                    .h(Sizing::FILL)
+                    .items_center()
+                    .gap(4.0)
+                    .px(3.0)
+                    .py(2.0)
+                    .body(|ui| {
+                        let row_resp = ui
+                            .row()
+                            .w(Sizing::FILL)
+                            .items_center()
+                            .gap(10.0)
+                            .px(9.0)
+                            .py(6.0)
+                            .rounded(R_ROW)
+                            .row_interactive(p)
+                            .body_with_response(|ui| {
+                                let icon_bg = if item.broken {
+                                    p.warning_bg
+                                } else if item.location == StartupLocation::Uwp {
+                                    p.primary_container
+                                } else {
+                                    p.l2
+                                };
+                                let icon_fg = if item.broken {
+                                    p.warning
+                                } else if item.location == StartupLocation::Uwp {
+                                    p.on_primary_container
+                                } else {
+                                    p.text2
+                                };
+                                let ic = if item.broken {
+                                    IconName::Warning
+                                } else if item.location == StartupLocation::Uwp {
+                                    IconName::Package
+                                } else {
+                                    IconName::FileBinary
+                                };
+                                render_app_icon(
+                                    ui,
+                                    p,
+                                    item.icon.as_ref(),
+                                    item.icon_light_glyph,
+                                    item.icon_dark_glyph,
+                                    AppIconStyle::filled(ic, icon_bg, icon_fg),
+                                );
 
-                ui.column().w_fill().h(ROW_H).body(|ui| {
-                    if pos > 0 {
-                        row_divider(ui, p);
-                    }
-                    ui.row()
-                        .w_fill()
-                        .h(Sizing::FILL)
-                        .items_center()
-                        .gap(4.0)
-                        .px(3.0)
-                        .py(2.0)
-                        .body(|ui| {
-                            let row_resp = ui
-                                .row()
-                                .w(Sizing::FILL)
-                                .items_center()
-                                .gap(10.0)
-                                .px(9.0)
-                                .py(6.0)
-                                .rounded(R_ROW)
-                                .row_interactive(p)
-                                .body_with_response(|ui| {
-                                    let icon_bg = if item.broken {
-                                        p.warning_bg
-                                    } else if item.location == StartupLocation::Uwp {
-                                        p.primary_container
-                                    } else {
-                                        p.l2
-                                    };
-                                    let icon_fg = if item.broken {
-                                        p.warning
-                                    } else if item.location == StartupLocation::Uwp {
-                                        p.on_primary_container
-                                    } else {
-                                        p.text2
-                                    };
-                                    let ic = if item.broken {
-                                        IconName::Warning
-                                    } else if item.location == StartupLocation::Uwp {
-                                        IconName::Package
-                                    } else {
-                                        IconName::FileBinary
-                                    };
-                                    render_app_icon(
-                                        ui,
-                                        p,
-                                        item.icon.as_ref(),
-                                        item.icon_light_glyph,
-                                        item.icon_dark_glyph,
-                                        AppIconStyle::filled(ic, icon_bg, icon_fg),
-                                    );
-
-                                    let mut text_col = ui.column().w(Sizing::FILL).gap(1.0);
-                                    if !item.enabled {
-                                        text_col = text_col.opacity(0.54);
-                                    }
-                                    text_col.body(|ui| {
-                                        ui.row().w_fill().items_center().gap(6.0).body(|ui| {
-                                            ui.text(&item.name)
-                                                .text_size(FS_BODY)
-                                                .font_medium()
-                                                .text_color(p.text1)
-                                                .truncate();
+                                let mut text_col = ui.column().w(Sizing::FILL).gap(1.0);
+                                if !item.enabled {
+                                    text_col = text_col.opacity(0.54);
+                                }
+                                text_col.body(|ui| {
+                                    ui.row().w_fill().items_center().gap(6.0).body(|ui| {
+                                        let mut n_el = ui
+                                            .text(&item.name)
+                                            .text_size(FS_BODY)
+                                            .font_medium()
+                                            .text_color(p.text1)
+                                            .truncate();
+                                        if text_display_cols(&item.name) >= 18 {
+                                            n_el = n_el.tooltip(&item.name);
+                                        }
+                                        drop(n_el);
+                                        pill_tag(
+                                            ui,
+                                            p,
+                                            &loc_label(item.location),
+                                            TagTone::Neutral,
+                                        );
+                                        if item.broken {
                                             pill_tag(
                                                 ui,
                                                 p,
-                                                &loc_label(item.location),
-                                                TagTone::Neutral,
+                                                &t_pub("startup_status_broken"),
+                                                TagTone::Warning,
                                             );
-                                            if item.broken {
-                                                pill_tag(
-                                                    ui,
-                                                    p,
-                                                    &t_pub("startup_status_broken"),
-                                                    TagTone::Warning,
-                                                );
-                                            }
-                                            if pending_del {
-                                                pill_tag(
-                                                    ui,
-                                                    p,
-                                                    &t_pub("stage_pending_delete"),
-                                                    TagTone::Warning,
-                                                );
-                                            } else if pending_toggle.is_some() {
-                                                let badge = if shown_on {
-                                                    t_pub("stage_pending_enable")
-                                                } else {
-                                                    t_pub("stage_pending_disable")
-                                                };
-                                                pill_tag(ui, p, &badge, TagTone::Warning);
-                                            }
-                                        });
-                                        let sub = format!("{} · {}", item.publisher, item.command);
-                                        ui.text(sub)
-                                            .text_size(FS_SUB)
-                                            .text_color(p.text3)
-                                            .truncate();
+                                        }
+                                        if pending_del {
+                                            pill_tag(
+                                                ui,
+                                                p,
+                                                &t_pub("stage_pending_delete"),
+                                                TagTone::Warning,
+                                            );
+                                        } else if pending_toggle.is_some() {
+                                            let badge = if shown_on {
+                                                t_pub("stage_pending_enable")
+                                            } else {
+                                                t_pub("stage_pending_disable")
+                                            };
+                                            pill_tag(ui, p, &badge, TagTone::Warning);
+                                        }
                                     });
+                                    let sub = format!("{} · {}", item.publisher, item.command);
+                                    let mut s_el = ui
+                                        .text(&sub)
+                                        .text_size(FS_SUB)
+                                        .text_color(p.text3)
+                                        .truncate();
+                                    if text_display_cols(&sub) >= 24 {
+                                        s_el = s_el.tooltip(&sub);
+                                    }
+                                    drop(s_el);
                                 });
-                            if row_resp.clicked() {
-                                open_id = Some(item.id.clone());
-                            }
-
-                            ui.row().items_center().gap(6.0).pr(9.0).body(|ui| {
-                                vertical_row_divider(ui, p);
-                                let mut on = shown_on;
-                                let mut sw = ui.switch(&mut on, "").min_h(28.0);
-                                if state.startup.op_busy || pending_del {
-                                    sw = sw.disabled(true);
-                                }
-                                if sw.changed() && !state.startup.op_busy && !pending_del {
-                                    toggle_req = Some(idx);
-                                }
                             });
+                        if row_resp.clicked() {
+                            open_id = Some(item.id.clone());
+                        }
+
+                        ui.row().items_center().gap(6.0).pr(9.0).body(|ui| {
+                            vertical_row_divider(ui, p);
+                            let mut on = shown_on;
+                            let mut sw = ui.switch(&mut on, "").min_h(28.0);
+                            if state.startup.op_busy || pending_del {
+                                sw = sw.disabled(true);
+                            }
+                            if sw.changed() && !state.startup.op_busy && !pending_del {
+                                toggle_req = Some(idx);
+                            }
                         });
-                });
+                    });
             });
-    });
+        },
+    );
 
     if let Some(id) = open_id {
         state.startup.detail = Some(StartupDetailTarget::App(id));

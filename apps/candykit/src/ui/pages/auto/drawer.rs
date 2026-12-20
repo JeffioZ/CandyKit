@@ -103,9 +103,10 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .w_fill()
                             .justify_between()
                             .items_center()
+                            .gap(8.0)
                             .pb(10.0)
                             .body(|ui| {
-                                ui.row().items_center().gap(6.0).body(|ui| {
+                                ui.row().w(Sizing::FILL).items_center().gap(6.0).body(|ui| {
                                     if drawer.picker_open {
                                         let back_tip = t_pub("btn_back_edit");
                                         if ghost_icon_btn(
@@ -123,20 +124,35 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                 .tasks()
                                                 .cancel(SLOT_AUTO_PICKER);
                                         }
-                                        ui.text(t_pub("process_picker_heading"))
+                                        let title = t_pub("process_picker_heading");
+                                        let mut t_el = ui
+                                            .text(&title)
+                                            .w(Sizing::FILL)
                                             .text_size(FS_MODAL)
                                             .font_semibold()
-                                            .text_color(p.text1);
+                                            .text_color(p.text1)
+                                            .truncate();
+                                        if crate::ui::widgets::text_display_cols(&title) >= 14 {
+                                            t_el = t_el.tooltip(&title);
+                                        }
+                                        drop(t_el);
                                     } else {
                                         let title = if drawer.editing_id.is_some() {
                                             t_pub("automation_edit_title")
                                         } else {
                                             t_pub("automation_new_title")
                                         };
-                                        ui.text(title)
+                                        let mut t_el = ui
+                                            .text(&title)
+                                            .w(Sizing::FILL)
                                             .text_size(FS_MODAL)
                                             .font_semibold()
-                                            .text_color(p.text1);
+                                            .text_color(p.text1)
+                                            .truncate();
+                                        if crate::ui::widgets::text_display_cols(&title) >= 14 {
+                                            t_el = t_el.tooltip(&title);
+                                        }
+                                        drop(t_el);
                                     }
                                 });
 
@@ -578,12 +594,17 @@ fn render_auto_form(
                                 .items_center()
                                 .gap(8.0)
                                 .body(|ui| {
-                                    ui.text(t_pub("automation_no_processes"))
-                                        .mono()
+                                    let empty_proc = t_pub("automation_no_processes");
+                                    let mut ep_el = ui
+                                        .text(&empty_proc)
                                         .text_size(FS_SUB)
                                         .text_color(p.text2)
                                         .w(Sizing::FILL)
                                         .truncate();
+                                    if crate::ui::widgets::text_display_cols(&empty_proc) >= 16 {
+                                        ep_el = ep_el.tooltip(&empty_proc);
+                                    }
+                                    drop(ep_el);
                                     if ui
                                         .button(t_pub("automation_choose_processes"))
                                         .small()
@@ -850,9 +871,7 @@ fn render_auto_form(
 
     // Validation error docked ABOVE the fixed footer so it is always visible!
     if let Some(err) = &drawer.error {
-        ui.column().w_fill().pt(4.0).pb(10.0).body(|ui| {
-            ui.alert(err).danger();
-        });
+        crate::ui::widgets::drawer_error_dock(ui, err);
     }
 
     ui.separator();

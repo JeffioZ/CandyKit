@@ -1,6 +1,6 @@
 ---
 name: CandyKit Desktop Design System
-description: Pure-solid Mineral Cobalt design specification for CandyKit v3.0 on Windows (cpui 0.4.0 + lightweight Win32 tray & layered HUD)
+description: Pure-solid Mineral Cobalt design specification for CandyKit v4.0 on Windows (cpui 0.4.0 + lightweight Win32 tray & layered HUD)
 colors:
   l0-light: "#F4F6F9"
   l1-light: "#FFFFFF"
@@ -99,7 +99,7 @@ components:
 
 # CandyKit Desktop Design System Specification (`DESIGN.md`)
 
-> **版本基线：** CandyKit v3.1.0 × `cpui 0.4.0` 桌面端设计规范  
+> **版本基线：** CandyKit v4.0.0 × `cpui 0.4.0` 桌面端设计规范  
 > **目标平台：** Windows 10 1607 / Windows Server 2016 及以上（`x86_64-pc-windows-msvc`）  
 > **UI 栈：** `cpui 0.4.0`（纯 Rust CPU 渲染 + 内置 `Motion` / `cpui-icons` / `FileDialog`）+ 轻量 Win32 系统托盘与分层浮卡  
 > **家族对齐：** 视觉基调、色阶与动效语汇与移动端产品 `CandyTick` 保持一致（Mineral Cobalt + L0–L3 纯实底、无实时模糊）
@@ -119,7 +119,7 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
    - **两级托盘闲置资源回收：**
      1. **一级即时回收（0–2s）：** 托盘菜单关闭后立即 `close_window` 销毁窗口与视图；主窗隐藏至托盘后停止绘制，2s 后由 `cpui` 释放 `softbuffer` 帧缓冲，同时进入 30s 热启动宽限期。
      2. **二级深度回收（隐藏 30s 后）：** 若无托盘菜单打开且无未保存抽屉草稿，销毁 `Window::MAIN` 释放 `winit::Window`、`AccessKit`、`Touchpad`、`FrameClock` 与共享 `FontSystem`/字形图集，清理临时缓存，并调用 `SetProcessWorkingSetSize(..., usize::MAX, usize::MAX)` 回收空闲工作集；无主窗时右键菜单关闭后立即触发工作集回收。
-   - **桌面非激活浮层（`popups.rs` / `key_hud.rs` / `find_mouse.rs` / `ui/countdown.rs`）：**
+   - **桌面非激活浮层（`popups/` / `key_hud.rs` / `find_mouse.rs` / `ui/countdown.rs`）：**
      - 锁定键胶囊 HUD 与按键提示（Keystroke HUD）共用 Win32 `UpdateLayeredWindow` 分层浮卡载体：前者由主线程 50ms `GetKeyState` 轮询驱动（仅开启时运行），固定最小高度 `38px`、停留不透明度 `236/255`（约 92.5%）；后者仅在开启时注册 `WM_INPUT` 原始键盘输入并遵循密码框静默规则，内置 4 套浮卡样式（CandyKit 胶囊 / 立体键帽 / 极简平面 / 机械键帽）与 3 种进出动效（上浮淡入 / 缩放弹出 / 仅淡入），与锁定键浮卡共享安全区避让（纵向 `8px` 间距）及「屏幕提示 → 键盘提示」页 1:1 预览。
      - 查找鼠标（Find My Mouse）使用覆盖全虚拟桌面的非激活顶层分层窗（`CandyKitFindMouse`，`UpdateLayeredWindow`），唤起时以 `SetWindowPos(HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW)` 置顶于其他顶层窗口之上；采用 50% 中性炭灰遮罩、内圈微光（深色 14% / 浅色 5%）与 `±2px` `C²` 五次平滑边缘，圆心按 `(+6, +10) × DPI` 偏移至光标几何视觉中心，支持 `84 / 116 / 156 px` 三档半径与独立全屏暂停，遵循系统减弱动画（零缩放直显/直隐）与高对比度（`2px` 系统高亮描边），仅重绘脏矩形，闲置时零内存常驻。
      - 空闲预警与自动任务动作倒计时统一使用 `cpui` 非激活圆角窗口（`ui/countdown.rs`，`412 × 164px`，随系统文字缩放动态增高，`WS_EX_NOACTIVATE`），不抢占当前前台应用焦点。
@@ -183,7 +183,7 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
 
 | Token | 字号 / 字重 | 用途 |
 |---|---|---|
-| `FS_PAGE` | `18px / 600` | 8 个一级页面主标题（状态概览、电源管理、自动任务、昼夜主题、屏幕提示、启动管理、右键菜单、应用设置） |
+| `FS_PAGE` | `18px / 600` | 9 个一级页面主标题（状态概览、电源管理、自动任务、昼夜主题、屏幕提示、启动管理、右键菜单、项目更新、应用设置） |
 | `FS_MODAL` | `14.5px / 600` | 更新弹窗、右侧抽屉（任务/规则/开源许可）、倒计时预警卡标题 |
 | `FS_CARD` | `13.5px / 600` | 首页 Bento 卡片标题、昼夜时间轴主标题、锁定键浮卡键名 |
 | `FS_BODY` | `13px / 500` | 设置行主标题、任务/规则列表标题 |
@@ -193,17 +193,19 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
 | Micro | `10.5px / 400–600` | 太阳时间轴刻度与当前时间胶囊、全局快捷键键帽（等宽） |
 
 - **防抖与等宽数字：** 所有动态倒计时、电量百分比、时间刻度与版本号均启用 `tabular_nums(true)`；页签、胶囊、左导轨在默认/悬停/选中态保持恒定 `500` 字重，避免切换状态时文字宽窄跳动。
-- **防孤字折行与长路径保护：** 提示条、`Alert` 与设置行副文案在目标容器净宽下须精炼为单行或均衡多行，严禁末尾仅掉出 1–3 个字单独成行（孤字/寡字折行）；等宽注册表路径、命令行或无空格长字符串必须显式按分隔符折行并逐行 `.truncate()`（不在无固定高度 `column` 上叠加 `.overflow_hidden()`），严禁冲出容器圆角边界。
+- **防孤字折行与长路径保护：** 提示条、`Alert` 与设置行副文案在目标容器净宽下须精炼为单行或均衡多行，严禁末尾仅掉出 1–3 个字单独成行（孤字/寡字折行）；等宽注册表路径、命令行或无空格长字符串统一交由 `render_mono_path_box`（内部按 `MONO_PATH_COLS_CARD = 44` / `MONO_PATH_COLS_SHEET = 48` 硬折行，严格低于抽屉净宽避免 `cpui` UAX #14 在 `:` / `-` 处二次折行）以单个 `.w_fill().selectable()` 文本节点渲染（支持跨行拖选、四边留白对称，且不在无固定高度 `column` 上叠加 `.overflow_hidden()`），严禁冲出容器圆角边界。
 
 ### 3.2 布局网格与控件尺寸
 
 - **主窗口骨架：** 左侧全高 `176px` 分组侧栏（顶部 `48px` 可拖拽品牌行，含 `24×24` 品牌徽标 + 应用名与版本号；导航区直接使用 `cpui` 原生 `sidebar_label` + `sidebar_item`，自带键盘焦点环与 AccessKit `Link` / `AriaCurrent::Page` 语义；存在待提权系统更改时通过原生 `.badge(count)` 提示；底部「应用设置」+ 原生 `separator`）+ `1px` 竖分割线 + 右侧主列（净宽 `683px`）。
-- **右侧主列：** `48px` 可拖拽融合顶栏（左 `20px` / 右 `10px`，与左侧品牌行水平中轴齐平）+ 可选吸顶子工具栏（`px 20 / pt 2 / pb 8`）+ 滚动浮现 `1px` 分割线（滚动超过 `2px` 时 `120ms` 淡入）+ 滚动内容区（`px 20 / pt 2 / pb 16`）。顶栏左侧放 `18px` 页面主标题及上下文胶囊（首页带电池设备展示供电胶囊，电源管理页异常暂停态展示警告胶囊），右侧放更新胶囊、置顶图钉与隐藏到托盘按钮；子工具栏用于自动任务、昼夜主题、屏幕提示、启动管理与右键菜单，「自动任务」「昼夜主题」总开关归位内容区首卡顶行。
+- **右侧主列：** `48px` 可拖拽融合顶栏（左 `20px` / 右 `10px`，与左侧品牌行水平中轴齐平）+ 可选吸顶子工具栏（`px 20 / pt 2 / pb 8`）+ 滚动浮现 `1px` 分割线（滚动超过 `2px` 时 `120ms` 淡入）+ 滚动内容区（`px 20 / pt 2 / pb 16`）。顶栏左侧放 `18px` 页面主标题及上下文胶囊（首页带电池设备展示供电胶囊，电源管理页异常暂停态展示警告胶囊，项目更新页展示「N 个可更新」`topbar_pill`），右侧只放更新胶囊、置顶图钉与隐藏到托盘按钮（业务操作按钮一律不进 48px 窗口顶栏）；子工具栏用于自动任务、昼夜主题、屏幕提示、启动管理、右键菜单与项目更新（带计数的筛选分段 + 「监测设置 / 添加项目 / 刷新」，列表非空时下方追加搜索框），「自动任务」「昼夜主题」总开关归位内容区首卡顶行。
 - **分组与卡片节奏：** `section_label` 上距 `14px`（首组 `2px`）、下距 `6px`、左缩进 `2px`，保持上宽下紧的归属感；`L1` 卡片内边距 `2px`，标准 `setting_row` 内边距 `px 12 / py 10`，可点击行内缩 `3px` 留出悬停圆角呼吸边。
 - **右侧抽屉（`Sheet`）：** 固定宽度 `404px`，使用 `L0` 外画布衬托内部 `L1` `sheet_card`（内边距 `11px 13px`、项距 `10px`），滚动区右侧预留 `10px` 避免卡片贴靠滚动条；校验错误 `Alert` 固定停靠在底栏上方，确保滚动时仍可见。
 - **控件高度与两档宽度收敛：** `control_height_sm = 28px`（页面与弹窗操作按钮、输入框、下拉框主力高度）、`control_height = 30px`、`control_height_lg = 36px`、`row_height = 28px`。固定宽表单控件统一收敛为两档（定义于 `ui/tokens.rs`）：`W_CTRL_SM = 120px`（`int_input` 及标准单选下拉框，保证同卡片相邻控件左边缘像素级对齐）与 `W_CTRL_LG = 180px`（用于壁纸/光标长文件名与方案名，以及屏幕提示的样式、动效、多屏与触发方式等较长选项选择器）。
 - **数字输入复合控件（`int_input`）：** `56px` 数字输入框 + `4px` + `28px (−)` + `4px` + `28px (+)` = `120px`（`W_CTRL_SM`），输入时即时过滤非数字，失焦自动钳制到 `[min, max]`，支持键盘 `↑ / ↓` 步进。
-- **主窗快捷键：** 无抽屉/弹窗打开时支持 `Ctrl+1..8` 切页、`Ctrl+Z` 撤销最近 6 秒内的可撤销删除。
+- **主窗快捷键：** 无抽屉/弹窗打开时支持 `Ctrl+1..9` 按侧栏顺序切页（`Ctrl+8` 项目更新、`Ctrl+9` 应用设置）、`Ctrl+Z` 撤销最近 6 秒内的可撤销删除。
+- **系统工具列表统一规范（启动管理 / 右键菜单 / 项目更新）：** 行图标一律用 `AppIconStyle` `28 × 28` 槽位；单行状态胶囊 ≤ 3 个，次要属性（如启动类型）并入副文案；「系统 / 微软」归属用 `Neutral`，仅受保护与待应用项用 `Warning`；搜索/筛选 0 命中空态必须提供「清除筛选」（含隐藏微软项开关）；虚拟列表（启动管理 3 页签、右键菜单新建/发送到）统一复用 `l1_virtual_list`（单层滚动，内容超出时 `l1_card_fill` + `List::h_fill()` 填满剩余高度，不足一屏时按实测视口收缩紧包内容）；项目更新的「全部」视图按 **已置顶 / 可更新 / 需处理 / 其他项目** 分组渲染（每组独立 `l1_card`），名称按界面语言区域自然排序，批量检查期间冻结顺序防止跳行。
+- **图钉切换钮（`pin_toggle_icon_btn`）：** 主窗顶栏与项目详情抽屉共用；未置顶 `Ghost + Pin`，已置顶 `Secondary` 钴蓝淡底 + `PinOff`。
 
 ### 3.3 7 档同心圆角（外圆角 = 内圆角 + 内边距）
 
@@ -243,7 +245,7 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
 - `build/windows/icons/app.ico`（资源 ID 1）：9 帧（`16, 20, 24, 32, 40, 48, 64, 128, 256`），浅色海蓝宝石釉底；`≤24px` 光学加粗并去影以保证小尺寸锐度，`≥32px` 保留 S1 浮影。
 - `build/windows/icons/app-dark.ico`（资源 ID 5）：8 帧（`16, 20, 24, 32, 40, 48, 64, 128`），炭墨夜底，与 ID 1 随 `SystemUsesLightTheme` 与窗口 DPI 通过 `WM_SETICON` 热切换。
 - `build/windows/icons/tray-dark.ico`（ID 3，浅色任务栏 `#111622`）与 `tray-light.ico`（ID 4，深色任务栏 `#EEF1F6`）：各 8 帧（`16, 20, 24, 28, 32, 40, 48, 64`，覆盖 100%–300% 含 175% 缩放），透明底单色剪影，`16×16` 按 `1+2+3+4+3+2+1=16px` 整像素落格。
-- 应用内矢量直绘（`widgets.rs::draw_brand_logo`）：用于左导轨顶部（`28×28`）、开源许可抽屉品牌卡（`30×30`）与设置页底部版权行（`16×16`），随 `theme_t` 实时插值过渡。
+- 应用内矢量直绘（`widgets/graphics.rs::draw_brand_logo`）：用于左导轨顶部（`28×28`）、开源许可抽屉品牌卡（`30×30`）与设置页底部版权行（`16×16`），随 `theme_t` 实时插值过渡。
 
 ---
 
@@ -282,7 +284,7 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
 ## 7. 设计红线与禁忌（Do's & Don'ts）
 
 ### Do
-- **Do** 在新增控件或页面时直接复用 `ui/tokens.rs` 与 `ui/widgets.rs` 的原生封装，保证深浅色、高对比度与中英文长度一致。
+- **Do** 在新增控件或页面时直接复用 `ui/tokens.rs` 与 `ui/widgets/` 的原生封装，保证深浅色、高对比度与中英文长度一致。
 - **Do** 严格遵守 `L0` 上用 `.outline()`、`L1`/`L3` 内用 `Secondary` 的次级按钮表面分工。
 - **Do** 对编辑抽屉的未保存草稿提供关闭/切页拦截确认（`ConfirmModal::Discard*Drawer`），防止误丢配置。
 - **Do** 在所有计时器、电量、版本号和时刻文本上启用 `tabular_nums(true)`。

@@ -84,11 +84,6 @@ impl StoragePaths {
     pub fn module_data_dir(&self, module_id: &str) -> PathBuf {
         self.root.join("data").join(module_id)
     }
-
-    /// Directory reserved for future external plugins (`plugins/<plugin_id>/`).
-    pub fn plugins_dir(&self) -> PathBuf {
-        self.root.join("plugins")
-    }
 }
 
 fn local_app_data_dir() -> Option<PathBuf> {
@@ -124,10 +119,6 @@ mod tests {
         assert_eq!(
             paths.module_data_dir("clipboard"),
             PathBuf::from(r"C:\Users\Test\AppData\Local\CandyKit\data\clipboard")
-        );
-        assert_eq!(
-            paths.plugins_dir(),
-            PathBuf::from(r"C:\Users\Test\AppData\Local\CandyKit\plugins")
         );
     }
 }

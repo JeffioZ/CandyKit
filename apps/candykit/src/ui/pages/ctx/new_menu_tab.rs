@@ -180,129 +180,132 @@ pub(super) fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
     let mut delete_custom_req: Option<(String, String, bool)> = None;
 
     const ROW_H: f32 = 52.0;
-    let uac_h = if !state.ctx_mgr.pending_hklm.is_empty() || !state.startup.pending_ops.is_empty() {
-        48.0
-    } else {
-        0.0
-    };
-    let max_h = (state.last_window_h - 232.0 - uac_h).max(160.0);
-    let list_h = (filtered.len() as f32 * ROW_H).min(max_h);
+    l1_virtual_list(
+        ui,
+        p,
+        "list_avail_h:ctx_new_menu",
+        filtered.len(),
+        ROW_H,
+        |ui, pos| {
+            let idx = filtered[pos];
+            let item = &state.ctx_mgr.items[idx];
+            let (eff_mode, _eff_title, is_queued) =
+                effective_entry_state(item, &state.ctx_mgr.pending_hklm);
+            let live_disabled = item.mode == DisplayMode::Disabled;
+            let switch_on = eff_mode != DisplayMode::Disabled;
+            let is_custom = item.is_custom_shellnew();
 
-    l1_card(ui, p, |ui| {
-        ui.list(filtered.len())
-            .row_height(ROW_H)
-            .h(list_h)
-            .show(|ui, pos| {
-                let idx = filtered[pos];
-                let item = &state.ctx_mgr.items[idx];
-                let (eff_mode, _eff_title, is_queued) =
-                    effective_entry_state(item, &state.ctx_mgr.pending_hklm);
-                let live_disabled = item.mode == DisplayMode::Disabled;
-                let switch_on = eff_mode != DisplayMode::Disabled;
-                let is_custom = item.is_custom_shellnew();
-
-                ui.column().w_fill().h(ROW_H).body(|ui| {
-                    if pos > 0 {
-                        row_divider(ui, p);
-                    }
-                    ui.row()
-                        .w_fill()
-                        .h(Sizing::FILL)
-                        .items_center()
-                        .gap(4.0)
-                        .px(3.0)
-                        .py(2.0)
-                        .body(|ui| {
-                            let row_resp = ui
-                                .row()
-                                .w(Sizing::FILL)
-                                .items_center()
-                                .gap(10.0)
-                                .px(9.0)
-                                .py(6.0)
-                                .rounded(R_ROW)
-                                .row_interactive(p)
-                                .body_with_response(|ui| {
-                                    render_entry_icon_well(ui, p, item, 28.0, 16.0);
-                                    let mut text_col = ui.column().w(Sizing::FILL).gap(1.0);
-                                    if live_disabled {
-                                        text_col = text_col.opacity(0.54);
-                                    }
-                                    text_col.body(|ui| {
-                                        ui.row().w_fill().items_center().gap(6.0).body(|ui| {
-                                            ui.text(&item.title)
-                                                .text_size(FS_BODY)
-                                                .font_medium()
-                                                .text_color(p.text1)
-                                                .truncate();
-                                            pill_tag(ui, p, &item.raw_key, TagTone::Neutral);
-                                            let (src_lbl, src_tone) = if item.is_builtin {
-                                                (t_pub("ctx_new_filter_system"), TagTone::Neutral)
-                                            } else if is_custom {
-                                                (t_pub("ctx_new_filter_custom"), TagTone::Success)
-                                            } else {
-                                                (t_pub("ctx_new_filter_third"), TagTone::Neutral)
-                                            };
-                                            pill_tag(ui, p, &src_lbl, src_tone);
-                                            if is_queued {
-                                                let badge = if switch_on {
-                                                    t_pub("stage_pending_enable")
-                                                } else {
-                                                    t_pub("stage_pending_disable")
-                                                };
-                                                pill_tag(ui, p, &badge, TagTone::Warning);
-                                            }
-                                        });
-                                        let sub =
-                                            format!("{} · {}", item.publisher, item.file_desc);
-                                        ui.text(sub)
-                                            .text_size(FS_SUB)
-                                            .text_color(p.text3)
+            ui.column().w_fill().h(ROW_H).body(|ui| {
+                if pos > 0 {
+                    row_divider(ui, p);
+                }
+                ui.row()
+                    .w_fill()
+                    .h(Sizing::FILL)
+                    .items_center()
+                    .gap(4.0)
+                    .px(3.0)
+                    .py(2.0)
+                    .body(|ui| {
+                        let row_resp = ui
+                            .row()
+                            .w(Sizing::FILL)
+                            .items_center()
+                            .gap(10.0)
+                            .px(9.0)
+                            .py(6.0)
+                            .rounded(R_ROW)
+                            .row_interactive(p)
+                            .body_with_response(|ui| {
+                                render_entry_icon_well(ui, p, item, 28.0, 16.0);
+                                let mut text_col = ui.column().w(Sizing::FILL).gap(1.0);
+                                if live_disabled {
+                                    text_col = text_col.opacity(0.54);
+                                }
+                                text_col.body(|ui| {
+                                    ui.row().w_fill().items_center().gap(6.0).body(|ui| {
+                                        let mut t_el = ui
+                                            .text(&item.title)
+                                            .text_size(FS_BODY)
+                                            .font_medium()
+                                            .text_color(p.text1)
                                             .truncate();
-                                    });
-                                });
-                            if row_resp.clicked() {
-                                open_id = Some((item.id.clone(), item.title.clone()));
-                            }
-
-                            ui.row().items_center().gap(6.0).pr(9.0).body(|ui| {
-                                if is_custom
-                                    && ghost_icon_btn(
-                                        ui,
-                                        p,
-                                        IconName::Trash,
-                                        &t_pub("ctx_new_del_custom_tip"),
-                                        true,
-                                        state.ctx_mgr.op_busy,
-                                    )
-                                {
-                                    delete_custom_req = Some((
-                                        item.subkey_rel.clone(),
-                                        item.raw_key.clone(),
-                                        item.is_hklm,
-                                    ));
-                                }
-                                vertical_row_divider(ui, p);
-                                let mut on = switch_on;
-                                let mut sw = ui.switch(&mut on, "").min_h(28.0);
-                                if state.ctx_mgr.op_busy {
-                                    sw = sw.disabled(true);
-                                }
-                                if sw.changed() && !state.ctx_mgr.op_busy {
-                                    toggle_req = Some((
-                                        item.id.clone(),
-                                        if on {
-                                            DisplayMode::Normal
+                                        if text_display_cols(&item.title) >= 18 {
+                                            t_el = t_el.tooltip(&item.title);
+                                        }
+                                        drop(t_el);
+                                        pill_tag(ui, p, &item.raw_key, TagTone::Neutral);
+                                        let (src_lbl, src_tone) = if item.is_builtin {
+                                            (t_pub("ctx_new_filter_system"), TagTone::Neutral)
+                                        } else if is_custom {
+                                            (t_pub("ctx_new_filter_custom"), TagTone::Success)
                                         } else {
-                                            DisplayMode::Disabled
-                                        },
-                                    ));
-                                }
+                                            (t_pub("ctx_new_filter_third"), TagTone::Neutral)
+                                        };
+                                        pill_tag(ui, p, &src_lbl, src_tone);
+                                        if is_queued {
+                                            let badge = if switch_on {
+                                                t_pub("stage_pending_enable")
+                                            } else {
+                                                t_pub("stage_pending_disable")
+                                            };
+                                            pill_tag(ui, p, &badge, TagTone::Warning);
+                                        }
+                                    });
+                                    let sub = format!("{} · {}", item.publisher, item.file_desc);
+                                    let mut s_el = ui
+                                        .text(&sub)
+                                        .text_size(FS_SUB)
+                                        .text_color(p.text3)
+                                        .truncate();
+                                    if text_display_cols(&sub) >= 24 {
+                                        s_el = s_el.tooltip(&sub);
+                                    }
+                                    drop(s_el);
+                                });
                             });
+                        if row_resp.clicked() {
+                            open_id = Some((item.id.clone(), item.title.clone()));
+                        }
+
+                        ui.row().items_center().gap(6.0).pr(9.0).body(|ui| {
+                            if is_custom
+                                && ghost_icon_btn(
+                                    ui,
+                                    p,
+                                    IconName::Trash,
+                                    &t_pub("ctx_new_del_custom_tip"),
+                                    true,
+                                    state.ctx_mgr.op_busy,
+                                )
+                            {
+                                delete_custom_req = Some((
+                                    item.subkey_rel.clone(),
+                                    item.raw_key.clone(),
+                                    item.is_hklm,
+                                ));
+                            }
+                            vertical_row_divider(ui, p);
+                            let mut on = switch_on;
+                            let mut sw = ui.switch(&mut on, "").min_h(28.0);
+                            if state.ctx_mgr.op_busy {
+                                sw = sw.disabled(true);
+                            }
+                            if sw.changed() && !state.ctx_mgr.op_busy {
+                                toggle_req = Some((
+                                    item.id.clone(),
+                                    if on {
+                                        DisplayMode::Normal
+                                    } else {
+                                        DisplayMode::Disabled
+                                    },
+                                ));
+                            }
                         });
-                });
+                    });
             });
-    });
+        },
+    );
 
     if let Some((id, title)) = open_id {
         state.ctx_mgr.selected_id = Some(id);
@@ -361,165 +364,131 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                 };
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .pb(10.0)
-                            .body(|ui| {
-                                ui.text(t_pub("ctx_new_add_title"))
-                                    .text_size(FS_MODAL)
-                                    .font_semibold()
-                                    .text_color(p.text1);
-                                if ghost_icon_btn(
-                                    ui,
-                                    p,
-                                    IconName::Close,
-                                    &t_pub("btn_close"),
-                                    false,
-                                    false,
-                                ) {
-                                    request_close = true;
-                                }
-                            });
-                        ui.separator();
+                        if drawer_header(ui, p, &t_pub("ctx_new_add_title")) {
+                            request_close = true;
+                        }
 
                         ui.scroll()
                             .w_fill()
                             .h(Sizing::FILL)
                             .py(12.0)
                             .pr(10.0)
+                            .gap(12.0)
                             .body(|ui| {
-                                ui.column().w_fill().gap(10.0).body(|ui| {
-                                    // Quick presets card
-                                    sheet_card(ui, p, &t_pub("ctx_new_presets_label"), |ui| {
-                                        ui.row().w_fill().gap(6.0).body(|ui| {
-                                            for (ext, name_key) in [
-                                                (".md", "ctxm_new_preset_md"),
-                                                (".py", "ctxm_new_preset_py"),
-                                                (".yaml", "ctxm_new_preset_yaml"),
-                                                (".json", "ctxm_new_preset_json"),
-                                            ] {
-                                                let active = drawer.ext.eq_ignore_ascii_case(ext);
-                                                if chip_button(
-                                                    ui,
-                                                    ("nm_preset", ext),
-                                                    p,
-                                                    ext,
-                                                    active,
-                                                    None,
-                                                    false,
-                                                    state.reduced_motion,
-                                                ) {
-                                                    drawer.ext = ext.to_string();
-                                                    drawer.name = t_pub(name_key);
-                                                    drawer.error = None;
-                                                }
+                                // Quick presets card
+                                sheet_card(ui, p, &t_pub("ctx_new_presets_label"), |ui| {
+                                    ui.flow().w_fill().gap(6.0).body(|ui| {
+                                        for (ext, name_key) in [
+                                            (".md", "ctxm_new_preset_md"),
+                                            (".py", "ctxm_new_preset_py"),
+                                            (".yaml", "ctxm_new_preset_yaml"),
+                                            (".json", "ctxm_new_preset_json"),
+                                        ] {
+                                            let active = drawer.ext.eq_ignore_ascii_case(ext);
+                                            if chip_button(
+                                                ui,
+                                                ("nm_preset", ext),
+                                                p,
+                                                ext,
+                                                active,
+                                                None,
+                                                false,
+                                                state.reduced_motion,
+                                            ) {
+                                                drawer.ext = ext.to_string();
+                                                drawer.name = t_pub(name_key);
+                                                drawer.error = None;
                                             }
-                                        });
+                                        }
                                     });
+                                });
 
-                                    // Form card
-                                    sheet_card(ui, p, "", |ui| {
-                                        ui.column().w_fill().gap(10.0).body(|ui| {
-                                            ui.column().w_fill().gap(4.0).body(|ui| {
-                                                ui.text(t_pub("ctx_new_field_ext"))
-                                                    .text_size(FS_SUB)
-                                                    .font_medium()
-                                                    .text_color(p.text2);
-                                                if ui
-                                                    .text_input(&mut drawer.ext)
-                                                    .placeholder(".md")
-                                                    .small()
-                                                    .w_fill()
-                                                    .changed()
-                                                {
-                                                    drawer.error = None;
-                                                }
-                                            });
-                                            ui.column().w_fill().gap(4.0).body(|ui| {
-                                                ui.text(t_pub("ctx_new_field_name"))
-                                                    .text_size(FS_SUB)
-                                                    .font_medium()
-                                                    .text_color(p.text2);
-                                                if ui
-                                                    .text_input(&mut drawer.name)
-                                                    .placeholder(t_pub("ctx_new_field_name_ph"))
-                                                    .small()
-                                                    .w_fill()
-                                                    .changed()
-                                                {
-                                                    drawer.error = None;
-                                                }
-                                            });
-                                            ui.column().w_fill().gap(4.0).body(|ui| {
-                                                ui.text(t_pub("ctx_new_field_mode"))
-                                                    .text_size(FS_SUB)
-                                                    .font_medium()
-                                                    .text_color(p.text2);
-                                                let labels = [
-                                                    t_pub("ctx_new_mode_blank"),
-                                                    t_pub("ctx_new_mode_template"),
-                                                ];
-                                                let refs = [labels[0].as_str(), labels[1].as_str()];
-                                                let idx = usize::from(drawer.use_template);
-                                                if let Some(next) = select_index(
-                                                    ui,
-                                                    idx,
-                                                    &refs,
-                                                    Sizing::FILL,
-                                                    false,
-                                                    None,
-                                                ) {
-                                                    drawer.use_template = next == 1;
-                                                    drawer.error = None;
-                                                }
-                                            });
-                                            if drawer.use_template {
-                                                ui.column().w_fill().gap(4.0).body(|ui| {
-                                                    ui.text(t_pub("ctx_new_field_tpl"))
-                                                        .text_size(FS_SUB)
-                                                        .font_medium()
-                                                        .text_color(p.text2);
-                                                    ui.row().w_fill().gap(6.0).body(|ui| {
-                                                        if ui
-                                                            .text_input(&mut drawer.template_path)
-                                                            .placeholder(t_pub(
-                                                                "ctx_new_field_tpl_ph",
-                                                            ))
-                                                            .small()
-                                                            .w(Sizing::FILL)
-                                                            .changed()
-                                                        {
-                                                            drawer.error = None;
-                                                        }
-                                                        if ui
-                                                            .button(t_pub("btn_browse"))
-                                                            .outline()
-                                                            .small()
-                                                            .clicked()
-                                                        {
-                                                            browse_req = true;
-                                                        }
-                                                    });
-                                                });
-                                            }
-                                        });
+                                // Form card
+                                sheet_card(ui, p, "", |ui| {
+                                    ui.column().w_fill().gap(4.0).body(|ui| {
+                                        ui.text(t_pub("ctx_new_field_ext"))
+                                            .text_size(FS_SUB)
+                                            .font_medium()
+                                            .text_color(p.text2);
+                                        if ui
+                                            .text_input(&mut drawer.ext)
+                                            .placeholder(".md")
+                                            .small()
+                                            .w_fill()
+                                            .changed()
+                                        {
+                                            drawer.error = None;
+                                        }
                                     });
+                                    ui.column().w_fill().gap(4.0).body(|ui| {
+                                        ui.text(t_pub("ctx_new_field_name"))
+                                            .text_size(FS_SUB)
+                                            .font_medium()
+                                            .text_color(p.text2);
+                                        if ui
+                                            .text_input(&mut drawer.name)
+                                            .placeholder(t_pub("ctx_new_field_name_ph"))
+                                            .small()
+                                            .w_fill()
+                                            .changed()
+                                        {
+                                            drawer.error = None;
+                                        }
+                                    });
+                                    ui.column().w_fill().gap(4.0).body(|ui| {
+                                        ui.text(t_pub("ctx_new_field_mode"))
+                                            .text_size(FS_SUB)
+                                            .font_medium()
+                                            .text_color(p.text2);
+                                        let labels = [
+                                            t_pub("ctx_new_mode_blank"),
+                                            t_pub("ctx_new_mode_template"),
+                                        ];
+                                        let refs = [labels[0].as_str(), labels[1].as_str()];
+                                        let idx = usize::from(drawer.use_template);
+                                        if let Some(next) =
+                                            select_index(ui, idx, &refs, Sizing::FILL, false, None)
+                                        {
+                                            drawer.use_template = next == 1;
+                                            drawer.error = None;
+                                        }
+                                    });
+                                    if drawer.use_template {
+                                        ui.column().w_fill().gap(4.0).body(|ui| {
+                                            ui.text(t_pub("ctx_new_field_tpl"))
+                                                .text_size(FS_SUB)
+                                                .font_medium()
+                                                .text_color(p.text2);
+                                            ui.row().w_fill().gap(6.0).body(|ui| {
+                                                if ui
+                                                    .text_input(&mut drawer.template_path)
+                                                    .placeholder(t_pub("ctx_new_field_tpl_ph"))
+                                                    .small()
+                                                    .w(Sizing::FILL)
+                                                    .changed()
+                                                {
+                                                    drawer.error = None;
+                                                }
+                                                if ui.button(t_pub("btn_browse")).small().clicked()
+                                                {
+                                                    browse_req = true;
+                                                }
+                                            });
+                                        });
+                                    }
                                 });
                             });
 
                         if let Some(err) = drawer.error.as_deref() {
-                            ui.column().w_fill().pb(8.0).body(|ui| {
-                                ui.alert(err).danger();
-                            });
+                            drawer_error_dock(ui, err);
                         }
 
                         ui.separator();
                         ui.row()
                             .w_fill()
-                            .justify_between()
+                            .justify_end()
                             .items_center()
+                            .gap(8.0)
                             .pt(10.0)
                             .body(|ui| {
                                 if ui

@@ -6,7 +6,6 @@
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-use candykit_platform::system_events::SystemEvent;
 use cpui::Waker;
 
 use crate::ui::state::ToastKind;
@@ -15,14 +14,10 @@ use crate::ui::state::ToastKind;
 /// runtime and UI shell.
 #[derive(Debug)]
 pub enum AppEvent {
-    #[allow(dead_code)] // Reserved for v4 event-driven OS subscriptions
-    System(SystemEvent),
-    #[allow(dead_code)] // Reserved for v4 EventBus config-reload dispatch
-    ConfigReloaded,
-    #[allow(dead_code)] // Reserved for v4 EventBus theme-update dispatch
+    /// System theme / high-contrast / animation preference changed.
     ThemeUpdated,
+    /// Lightweight repaint + locale/update-pill resync request.
     UiRefresh,
-    #[allow(dead_code)] // Reserved for v4 EventBus toast dispatch
     Toast {
         kind: ToastKind,
         message: String,
@@ -30,16 +25,8 @@ pub enum AppEvent {
     /// Completed background task routed back to its owning module.
     TaskFinished {
         slot: String,
-        #[allow(dead_code)] // Retained for generation-checked consumers
         generation: u64,
         payload: Box<dyn std::any::Any + Send>,
-    },
-    /// Open extension channel for inter-module & future plugin messaging.
-    #[allow(dead_code)]
-    ModuleMessage {
-        target_module: String,
-        kind: String,
-        payload: String,
     },
 }
 

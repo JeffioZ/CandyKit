@@ -7,7 +7,9 @@
 - [Start and Exit](#start-and-exit)
 - [Power Management](#power-management)
 - [Automatic Tasks](#automatic-tasks)
+- [Startup Management](#startup-management)
 - [Explorer Context Menu](#explorer-context-menu)
+- [Project Updates](#project-updates)
 - [Day / Night Themes and Screen HUD](#day--night-themes-and-screen-hud)
 - [Self-Update](#self-update)
 - [Files and Saves](#files-and-saves)
@@ -21,11 +23,12 @@
 2. **Left-click** the tray icon to open or hide the main window.
 3. **Right-click** the tray icon for quick controls: **Open CandyKit**, **Stay Awake**, one-click **Timed Stay Awake** preset pills (`30m` / `1h` / `2h`), **Idle Monitoring**, **Switch dark/light**, **Settings**, **Check for Updates**, and **Exit** (supports `↑` / `↓` / `←` / `→` / `Enter` / `Space` / `Esc` keyboard navigation).
 
-- **Window & pin**: the main window uses a compact layout (`700 × 540`) with a topbar **Pin** button to keep it on top (remembered across restarts). Clicking **×** hides CandyKit to the tray.
-- Only one GUI instance runs per Windows session, even if launched from another copy of the EXE (including legacy IdleTrigger copies).
+- **Window & pin**: the main window is `860 × 540` (it gets shorter when the work area is under 556 px tall) with a topbar **Pin** button to keep it on top (remembered across restarts). Clicking **×** hides CandyKit to the tray.
+- Only one GUI instance runs per Windows session, even if launched from another copy of the EXE.
 - Enable **Start at sign-in** in **Settings** if needed. If you later move the EXE, running it from the new location automatically repairs its startup path.
 - Startup flags: `--minimized` starts hidden in the tray; `--delay=N` delays initialization by up to 60 seconds.
-- **Left navigation rail**: switch directly between **Home**, **Power**, **Theme**, **Tasks**, **Menu**, **HUD**, and **Settings**.
+- **Sidebar**: 9 pages — **Overview**; **Efficiency**: **Power**, **Automatic Tasks**; **Appearance**: **Day/Night**, **Screen HUD**; **System**: **Startup**, **Context Menu**, **Project Updates**; and **Settings** pinned at the bottom. Badges on Startup, Context Menu, and Project Updates show pending changes or available updates.
+- **Shortcuts**: `Ctrl+1` … `Ctrl+9` open the pages in sidebar order (`Ctrl+8` Project Updates, `Ctrl+9` Settings); `Ctrl+Z` undoes the last deletion within 6 seconds.
 
 ---
 
@@ -34,7 +37,7 @@
 - **Stay Awake** prevents automatic system sleep. **Keep screen on** is a separate toggle.
   - Battery restrictions pause the effective state without changing your saved switch.
   - Optional **Pause while the screen is locked** suspends Stay Awake during screen lock and resumes it on unlock.
-- **Timed Stay Awake** presets on **Home** (and in the tray right-click menu) keep the PC awake for **30 minutes**, **1 hour**, or **2 hours** (if permanent Stay Awake is currently on, it automatically switches to timed mode so Stay Awake stops when the countdown expires).
+- **Timed Stay Awake** presets on **Overview** (and in the tray right-click menu) keep the PC awake for **30 minutes**, **1 hour**, or **2 hours** (if permanent Stay Awake is currently on, it automatically switches to timed mode so Stay Awake stops when the countdown expires).
   - It expires automatically, clears on restart, and ends early when you click the armed preset again, click **End timer** (`×`), or toggle Stay Awake.
   - The topbar status pill and tray tooltip show the active state and remaining countdown.
 - **Idle Monitoring** tracks real Windows keyboard and mouse inactivity and starts a fresh countdown when enabled.
@@ -46,7 +49,7 @@
 
 ## Automatic Tasks
 
-Open the **Tasks** page and click **New Task** to pick from grouped built-in templates:
+Open the **Automatic Tasks** page and click **New Task** to pick from grouped built-in templates:
 
 - Blank task
 - Keep awake while a process runs / work-hour wakefulness
@@ -73,6 +76,17 @@ Templates open in a slide-over right drawer and only take effect after you save.
 - **Disabling or editing a rule** cancels any outdated pending action. Tasks require CandyKit to be running and are not registered in Windows Task Scheduler.
 
 </details>
+
+---
+
+## Startup Management
+
+The **Startup** page has three tabs: **Startup Apps**, **Scheduled Tasks**, and **Services**. Click a row to open its detail drawer.
+
+- **Startup Apps**: entries from registry Run keys (current user and all users), Startup folders, and Store app startup tasks. Filter by location and status (Enabled / Disabled / Missing file), search by name, publisher, or path, and enable or disable entries. **Add startup item** creates an entry for the current user (no admin required) or for all users (admin required). Deleting an entry removes only the startup entry; the app itself is not uninstalled.
+- **Scheduled Tasks**: filter by trigger (At log on / At startup / Scheduled), hide Microsoft system tasks, enable or disable a task, **Run once now**, or open it in Task Scheduler.
+- **Services**: filter by state and startup type, hide Microsoft system services, start, stop, or restart a service, and change its startup type (Automatic / Delayed / Manual / Disabled). Stopping or disabling a built-in Windows service asks for confirmation first. Protected (PPL) services are read-only.
+- **Admin changes**: changes that need administrator rights are queued (the row shows a pending state) and collected in a pending-changes bar at the top of the window. Applying the bar runs all queued changes with a single UAC prompt.
 
 ---
 
@@ -143,7 +157,7 @@ Use `"%1"` (equivalent to `%L` / `%V`) for one path, or `%*` for all paths with 
 
 - Click any rule row to edit it in the right drawer; closing with unsaved changes asks for confirmation. Deleting a rule offers a one-click **Undo** toast.
 - Working folder (with native folder browse), icon (with file browse), and hidden-console toggle live under collapsible **Advanced options**.
-- **Options** (opened from the top-right gear button) saves immediately and controls **Enable CandyKit context menu**, **Group in a CandyKit submenu**, **Rewrite menu entries** (re-registers paths if the EXE moved or entries are missing), **Restart File Explorer**, and—on Windows 11—the classic context-menu switch (confirming restarts Explorer; turning it off removes the current-user classic-menu override, including one set by another tool; editing `ctx_win11_classic` in the file alone has no effect).
+- **Options** (opened from the top-right gear button) saves immediately and controls **Enable CandyKit context menu**, **Group in a CandyKit submenu**, **Rewrite menu entries** (re-registers paths if the EXE moved or entries are missing), **Restart File Explorer**, and—on Windows 11—the classic context-menu switch (confirming restarts Explorer; turning it off removes the current-user classic-menu override, including one set by another tool; editing `[ctx] win11_classic` in the file alone has no effect).
 
 <details>
 <summary>Rule validation, limits, and relocation details</summary>
@@ -155,6 +169,28 @@ Use `"%1"` (equivalent to `%L` / `%V`) for one path, or `%*` for all paths with 
 - **Moving or removing the EXE**: turn off **Enable CandyKit context menu** under **Options** before moving or deleting the EXE. If you move an enabled copy, exit the old instance and launch the new one to repair registered paths.
 
 </details>
+
+---
+
+## Project Updates
+
+The **Project Updates** page tracks new GitHub releases (or commits) for software and projects you use. The list is saved in `data\monitor\repo_monitor.json` inside the data folder.
+
+- **Add Project** supports three modes: **Local File** (an EXE whose version is read from its file version info or the Windows Uninstall registry), **Project Folder** (a plugin or project folder detected via `plugin.json`, `package.json`, Git, or a manifest), and **Watch Only** (a repository with no local copy). Enter `owner/repo` or a github.com URL, or pick one of the suggested repositories. Optional: **Include pre-releases**, **Track branch commits when no releases exist**, and a manually specified current version when none is detected.
+- **Scan Local Apps & Plugins**: the **Installed Apps** tab reads the Windows Uninstall registry (apps with GitHub links can be checked and imported in bulk); the **AI Plugins & Skills** tab scans common AI tool folders (`.gemini`, `.claude`, `.codex`, `.opencode`, `.agents`, `.cursor`).
+- **List**: filter by All / Updates / Up to Date / Issues, search by name, repository, or local path, and pin projects. The **All** view groups items into **Pinned** (newest pin first), **Updates available** (newest release or commit first), **Needs attention** (Check Failed before Uncomparable), and **Other projects** (Pending first, then natural name order for the active UI language). Order stays frozen during **Check All** and re-sorts once finished. Statuses include Update, New Commits, Up to Date, Watch Only, Uncomparable, Check Failed, and Pending. Use **Check All** or check a single project.
+- **Details**: local and latest versions, release notes (or recent commits), and downloads with Windows assets listed first. **Download** saves the file in place to the download folder (default `%USERPROFILE%\Downloads\CandyKit`) and can be cancelled.
+- **Monitor Settings** (toolbar button): background check interval (Manual only / every 1, 3, 6, or 12 hours / Daily; default every 6 hours), **Check automatically on open** (only when the last check was at least 5 minutes ago), tray notifications for new versions (each version notifies once), and the download folder (change, open, reset, or clear its files).
+- **GitHub PAT (optional)**: GitHub limits anonymous use to 60 requests per hour; checks answered with `304 Not Modified` (ETag) don't count. Paste a personal access token and click **Verify** to raise the quota. The token is encrypted with Windows DPAPI for the current user, sent only to `api.github.com`, never sent to mirrors, and never written to `config.toml` or logs. **Clear Token** removes it.
+
+### Download Acceleration
+
+Off by default (`[github.accel]`); configured under **Monitor Settings** and used for both Project Updates downloads and the CandyKit self-update EXE.
+
+- Routes GitHub `releases/download` files and public raw files through built-in or user-added HTTPS mirror nodes, or nodes fetched from a remote HTTPS JSON subscription.
+- **Auto Fastest** speed-tests the nodes (the first download waits up to 1.2 seconds); **Fixed Node** always uses the mirror you choose. **Speed Test** and **Restore Defaults** are available in the node list.
+- **Fallback to direct on failure** is on by default.
+- Never accelerated: `api.github.com`, any request carrying an `Authorization` header, and the self-update checksum file `SHA256SUMS.txt`. Redirects from HTTPS to HTTP are refused.
 
 ---
 
@@ -206,6 +242,7 @@ The **Screen HUD** page is split into two sub-tabs — **Keyboard** and **Mouse*
 - When enabled in **Settings**, opening the window checks GitHub Releases quietly in the background (**up-to-date results cache for 12 hours; failed checks retry after 10 minutes**).
 - **Check for Updates** in the tray menu and **Settings → About & Updates** runs an explicit check and opens the update confirmation dialog when a newer version is available.
 - After confirmation, the update downloads, verifies with SHA-256, installs, and restarts the app. The `update/` staging folder beside the EXE is reclaimed automatically after a successful upgrade (any non-updater files inside are left untouched).
+- With [Download Acceleration](#download-acceleration) on, the EXE may come through a mirror, but `SHA256SUMS.txt` is always fetched directly from github.com and the EXE must match its SHA-256 before it replaces the running copy.
 
 <details>
 <summary>Caching and version-safety guarantees</summary>
@@ -220,20 +257,26 @@ The **Screen HUD** page is split into two sub-tabs — **Keyboard** and **Mouse*
 
 ## Files and Saves
 
-All user data lives in **`%LOCALAPPDATA%\CandyKit`** (first launch automatically migrates any pre-v3.0 `%LOCALAPPDATA%\IdleTrigger` folder or legacy files beside the EXE). Only the temporary `update/` staging folder stays beside the EXE.
+All user data lives in **`%LOCALAPPDATA%\CandyKit`**. For portable use, put an empty file named `portable` beside the EXE; data then goes to `<EXE folder>\data`. The temporary `update/` staging folder always stays beside the EXE.
 
 | File | Purpose |
 | --- | --- |
-| `config.toml` | Settings and rules |
+| `config.toml` | Settings and rules (v4 sectioned TOML; see [`CandyKit.example.toml`](../CandyKit.example.toml)) |
+| `config.toml.bak` | Previous copy, written before each save |
+| `config.v3.bak` | Original v3.x config, kept after the one-time upgrade |
 | `state.json` | Runtime task checkpoints and window pin state |
+| `data\monitor\repo_monitor.json` | Project Updates list |
+| `data\github\` | DPAPI-encrypted GitHub PAT and the verified username (only if set) |
 | `app.log`, `app.log.1` | Optional rotating diagnostic logs (only when logging is enabled) |
 | `update/` *(beside the EXE)* | Self-update staging, cleaned up automatically after upgrade |
 
 <details>
 <summary>Saving, external edits, and recovery files</summary>
 
-- Loading never rewrites `config.toml`. App saves preserve comments, unknown keys, and unchanged rule blocks.
-- **External edits**: valid edits reload automatically. Syntax errors, mistyped settings, or malformed rule lists retain the last valid runtime config and menu registrations until you fix and re-save. Individual invalid rules stay disabled and preserved. A mistyped field falls back to its default with a startup notice.
+- Loading never rewrites `config.toml`, except for the one-time upgrade of a v3.x file (the original is kept as `config.v3.bak`). A file that already contains v4 section tables (`[app]`, `[power]`, …) is never treated as v3, even without `schema_version`.
+- App saves rewrite the whole file in v4 form, so comments and unknown keys are not kept; the previous file is copied to `config.toml.bak` first. Missing keys fall back to defaults.
+- v3 flat keys such as `update_check_enabled`, `theme_ip_location_enabled`, and `ctx_win11_classic` are obsolete; use `[app] update_check`, `[theme] ip_location`, `[ctx] win11_classic`, and the other sectioned keys.
+- **External edits**: valid edits reload automatically. If the file can't be parsed (syntax errors or wrong value types), CandyKit keeps the last valid configuration and menu registrations until you fix and re-save.
 - **Recovery files**: `state.json.corrupt-*` preserves unparseable state files; `panic.txt` records fatal-error details when available. Back up both `config.toml` and `state.json` before restoring a setup.
 
 </details>

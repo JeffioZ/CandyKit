@@ -169,12 +169,19 @@ pub(super) fn render_inline_process_picker(
                                     ui.column().w(Sizing::FILL).justify_center().gap(1.0).body(
                                         |ui| {
                                             ui.row().items_center().gap(6.0).body(|ui| {
-                                                ui.text(&item.name)
+                                                let mut nm_el = ui
+                                                    .text(&item.name)
                                                     .mono()
                                                     .text_size(FS_CTRL)
                                                     .font_medium()
                                                     .text_color(p.text1)
                                                     .truncate();
+                                                if crate::ui::widgets::text_display_cols(&item.name)
+                                                    >= 14
+                                                {
+                                                    nm_el = nm_el.tooltip(&item.name);
+                                                }
+                                                drop(nm_el);
                                                 if item.count > 0 {
                                                     pill_tag(
                                                         ui,
@@ -188,10 +195,18 @@ pub(super) fn render_inline_process_picker(
                                                 }
                                             });
                                             if !item.description.is_empty() {
-                                                ui.text(&item.description)
+                                                let mut d_el = ui
+                                                    .text(&item.description)
                                                     .text_size(FS_SUB)
                                                     .text_color(p.text2)
                                                     .truncate();
+                                                if crate::ui::widgets::text_display_cols(
+                                                    &item.description,
+                                                ) >= 16
+                                                {
+                                                    d_el = d_el.tooltip(&item.description);
+                                                }
+                                                drop(d_el);
                                             }
                                         },
                                     );

@@ -463,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "candykit"
-version = "3.1.0"
+version = "4.0.0"
 dependencies = [
  "candykit-core",
  "candykit-platform",
@@ -477,7 +477,7 @@ dependencies = [
 
 [[package]]
 name = "candykit-core"
-version = "3.1.0"
+version = "4.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -486,7 +486,7 @@ dependencies = [
 
 [[package]]
 name = "candykit-platform"
-version = "3.1.0"
+version = "4.0.0"
 dependencies = [
  "candykit-core",
  "windows",

@@ -896,6 +896,61 @@ fn enh_perm_delete(path: &str) -> bool {
     res.is_ok()
 }
 
+/// Resolves the inbox System32 PowerShell executable explicitly so `ShellExecuteW`
+/// cannot be hijacked by a rogue `powershell.exe` placed in the target directory.
+fn system_powershell_path() -> String {
+    std::env::var_os("SYSTEMROOT")
+        .map(|root| {
+            PathBuf::from(root)
+                .join(r"System32\WindowsPowerShell\v1.0\powershell.exe")
+                .to_string_lossy()
+                .into_owned()
+        })
+        .unwrap_or_else(|| "powershell.exe".to_string())
+}
+
+/// Escapes ASCII `'` and all four Unicode curly single quotes that PowerShell's
+/// lexer treats as single-quoted string delimiters.
+pub(crate) fn escape_ps_single_quoted(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        if matches!(ch, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            out.push(ch);
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Encodes a PowerShell script as UTF-16LE Base64 for `-EncodedCommand`,
+/// eliminating `-Command "..."` double-quote / `$` / backtick / newline injection.
+fn encode_ps_encoded_command(script: &str) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut bytes = Vec::with_capacity(script.len() * 2);
+    for unit in script.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0];
+        let b1 = *chunk.get(1).unwrap_or(&0);
+        let b2 = *chunk.get(2).unwrap_or(&0);
+        out.push(TABLE[(b0 >> 2) as usize] as char);
+        out.push(TABLE[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[(((b1 & 0x0F) << 2) | (b2 >> 6)) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(b2 & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
 fn enh_open_terminal(path: &str, admin: bool) -> bool {
     let p = Path::new(path);
     let dir = if p.is_dir() {
@@ -917,23 +972,28 @@ fn enh_open_terminal(path: &str, admin: bool) -> bool {
     } else {
         dir_arg.clone()
     };
-    let has_wt = std::env::var_os("LOCALAPPDATA")
-        .map(|a| {
-            PathBuf::from(a)
-                .join("Microsoft\\WindowsApps\\wt.exe")
-                .exists()
-        })
-        .unwrap_or(false)
-        || std::env::var_os("PATH")
-            .map(|p| std::env::split_paths(&p).any(|d| d.join("wt.exe").is_file()))
-            .unwrap_or(false);
-    let (file, params) = if has_wt {
-        ("wt.exe".to_string(), format!("-d \"{wt_dir_arg}\""))
-    } else {
-        let escaped = dir_arg.replace('\'', "''");
+    let wt_path = std::env::var_os("LOCALAPPDATA")
+        .map(|a| PathBuf::from(a).join(r"Microsoft\WindowsApps\wt.exe"))
+        .filter(|p| p.is_file())
+        .or_else(|| {
+            std::env::var_os("PATH").and_then(|p| {
+                std::env::split_paths(&p)
+                    .map(|d| d.join("wt.exe"))
+                    .find(|cand| cand.is_file())
+            })
+        });
+    let (file, params) = if let Some(wt) = wt_path {
         (
-            "powershell.exe".to_string(),
-            format!("-NoExit -Command \"Set-Location -LiteralPath '{escaped}'\""),
+            wt.to_string_lossy().into_owned(),
+            format!("-d \"{wt_dir_arg}\""),
+        )
+    } else {
+        let escaped = escape_ps_single_quoted(&dir_arg);
+        let script = format!("Set-Location -LiteralPath '{escaped}'");
+        let encoded = encode_ps_encoded_command(&script);
+        (
+            system_powershell_path(),
+            format!("-NoExit -EncodedCommand {encoded}"),
         )
     };
     let verb = if admin { Some(wide("runas")) } else { None };
@@ -981,9 +1041,9 @@ fn enh_take_ownership(path: &str) -> bool {
     } else {
         clean.to_string()
     };
-    // Single-quoted PowerShell literal avoids cmd.exe `%VAR%` expansion on
-    // paths containing `%` and works with localized `takeown /d` characters.
-    let ps_path = safe_path.replace('\'', "''");
+    // Single-quoted PowerShell literal + UTF-16LE Base64 `-EncodedCommand`
+    // avoids cmd.exe `%VAR%` expansion, curly-quote escapes, and `-Command` quoting bugs.
+    let ps_path = escape_ps_single_quoted(&safe_path);
     let yes = takeown_yes_char();
     let script = if p.is_dir() {
         format!(
@@ -992,9 +1052,11 @@ fn enh_take_ownership(path: &str) -> bool {
     } else {
         format!("$p = '{ps_path}'; & takeown.exe /f $p; & icacls.exe $p /grant '*S-1-5-32-544:F'")
     };
-    let params = format!("-NoProfile -WindowStyle Hidden -Command \"{script}\"");
+    let encoded = encode_ps_encoded_command(&script);
+    let params = format!("-NoProfile -WindowStyle Hidden -EncodedCommand {encoded}");
+    let ps_exe = system_powershell_path();
     let w_verb = wide("runas");
-    let w_file = wide("powershell.exe");
+    let w_file = wide(&ps_exe);
     let w_params = wide(&params);
     let res = unsafe {
         ShellExecuteW(
@@ -1385,6 +1447,26 @@ fn enh_copy_tree(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn powershell_quote_escapes_ascii_and_curly_single_quotes() {
+        assert_eq!(escape_ps_single_quoted("a'b"), "a''b");
+        assert_eq!(
+            escape_ps_single_quoted("x\u{2018}y\u{2019}z\u{201A}w\u{201B}"),
+            "x\u{2018}\u{2018}y\u{2019}\u{2019}z\u{201A}\u{201A}w\u{201B}\u{201B}"
+        );
+        assert_eq!(escape_ps_single_quoted("C:\\普通路径"), "C:\\普通路径");
+    }
+
+    #[test]
+    fn encoded_command_is_utf16le_base64() {
+        // "a" -> UTF-16LE [0x61, 0x00] -> "YQA="
+        assert_eq!(encode_ps_encoded_command("a"), "YQA=");
+        // "ab" -> [0x61,0,0x62,0] -> "YQBiAA=="
+        assert_eq!(encode_ps_encoded_command("ab"), "YQBiAA==");
+        // "abc" -> 6 bytes -> no padding
+        assert_eq!(encode_ps_encoded_command("abc"), "YQBiAGMA");
+    }
 
     #[test]
     fn rule_chunks_preserve_long_unicode_and_reject_mid_read_changes() {

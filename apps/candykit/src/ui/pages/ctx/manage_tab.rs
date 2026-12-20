@@ -39,9 +39,10 @@ pub(super) fn count_modified_entries(state: &UiState) -> usize {
 pub(super) fn spawn_explorer_refresh(state: &mut UiState) {
     state.ctx_mgr.needs_explorer_refresh = false;
     state.toast(ToastKind::Info, t_pub("ctx_explorer_restarted"));
-    let _ = std::thread::Builder::new()
-        .name("ctx-explorer-refresh".into())
-        .spawn(|| {
+    // Single-slot TaskRunner: rapid repeat clicks supersede instead of stacking threads.
+    crate::app::AppRuntime::global()
+        .tasks()
+        .spawn_latest("ctx.explorer_refresh", |_token| {
             let _ = crate::ctx::menu::restart_explorer();
         });
 }
@@ -625,13 +626,17 @@ pub(super) fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                     .join(" / ")
             };
             let generic_pub = item.publisher.is_empty()
-                || item.publisher == "COM Shell Extension"
                 || candykit_core::i18n::Lang::ALL.iter().any(|&lang| {
                     item.publisher
                         == candykit_core::i18n::get(
                             lang,
-                            candykit_core::i18n::MsgKey::CtxmPubSystemReg,
+                            candykit_core::i18n::MsgKey::CtxmPubComExt,
                         )
+                        || item.publisher
+                            == candykit_core::i18n::get(
+                                lang,
+                                candykit_core::i18n::MsgKey::CtxmPubSystemReg,
+                            )
                         || item.publisher
                             == candykit_core::i18n::get(
                                 lang,
@@ -668,7 +673,8 @@ pub(super) fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                             render_entry_icon_well(ui, p, item, 28.0, 20.0);
                             ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
                                 ui.row().items_center().gap(6.0).body(|ui| {
-                                    ui.text(&eff_title)
+                                    let mut t_el = ui
+                                        .text(&eff_title)
                                         .text_size(FS_BODY)
                                         .font_medium()
                                         .text_color(if eff_mode == DisplayMode::Disabled {
@@ -677,6 +683,10 @@ pub(super) fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                             p.text1
                                         })
                                         .truncate();
+                                    if text_display_cols(&eff_title) >= 18 {
+                                        t_el = t_el.tooltip(&eff_title);
+                                    }
+                                    drop(t_el);
                                     if item.kind == EntryKind::Modern {
                                         pill_tag(
                                             ui,
@@ -710,10 +720,15 @@ pub(super) fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                         );
                                     }
                                 });
-                                ui.text(&sub_line)
+                                let mut s_el = ui
+                                    .text(&sub_line)
                                     .text_size(FS_SUB)
                                     .text_color(p.text2)
                                     .truncate();
+                                if text_display_cols(&sub_line) >= 24 {
+                                    s_el = s_el.tooltip(&sub_line);
+                                }
+                                drop(s_el);
                             });
                         });
                     if info_resp.clicked() {
@@ -787,7 +802,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                 drawn = true;
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        // Header with 38x38 real icon well
+                        // Header with 34x34 real icon well
                         ui.row()
                             .w_fill()
                             .justify_between()
@@ -800,13 +815,19 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                     .gap(10.0)
                                     .w(Sizing::FILL)
                                     .body(|ui| {
-                                        render_entry_icon_well(ui, p, &entry, 32.0, 24.0);
+                                        render_entry_icon_well(ui, p, &entry, 34.0, 24.0);
                                         ui.column().w(Sizing::FILL).gap(3.0).body(|ui| {
-                                            ui.text(&eff_title)
+                                            let mut t_el = ui
+                                                .text(&eff_title)
+                                                .w(Sizing::FILL)
                                                 .text_size(FS_MODAL)
                                                 .font_semibold()
                                                 .text_color(p.text1)
                                                 .truncate();
+                                            if text_display_cols(&eff_title) >= 14 {
+                                                t_el = t_el.tooltip(&eff_title);
+                                            }
+                                            drop(t_el);
                                             ui.row().items_center().gap(5.0).body(|ui| {
                                                 let (k_lbl, k_tone) = kind_badge(entry.kind);
                                                 pill_tag(ui, p, &k_lbl, k_tone);
@@ -942,104 +963,53 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                     .collect::<Vec<_>>()
                                     .join(" / ");
                                 sheet_card(ui, p, &t_pub("ctxm_detail_info"), |ui| {
-                                    ui.row()
-                                        .w_fill()
-                                        .justify_between()
-                                        .items_center()
-                                        .gap(8.0)
-                                        .body(|ui| {
-                                            ui.text(t_pub("ctxm_detail_publisher"))
-                                                .text_size(FS_SUB)
-                                                .text_color(p.text2);
-                                            ui.text(&entry.publisher)
-                                                .text_size(FS_CTRL)
-                                                .font_medium()
-                                                .text_color(p.text1)
-                                                .truncate();
-                                        });
-                                    if !entry.pkg_family.is_empty() {
-                                        ui.row()
-                                            .w_fill()
-                                            .justify_between()
-                                            .items_center()
-                                            .gap(8.0)
-                                            .body(|ui| {
-                                                ui.text(t_pub("ctxm_detail_app_id"))
-                                                    .text_size(FS_SUB)
-                                                    .text_color(p.text2);
-                                                ui.text(&entry.pkg_family)
-                                                    .mono()
-                                                    .text_size(FS_SUB)
-                                                    .text_color(p.text2)
-                                                    .truncate();
-                                            });
-                                    } else if !entry.raw_key.is_empty()
-                                        && !entry.raw_key.eq_ignore_ascii_case(&eff_title)
-                                    {
-                                        ui.row()
-                                            .w_fill()
-                                            .justify_between()
-                                            .items_center()
-                                            .gap(8.0)
-                                            .body(|ui| {
-                                                ui.text(t_pub("ctxm_detail_raw_key"))
-                                                    .text_size(FS_SUB)
-                                                    .text_color(p.text2);
-                                                ui.text(&entry.raw_key)
-                                                    .mono()
-                                                    .text_size(FS_SUB)
-                                                    .text_color(p.text2)
-                                                    .truncate();
-                                            });
-                                    }
-                                    if !entry.file_desc.is_empty() {
-                                        ui.row()
-                                            .w_fill()
-                                            .justify_between()
-                                            .items_center()
-                                            .gap(8.0)
-                                            .body(|ui| {
-                                                ui.text(t_pub("ctxm_detail_file_desc"))
-                                                    .text_size(FS_SUB)
-                                                    .text_color(p.text2);
-                                                ui.text(&entry.file_desc)
-                                                    .text_size(FS_CTRL)
-                                                    .text_color(p.text1)
-                                                    .truncate();
-                                            });
-                                    }
-                                    ui.row()
-                                        .w_fill()
-                                        .justify_between()
-                                        .items_center()
-                                        .gap(8.0)
-                                        .body(|ui| {
-                                            ui.text(t_pub("ctxm_detail_scene"))
-                                                .text_size(FS_SUB)
-                                                .text_color(p.text2);
-                                            ui.text(&scenes_txt)
-                                                .text_size(FS_CTRL)
-                                                .text_color(p.text1)
-                                                .truncate();
-                                        });
-
-                                    if !entry.clsid.is_empty() {
-                                        ui.row()
-                                            .w_fill()
-                                            .justify_between()
-                                            .items_center()
-                                            .gap(8.0)
-                                            .body(|ui| {
-                                                ui.text("CLSID")
-                                                    .text_size(FS_SUB)
-                                                    .text_color(p.text2);
-                                                ui.text(&entry.clsid)
-                                                    .mono()
-                                                    .text_size(FS_SUB)
-                                                    .text_color(p.text2)
-                                                    .truncate();
-                                            });
-                                    }
+                                    drawer_kv_group(ui, |ui| {
+                                        drawer_kv_row(
+                                            ui,
+                                            p,
+                                            &t_pub("ctxm_detail_publisher"),
+                                            &entry.publisher,
+                                        );
+                                        if !entry.pkg_family.is_empty() {
+                                            ui.separator();
+                                            drawer_kv_row(
+                                                ui,
+                                                p,
+                                                &t_pub("ctxm_detail_app_id"),
+                                                &entry.pkg_family,
+                                            );
+                                        } else if !entry.raw_key.is_empty()
+                                            && !entry.raw_key.eq_ignore_ascii_case(&eff_title)
+                                        {
+                                            ui.separator();
+                                            drawer_kv_row(
+                                                ui,
+                                                p,
+                                                &t_pub("ctxm_detail_raw_key"),
+                                                &entry.raw_key,
+                                            );
+                                        }
+                                        if !entry.file_desc.is_empty() {
+                                            ui.separator();
+                                            drawer_kv_row(
+                                                ui,
+                                                p,
+                                                &t_pub("ctxm_detail_file_desc"),
+                                                &entry.file_desc,
+                                            );
+                                        }
+                                        ui.separator();
+                                        drawer_kv_row(
+                                            ui,
+                                            p,
+                                            &t_pub("ctxm_detail_scene"),
+                                            &scenes_txt,
+                                        );
+                                        if !entry.clsid.is_empty() {
+                                            ui.separator();
+                                            drawer_kv_row(ui, p, "CLSID", &entry.clsid);
+                                        }
+                                    });
 
                                     ui.column().w_fill().gap(4.0).pt(4.0).body(|ui| {
                                         let loc_lbl = if entry.kind == EntryKind::SendTo {
@@ -1051,14 +1021,20 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                             |ui| {
                                                 ui.text(t_pub("ctxm_detail_path"))
                                                     .text_size(FS_SUB)
+                                                    .font_medium()
                                                     .text_color(p.text2);
                                                 if ghost_accent_btn(ui, p, &loc_lbl, None) {
                                                     open_loc = true;
                                                 }
                                             },
                                         );
-                                        let wrapped_reg = wrap_win_path(&entry.reg_path, 40);
-                                        render_mono_path_box(ui, p, &wrapped_reg, R_ROW);
+                                        render_mono_path_box(
+                                            ui,
+                                            p,
+                                            &entry.reg_path,
+                                            MONO_PATH_COLS_CARD,
+                                            R_CTRL,
+                                        );
                                     });
 
                                     if !entry.target_path.is_empty() {
@@ -1070,6 +1046,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                 .body(|ui| {
                                                     ui.text(t_pub("ctxm_detail_target"))
                                                         .text_size(FS_SUB)
+                                                        .font_medium()
                                                         .text_color(p.text2);
                                                     if !entry.broken
                                                         && ghost_accent_btn(
@@ -1082,9 +1059,13 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                         open_file_loc = true;
                                                     }
                                                 });
-                                            let wrapped_target =
-                                                wrap_win_path(&entry.target_path, 40);
-                                            render_mono_path_box(ui, p, &wrapped_target, R_ROW);
+                                            render_mono_path_box(
+                                                ui,
+                                                p,
+                                                &entry.target_path,
+                                                MONO_PATH_COLS_CARD,
+                                                R_CTRL,
+                                            );
                                         });
                                     }
                                 });

@@ -236,18 +236,29 @@ pub(super) fn render_rules_list(
                             );
                             ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
                                 ui.row().items_center().gap(7.0).body(|ui| {
-                                    ui.text(&rule.title)
+                                    let mut t_el = ui
+                                        .text(&rule.title)
                                         .text_size(FS_BODY)
                                         .font_medium()
                                         .text_color(p.text1)
                                         .truncate();
+                                    if text_display_cols(&rule.title) >= 18 {
+                                        t_el = t_el.tooltip(&rule.title);
+                                    }
+                                    drop(t_el);
                                     pill_tag(ui, p, &scope_label(&rule.scope), TagTone::Neutral);
                                 });
-                                ui.text(cmd_line.trim())
+                                let cmd_trimmed = cmd_line.trim();
+                                let mut c_el = ui
+                                    .text(cmd_trimmed)
                                     .mono()
                                     .text_size(FS_SUB)
                                     .text_color(p.text2)
                                     .truncate();
+                                if text_display_cols(cmd_trimmed) >= 24 {
+                                    c_el = c_el.tooltip(cmd_trimmed);
+                                }
+                                drop(c_el);
                             });
                         });
                         if !master_disabled && info_resp.clicked() {
@@ -395,34 +406,14 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         };
 
                         // Header
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .pb(10.0)
-                            .body(|ui| {
-                                let title = if drawer.editing_id.is_some() {
-                                    t_pub("ctx_form_saved_title")
-                                } else {
-                                    t_pub("ctx_form_new_title")
-                                };
-                                ui.text(title)
-                                    .text_size(FS_MODAL)
-                                    .font_semibold()
-                                    .text_color(p.text1);
-                                if ghost_icon_btn(
-                                    ui,
-                                    p,
-                                    IconName::Close,
-                                    &t_pub("btn_close"),
-                                    false,
-                                    false,
-                                ) {
-                                    request_close = true;
-                                }
-                            });
-
-                        ui.separator();
+                        let title = if drawer.editing_id.is_some() {
+                            t_pub("ctx_form_saved_title")
+                        } else {
+                            t_pub("ctx_form_new_title")
+                        };
+                        if drawer_header(ui, p, &title) {
+                            request_close = true;
+                        }
 
                         let scope_labels: Vec<String> =
                             SCOPES.iter().map(|(_, lk)| t_pub(lk)).collect();
@@ -542,19 +533,55 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 });
 
                                 // ---- Command Preview Box -----------------------
-                                let preview = wrap_win_path(
-                                    &t_args(
-                                        "ctx_live_preview_line",
-                                        &[&crate::ctx::preview_command(&drawer.draft)],
-                                    ),
-                                    40,
+                                let preview = t_args(
+                                    "ctx_live_preview_line",
+                                    &[&crate::ctx::preview_command(&drawer.draft)],
                                 );
-                                render_mono_path_box(ui, p, &preview, R_SHEET_CARD);
+                                render_mono_path_box(
+                                    ui,
+                                    p,
+                                    &preview,
+                                    crate::ui::widgets::MONO_PATH_COLS_SHEET,
+                                    R_SHEET_CARD,
+                                );
 
                                 // ---- Collapsible Advanced Options --------------
-                                ui.collapsible(t_pub("ctx_adv_summary"))
-                                    .open(&mut drawer.advanced_open)
-                                    .children(|ui| {
+                                ui.column().w_fill().gap(6.0).body(|ui| {
+                                    let toggle_clicked = ui
+                                        .row()
+                                        .w_fill()
+                                        .items_center()
+                                        .gap(6.0)
+                                        .px(8.0)
+                                        .py(5.0)
+                                        .rounded(R_ROW)
+                                        .row_interactive(p)
+                                        .body_with_response(|ui| {
+                                            ui.icon(if drawer.advanced_open {
+                                                IconName::ChevronDown
+                                            } else {
+                                                IconName::ChevronRight
+                                            })
+                                            .size(13.0)
+                                            .text_color(p.text3);
+                                            let adv_lbl = t_pub("ctx_adv_summary");
+                                            let mut lbl_el = ui
+                                                .text(&adv_lbl)
+                                                .w(Sizing::FILL)
+                                                .text_size(FS_CTRL)
+                                                .font_medium()
+                                                .text_color(p.text2)
+                                                .truncate();
+                                            if text_display_cols(&adv_lbl) >= 18 {
+                                                lbl_el = lbl_el.tooltip(&adv_lbl);
+                                            }
+                                            drop(lbl_el);
+                                        })
+                                        .clicked();
+                                    if toggle_clicked {
+                                        drawer.advanced_open = !drawer.advanced_open;
+                                    }
+                                    if drawer.advanced_open {
                                         sheet_card(ui, p, "", |ui| {
                                             ui.grid_cols(2).w_fill().gap(8.0).body(|ui| {
                                                 ui.column().w_fill().gap(4.0).body(|ui| {
@@ -767,14 +794,13 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                         .tooltip(t_pub("tip_ctx_f_console"));
                                                 });
                                         });
-                                    });
+                                    }
+                                });
                             });
 
                         // Validation error docked ABOVE the fixed footer!
                         if let Some(err) = &drawer.error {
-                            ui.column().w_fill().pt(4.0).pb(10.0).body(|ui| {
-                                ui.alert(err).danger();
-                            });
+                            drawer_error_dock(ui, err);
                         }
 
                         ui.separator();

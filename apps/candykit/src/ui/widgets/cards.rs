@@ -25,7 +25,19 @@ pub fn section_label_first(ui: &mut Ui<'_>, p: &CandyPalette, text: &str) {
 #[inline]
 pub fn l1_card(ui: &mut Ui<'_>, p: &CandyPalette, body: impl FnOnce(&mut Ui<'_>)) {
     let mut slot = Some(body);
-    l1_card_inner(ui, p, &mut |ui| {
+    l1_card_inner(ui, p, false, &mut |ui| {
+        if let Some(f) = slot.take() {
+            f(ui);
+        }
+    });
+}
+
+/// Height-filling variant of [`l1_card`] for virtual-list pages that own their
+/// own scrolling instead of sitting inside an outer scroll container.
+#[inline]
+pub fn l1_card_fill(ui: &mut Ui<'_>, p: &CandyPalette, body: impl FnOnce(&mut Ui<'_>)) {
+    let mut slot = Some(body);
+    l1_card_inner(ui, p, true, &mut |ui| {
         if let Some(f) = slot.take() {
             f(ui);
         }
@@ -33,7 +45,12 @@ pub fn l1_card(ui: &mut Ui<'_>, p: &CandyPalette, body: impl FnOnce(&mut Ui<'_>)
 }
 
 #[inline(never)]
-fn l1_card_inner(ui: &mut Ui<'_>, p: &CandyPalette, body: &mut dyn FnMut(&mut Ui<'_>)) {
+fn l1_card_inner(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    fill_h: bool,
+    body: &mut dyn FnMut(&mut Ui<'_>),
+) {
     let mut c = ui
         .column()
         .w_fill()
@@ -41,10 +58,74 @@ fn l1_card_inner(ui: &mut Ui<'_>, p: &CandyPalette, body: &mut dyn FnMut(&mut Ui
         .border(1.0, p.outline)
         .rounded(R_CARD)
         .p(2.0);
+    if fill_h {
+        c = c.h_fill();
+    }
     if !p.dark {
         c = c.shadow(4.0, 1.0, p.shadow_card);
     }
     place_container(c, body);
+}
+
+/// Virtual list hosted inside an `L1` card that fills the remaining viewport
+/// height cleanly without nested scrollbars, yet shrinks snugly to its rows
+/// when the content fits on screen.
+///
+/// The outer `h_fill()` wrapper always spans the exact remaining height (after
+/// sticky toolbars, animated UAC bar, refresh banners, and search inputs), so
+/// `resp.rect().h` provides a live measurement without hardcoded pixel offsets.
+pub fn l1_virtual_list(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    id: &str,
+    count: usize,
+    row_h: f32,
+    mut render_row: impl FnMut(&mut Ui<'_>, usize),
+) {
+    let mut avail_h = 0.0f32;
+    ui.local_mut(
+        id,
+        || 0.0f32,
+        |cached| {
+            avail_h = *cached;
+        },
+    );
+    let content_h = count as f32 * row_h;
+    // Card border (2px) + vertical padding (4px) = 6px overhead.
+    let fits = avail_h > 1.0 && (content_h + 6.0) <= avail_h;
+
+    let resp = ui.column().w_fill().h_fill().body_with_response(|ui| {
+        if fits {
+            l1_card(ui, p, |ui| {
+                ui.list(count)
+                    .row_height(row_h)
+                    .h(content_h)
+                    .show(|ui, pos| render_row(ui, pos));
+            });
+        } else {
+            l1_card_fill(ui, p, |ui| {
+                ui.list(count)
+                    .row_height(row_h)
+                    .h_fill()
+                    .show(|ui, pos| render_row(ui, pos));
+            });
+        }
+    });
+
+    let measured = resp.rect().h;
+    if measured > 1.0 {
+        let next_fits = (content_h + 6.0) <= measured;
+        ui.local_mut(
+            id,
+            || 0.0f32,
+            |cached| {
+                *cached = measured;
+            },
+        );
+        if next_fits != fits {
+            ui.request_repaint();
+        }
+    }
 }
 
 /// Drawer inner `L1` card (`12px` radius, `11px 13px` padding, `10px` gap).
@@ -84,6 +165,193 @@ fn sheet_card_inner(
                 .gap(10.0),
             body,
         );
+    });
+}
+
+/// Drawer inner `L1` card for full-bleed `setting_row` / `setting_switch_row`
+/// lists (`12px` radius, `2px` inset so row `px(12) py(10)` padding does not
+/// double-stack with `sheet_card`'s `px(13) py(11)`).
+#[inline]
+pub fn sheet_list_card(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    title: &str,
+    body: impl FnOnce(&mut Ui<'_>),
+) {
+    let mut slot = Some(body);
+    sheet_list_card_inner(ui, p, title, &mut |ui| {
+        if let Some(f) = slot.take() {
+            f(ui);
+        }
+    });
+}
+
+#[inline(never)]
+fn sheet_list_card_inner(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    title: &str,
+    body: &mut dyn FnMut(&mut Ui<'_>),
+) {
+    ui.column().w_fill().gap(6.0).body(|ui| {
+        if !title.is_empty() {
+            ui.text(title)
+                .text_size(FS_META)
+                .font_semibold()
+                .text_color(p.text3)
+                .ml(2.0);
+        }
+        place_container(
+            ui.column()
+                .w_fill()
+                .bg(p.l1)
+                .border(1.0, p.outline)
+                .rounded(R_SHEET_CARD)
+                .p(2.0),
+            body,
+        );
+    });
+}
+
+/// Estimates monospace/UI display column width (ASCII = 1, wide/CJK = 2)
+/// so truncated dynamic labels attach hover tooltips without firing on tiny
+/// 2–4 character status words.
+pub fn text_display_cols(s: &str) -> usize {
+    s.chars().map(|ch| if ch.is_ascii() { 1 } else { 2 }).sum()
+}
+
+/// Standard `404px` drawer header: truncated semibold title (with hover tooltip
+/// when long), close icon button, and bottom separator.
+/// Returns `true` when the close button is clicked.
+#[inline]
+pub fn drawer_header(ui: &mut Ui<'_>, p: &CandyPalette, title: &str) -> bool {
+    drawer_header_with(ui, p, title, |_| {})
+}
+
+/// Standard `404px` drawer header with optional trailing controls placed before
+/// the close icon button (e.g. pin toggle). Returns `true` when closed.
+#[inline]
+pub fn drawer_header_with(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    title: &str,
+    trailing: impl FnOnce(&mut Ui<'_>),
+) -> bool {
+    let mut slot = Some(trailing);
+    drawer_header_inner(ui, p, title, &mut |ui| {
+        if let Some(f) = slot.take() {
+            f(ui);
+        }
+    })
+}
+
+#[inline(never)]
+fn drawer_header_inner(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    title: &str,
+    trailing: &mut dyn FnMut(&mut Ui<'_>),
+) -> bool {
+    let mut closed = false;
+    ui.row()
+        .w_fill()
+        .justify_between()
+        .items_center()
+        .gap(8.0)
+        .pb(10.0)
+        .body(|ui| {
+            let mut el = ui
+                .text(title)
+                .w(Sizing::FILL)
+                .text_size(FS_MODAL)
+                .font_semibold()
+                .text_color(p.text1)
+                .truncate();
+            if text_display_cols(title) >= 14 {
+                el = el.tooltip(title);
+            }
+            drop(el);
+            ui.row().items_center().gap(4.0).body(|ui| {
+                trailing(ui);
+                if ghost_icon_btn(
+                    ui,
+                    p,
+                    IconName::Close,
+                    &crate::t_pub("btn_close"),
+                    false,
+                    false,
+                ) {
+                    closed = true;
+                }
+            });
+        });
+    ui.separator();
+    closed
+}
+
+/// Tight zero-gap wrapper for KV rows inside a `sheet_card` so per-row `py(6.0)`
+/// and separators do not stack with `sheet_card`'s outer `gap(10.0)`.
+#[inline]
+pub fn drawer_kv_group(ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>)) {
+    let mut slot = Some(body);
+    drawer_kv_group_inner(ui, &mut |ui| {
+        if let Some(f) = slot.take() {
+            f(ui);
+        }
+    });
+}
+
+#[inline(never)]
+fn drawer_kv_group_inner(ui: &mut Ui<'_>, body: &mut dyn FnMut(&mut Ui<'_>)) {
+    place_container(ui.column().w_fill().gap(0.0), body);
+}
+
+/// Unified drawer key-value row:
+/// - Left key (`FS_CTRL`, `text3`) stays strictly single-line (`Sizing::Fit` +
+///   non-wrapping) so it never breaks into fragments like `任务路\n径`.
+/// - Right value (`FS_CTRL`, `text1`, `tabular_nums`) takes remaining width,
+///   right-aligns, truncates with `...`, and shows full text on hover tooltip.
+pub fn drawer_kv_row(ui: &mut Ui<'_>, p: &CandyPalette, k: &str, v: &str) {
+    ui.row()
+        .w_fill()
+        .items_center()
+        .gap(12.0)
+        .py(6.0)
+        .body(|ui| {
+            ui.text(k).text_size(FS_CTRL).text_color(p.text3).truncate();
+            let mut val = ui
+                .text(v)
+                .w(Sizing::FILL)
+                .text_align(Align::End)
+                .text_size(FS_CTRL)
+                .tabular_nums(true)
+                .text_color(p.text1)
+                .truncate();
+            if text_display_cols(v) >= 12 {
+                val = val.tooltip(v);
+            }
+            drop(val);
+        });
+}
+
+/// Unified drawer key-value row whose value is a status pill tag.
+pub fn drawer_kv_pill_row(ui: &mut Ui<'_>, p: &CandyPalette, k: &str, v: &str, tone: TagTone) {
+    ui.row()
+        .w_fill()
+        .justify_between()
+        .items_center()
+        .gap(12.0)
+        .py(6.0)
+        .body(|ui| {
+            ui.text(k).text_size(FS_CTRL).text_color(p.text3).truncate();
+            pill_tag(ui, p, v, tone);
+        });
+}
+
+/// Unified docked validation error alert above a form drawer's footer separator.
+pub fn drawer_error_dock(ui: &mut Ui<'_>, err: &str) {
+    ui.column().w_fill().pt(4.0).pb(10.0).body(|ui| {
+        ui.alert(err).danger();
     });
 }
 

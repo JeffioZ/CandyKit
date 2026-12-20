@@ -73,31 +73,47 @@ pub fn scan_services(
 
     let byte_len = needed as usize + 4096;
     let mut buf = vec![0u64; byte_len.div_ceil(8)];
-    let ok = unsafe {
-        let raw = std::slice::from_raw_parts_mut(buf.as_mut_ptr().cast::<u8>(), buf.len() * 8);
-        EnumServicesStatusExW(
-            scm,
-            SC_ENUM_PROCESS_INFO,
-            SERVICE_WIN32,
-            SERVICE_STATE_ALL,
-            Some(raw),
-            &mut needed,
-            &mut returned,
-            Some(&mut resume),
-            PCWSTR::null(),
-        )
-    };
-    if ok.is_err() && windows::core::Error::from_thread().code() != ERROR_MORE_DATA.to_hresult() {
-        unsafe {
-            let _ = CloseServiceHandle(scm);
+    // Retry with a larger buffer (from offset 0) while services keep appearing
+    // between the size probe and the real enumeration.
+    let mut attempt = 0;
+    loop {
+        resume = 0;
+        let ok = unsafe {
+            let raw = std::slice::from_raw_parts_mut(buf.as_mut_ptr().cast::<u8>(), buf.len() * 8);
+            EnumServicesStatusExW(
+                scm,
+                SC_ENUM_PROCESS_INFO,
+                SERVICE_WIN32,
+                SERVICE_STATE_ALL,
+                Some(raw),
+                &mut needed,
+                &mut returned,
+                Some(&mut resume),
+                PCWSTR::null(),
+            )
+        };
+        if ok.is_ok() {
+            break;
         }
-        return Vec::new();
+        let more = windows::core::Error::from_thread().code() == ERROR_MORE_DATA.to_hresult();
+        attempt += 1;
+        if !more || attempt >= 4 {
+            unsafe {
+                let _ = CloseServiceHandle(scm);
+            }
+            return Vec::new();
+        }
+        let grow = (buf.len() * 8)
+            .saturating_add(needed as usize)
+            .saturating_add(16 * 1024);
+        buf = vec![0u64; grow.div_ceil(8)];
     }
 
+    let max_entries = (buf.len() * 8) / std::mem::size_of::<ENUM_SERVICE_STATUS_PROCESSW>();
     let entries = unsafe {
         std::slice::from_raw_parts(
             buf.as_ptr() as *const ENUM_SERVICE_STATUS_PROCESSW,
-            returned as usize,
+            (returned as usize).min(max_entries),
         )
     };
 

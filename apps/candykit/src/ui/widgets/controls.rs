@@ -462,6 +462,37 @@ pub fn ghost_icon_btn(
     clicked
 }
 
+/// Shared 28×28 pin toggle icon button (used in main window topbar and Monitor detail header).
+/// Unpinned: Ghost with `text2`. Pinned: Secondary with soft cobalt wash + crisp `primary` `PinOff`.
+pub fn pin_toggle_icon_btn(ui: &mut Ui<'_>, p: &CandyPalette, pinned: bool, tip: &str) -> bool {
+    let hc = crate::theme::contrast::active();
+    let mut pin_th = ui.theme();
+    pin_th.font_size_sm = 14.0;
+    if pinned {
+        if hc {
+            pin_th.secondary = p.primary;
+            pin_th.secondary_foreground = p.on_primary;
+        } else {
+            pin_th.secondary = p.l0.mix(p.primary, if p.dark { 0.18 } else { 0.12 });
+            pin_th.secondary_foreground = p.primary;
+        }
+    } else {
+        pin_th.foreground = if hc { p.text1 } else { p.text2 };
+        pin_th.muted = p.l2;
+    }
+    let mut clicked = false;
+    ui.with_theme_body(pin_th, |ui| {
+        let mut btn = ui.button(tip).small();
+        btn = if pinned {
+            btn.icon(IconName::PinOff)
+        } else {
+            btn.ghost().icon(IconName::Pin)
+        };
+        clicked = btn.icon_only().tooltip(tip).clicked();
+    });
+    clicked
+}
+
 /// Native Windows-11-style topbar window close button (`28×28`, `16px` `×`):
 /// calm `text2` at rest beside the pin button, transitioning cleanly to solid
 /// crimson (`#C42B37` / `#D13438`) + pure white `×` on hover and deeper crimson
@@ -674,15 +705,63 @@ pub fn loading_state(ui: &mut Ui<'_>, p: &CandyPalette, label: &str) {
         });
 }
 
-/// Renders a multi-line monospace path box where each wrapped line is its own
-/// `ui.text(...)` node so `cpui` measures exact multi-line height without vertical
-/// clipping or horizontal overflow.
+/// Column budget for `render_mono_path_box` inside a `sheet_card` within a 404px
+/// drawer (measured inner capacity is ~45 ASCII cols at `FS_SUB = 11.5px`; 44 leaves
+/// 1 col margin across DPI scales so `cpui` never triggers a secondary soft-wrap).
+pub const MONO_PATH_COLS_CARD: usize = 44;
+
+/// Column budget for `render_mono_path_box` placed directly inside a 404px drawer
+/// without a `sheet_card` wrapper (~49 ASCII cols capacity -> 48 cols).
+pub const MONO_PATH_COLS_SHEET: usize = 48;
+
+fn char_mono_cols(ch: char) -> usize {
+    if ch.is_ascii() { 1 } else { 2 }
+}
+
+fn hard_wrap_mono(raw: &str, max_cols: usize) -> String {
+    let mut out = String::with_capacity(raw.len() + 8);
+    let mut line_cols = 0usize;
+    for ch in raw.chars() {
+        if ch == '\r' {
+            continue;
+        }
+        if ch == '\n' {
+            out.push('\n');
+            line_cols = 0;
+            continue;
+        }
+        let cw = char_mono_cols(ch);
+        if line_cols > 0 && line_cols + cw > max_cols {
+            out.push('\n');
+            line_cols = 0;
+        }
+        out.push(ch);
+        line_cols += cw;
+    }
+    out
+}
+
+/// Renders a multi-line monospace path/command box as a single selectable
+/// `ui.text(...)` node.
+///
+/// Hard-wraps to `max_cols` (strictly within the drawer's measured inner pixel
+/// capacity) so:
+/// - `cpui`'s UAX #14 wrapper never splits `"C:\..."` after `:` onto a lonely line
+///   or performs a secondary soft-wrap on `-` / spaces;
+/// - every wrapped line fills the box width evenly with symmetrical padding;
+/// - mouse drag-selection works seamlessly across lines inside a single text node.
 ///
 /// NOTE: Do NOT add `.overflow_hidden()` on a height-less column in `cpui 0.4.0`:
 /// `overflow_hidden` stops the column from growing along its main axis and shrinks
-/// it down to its vertical padding. Horizontal bounds are guaranteed by `wrap_win_path`
-/// plus per-line `.w_fill().truncate()`.
-pub fn render_mono_path_box(ui: &mut Ui<'_>, p: &CandyPalette, wrapped: &str, radius: f32) {
+/// it down to its vertical padding.
+pub fn render_mono_path_box(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    text: &str,
+    max_cols: usize,
+    radius: f32,
+) {
+    let wrapped = hard_wrap_mono(text, max_cols);
     ui.column()
         .w_fill()
         .bg(p.l2)
@@ -690,61 +769,12 @@ pub fn render_mono_path_box(ui: &mut Ui<'_>, p: &CandyPalette, wrapped: &str, ra
         .rounded(radius)
         .px(10.0)
         .py(8.0)
-        .gap(2.0)
         .body(|ui| {
-            for line in wrapped.lines() {
-                ui.text(line)
-                    .w_fill()
-                    .mono()
-                    .text_size(FS_SUB)
-                    .text_color(p.text2)
-                    .selectable()
-                    .truncate();
-            }
+            ui.text(&wrapped)
+                .w_fill()
+                .mono()
+                .text_size(FS_SUB)
+                .text_color(p.text2)
+                .selectable();
         });
-}
-
-fn char_mono_cols(ch: char) -> usize {
-    if ch.is_ascii() { 1 } else { 2 }
-}
-
-/// Wraps long Windows registry paths or commands at `\`, `/`, or space boundaries
-/// so monospace path boxes never overflow horizontally inside narrow drawers.
-pub fn wrap_win_path(raw: &str, max_chars: usize) -> String {
-    let mut out = String::with_capacity(raw.len() + 8);
-    let mut line_len = 0usize;
-    let mut token = String::new();
-    let flush_token = |out: &mut String, line_len: &mut usize, tok: &mut String| {
-        if tok.is_empty() {
-            return;
-        }
-        let tlen: usize = tok.chars().map(char_mono_cols).sum();
-        if *line_len > 0 && *line_len + tlen > max_chars {
-            out.push('\n');
-            *line_len = 0;
-        }
-        if tlen > max_chars {
-            for ch in tok.chars() {
-                let cw = char_mono_cols(ch);
-                if *line_len > 0 && *line_len + cw > max_chars {
-                    out.push('\n');
-                    *line_len = 0;
-                }
-                out.push(ch);
-                *line_len += cw;
-            }
-        } else {
-            out.push_str(tok);
-            *line_len += tlen;
-        }
-        tok.clear();
-    };
-    for ch in raw.chars() {
-        token.push(ch);
-        if matches!(ch, '\\' | '/' | ' ') {
-            flush_token(&mut out, &mut line_len, &mut token);
-        }
-    }
-    flush_token(&mut out, &mut line_len, &mut token);
-    out
 }

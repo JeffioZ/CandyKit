@@ -53,66 +53,68 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     );
 
     // ---- Sub-toolbar: Next scheduled + 8-template New Task dropdown ----
-    let mut toolbar = ui.row().w_fill().justify_between().items_center();
-    if !master_on {
-        toolbar = toolbar.disabled(true);
-    }
-    toolbar.body(|ui| {
-        ui.row().opacity(text_op).body(|ui| {
-            ui.text(&next_text)
-                .text_size(FS_CTRL)
-                .tabular_nums(true)
-                .text_color(p.text2);
-        });
-
-        let btn = ui
-            .button(t_pub("auto_new_task"))
-            .primary()
-            .small()
-            .icon(IconName::Plus)
-            .icon_end(IconName::ChevronDown)
-            .response();
-        ui.dropdown_menu(&btn)
-            .side(Side::Bottom)
-            .align(Align::End)
-            .children(|ui| {
-                // Group 1: Blank starting point
-                if ui.menu_item(t_pub("automation_template_blank")).clicked() {
-                    state.open_auto_drawer(None, rules::default_rule());
-                }
-                ui.menu_separator();
-                // Group 2: Stay Awake state rules
-                for (idx, key) in [
-                    (0usize, "automation_template_process_awake"),
-                    (2, "automation_template_work_awake"),
-                ] {
-                    if ui.menu_item(t_pub(key)).clicked() {
-                        state.open_auto_drawer(None, rules::template_rule(idx));
-                    }
-                }
-                ui.menu_separator();
-                // Group 3: Scheduled & battery power rules
-                for (idx, key) in [
-                    (1usize, "automation_template_night_shutdown"),
-                    (3, "automation_template_low_battery"),
-                ] {
-                    if ui.menu_item(t_pub(key)).clicked() {
-                        state.open_auto_drawer(None, rules::template_rule(idx));
-                    }
-                }
-                ui.menu_separator();
-                // Group 4: Quick one-shot countdowns (lightest -> heaviest)
-                for (idx, key) in [
-                    (6usize, "automation_template_sleep_30"),
-                    (4, "automation_template_shutdown_30"),
-                    (5, "automation_template_shutdown_60"),
-                ] {
-                    if ui.menu_item(t_pub(key)).clicked() {
-                        state.open_auto_drawer(None, rules::template_rule(idx));
-                    }
-                }
+    // Avoid parent `.disabled(true)` stacking with `text_op` (prevents double-dimming).
+    ui.row()
+        .w_fill()
+        .justify_between()
+        .items_center()
+        .body(|ui| {
+            ui.row().opacity(text_op).body(|ui| {
+                ui.text(&next_text)
+                    .text_size(FS_CTRL)
+                    .tabular_nums(true)
+                    .text_color(p.text2);
             });
-    });
+
+            let btn = ui
+                .button(t_pub("auto_new_task"))
+                .primary()
+                .small()
+                .icon(IconName::Plus)
+                .icon_end(IconName::ChevronDown)
+                .disabled(!master_on)
+                .response();
+            ui.dropdown_menu(&btn)
+                .side(Side::Bottom)
+                .align(Align::End)
+                .children(|ui| {
+                    // Group 1: Blank starting point
+                    if ui.menu_item(t_pub("automation_template_blank")).clicked() {
+                        state.open_auto_drawer(None, rules::default_rule());
+                    }
+                    ui.menu_separator();
+                    // Group 2: Stay Awake state rules
+                    for (idx, key) in [
+                        (0usize, "automation_template_process_awake"),
+                        (2, "automation_template_work_awake"),
+                    ] {
+                        if ui.menu_item(t_pub(key)).clicked() {
+                            state.open_auto_drawer(None, rules::template_rule(idx));
+                        }
+                    }
+                    ui.menu_separator();
+                    // Group 3: Scheduled & battery power rules
+                    for (idx, key) in [
+                        (1usize, "automation_template_night_shutdown"),
+                        (3, "automation_template_low_battery"),
+                    ] {
+                        if ui.menu_item(t_pub(key)).clicked() {
+                            state.open_auto_drawer(None, rules::template_rule(idx));
+                        }
+                    }
+                    ui.menu_separator();
+                    // Group 4: Quick one-shot countdowns (lightest -> heaviest)
+                    for (idx, key) in [
+                        (6usize, "automation_template_sleep_30"),
+                        (4, "automation_template_shutdown_30"),
+                        (5, "automation_template_shutdown_60"),
+                    ] {
+                        if ui.menu_item(t_pub(key)).clicked() {
+                            state.open_auto_drawer(None, rules::template_rule(idx));
+                        }
+                    }
+                });
+        });
 }
 
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
@@ -311,11 +313,16 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         }
                         let info_resp = info_col.body_with_response(|ui| {
                             ui.row().items_center().gap(7.0).body(|ui| {
-                                ui.text(&title)
+                                let mut t_el = ui
+                                    .text(&title)
                                     .text_size(FS_BODY)
                                     .font_medium()
                                     .text_color(p.text1)
                                     .truncate();
+                                if crate::ui::widgets::text_display_cols(&title) >= 18 {
+                                    t_el = t_el.tooltip(&title);
+                                }
+                                drop(t_el);
                                 if invalid {
                                     pill_tag(
                                         ui,
@@ -325,10 +332,15 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     );
                                 }
                             });
-                            ui.text(&summary)
+                            let mut s_el = ui
+                                .text(&summary)
                                 .text_size(FS_SUB)
                                 .text_color(p.text2)
                                 .truncate();
+                            if crate::ui::widgets::text_display_cols(&summary) >= 24 {
+                                s_el = s_el.tooltip(&summary);
+                            }
+                            drop(s_el);
                         });
                         if master_on && info_resp.clicked() {
                             to_edit = Some(rule.clone());

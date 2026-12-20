@@ -4,8 +4,7 @@
 //! that never rewrite the user's manual toggles. Event actions go through
 //! the cancellable countdown window. Rules come from the normalized
 //! `candykit-core` model; occurrence bookkeeping lives in the data
-//! folder's `state.json` (`IdleTrigger.state.json` in legacy EXE-adjacent
-//! mode).
+//! folder's `state.json`.
 
 pub(crate) mod processes;
 pub(crate) mod rules;

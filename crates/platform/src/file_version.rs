@@ -17,6 +17,7 @@ pub struct FileVersionInfo {
     pub file_version: Option<String>,
     pub product_name: Option<String>,
     pub file_description: Option<String>,
+    pub company_name: Option<String>,
 }
 
 impl FileVersionInfo {
@@ -82,7 +83,7 @@ pub fn read_file_version(path: &Path) -> Option<FileVersionInfo> {
     unsafe {
         let mut handle = 0u32;
         let size = GetFileVersionInfoSizeW(PCWSTR(w_path.as_ptr()), Some(&mut handle));
-        if size == 0 {
+        if size == 0 || size > 16 * 1024 * 1024 {
             return None;
         }
         let mut buf = vec![0u8; size as usize];
@@ -105,6 +106,9 @@ pub fn read_file_version(path: &Path) -> Option<FileVersionInfo> {
         if !translations.contains(&(0x0409, 0x04B0)) {
             translations.push((0x0409, 0x04B0));
         }
+        if !translations.contains(&(0x0804, 0x04B0)) {
+            translations.push((0x0804, 0x04B0));
+        }
         if !translations.contains(&(0x0409, 0x04E4)) {
             translations.push((0x0409, 0x04E4));
         }
@@ -125,9 +129,14 @@ pub fn read_file_version(path: &Path) -> Option<FileVersionInfo> {
             if info.file_description.is_none() {
                 info.file_description = query_string_info(&buf, lang, cp, "FileDescription");
             }
+            if info.company_name.is_none() {
+                info.company_name = query_string_info(&buf, lang, cp, "CompanyName");
+            }
             if info.product_version.is_some()
                 && info.file_version.is_some()
                 && info.product_name.is_some()
+                && info.file_description.is_some()
+                && info.company_name.is_some()
             {
                 break;
             }
@@ -146,7 +155,8 @@ pub fn read_file_version(path: &Path) -> Option<FileVersionInfo> {
             )
             .as_bool()
                 && !ptr.is_null()
-                && (len as usize) >= std::mem::size_of::<VS_FIXEDFILEINFO>()
+                && bounded_byte_len(&buf, ptr, len as usize)
+                    >= std::mem::size_of::<VS_FIXEDFILEINFO>()
             {
                 let fixed = std::ptr::read_unaligned(ptr.cast::<VS_FIXEDFILEINFO>());
                 if info.product_version.is_none() {
@@ -165,7 +175,10 @@ pub fn read_file_version(path: &Path) -> Option<FileVersionInfo> {
             }
         }
 
-        if info.preferred_version().is_some() || info.preferred_name().is_some() {
+        if info.preferred_version().is_some()
+            || info.preferred_name().is_some()
+            || info.company_name.is_some()
+        {
             Some(info)
         } else {
             None
@@ -188,6 +201,19 @@ fn format_fixed_version(ms: u32, ls: u32) -> String {
     }
 }
 
+/// Clamps a `VerQueryValueW` pointer/byte-length against the owned version
+/// buffer so malformed PE resources cannot cause out-of-bounds reads or huge
+/// allocations.
+fn bounded_byte_len(buf: &[u8], ptr: *const core::ffi::c_void, reported_bytes: usize) -> usize {
+    let start = buf.as_ptr() as usize;
+    let end = start + buf.len();
+    let p = ptr as usize;
+    if p < start || p >= end {
+        return 0;
+    }
+    reported_bytes.min(end - p)
+}
+
 unsafe fn query_translations(buf: &[u8]) -> Vec<(u16, u16)> {
     let mut ptr: *mut core::ffi::c_void = std::ptr::null_mut();
     let mut len = 0u32;
@@ -201,10 +227,14 @@ unsafe fn query_translations(buf: &[u8]) -> Vec<(u16, u16)> {
         )
         .as_bool()
     };
-    if !ok || ptr.is_null() || len < 4 {
+    if !ok || ptr.is_null() {
         return Vec::new();
     }
-    let count = (len as usize) / 4;
+    let avail_bytes = bounded_byte_len(buf, ptr, len as usize);
+    let count = avail_bytes / 4;
+    if count == 0 {
+        return Vec::new();
+    }
     let mut out = Vec::with_capacity(count);
     for i in 0..count {
         let pair_ptr = unsafe { ptr.cast::<u16>().add(i * 2) };
@@ -232,11 +262,30 @@ unsafe fn query_string_info(buf: &[u8], lang: u16, cp: u16, field: &str) -> Opti
     if !ok || ptr.is_null() || len == 0 {
         return None;
     }
-    let slice = unsafe { std::slice::from_raw_parts(ptr.cast::<u16>(), len as usize) };
-    let nul_pos = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
-    let text = String::from_utf16_lossy(&slice[..nul_pos]);
+    // Bounds-check the returned pointer against the owned version buffer and
+    // read each UTF-16 unit unaligned (malformed PE resources may be odd-aligned).
+    let start = buf.as_ptr() as usize;
+    let end = start + buf.len();
+    let p = ptr as usize;
+    let max_units = end.saturating_sub(p) / 2;
+    if p < start || max_units == 0 {
+        return None;
+    }
+    let units = (len as usize).min(max_units);
+    let mut chars: Vec<u16> = Vec::with_capacity(units);
+    for i in 0..units {
+        let c = unsafe { ptr.cast::<u16>().add(i).read_unaligned() };
+        if c == 0 {
+            break;
+        }
+        chars.push(c);
+    }
+    let text = String::from_utf16_lossy(&chars);
     let trimmed = text.trim();
-    if trimmed.is_empty() {
+    let is_placeholder = trimmed.starts_with("TODO:")
+        || trimmed.starts_with("TODO ")
+        || (trimmed.starts_with('<') && trimmed.ends_with('>'));
+    if trimmed.is_empty() || is_placeholder {
         None
     } else {
         Some(trimmed.to_string())
@@ -278,6 +327,7 @@ mod tests {
             file_version: Some("0.291".into()),
             product_name: Some("GHelper".into()),
             file_description: Some("GHelper".into()),
+            company_name: None,
         };
         assert_eq!(ghelper.preferred_version(), Some("0.291"));
     }
@@ -289,6 +339,7 @@ mod tests {
             file_version: Some("3.1.0.0".into()),
             product_name: Some("CandyKit".into()),
             file_description: None,
+            company_name: None,
         };
         assert_eq!(candykit.preferred_version(), Some("3.1.0-beta.1"));
     }

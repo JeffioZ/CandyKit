@@ -23,11 +23,16 @@ pub fn render_markdown_notes(ui: &mut Ui<'_>, p: &CandyPalette, raw: &str) -> Op
     let mut in_code_fence = false;
     let mut code_lines: Vec<String> = Vec::new();
     let mut rendered_blocks = 0usize;
+    let mut truncated = false;
     const MAX_BLOCKS: usize = 80;
 
     ui.column().w_fill().gap(5.0).body(|ui| {
         for raw_line in cleaned.lines() {
             if rendered_blocks >= MAX_BLOCKS {
+                if raw_line.trim().is_empty() {
+                    continue;
+                }
+                truncated = true;
                 break;
             }
             let line = raw_line.trim_end_matches('\r');
@@ -167,6 +172,12 @@ pub fn render_markdown_notes(ui: &mut Ui<'_>, p: &CandyPalette, raw: &str) -> Op
         if in_code_fence && !code_lines.is_empty() {
             render_code_block(ui, p, &code_lines.join("\n"));
         }
+
+        if truncated {
+            ui.text(crate::t_pub("monitor_md_truncated"))
+                .text_size(FS_META)
+                .text_color(p.text3);
+        }
     });
 
     clicked_url
@@ -182,6 +193,8 @@ fn render_code_block(ui: &mut Ui<'_>, p: &CandyPalette, code: &str) {
         .py(6.0)
         .body(|ui| {
             ui.text(code)
+                .w_fill()
+                .mono()
                 .text_size(FS_META)
                 .text_color(p.text1)
                 .selectable();

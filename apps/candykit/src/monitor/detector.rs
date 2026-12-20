@@ -31,8 +31,6 @@ pub struct DetectedLocalInfo {
 
 #[derive(Debug, Clone)]
 pub struct AiToolAddonCandidate {
-    #[allow(dead_code)]
-    pub folder_name: String,
     pub tool_name: &'static str,
     pub display_name: String,
     pub version: Option<String>,
@@ -372,7 +370,6 @@ pub fn scan_ai_tool_addons() -> Vec<AiToolAddonCandidate> {
                     .map(|sha| sha.chars().take(7).collect())
             });
             results.push(AiToolAddonCandidate {
-                folder_name,
                 tool_name,
                 display_name,
                 version: version_display,
@@ -413,31 +410,9 @@ pub fn scan_installed_github_apps() -> Vec<InstalledAppCandidate> {
     ];
 
     let read_sz = |hkey: HKEY, name: &str| -> Option<String> {
-        let w_name = candykit_platform::wide(name);
-        let mut buf = vec![0u16; 512];
-        let mut bytes = (buf.len() * 2) as u32;
-        let status = unsafe {
-            RegQueryValueExW(
-                hkey,
-                PCWSTR(w_name.as_ptr()),
-                None,
-                None,
-                Some(buf.as_mut_ptr().cast()),
-                Some(&mut bytes),
-            )
-        };
-        if status.is_err() || bytes < 2 {
-            return None;
-        }
-        let units = (bytes as usize / 2).min(buf.len());
-        let nul = buf[..units].iter().position(|&c| c == 0).unwrap_or(units);
-        let s = String::from_utf16_lossy(&buf[..nul]);
-        let trimmed = s.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_string())
-        }
+        candykit_platform::reg::read_sz_open(hkey, Some(name))
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
     };
 
     let read_dword = |hkey: HKEY, name: &str| -> Option<u32> {

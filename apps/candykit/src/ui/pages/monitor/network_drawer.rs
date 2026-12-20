@@ -10,34 +10,44 @@ use super::*;
 use crate::github::accel::{self, AccelProbeStatus};
 use crate::github::api;
 use crate::ui::tokens::{W_CTRL_LG, W_CTRL_SM, decel};
-use crate::ui::widgets::{render_mono_path_box, select_index, wrap_win_path};
+use crate::ui::widgets::{render_mono_path_box, select_index};
 use candykit_core::repo_monitor::{
     AccelNode, AccelNodeSource, GitHubAccelRouting, MonitorSyncFrequency, parse_accel_node_inputs,
 };
 
 pub fn open_network_drawer(state: &mut UiState) {
-    let saved_token = crate::github::load_token();
-    state.monitor.token_has_saved = saved_token.is_some();
-    if let Some(tok) = saved_token {
-        if state.monitor.token_username.is_none() {
-            state.monitor.token_username = crate::github::load_token_username();
+    match crate::github::token_state() {
+        crate::github::TokenState::Ready(tok) => {
+            state.monitor.token_has_saved = true;
+            state.monitor.token_unreadable = false;
+            if state.monitor.token_username.is_none() {
+                state.monitor.token_username = crate::github::load_token_username();
+            }
+            // Silently backfill the cached `@username` once for existing saved tokens
+            // created before username persistence was added.
+            if state.monitor.token_username.is_none()
+                && !state.monitor.token_verifying
+                && !api::is_token_rejected()
+            {
+                crate::app::AppRuntime::global().tasks().spawn_latest(
+                    SLOT_MONITOR_VERIFY_TOKEN,
+                    move |_token| {
+                        let res = api::verify_token(&tok);
+                        (None::<String>, res)
+                    },
+                );
+            }
         }
-        // Silently backfill the cached `@username` once for existing saved tokens
-        // created before username persistence was added.
-        if state.monitor.token_username.is_none()
-            && !state.monitor.token_verifying
-            && !api::is_token_rejected()
-        {
-            crate::app::AppRuntime::global().tasks().spawn_latest(
-                SLOT_MONITOR_VERIFY_TOKEN,
-                move |_token| {
-                    let res = api::verify_token(&tok);
-                    (None::<String>, res)
-                },
-            );
+        crate::github::TokenState::Unreadable => {
+            state.monitor.token_has_saved = false;
+            state.monitor.token_unreadable = true;
+            state.monitor.token_username = None;
         }
-    } else {
-        state.monitor.token_username = None;
+        crate::github::TokenState::Missing => {
+            state.monitor.token_has_saved = false;
+            state.monitor.token_unreadable = false;
+            state.monitor.token_username = None;
+        }
     }
     state.monitor.token_input.clear();
     state.monitor.sub_url_input = crate::cfg_map(|c| c.github.accel.subscription_url.clone());
@@ -92,228 +102,260 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
 
     let mut drawn = false;
     ui.with_theme_body(canvas_th, |ui| {
-        drawn =
-            ui.sheet("monitor_network_drawer")
-                .side(Side::Right)
-                .size(404.0)
-                .body(|ui| {
-                    ui.with_theme_body(inner_th, |ui| {
-                        ui.column().fill().body(|ui| {
-                            // Header
-                            ui.row()
-                                .w_fill()
-                                .justify_between()
-                                .items_center()
-                                .pb(10.0)
-                                .body(|ui| {
-                                    ui.text(t_pub("monitor_net_title"))
-                                        .w(Sizing::FILL)
-                                        .text_size(FS_MODAL)
-                                        .font_semibold()
-                                        .text_color(p.text1)
-                                        .truncate();
-                                    if ghost_icon_btn(
-                                        ui,
-                                        p,
-                                        IconName::Close,
-                                        &t_pub("btn_close"),
-                                        false,
-                                        false,
-                                    ) {
-                                        request_close = true;
-                                    }
-                                });
-                            ui.separator();
+        drawn = ui
+            .sheet("monitor_network_drawer")
+            .side(Side::Right)
+            .size(404.0)
+            .body(|ui| {
+                ui.with_theme_body(inner_th, |ui| {
+                    ui.column().fill().body(|ui| {
+                        // Header
+                        if crate::ui::widgets::drawer_header(ui, p, &t_pub("monitor_net_title")) {
+                            request_close = true;
+                        }
 
-                            ui.scroll()
-                                .w_fill()
-                                .h(Sizing::FILL)
-                                .py(12.0)
-                                .pr(10.0)
-                                .body(|ui| {
-                                    ui.column().w_fill().gap(10.0).body(|ui| {
-                                        // Global sharing hint
-                                        ui.alert(t_pub("monitor_net_global_hint"));
+                        ui.scroll()
+                            .w_fill()
+                            .h(Sizing::FILL)
+                            .py(12.0)
+                            .pr(10.0)
+                            .gap(12.0)
+                            .body(|ui| {
+                                ui.column().w_fill().gap(12.0).body(|ui| {
+                                    // Global sharing hint
+                                    ui.alert(t_pub("monitor_net_global_hint"));
 
-                                        // Card 1: Personal Access Token (PAT)
-                                        sheet_card(ui, p, &t_pub("monitor_net_sec_token"), |ui| {
-                                            if token_rejected {
-                                                ui.alert(t_pub("monitor_net_token_rejected"))
-                                                    .warning();
-                                            }
+                                    // Card 1: Personal Access Token (PAT)
+                                    sheet_card(ui, p, &t_pub("monitor_net_sec_token"), |ui| {
+                                        if state.monitor.token_unreadable {
+                                            ui.alert(t_pub("monitor_net_token_unreadable"))
+                                                .warning();
+                                        } else if token_rejected {
+                                            ui.alert(t_pub("monitor_net_token_rejected")).warning();
+                                        }
 
-                                            ui.row()
-                                                .w_fill()
-                                                .justify_between()
-                                                .items_center()
-                                                .body(|ui| {
-                                                    let quota_text = if let Some(rl) = &rate_limit {
-                                                        format!("{} / {}", rl.remaining, rl.limit)
-                                                    } else if state.monitor.token_has_saved {
-                                                        "PAT".to_string()
-                                                    } else {
-                                                        "60 / 60".to_string()
-                                                    };
-                                                    let quota_tone = if token_rejected {
-                                                        TagTone::Warning
-                                                    } else if rate_limit
-                                                        .as_ref()
-                                                        .is_some_and(|rl| rl.authenticated)
-                                                        || state.monitor.token_has_saved
-                                                    {
-                                                        TagTone::Success
-                                                    } else {
-                                                        TagTone::Neutral
-                                                    };
-                                                    let user_hint = state
-                                                        .monitor
-                                                        .token_username
-                                                        .as_deref()
-                                                        .map(|u| format!("@{u}"))
-                                                        .unwrap_or_else(|| {
-                                                            if state.monitor.token_has_saved {
-                                                                t_pub("monitor_net_token_saved")
-                                                            } else {
-                                                                String::new()
-                                                            }
-                                                        });
-                                                    ui.text(&user_hint)
-                                                        .text_size(FS_SUB)
-                                                        .font_medium()
-                                                        .text_color(p.text2);
-                                                    pill_tag(ui, p, &quota_text, quota_tone);
-                                                });
-
-                                            ui.row().w_fill().items_center().gap(6.0).body(|ui| {
-                                                ui.text_input(&mut state.monitor.token_input)
-                                                    .password()
-                                                    .placeholder(t_pub("monitor_net_token_ph"))
-                                                    .small()
-                                                    .w(Sizing::FILL);
-                                                let can_verify = !state.monitor.token_verifying
-                                                    && !state.monitor.token_input.trim().is_empty();
-                                                if ui
-                                                    .button(t_pub("monitor_net_token_verify"))
-                                                    .small()
-                                                    .disabled(!can_verify)
-                                                    .clicked()
-                                                    && can_verify
+                                        ui.row().w_fill().justify_between().items_center().body(
+                                            |ui| {
+                                                let quota_text = if let Some(rl) = &rate_limit {
+                                                    format!("{} / {}", rl.remaining, rl.limit)
+                                                } else if state.monitor.token_has_saved {
+                                                    "PAT".to_string()
+                                                } else {
+                                                    "60 / 60".to_string()
+                                                };
+                                                let quota_tone = if token_rejected {
+                                                    TagTone::Warning
+                                                } else if rate_limit
+                                                    .as_ref()
+                                                    .is_some_and(|rl| rl.authenticated)
+                                                    || state.monitor.token_has_saved
                                                 {
-                                                    verify_token_req = true;
-                                                }
-                                            });
+                                                    TagTone::Success
+                                                } else {
+                                                    TagTone::Neutral
+                                                };
+                                                let user_hint = state
+                                                    .monitor
+                                                    .token_username
+                                                    .as_deref()
+                                                    .map(|u| format!("@{u}"))
+                                                    .unwrap_or_else(|| {
+                                                        if state.monitor.token_has_saved {
+                                                            t_pub("monitor_net_token_saved")
+                                                        } else {
+                                                            t_pub("monitor_net_token_anon")
+                                                        }
+                                                    });
+                                                ui.text(&user_hint)
+                                                    .text_size(FS_SUB)
+                                                    .font_medium()
+                                                    .text_color(p.text2);
+                                                pill_tag(ui, p, &quota_text, quota_tone);
+                                            },
+                                        );
 
-                                            ui.row()
-                                                .w_fill()
-                                                .justify_between()
-                                                .items_center()
-                                                .gap(8.0)
-                                                .body(|ui| {
-                                                    ui.text(t_pub("monitor_net_token_safe"))
-                                                        .w(Sizing::FILL)
-                                                        .text_size(FS_META)
-                                                        .text_color(p.text3);
-                                                    if state.monitor.token_has_saved
-                                                        && ghost_accent_btn(
-                                                            ui,
-                                                            p,
-                                                            &t_pub("monitor_net_token_clear"),
-                                                            None,
-                                                        )
-                                                    {
-                                                        clear_token_req = true;
-                                                    }
-                                                });
+                                        ui.row().w_fill().items_center().gap(6.0).body(|ui| {
+                                            ui.text_input(&mut state.monitor.token_input)
+                                                .password()
+                                                .placeholder(t_pub("monitor_net_token_ph"))
+                                                .small()
+                                                .w(Sizing::FILL);
+                                            let can_verify = !state.monitor.token_verifying
+                                                && !state.monitor.token_input.trim().is_empty();
+                                            if ui
+                                                .button(t_pub("monitor_net_token_verify"))
+                                                .small()
+                                                .disabled(!can_verify)
+                                                .clicked()
+                                                && can_verify
+                                            {
+                                                verify_token_req = true;
+                                            }
                                         });
 
-                                        // Card 2: Download Acceleration Engine
-                                        let accel_t = ui.animate_with(
-                                            "monitor_accel_expand_t",
-                                            if accel_prefs.enabled { 1.0 } else { 0.0 },
-                                            decel(
-                                                if accel_prefs.enabled { 0.20 } else { 0.15 },
-                                                state.reduced_motion,
-                                            ),
-                                        );
-                                        let accel_reveal = {
-                                            let x = ((accel_t - 0.35) / 0.65).clamp(0.0, 1.0);
-                                            x * x * (3.0 - 2.0 * x)
-                                        };
-
-                                        sheet_card(ui, p, &t_pub("monitor_net_sec_accel"), |ui| {
-                                            if accel_prefs.enabled
-                                                && let Some((ref node, ms)) = fastest
-                                            {
-                                                ui.row().w_fill().justify_end().body(|ui| {
-                                                    let tag = t_args(
-                                                        "monitor_net_fastest",
-                                                        &[node.host(), &ms.to_string()],
-                                                    );
-                                                    pill_tag(ui, p, &tag, TagTone::Success);
-                                                });
-                                            }
-
-                                            let mut en = accel_prefs.enabled;
-                                            ui.row()
-                                                .w_fill()
-                                                .justify_between()
-                                                .items_center()
-                                                .gap(10.0)
-                                                .body(|ui| {
-                                                    ui.column().w(Sizing::FILL).gap(1.0).body(
-                                                        |ui| {
-                                                            ui.text(t_pub(
-                                                                "monitor_net_accel_enable",
-                                                            ))
-                                                            .text_size(FS_CTRL)
-                                                            .font_medium()
-                                                            .text_color(p.text1);
-                                                            ui.text(t_pub(
-                                                                "monitor_net_accel_enable_sub",
-                                                            ))
-                                                            .text_size(FS_META)
-                                                            .text_color(p.text3);
-                                                        },
-                                                    );
-                                                    ui.switch(&mut en, "");
-                                                });
-                                            if en != accel_prefs.enabled {
-                                                accel_prefs.enabled = en;
-                                                accel_changed = true;
-                                            }
-
-                                            if accel_t > 0.01 {
-                                                let est_h = if accel_prefs.routing
-                                                    == GitHubAccelRouting::Fixed
+                                        ui.row()
+                                            .w_fill()
+                                            .justify_between()
+                                            .items_center()
+                                            .gap(8.0)
+                                            .body(|ui| {
+                                                ui.text(t_pub("monitor_net_token_safe"))
+                                                    .w(Sizing::FILL)
+                                                    .text_size(FS_META)
+                                                    .text_color(p.text3);
+                                                if (state.monitor.token_has_saved
+                                                    || state.monitor.token_unreadable)
+                                                    && ghost_accent_btn(
+                                                        ui,
+                                                        p,
+                                                        &t_pub("monitor_net_token_clear"),
+                                                        None,
+                                                    )
                                                 {
-                                                    184.0
-                                                } else {
-                                                    132.0
-                                                };
-                                                let mut opts_wrap = ui
-                                                    .column()
-                                                    .w_fill()
-                                                    .gap(10.0)
-                                                    .opacity(accel_reveal);
-                                                if accel_t < 0.999 {
-                                                    opts_wrap = opts_wrap
-                                                        .h(est_h * accel_t)
-                                                        .overflow_hidden();
+                                                    clear_token_req = true;
                                                 }
-                                                opts_wrap.body(|ui| {
-                                                    // Routing mode select
-                                                    let routing_opts = [
-                                                        t_pub("monitor_net_routing_auto"),
-                                                        t_pub("monitor_net_routing_fixed"),
-                                                    ];
-                                                    let routing_refs: Vec<&str> = routing_opts
+                                            });
+                                    });
+
+                                    // Card 2: Download Acceleration Engine
+                                    let accel_t = ui.animate_with(
+                                        "monitor_accel_expand_t",
+                                        if accel_prefs.enabled { 1.0 } else { 0.0 },
+                                        decel(
+                                            if accel_prefs.enabled { 0.20 } else { 0.15 },
+                                            state.reduced_motion,
+                                        ),
+                                    );
+                                    let accel_reveal = {
+                                        let x = ((accel_t - 0.35) / 0.65).clamp(0.0, 1.0);
+                                        x * x * (3.0 - 2.0 * x)
+                                    };
+
+                                    sheet_card(ui, p, &t_pub("monitor_net_sec_accel"), |ui| {
+                                        if accel_prefs.enabled
+                                            && let Some((ref node, ms)) = fastest
+                                        {
+                                            ui.row().w_fill().justify_end().body(|ui| {
+                                                let tag = t_args(
+                                                    "monitor_net_fastest",
+                                                    &[node.host(), &ms.to_string()],
+                                                );
+                                                pill_tag(ui, p, &tag, TagTone::Success);
+                                            });
+                                        }
+
+                                        let mut en = accel_prefs.enabled;
+                                        ui.row()
+                                            .w_fill()
+                                            .justify_between()
+                                            .items_center()
+                                            .gap(10.0)
+                                            .body(|ui| {
+                                                ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
+                                                    ui.text(t_pub("monitor_net_accel_enable"))
+                                                        .text_size(FS_CTRL)
+                                                        .font_medium()
+                                                        .text_color(p.text1);
+                                                    ui.text(t_pub("monitor_net_accel_enable_sub"))
+                                                        .text_size(FS_META)
+                                                        .text_color(p.text3);
+                                                });
+                                                ui.switch(&mut en, "");
+                                            });
+                                        if en != accel_prefs.enabled {
+                                            accel_prefs.enabled = en;
+                                            accel_changed = true;
+                                        }
+
+                                        if accel_t > 0.01 {
+                                            let est_h = if accel_prefs.routing
+                                                == GitHubAccelRouting::Fixed
+                                            {
+                                                184.0
+                                            } else {
+                                                132.0
+                                            };
+                                            let mut opts_wrap = ui
+                                                .column()
+                                                .w_fill()
+                                                .gap(10.0)
+                                                .opacity(accel_reveal);
+                                            if accel_t < 0.999 {
+                                                opts_wrap =
+                                                    opts_wrap.h(est_h * accel_t).overflow_hidden();
+                                            }
+                                            opts_wrap.body(|ui| {
+                                                // Routing mode select
+                                                let routing_opts = [
+                                                    t_pub("monitor_net_routing_auto"),
+                                                    t_pub("monitor_net_routing_fixed"),
+                                                ];
+                                                let routing_refs: Vec<&str> = routing_opts
+                                                    .iter()
+                                                    .map(String::as_str)
+                                                    .collect();
+                                                let cur_routing = match accel_prefs.routing {
+                                                    GitHubAccelRouting::Auto => 0,
+                                                    GitHubAccelRouting::Fixed => 1,
+                                                };
+                                                ui.row()
+                                                    .w_fill()
+                                                    .justify_between()
+                                                    .items_center()
+                                                    .gap(10.0)
+                                                    .body(|ui| {
+                                                        ui.column().w(Sizing::FILL).gap(1.0).body(
+                                                            |ui| {
+                                                                ui.text(t_pub(
+                                                                    "monitor_net_routing",
+                                                                ))
+                                                                .text_size(FS_CTRL)
+                                                                .font_medium()
+                                                                .text_color(p.text1);
+                                                                ui.text(t_pub(
+                                                                    "monitor_net_routing_sub",
+                                                                ))
+                                                                .text_size(FS_META)
+                                                                .text_color(p.text3);
+                                                            },
+                                                        );
+                                                        if let Some(next) = select_index(
+                                                            ui,
+                                                            cur_routing,
+                                                            &routing_refs,
+                                                            Sizing::Fixed(W_CTRL_SM),
+                                                            !accel_prefs.enabled,
+                                                            None,
+                                                        ) {
+                                                            accel_prefs.routing = if next == 1 {
+                                                                GitHubAccelRouting::Fixed
+                                                            } else {
+                                                                GitHubAccelRouting::Auto
+                                                            };
+                                                            accel_changed = true;
+                                                        }
+                                                    });
+
+                                                // Conditional fixed node select
+                                                if accel_prefs.routing == GitHubAccelRouting::Fixed
+                                                    && !accel_prefs.nodes.is_empty()
+                                                {
+                                                    let node_hosts: Vec<String> = accel_prefs
+                                                        .nodes
+                                                        .iter()
+                                                        .map(|n| n.host().to_string())
+                                                        .collect();
+                                                    let node_refs: Vec<&str> = node_hosts
                                                         .iter()
                                                         .map(String::as_str)
                                                         .collect();
-                                                    let cur_routing = match accel_prefs.routing {
-                                                        GitHubAccelRouting::Auto => 0,
-                                                        GitHubAccelRouting::Fixed => 1,
-                                                    };
+                                                    let cur_fixed = accel_prefs
+                                                        .nodes
+                                                        .iter()
+                                                        .position(|n| {
+                                                            n.id == accel_prefs.fixed_node
+                                                        })
+                                                        .unwrap_or(0);
                                                     ui.row()
                                                         .w_fill()
                                                         .justify_between()
@@ -325,566 +367,564 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                                 .gap(1.0)
                                                                 .body(|ui| {
                                                                     ui.text(t_pub(
-                                                                        "monitor_net_routing",
+                                                                        "monitor_net_fixed_node",
                                                                     ))
                                                                     .text_size(FS_CTRL)
                                                                     .font_medium()
                                                                     .text_color(p.text1);
                                                                     ui.text(t_pub(
-                                                                        "monitor_net_routing_sub",
-                                                                    ))
-                                                                    .text_size(FS_META)
-                                                                    .text_color(p.text3);
-                                                                });
-                                                            if let Some(next) = select_index(
-                                                                ui,
-                                                                cur_routing,
-                                                                &routing_refs,
-                                                                Sizing::Fixed(W_CTRL_SM),
-                                                                !accel_prefs.enabled,
-                                                                None,
-                                                            ) {
-                                                                accel_prefs.routing = if next == 1 {
-                                                                    GitHubAccelRouting::Fixed
-                                                                } else {
-                                                                    GitHubAccelRouting::Auto
-                                                                };
-                                                                accel_changed = true;
-                                                            }
-                                                        });
-
-                                                    // Conditional fixed node select
-                                                    if accel_prefs.routing
-                                                        == GitHubAccelRouting::Fixed
-                                                        && !accel_prefs.nodes.is_empty()
-                                                    {
-                                                        let node_hosts: Vec<String> = accel_prefs
-                                                            .nodes
-                                                            .iter()
-                                                            .map(|n| n.host().to_string())
-                                                            .collect();
-                                                        let node_refs: Vec<&str> = node_hosts
-                                                            .iter()
-                                                            .map(String::as_str)
-                                                            .collect();
-                                                        let cur_fixed = accel_prefs
-                                                            .nodes
-                                                            .iter()
-                                                            .position(|n| {
-                                                                n.id == accel_prefs.fixed_node
-                                                            })
-                                                            .unwrap_or(0);
-                                                        ui.row()
-                                                            .w_fill()
-                                                            .justify_between()
-                                                            .items_center()
-                                                            .gap(10.0)
-                                                            .body(|ui| {
-                                                                ui.column()
-                                                                    .w(Sizing::FILL)
-                                                                    .gap(1.0)
-                                                                    .body(|ui| {
-                                                                        ui.text(t_pub(
-                                                                "monitor_net_fixed_node",
-                                                            ))
-                                                            .text_size(FS_CTRL)
-                                                            .font_medium()
-                                                            .text_color(p.text1);
-                                                                        ui.text(t_pub(
                                                                 "monitor_net_fixed_node_sub",
                                                             ))
                                                             .text_size(FS_META)
                                                             .text_color(p.text3);
-                                                                    });
-                                                                if let Some(next) = select_index(
-                                                                    ui,
-                                                                    cur_fixed,
-                                                                    &node_refs,
-                                                                    Sizing::Fixed(W_CTRL_LG),
-                                                                    !accel_prefs.enabled,
-                                                                    None,
-                                                                ) && let Some(chosen) =
-                                                                    accel_prefs.nodes.get(next)
-                                                                {
-                                                                    accel_prefs.fixed_node =
-                                                                        chosen.id.clone();
-                                                                    accel_changed = true;
-                                                                }
-                                                            });
-                                                    }
-
-                                                    // Fallback to direct switch
-                                                    let mut fb = accel_prefs.fallback_to_direct;
-                                                    ui.row()
-                                                        .w_fill()
-                                                        .justify_between()
-                                                        .items_center()
-                                                        .gap(10.0)
-                                                        .body(|ui| {
-                                                            ui.column()
-                                                                .w(Sizing::FILL)
-                                                                .gap(1.0)
-                                                                .body(|ui| {
-                                                                    ui.text(t_pub(
-                                                                        "monitor_net_fallback",
-                                                                    ))
-                                                                    .text_size(FS_CTRL)
-                                                                    .font_medium()
-                                                                    .text_color(p.text1);
-                                                                    ui.text(t_pub(
-                                                                        "monitor_net_fallback_sub",
-                                                                    ))
-                                                                    .text_size(FS_META)
-                                                                    .text_color(p.text3);
                                                                 });
-                                                            ui.switch(&mut fb, "");
-                                                        });
-                                                    if fb != accel_prefs.fallback_to_direct {
-                                                        accel_prefs.fallback_to_direct = fb;
-                                                        accel_changed = true;
-                                                    }
-
-                                                    // Speed test & Restore defaults
-                                                    ui.row()
-                                                        .w_fill()
-                                                        .justify_between()
-                                                        .items_center()
-                                                        .pt(2.0)
-                                                        .body(|ui| {
-                                                            let test_lbl = if rt.testing {
-                                                                t_args(
-                                                                    "monitor_net_speed_testing",
-                                                                    &[
-                                                                        &rt.test_done.to_string(),
-                                                                        &rt.test_total.to_string(),
-                                                                    ],
-                                                                )
-                                                            } else {
-                                                                t_pub("monitor_net_speed_test")
-                                                            };
-                                                            if ui
-                                                                .button(&test_lbl)
-                                                                .small()
-                                                                .disabled(rt.testing)
-                                                                .clicked()
-                                                                && !rt.testing
+                                                            if let Some(next) = select_index(
+                                                                ui,
+                                                                cur_fixed,
+                                                                &node_refs,
+                                                                Sizing::Fixed(W_CTRL_LG),
+                                                                !accel_prefs.enabled,
+                                                                None,
+                                                            ) && let Some(chosen) =
+                                                                accel_prefs.nodes.get(next)
                                                             {
-                                                                speed_test_req = true;
-                                                            }
-                                                            if !accel_prefs.is_built_in_at_default()
-                                                                && ghost_accent_btn(
-                                                                    ui,
-                                                                    p,
-                                                                    &t_pub(
-                                                                        "monitor_net_restore_nodes",
-                                                                    ),
-                                                                    None,
-                                                                )
-                                                            {
-                                                                restore_nodes_req = true;
+                                                                accel_prefs.fixed_node =
+                                                                    chosen.id.clone();
+                                                                accel_changed = true;
                                                             }
                                                         });
-                                                });
-                                            }
-                                        });
-
-                                        // Card 3: Mirror Nodes List (smoothly revealed when acceleration is enabled)
-                                        if accel_t > 0.01 {
-                                            let nodes_est_h =
-                                                140.0 + (ordered_nodes.len() as f32) * 38.0;
-                                            let mut nodes_wrap =
-                                                ui.column().w_fill().opacity(accel_reveal);
-                                            if accel_t < 0.999 {
-                                                nodes_wrap = nodes_wrap
-                                                    .h(nodes_est_h * accel_t)
-                                                    .overflow_hidden();
-                                            }
-                                            nodes_wrap.body(|ui| {
-                                    sheet_card(ui, p, &t_pub("monitor_net_sec_nodes"), |ui| {
-                                        ui.row().w_fill().justify_between().items_center().body(
-                                            |ui| {
-                                                ui.text(t_args(
-                                                    "monitor_net_node_count",
-                                                    &[&ordered_nodes.len().to_string()],
-                                                ))
-                                                .text_size(FS_META)
-                                                .tabular_nums(true)
-                                                .text_color(p.text3);
-                                            },
-                                        );
-
-                                        // Direct GitHub baseline comparison row (1:1 with CandyTick)
-                                        let (direct_badge, direct_tone) =
-                                            match rt.direct_probe.status {
-                                                AccelProbeStatus::Available => (
-                                                    format!(
-                                                        "{} ms",
-                                                        rt.direct_probe.latency_ms.unwrap_or(0)
-                                                    ),
-                                                    TagTone::Primary,
-                                                ),
-                                                AccelProbeStatus::Timeout => (
-                                                    t_pub("monitor_net_node_timeout"),
-                                                    TagTone::Error,
-                                                ),
-                                                AccelProbeStatus::Blocked => (
-                                                    t_pub("monitor_net_node_blocked"),
-                                                    TagTone::Error,
-                                                ),
-                                                AccelProbeStatus::Cooling => (
-                                                    t_pub("monitor_net_node_cooling"),
-                                                    TagTone::Warning,
-                                                ),
-                                                AccelProbeStatus::Untested => (
-                                                    t_pub("monitor_net_node_untested"),
-                                                    TagTone::Neutral,
-                                                ),
-                                            };
-                                        ui.row()
-                                            .w_fill()
-                                            .items_center()
-                                            .gap(6.0)
-                                            .bg(p.l0)
-                                            .border(1.0, p.outline)
-                                            .rounded(R_CTRL)
-                                            .px(8.0)
-                                            .py(5.0)
-                                            .body(|ui| {
-                                                ui.icon(IconName::Globe)
-                                                    .size(13.0)
-                                                    .text_color(p.primary);
-                                                ui.text(t_pub("monitor_net_direct_row"))
-                                                    .w(Sizing::FILL)
-                                                    .text_size(FS_SUB)
-                                                    .font_medium()
-                                                    .text_color(p.text1)
-                                                    .truncate();
-                                                pill_tag(ui, p, &direct_badge, direct_tone);
-                                            });
-
-                                        for node in &ordered_nodes {
-                                            let probe = rt.effective_probe(&node.id, now_ms);
-                                            let (badge_txt, badge_tone) = match probe.status {
-                                                AccelProbeStatus::Available => (
-                                                    format!("{} ms", probe.latency_ms.unwrap_or(0)),
-                                                    TagTone::Success,
-                                                ),
-                                                AccelProbeStatus::Timeout => (
-                                                    t_pub("monitor_net_node_timeout"),
-                                                    TagTone::Error,
-                                                ),
-                                                AccelProbeStatus::Blocked => (
-                                                    t_pub("monitor_net_node_blocked"),
-                                                    TagTone::Error,
-                                                ),
-                                                AccelProbeStatus::Cooling => (
-                                                    t_pub("monitor_net_node_cooling"),
-                                                    TagTone::Warning,
-                                                ),
-                                                AccelProbeStatus::Untested => (
-                                                    t_pub("monitor_net_node_untested"),
-                                                    TagTone::Neutral,
-                                                ),
-                                            };
-                                            let mut node_en = node.enabled;
-                                            ui.row()
-                                                .w_fill()
-                                                .items_center()
-                                                .gap(6.0)
-                                                .bg(p.l0)
-                                                .border(1.0, p.outline)
-                                                .rounded(R_CTRL)
-                                                .px(8.0)
-                                                .py(5.0)
-                                                .body(|ui| {
-                                                    ui.text(node.host())
-                                                        .w(Sizing::FILL)
-                                                        .text_size(FS_SUB)
-                                                        .text_color(if node.enabled {
-                                                            p.text1
-                                                        } else {
-                                                            p.text3
-                                                        })
-                                                        .truncate();
-                                                    pill_tag(ui, p, &badge_txt, badge_tone);
-                                                    ui.switch(&mut node_en, "");
-                                                    if node.source != AccelNodeSource::BuiltIn
-                                                        && ghost_icon_btn(
-                                                            ui,
-                                                            p,
-                                                            IconName::Trash,
-                                                            &t_pub("btn_delete"),
-                                                            false,
-                                                            true,
-                                                        )
-                                                    {
-                                                        delete_node_req = Some(node.id.clone());
-                                                    }
-                                                });
-                                            if node_en != node.enabled {
-                                                toggle_node_req = Some((node.id.clone(), node_en));
-                                            }
-                                        }
-
-                                        // Add custom / bulk paste nodes
-                                        ui.row().w_fill().items_center().gap(6.0).pt(2.0).body(
-                                            |ui| {
-                                                ui.text_input(&mut state.monitor.custom_node_input)
-                                                    .placeholder(t_pub("monitor_net_add_node_ph"))
-                                                    .small()
-                                                    .w(Sizing::FILL);
-                                                if ui
-                                                    .button(t_pub("monitor_net_add_node_btn"))
-                                                    .outline()
-                                                    .small()
-                                                    .clicked()
-                                                {
-                                                    add_custom_nodes_req = true;
                                                 }
-                                            },
-                                        );
 
-                                        // Remote JSON subscription
-                                        ui.row().w_fill().items_center().gap(6.0).body(|ui| {
-                                            ui.text_input(&mut state.monitor.sub_url_input)
-                                                .placeholder(t_pub("monitor_net_sub_ph"))
-                                                .small()
-                                                .w(Sizing::FILL);
-                                            let can_fetch = !state.monitor.sub_fetching
-                                                && !state.monitor.sub_url_input.trim().is_empty();
-                                            if ui
-                                                .button(t_pub("monitor_net_sub_btn"))
-                                                .outline()
-                                                .small()
-                                                .disabled(!can_fetch)
-                                                .clicked()
-                                                && can_fetch
-                                            {
-                                                fetch_sub_req = true;
-                                            }
-                                        });
-                                    });
-                                        });
-                                        }
-
-                                        // Card 4: Sync Frequency & Save Folder
-                                        sheet_card(ui, p, &t_pub("monitor_net_sec_sync"), |ui| {
-                                            let mut on_open = mon_cfg.check_on_open;
-                                            ui.row()
-                                                .w_fill()
-                                                .justify_between()
-                                                .items_center()
-                                                .gap(10.0)
-                                                .body(|ui| {
-                                                    ui.column().w(Sizing::FILL).gap(1.0).body(
-                                                        |ui| {
-                                                            ui.text(t_pub(
-                                                                "monitor_net_check_on_open",
-                                                            ))
-                                                            .text_size(FS_CTRL)
-                                                            .font_medium()
-                                                            .text_color(p.text1);
-                                                            ui.text(t_pub(
-                                                                "monitor_net_check_on_open_sub",
-                                                            ))
-                                                            .text_size(FS_META)
-                                                            .text_color(p.text3);
-                                                        },
-                                                    );
-                                                    ui.switch(&mut on_open, "");
-                                                });
-                                            if on_open != mon_cfg.check_on_open {
-                                                mon_cfg.check_on_open = on_open;
-                                                mon_changed = true;
-                                            }
-
-                                            let freq_opts = [
-                                                t_pub("monitor_net_freq_manual"),
-                                                t_pub("monitor_net_freq_1h"),
-                                                t_pub("monitor_net_freq_3h"),
-                                                t_pub("monitor_net_freq_6h"),
-                                                t_pub("monitor_net_freq_12h"),
-                                                t_pub("monitor_net_freq_daily"),
-                                            ];
-                                            let freq_refs: Vec<&str> =
-                                                freq_opts.iter().map(String::as_str).collect();
-                                            let cur_freq = match mon_cfg.sync_frequency {
-                                                MonitorSyncFrequency::Manual => 0,
-                                                MonitorSyncFrequency::Every1Hour => 1,
-                                                MonitorSyncFrequency::Every3Hours => 2,
-                                                MonitorSyncFrequency::Every6Hours => 3,
-                                                MonitorSyncFrequency::Every12Hours => 4,
-                                                MonitorSyncFrequency::Daily => 5,
-                                            };
-                                            ui.row()
-                                                .w_fill()
-                                                .justify_between()
-                                                .items_center()
-                                                .gap(10.0)
-                                                .body(|ui| {
-                                                    ui.column().w(Sizing::FILL).gap(1.0).body(
-                                                        |ui| {
-                                                            ui.text(t_pub("monitor_net_sync_freq"))
-                                                                .text_size(FS_CTRL)
-                                                                .font_medium()
-                                                                .text_color(p.text1);
-                                                            ui.text(t_pub(
-                                                                "monitor_net_sync_freq_sub",
-                                                            ))
-                                                            .text_size(FS_META)
-                                                            .text_color(p.text3);
-                                                        },
-                                                    );
-                                                    if let Some(next) = select_index(
-                                                        ui,
-                                                        cur_freq,
-                                                        &freq_refs,
-                                                        Sizing::Fixed(W_CTRL_SM),
-                                                        false,
-                                                        None,
-                                                    ) {
-                                                        mon_cfg.sync_frequency = match next {
-                                                            0 => MonitorSyncFrequency::Manual,
-                                                            1 => MonitorSyncFrequency::Every1Hour,
-                                                            2 => MonitorSyncFrequency::Every3Hours,
-                                                            4 => MonitorSyncFrequency::Every12Hours,
-                                                            5 => MonitorSyncFrequency::Daily,
-                                                            _ => MonitorSyncFrequency::Every6Hours,
-                                                        };
-                                                        mon_changed = true;
-                                                    }
-                                                });
-
-                                            let mut notif = mon_cfg.notifications_enabled;
-                                            ui.row()
-                                                .w_fill()
-                                                .justify_between()
-                                                .items_center()
-                                                .gap(10.0)
-                                                .body(|ui| {
-                                                    ui.column().w(Sizing::FILL).gap(1.0).body(
-                                                        |ui| {
-                                                            ui.text(t_pub("monitor_net_notify"))
-                                                                .text_size(FS_CTRL)
-                                                                .font_medium()
-                                                                .text_color(p.text1);
-                                                            ui.text(t_pub(
-                                                                "monitor_net_notify_sub",
-                                                            ))
-                                                            .text_size(FS_META)
-                                                            .text_color(p.text3);
-                                                        },
-                                                    );
-                                                    ui.switch(&mut notif, "");
-                                                });
-                                            if notif != mon_cfg.notifications_enabled {
-                                                mon_cfg.notifications_enabled = notif;
-                                                mon_changed = true;
-                                            }
-
-                                            let dl_dir = crate::github::resolve_download_dir(
-                                                &accel_prefs.download_dir,
-                                            );
-                                            let dl_dir_str = dl_dir.to_string_lossy().to_string();
-                                            let is_custom_dl_dir =
-                                                !accel_prefs.download_dir.trim().is_empty();
-                                            ui.column().w_fill().gap(6.0).body(|ui| {
+                                                // Fallback to direct switch
+                                                let mut fb = accel_prefs.fallback_to_direct;
                                                 ui.row()
                                                     .w_fill()
-                                                    .h(28.0)
                                                     .justify_between()
                                                     .items_center()
+                                                    .gap(10.0)
                                                     .body(|ui| {
-                                                        ui.text(t_pub("monitor_net_dl_dir"))
-                                                            .text_size(FS_SUB)
-                                                            .font_medium()
-                                                            .text_color(p.text2);
-                                                        if is_custom_dl_dir
+                                                        ui.column().w(Sizing::FILL).gap(1.0).body(
+                                                            |ui| {
+                                                                ui.text(t_pub(
+                                                                    "monitor_net_fallback",
+                                                                ))
+                                                                .text_size(FS_CTRL)
+                                                                .font_medium()
+                                                                .text_color(p.text1);
+                                                                ui.text(t_pub(
+                                                                    "monitor_net_fallback_sub",
+                                                                ))
+                                                                .text_size(FS_META)
+                                                                .text_color(p.text3);
+                                                            },
+                                                        );
+                                                        ui.switch(&mut fb, "");
+                                                    });
+                                                if fb != accel_prefs.fallback_to_direct {
+                                                    accel_prefs.fallback_to_direct = fb;
+                                                    accel_changed = true;
+                                                }
+
+                                                // Speed test & Restore defaults
+                                                ui.row()
+                                                    .w_fill()
+                                                    .justify_between()
+                                                    .items_center()
+                                                    .pt(2.0)
+                                                    .body(|ui| {
+                                                        let test_lbl = if rt.testing {
+                                                            t_args(
+                                                                "monitor_net_speed_testing",
+                                                                &[
+                                                                    &rt.test_done.to_string(),
+                                                                    &rt.test_total.to_string(),
+                                                                ],
+                                                            )
+                                                        } else {
+                                                            t_pub("monitor_net_speed_test")
+                                                        };
+                                                        if ui
+                                                            .button(&test_lbl)
+                                                            .small()
+                                                            .disabled(rt.testing)
+                                                            .clicked()
+                                                            && !rt.testing
+                                                        {
+                                                            speed_test_req = true;
+                                                        }
+                                                        if !accel_prefs.is_built_in_at_default()
                                                             && ghost_accent_btn(
                                                                 ui,
                                                                 p,
-                                                                &t_pub("monitor_net_dl_dir_reset"),
+                                                                &t_pub("monitor_net_restore_nodes"),
                                                                 None,
                                                             )
                                                         {
-                                                            reset_dl_dir_req = true;
+                                                            restore_nodes_req = true;
                                                         }
                                                     });
-                                                render_mono_path_box(
+                                            });
+                                        }
+                                    });
+
+                                    // Card 3: Mirror Nodes List (smoothly revealed when acceleration is enabled)
+                                    if accel_t > 0.01 {
+                                        let nodes_est_h =
+                                            140.0 + (ordered_nodes.len() as f32) * 38.0;
+                                        let mut nodes_wrap =
+                                            ui.column().w_fill().opacity(accel_reveal);
+                                        if accel_t < 0.999 {
+                                            nodes_wrap = nodes_wrap
+                                                .h(nodes_est_h * accel_t)
+                                                .overflow_hidden();
+                                        }
+                                        nodes_wrap.body(|ui| {
+                                            sheet_card(
+                                                ui,
+                                                p,
+                                                &t_pub("monitor_net_sec_nodes"),
+                                                |ui| {
+                                                    ui.row()
+                                                        .w_fill()
+                                                        .justify_between()
+                                                        .items_center()
+                                                        .body(|ui| {
+                                                            ui.text(t_args(
+                                                                "monitor_net_node_count",
+                                                                &[&ordered_nodes.len().to_string()],
+                                                            ))
+                                                            .text_size(FS_META)
+                                                            .tabular_nums(true)
+                                                            .text_color(p.text3);
+                                                        });
+
+                                                    // Direct GitHub baseline comparison row (1:1 with CandyTick)
+                                                    let (direct_badge, direct_tone) =
+                                                        match rt.direct_probe.status {
+                                                            AccelProbeStatus::Available => (
+                                                                format!(
+                                                                    "{} ms",
+                                                                    rt.direct_probe
+                                                                        .latency_ms
+                                                                        .unwrap_or(0)
+                                                                ),
+                                                                TagTone::Primary,
+                                                            ),
+                                                            AccelProbeStatus::Timeout => (
+                                                                t_pub("monitor_net_node_timeout"),
+                                                                TagTone::Error,
+                                                            ),
+                                                            AccelProbeStatus::Blocked => (
+                                                                t_pub("monitor_net_node_blocked"),
+                                                                TagTone::Error,
+                                                            ),
+                                                            AccelProbeStatus::Cooling => (
+                                                                t_pub("monitor_net_node_cooling"),
+                                                                TagTone::Warning,
+                                                            ),
+                                                            AccelProbeStatus::Untested => (
+                                                                t_pub("monitor_net_node_untested"),
+                                                                TagTone::Neutral,
+                                                            ),
+                                                        };
+                                                    ui.row()
+                                                        .w_fill()
+                                                        .items_center()
+                                                        .gap(6.0)
+                                                        .bg(p.l0)
+                                                        .border(1.0, p.outline)
+                                                        .rounded(R_CTRL)
+                                                        .px(8.0)
+                                                        .py(5.0)
+                                                        .body(|ui| {
+                                                            ui.icon(IconName::Globe)
+                                                                .size(13.0)
+                                                                .text_color(p.primary);
+                                                            ui.text(t_pub(
+                                                                "monitor_net_direct_row",
+                                                            ))
+                                                            .w(Sizing::FILL)
+                                                            .text_size(FS_SUB)
+                                                            .font_medium()
+                                                            .text_color(p.text1)
+                                                            .truncate();
+                                                            pill_tag(
+                                                                ui,
+                                                                p,
+                                                                &direct_badge,
+                                                                direct_tone,
+                                                            );
+                                                        });
+
+                                                    for node in &ordered_nodes {
+                                                        let probe =
+                                                            rt.effective_probe(&node.id, now_ms);
+                                                        let (badge_txt, badge_tone) = match probe
+                                                            .status
+                                                        {
+                                                            AccelProbeStatus::Available => (
+                                                                format!(
+                                                                    "{} ms",
+                                                                    probe.latency_ms.unwrap_or(0)
+                                                                ),
+                                                                TagTone::Success,
+                                                            ),
+                                                            AccelProbeStatus::Timeout => (
+                                                                t_pub("monitor_net_node_timeout"),
+                                                                TagTone::Error,
+                                                            ),
+                                                            AccelProbeStatus::Blocked => (
+                                                                t_pub("monitor_net_node_blocked"),
+                                                                TagTone::Error,
+                                                            ),
+                                                            AccelProbeStatus::Cooling => (
+                                                                t_pub("monitor_net_node_cooling"),
+                                                                TagTone::Warning,
+                                                            ),
+                                                            AccelProbeStatus::Untested => (
+                                                                t_pub("monitor_net_node_untested"),
+                                                                TagTone::Neutral,
+                                                            ),
+                                                        };
+                                                        let mut node_en = node.enabled;
+                                                        ui.row()
+                                                            .w_fill()
+                                                            .items_center()
+                                                            .gap(6.0)
+                                                            .bg(p.l0)
+                                                            .border(1.0, p.outline)
+                                                            .rounded(R_CTRL)
+                                                            .px(8.0)
+                                                            .py(5.0)
+                                                            .body(|ui| {
+                                                                let host = node.host();
+                                                                let mut h_el = ui
+                                                                    .text(host)
+                                                                    .w(Sizing::FILL)
+                                                                    .text_size(FS_SUB)
+                                                                    .text_color(if node.enabled {
+                                                                        p.text1
+                                                                    } else {
+                                                                        p.text3
+                                                                    })
+                                                                    .truncate();
+                                                                if crate::ui::widgets::text_display_cols(
+                                                                    host,
+                                                                ) >= 16
+                                                                {
+                                                                    h_el = h_el.tooltip(host);
+                                                                }
+                                                                drop(h_el);
+                                                                pill_tag(
+                                                                    ui, p, &badge_txt, badge_tone,
+                                                                );
+                                                                ui.switch(&mut node_en, "");
+                                                                if node.source
+                                                                    != AccelNodeSource::BuiltIn
+                                                                    && ghost_icon_btn(
+                                                                        ui,
+                                                                        p,
+                                                                        IconName::Trash,
+                                                                        &t_pub("ctx_delete"),
+                                                                        true,
+                                                                        false,
+                                                                    )
+                                                                {
+                                                                    delete_node_req =
+                                                                        Some(node.id.clone());
+                                                                }
+                                                            });
+                                                        if node_en != node.enabled {
+                                                            toggle_node_req =
+                                                                Some((node.id.clone(), node_en));
+                                                        }
+                                                    }
+
+                                                    // Add custom / bulk paste nodes
+                                                    ui.row()
+                                                        .w_fill()
+                                                        .items_center()
+                                                        .gap(6.0)
+                                                        .pt(2.0)
+                                                        .body(|ui| {
+                                                            ui.text_input(
+                                                                &mut state
+                                                                    .monitor
+                                                                    .custom_node_input,
+                                                            )
+                                                            .placeholder(t_pub(
+                                                                "monitor_net_add_node_ph",
+                                                            ))
+                                                            .small()
+                                                            .w(Sizing::FILL);
+                                                            if ui
+                                                                .button(t_pub(
+                                                                    "monitor_net_add_node_btn",
+                                                                ))
+                                                                .small()
+                                                                .clicked()
+                                                            {
+                                                                add_custom_nodes_req = true;
+                                                            }
+                                                        });
+
+                                                    // Remote JSON subscription
+                                                    ui.row().w_fill().items_center().gap(6.0).body(
+                                                        |ui| {
+                                                            ui.text_input(
+                                                                &mut state.monitor.sub_url_input,
+                                                            )
+                                                            .placeholder(t_pub(
+                                                                "monitor_net_sub_ph",
+                                                            ))
+                                                            .small()
+                                                            .w(Sizing::FILL);
+                                                            let can_fetch =
+                                                                !state.monitor.sub_fetching
+                                                                    && !state
+                                                                        .monitor
+                                                                        .sub_url_input
+                                                                        .trim()
+                                                                        .is_empty();
+                                                            if ui
+                                                                .button(t_pub(
+                                                                    "monitor_net_sub_btn",
+                                                                ))
+                                                                .small()
+                                                                .disabled(!can_fetch)
+                                                                .clicked()
+                                                                && can_fetch
+                                                            {
+                                                                fetch_sub_req = true;
+                                                            }
+                                                        },
+                                                    );
+                                                },
+                                            );
+                                        });
+                                    }
+
+                                    // Card 4: Sync Frequency & Save Folder
+                                    sheet_card(ui, p, &t_pub("monitor_net_sec_sync"), |ui| {
+                                        let mut on_open = mon_cfg.check_on_open;
+                                        ui.row()
+                                            .w_fill()
+                                            .justify_between()
+                                            .items_center()
+                                            .gap(10.0)
+                                            .body(|ui| {
+                                                ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
+                                                    ui.text(t_pub("monitor_net_check_on_open"))
+                                                        .text_size(FS_CTRL)
+                                                        .font_medium()
+                                                        .text_color(p.text1);
+                                                    ui.text(t_pub("monitor_net_check_on_open_sub"))
+                                                        .text_size(FS_META)
+                                                        .text_color(p.text3);
+                                                });
+                                                ui.switch(&mut on_open, "");
+                                            });
+                                        if on_open != mon_cfg.check_on_open {
+                                            mon_cfg.check_on_open = on_open;
+                                            mon_changed = true;
+                                        }
+
+                                        let freq_opts = [
+                                            t_pub("monitor_net_freq_manual"),
+                                            t_pub("monitor_net_freq_1h"),
+                                            t_pub("monitor_net_freq_3h"),
+                                            t_pub("monitor_net_freq_6h"),
+                                            t_pub("monitor_net_freq_12h"),
+                                            t_pub("monitor_net_freq_daily"),
+                                        ];
+                                        let freq_refs: Vec<&str> =
+                                            freq_opts.iter().map(String::as_str).collect();
+                                        let cur_freq = match mon_cfg.sync_frequency {
+                                            MonitorSyncFrequency::Manual => 0,
+                                            MonitorSyncFrequency::Every1Hour => 1,
+                                            MonitorSyncFrequency::Every3Hours => 2,
+                                            MonitorSyncFrequency::Every6Hours => 3,
+                                            MonitorSyncFrequency::Every12Hours => 4,
+                                            MonitorSyncFrequency::Daily => 5,
+                                        };
+                                        ui.row()
+                                            .w_fill()
+                                            .justify_between()
+                                            .items_center()
+                                            .gap(10.0)
+                                            .body(|ui| {
+                                                ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
+                                                    ui.text(t_pub("monitor_net_sync_freq"))
+                                                        .text_size(FS_CTRL)
+                                                        .font_medium()
+                                                        .text_color(p.text1);
+                                                    ui.text(t_pub("monitor_net_sync_freq_sub"))
+                                                        .text_size(FS_META)
+                                                        .text_color(p.text3);
+                                                });
+                                                if let Some(next) = select_index(
                                                     ui,
-                                                    p,
-                                                    &wrap_win_path(&dl_dir_str, 44),
-                                                    R_CTRL,
-                                                );
-                                                ui.row()
-                                                    .w_fill()
-                                                    .justify_between()
-                                                    .items_center()
-                                                    .gap(6.0)
-                                                    .body(|ui| {
-                                                        ui.row().items_center().gap(6.0).body(
-                                                            |ui| {
-                                                                if ui
-                                                                    .button(t_pub(
-                                                                        "monitor_net_dl_dir_change",
-                                                                    ))
-                                                                    .outline()
-                                                                    .small()
-                                                                    .clicked()
-                                                                {
-                                                                    pick_dl_dir_req = true;
-                                                                }
-                                                                if ui
-                                                                    .button(t_pub(
-                                                                        "monitor_net_dl_dir_open",
-                                                                    ))
-                                                                    .outline()
-                                                                    .small()
-                                                                    .clicked()
-                                                                {
-                                                                    open_dl_dir_req =
-                                                                        Some(dl_dir.clone());
-                                                                }
-                                                            },
+                                                    cur_freq,
+                                                    &freq_refs,
+                                                    Sizing::Fixed(W_CTRL_SM),
+                                                    false,
+                                                    None,
+                                                ) {
+                                                    mon_cfg.sync_frequency = match next {
+                                                        0 => MonitorSyncFrequency::Manual,
+                                                        1 => MonitorSyncFrequency::Every1Hour,
+                                                        2 => MonitorSyncFrequency::Every3Hours,
+                                                        4 => MonitorSyncFrequency::Every12Hours,
+                                                        5 => MonitorSyncFrequency::Daily,
+                                                        _ => MonitorSyncFrequency::Every6Hours,
+                                                    };
+                                                    mon_changed = true;
+                                                }
+                                            });
+
+                                        let mut notif = mon_cfg.notifications_enabled;
+                                        ui.row()
+                                            .w_fill()
+                                            .justify_between()
+                                            .items_center()
+                                            .gap(10.0)
+                                            .body(|ui| {
+                                                ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
+                                                    ui.text(t_pub("monitor_net_notify"))
+                                                        .text_size(FS_CTRL)
+                                                        .font_medium()
+                                                        .text_color(p.text1);
+                                                    ui.text(t_pub("monitor_net_notify_sub"))
+                                                        .text_size(FS_META)
+                                                        .text_color(p.text3);
+                                                });
+                                                ui.row().items_center().gap(8.0).body(|ui| {
+                                                    if ghost_accent_btn(
+                                                        ui,
+                                                        p,
+                                                        &t_pub("monitor_net_notify_test"),
+                                                        None,
+                                                    ) {
+                                                        crate::tray::show_balloon(
+                                                            &t_pub("monitor_notify_title"),
+                                                            &t_pub("monitor_notify_test_body"),
                                                         );
+                                                    }
+                                                    ui.switch(&mut notif, "");
+                                                });
+                                            });
+                                        if notif != mon_cfg.notifications_enabled {
+                                            mon_cfg.notifications_enabled = notif;
+                                            mon_changed = true;
+                                        }
+
+                                        let dl_dir = crate::github::resolve_download_dir(
+                                            &accel_prefs.download_dir,
+                                        );
+                                        let dl_dir_str = dl_dir.to_string_lossy().to_string();
+                                        let is_custom_dl_dir =
+                                            !accel_prefs.download_dir.trim().is_empty();
+                                        ui.column().w_fill().gap(6.0).body(|ui| {
+                                            ui.row()
+                                                .w_fill()
+                                                .h(28.0)
+                                                .justify_between()
+                                                .items_center()
+                                                .body(|ui| {
+                                                    ui.text(t_pub("monitor_net_dl_dir"))
+                                                        .text_size(FS_SUB)
+                                                        .font_medium()
+                                                        .text_color(p.text2);
+                                                    if is_custom_dl_dir
+                                                        && ghost_accent_btn(
+                                                            ui,
+                                                            p,
+                                                            &t_pub("monitor_net_dl_dir_reset"),
+                                                            None,
+                                                        )
+                                                    {
+                                                        reset_dl_dir_req = true;
+                                                    }
+                                                });
+                                            render_mono_path_box(
+                                                ui,
+                                                p,
+                                                &dl_dir_str,
+                                                crate::ui::widgets::MONO_PATH_COLS_CARD,
+                                                R_CTRL,
+                                            );
+                                            ui.row()
+                                                .w_fill()
+                                                .justify_between()
+                                                .items_center()
+                                                .gap(6.0)
+                                                .body(|ui| {
+                                                    ui.row().items_center().gap(6.0).body(|ui| {
+                                                        if ui
+                                                            .button(t_pub(
+                                                                "monitor_net_dl_dir_change",
+                                                            ))
+                                                            .small()
+                                                            .clicked()
+                                                        {
+                                                            pick_dl_dir_req = true;
+                                                        }
+                                                        if ui
+                                                            .button(t_pub(
+                                                                "monitor_net_dl_dir_open",
+                                                            ))
+                                                            .small()
+                                                            .clicked()
+                                                        {
+                                                            open_dl_dir_req = Some(dl_dir.clone());
+                                                        }
+                                                    });
+                                                    let (d_fg, d_hover, d_active) =
+                                                        crate::ui::tokens::danger_surface_colors(p);
+                                                    let mut d_th = ui.theme();
+                                                    d_th.foreground = d_fg;
+                                                    d_th.muted = d_hover;
+                                                    d_th.secondary = d_active;
+                                                    ui.with_theme_body(d_th, |ui| {
                                                         if ui
                                                             .button(t_pub(
                                                                 "monitor_net_dl_dir_clear",
                                                             ))
-                                                            .outline()
+                                                            .ghost()
                                                             .small()
                                                             .clicked()
                                                         {
                                                             clear_dl_dir_req = Some(dl_dir.clone());
                                                         }
                                                     });
-                                            });
+                                                });
                                         });
                                     });
                                 });
+                            });
 
-                            ui.separator();
-                            ui.row()
-                                .w_fill()
-                                .justify_between()
-                                .items_center()
-                                .pt(10.0)
-                                .body(|ui| {
-                                    ui.text(t_pub("monitor_net_live_hint"))
-                                        .text_size(FS_META)
-                                        .text_color(p.text3);
-                                    if ui
-                                        .button(t_pub("monitor_net_done"))
-                                        .primary()
-                                        .small()
-                                        .clicked()
-                                    {
-                                        request_close = true;
-                                    }
-                                });
-                        });
+                        ui.separator();
+                        ui.row()
+                            .w_fill()
+                            .justify_between()
+                            .items_center()
+                            .pt(10.0)
+                            .body(|ui| {
+                                ui.text(t_pub("monitor_net_live_hint"))
+                                    .text_size(FS_META)
+                                    .text_color(p.text3);
+                                if ui
+                                    .button(t_pub("monitor_net_done"))
+                                    .primary()
+                                    .small()
+                                    .clicked()
+                                {
+                                    request_close = true;
+                                }
+                            });
                     });
                 });
+            });
     });
 
     // Apply mutations cleanly outside UI closures
@@ -965,6 +1005,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
             Ok(()) => {
                 api::clear_token_rejected();
                 state.monitor.token_has_saved = false;
+                state.monitor.token_unreadable = false;
                 state.monitor.token_username = None;
                 state.monitor.token_input.clear();
                 state.toast(ToastKind::Info, t_pub("monitor_net_token_cleared"));

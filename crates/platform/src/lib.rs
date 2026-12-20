@@ -14,7 +14,6 @@ pub mod overlay;
 pub mod paths;
 pub mod reg;
 pub mod single_instance;
-pub mod system_events;
 
 /// Encodes a Rust string slice as a NUL-terminated UTF-16 buffer for Win32 APIs.
 #[inline]
