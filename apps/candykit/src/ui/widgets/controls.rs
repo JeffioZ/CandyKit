@@ -627,7 +627,7 @@ impl AppIconStyle {
             fallback_fg: p.text3,
             fallback_border: Some(p.outline),
             fallback_radius: 6.0,
-            fallback_icon_px: 16.0,
+            fallback_icon_px: if box_px >= 32.0 { 18.0 } else { 16.0 },
         }
     }
 }

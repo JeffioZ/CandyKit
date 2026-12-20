@@ -936,7 +936,11 @@ impl UiState {
             ctx_rules_filter_idx: 0,
             ctx_mgr: CtxManagerState::default(),
             startup: StartupUiState::default(),
-            monitor: MonitorUiState::default(),
+            monitor: MonitorUiState {
+                store: crate::monitor::service::load_store(),
+                loaded: true,
+                ..Default::default()
+            },
             licenses_open: false,
             hud_preview_vk: crate::popups::VK_CAPITAL,
             hud_preview_on: true,

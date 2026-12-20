@@ -624,45 +624,30 @@ pub fn animated_icon_badge(
     p: &CandyPalette,
     icon: IconName,
     lit: bool,
-    soft_primary: bool,
     reduced_motion: bool,
 ) {
-    let (bg, fg) = if soft_primary {
-        (p.primary_container, p.on_primary_container)
-    } else {
-        let t = ui.animate_with(
-            ("badge_lit", key),
-            if lit { 1.0 } else { 0.0 },
-            decel(0.15, reduced_motion),
-        );
-        (p.l2.mix(p.primary, t), p.text2.mix(p.on_primary, t))
-    };
+    let t = ui.animate_with(
+        ("badge_lit", key),
+        if lit { 1.0 } else { 0.0 },
+        decel(0.15, reduced_motion),
+    );
+    // Unlit state uses `l0` + `1px outline` so the icon well stays clearly
+    // separated from `row_hover` (`#EAF0F8` light / `#222731` dark) instead
+    // of blending into it like borderless `l2`.
+    let (bg, border, fg) = (
+        p.l0.mix(p.primary, t),
+        p.outline.mix(p.primary, t),
+        p.text2.mix(p.on_primary, t),
+    );
     ui.row()
         .w(32.0)
         .h(32.0)
         .rounded(R_CTRL)
         .bg(bg)
+        .border(1.0, border)
         .items_center()
         .justify_center()
         .body(|ui| {
             ui.icon(icon).size(16.0).text_color(fg);
-        });
-}
-
-/// `32×32` subtle row icon container using native `ui.icon(...)`.
-/// Uses `32×32` with a `16px` icon so the `8px` inset (and `16px` icon grid)
-/// lands on exact whole physical pixels at 100/125/150/175/200% DPI without
-/// `round_half_up` downward/rightward bias.
-pub fn row_icon_box(ui: &mut Ui<'_>, p: &CandyPalette, icon: IconName) {
-    ui.row()
-        .w(32.0)
-        .h(32.0)
-        .rounded(R_CTRL)
-        .bg(p.l0)
-        .border(1.0, p.divider)
-        .items_center()
-        .justify_center()
-        .body(|ui| {
-            ui.icon(icon).size(16.0).text_color(p.text2);
         });
 }

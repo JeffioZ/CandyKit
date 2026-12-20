@@ -41,31 +41,27 @@ pub(crate) fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         .pb(10.0)
         .body(|ui| {
             // 48px draggable brand header row aligned horizontally with the 48px merged topbar
-            let brand_resp = ui
-                .row()
+            ui.row()
                 .w_fill()
                 .h(48.0)
                 .items_center()
-                .gap(9.0)
-                .px(8.0)
+                .justify_between()
+                .px(6.0)
                 .drag_window()
-                .body_with_response(|ui| {
-                    draw_brand_logo(ui, 24.0, state.theme_t);
-                    ui.text("CandyKit")
-                        .text_size(FS_CARD)
-                        .font_semibold()
-                        .text_color(p.text1);
-                    ui.spacer();
+                .body(|ui| {
+                    ui.row().items_center().gap(8.0).body(|ui| {
+                        draw_brand_logo(ui, 24.0, state.theme_t);
+                        ui.text("CandyKit")
+                            .text_size(FS_CARD)
+                            .font_semibold()
+                            .text_color(p.text1);
+                    });
                     ui.text(format!("v{}", crate::APP_VERSION))
                         .text_size(FS_META)
                         .font_medium()
                         .tabular_nums(true)
                         .text_color(p.text3);
                 });
-            ui.tooltip_with(
-                &brand_resp,
-                format!("CandyKit v{}", crate::version_with_arch()),
-            );
 
             ui.with_theme_body(sb_theme, |ui| {
                 let lang = state.lang;

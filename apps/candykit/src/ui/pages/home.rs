@@ -1,6 +1,7 @@
 //! Page 1: Home — Overview header, two Bento dashboard cards (Stay Awake +
-//! Day/Night), and the 4-row More features card. Fits cleanly inside the
-//! fixed `860 × 540` window without scroll.
+//! Day/Night), a 3-row Quick Toggles card (Idle Monitoring / Automatic Tasks /
+//! Context Menu), and a 3-column More Tools card row (Screen HUD / Startup /
+//! Project Updates). Fits cleanly inside the fixed `860 × 540` window without scroll.
 //!
 //! Business redlines:
 //! - NEVER re-add the removed Lock / Turn off display / Sleep quick buttons.
@@ -14,7 +15,7 @@ use crate::ui::tokens::{
 };
 use crate::ui::widgets::{
     ContainerDynExt, TagTone, animated_icon_badge, chip_button, draw_solar_micro_bar,
-    ghost_accent_btn, l1_card, pill_tag, row_divider, row_icon_box, vertical_row_divider,
+    ghost_accent_btn, l1_card, pill_tag, row_divider, vertical_row_divider,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -135,7 +136,6 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     p,
                                     IconName::Zap,
                                     awake,
-                                    false,
                                     reduced,
                                 );
                                 ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
@@ -361,8 +361,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     "home_theme",
                                     p,
                                     icon,
-                                    false,
-                                    true,
+                                    cfg.theme.enabled,
                                     reduced,
                                 );
                                 ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
@@ -566,8 +565,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         }
     });
 
-    // ---- Section: More features (5 rows) -----------------------------------
-    ui.text(t_pub("section_more_features"))
+    // ---- Section 1: Quick toggles (3 uniform split-rows with switches) -----
+    ui.text(t_pub("section_quick_toggles"))
         .text_size(FS_CTRL)
         .font_semibold()
         .text_color(p.text3)
@@ -617,6 +616,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             &idle_sub,
             &t_pub("tip_idle"),
             cfg.idle.enabled,
+            false,
             reduced,
         );
         if nav {
@@ -628,69 +628,67 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
         row_divider(ui, p);
 
-        // Row 2: Automatic Tasks
+        // Row 2: Automatic Tasks (keeps aligned right switch; disabled when 0 tasks)
         let (auto_total, auto_enabled) = {
             let rules = crate::runtime::lock(&crate::automation::RULES);
             (rules.len(), rules.iter().filter(|r| r.enabled).count())
         };
-        if auto_total == 0 {
-            let empty_tag = if cfg.automation.enabled {
-                t_pub("home_auto_empty_tag")
-            } else {
-                t_pub("home_auto_paused")
-            };
-            if home_nav_row(
-                ui,
-                p,
-                "auto",
-                IconName::Repeat,
-                &t_pub("menu_automation_section"),
-                Some(&empty_tag),
-                TagTone::Neutral,
-                &t_pub("auto_enable_sub"),
-                reduced,
-            ) {
-                state.navigate_to(Page::Auto);
-            }
-        } else {
-            let (auto_tag, auto_tone) = if cfg.automation.enabled {
+        let (auto_tag, auto_tone, auto_sub, auto_checked, auto_disabled, auto_tip) =
+            if auto_total == 0 {
+                let empty_tag = if cfg.automation.enabled {
+                    t_pub("home_auto_empty_tag")
+                } else {
+                    t_pub("home_auto_paused")
+                };
                 (
-                    t_args("status_automation_count", &[&auto_enabled.to_string()]),
-                    TagTone::Primary,
+                    empty_tag,
+                    TagTone::Neutral,
+                    t_pub("auto_enable_sub"),
+                    false,
+                    true,
+                    t_pub("tip_home_auto_empty"),
                 )
             } else {
-                (t_pub("home_auto_paused"), TagTone::Neutral)
-            };
-            let auto_sub = if !cfg.automation.enabled {
-                t_args("automation_overview_paused", &[&auto_total.to_string()])
-            } else if let Some(next) = crate::automation::next_scheduled() {
-                t_args("automation_next_format", &[&next])
-            } else {
-                t_pub("automation_no_upcoming")
-            };
-            let (nav, tog) = home_feature_row(
-                ui,
-                p,
-                "auto",
-                IconName::Repeat,
-                &t_pub("menu_automation_section"),
-                &auto_tag,
-                auto_tone,
-                &auto_sub,
-                "",
-                cfg.automation.enabled,
-                reduced,
-            );
-            if nav {
-                state.navigate_to(Page::Auto);
-            }
-            if let Some(next) = tog {
-                if let Err(err) = crate::edit_config(|c| c.automation.enabled = next) {
-                    state.toast(ToastKind::Error, err);
+                let (tag, tone) = if cfg.automation.enabled {
+                    (
+                        t_args("status_automation_count", &[&auto_enabled.to_string()]),
+                        TagTone::Primary,
+                    )
                 } else {
-                    crate::apply_stay_awake();
-                    crate::refresh_status();
-                }
+                    (t_pub("home_auto_paused"), TagTone::Neutral)
+                };
+                let sub = if !cfg.automation.enabled {
+                    t_args("automation_overview_paused", &[&auto_total.to_string()])
+                } else if let Some(next) = crate::automation::next_scheduled() {
+                    t_args("automation_next_format", &[&next])
+                } else {
+                    t_pub("automation_no_upcoming")
+                };
+                (tag, tone, sub, cfg.automation.enabled, false, String::new())
+            };
+        let (nav, tog) = home_feature_row(
+            ui,
+            p,
+            "auto",
+            IconName::Repeat,
+            &t_pub("menu_automation_section"),
+            &auto_tag,
+            auto_tone,
+            &auto_sub,
+            &auto_tip,
+            auto_checked,
+            auto_disabled,
+            reduced,
+        );
+        if nav {
+            state.navigate_to(Page::Auto);
+        }
+        if let Some(next) = tog {
+            if let Err(err) = crate::edit_config(|c| c.automation.enabled = next) {
+                state.toast(ToastKind::Error, err);
+            } else {
+                crate::apply_stay_awake();
+                crate::refresh_status();
             }
         }
 
@@ -747,6 +745,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             &ctx_sub,
             &t_pub("tip_home_ctx_switch"),
             cfg.ctx.enabled,
+            false,
             reduced,
         );
         if nav {
@@ -760,10 +759,18 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 crate::refresh_status();
             }
         }
+    });
 
-        row_divider(ui, p);
-
-        // Row 4: Screen HUD (pure navigation row summarizing Lock Keys + Keystroke HUD + Find My Mouse)
+    // ---- Section 2: More tools (3-column navigation cards) -----------------
+    ui.text(t_pub("section_more_tools"))
+        .text_size(FS_CTRL)
+        .font_semibold()
+        .text_color(p.text3)
+        .mt(10.0)
+        .mb(5.0)
+        .ml(2.0);
+    ui.grid_cols(3).w_fill().gap(10.0).body(|ui| {
+        // Tile 1: Screen HUD
         let mut active_parts: Vec<String> = Vec::new();
         if cfg.hud.lock_keys.enabled {
             active_parts.push(t_pub("hud_section_lock"));
@@ -775,30 +782,25 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             active_parts.push(t_pub("fmm_section"));
         }
         let any_hud_on = !active_parts.is_empty();
-        let hud_tag = if active_parts.len() >= 2 {
-            t_args("home_hud_active_count", &[&active_parts.len().to_string()])
+        let hud_tag: Option<String> = if active_parts.len() >= 2 {
+            Some(t_args(
+                "home_hud_active_count",
+                &[&active_parts.len().to_string()],
+            ))
         } else if cfg.hud.key_cast.enabled {
-            t_pub("home_hud_key_active")
+            Some(t_pub("home_hud_key_active"))
         } else if cfg.hud.find_mouse.enabled {
-            t_pub("fmm_section")
+            Some(t_pub("fmm_section"))
         } else if cfg.hud.lock_keys.enabled {
-            let mut parts = Vec::new();
-            if cfg.hud.lock_keys.caps {
-                parts.push("Caps");
-            }
-            if cfg.hud.lock_keys.num {
-                parts.push("Num");
-            }
-            if cfg.hud.lock_keys.scroll {
-                parts.push("Scroll");
-            }
-            if parts.is_empty() {
-                t_pub("hud_keys_none_tag")
+            let any_lock =
+                cfg.hud.lock_keys.caps || cfg.hud.lock_keys.num || cfg.hud.lock_keys.scroll;
+            Some(t_pub(if any_lock {
+                "home_hud_lock_short"
             } else {
-                parts.join(" / ")
-            }
+                "hud_keys_none_tag"
+            }))
         } else {
-            t_pub("home_awake_off")
+            None
         };
         let hud_sub = if !any_hud_on {
             t_pub("home_hud_off_sub")
@@ -813,54 +815,55 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 _ => "fmm_trigger_ctrl",
             })
         } else {
-            t_pub(if cfg.hud.lock_keys.skip_fullscreen {
-                "home_hud_sub"
-            } else {
-                "home_hud_sub_always"
-            })
+            t_pub("home_hud_lock_on_sub")
         };
-        if home_nav_row(
+        if home_tool_card(
             ui,
             p,
             "hud",
             IconName::Keyboard,
             &t_pub("page_hud"),
-            Some(&hud_tag),
+            hud_tag.as_deref(),
             if any_hud_on {
                 TagTone::Primary
             } else {
                 TagTone::Neutral
             },
             &hud_sub,
+            any_hud_on,
             reduced,
         ) {
             state.navigate_to(Page::Hud);
         }
 
-        row_divider(ui, p);
-
-        // Row 5: Startup & Services (pure navigation row)
-        if home_nav_row(
+        // Tile 2: Startup & Services
+        let startup_pending = state.startup.pending_ops.len();
+        let startup_tag = (startup_pending > 0)
+            .then(|| t_args("home_startup_pending_tag", &[&startup_pending.to_string()]));
+        if home_tool_card(
             ui,
             p,
             "startup",
             IconName::Rocket,
             &t_pub("page_startup"),
-            None,
-            TagTone::Neutral,
+            startup_tag.as_deref(),
+            if startup_pending > 0 {
+                TagTone::Warning
+            } else {
+                TagTone::Neutral
+            },
             &t_pub("home_startup_sub"),
+            false,
             reduced,
         ) {
             state.navigate_to(Page::Startup);
         }
 
-        row_divider(ui, p);
-
-        // Row 6: Project Updates (pure navigation row with updatable count badge)
+        // Tile 3: Project Updates
         let mon_updatable = state.monitor.updatable_count();
         let mon_tag = (mon_updatable > 0)
-            .then(|| t_args("monitor_topbar_updatable", &[&mon_updatable.to_string()]));
-        if home_nav_row(
+            .then(|| t_args("home_monitor_updates_tag", &[&mon_updatable.to_string()]));
+        if home_tool_card(
             ui,
             p,
             "monitor",
@@ -873,6 +876,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 TagTone::Neutral
             },
             &t_pub("home_monitor_sub"),
+            mon_updatable > 0,
             reduced,
         ) {
             state.navigate_to(Page::Monitor);
@@ -881,7 +885,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn home_nav_row(
+fn home_tool_card(
     ui: &mut Ui<'_>,
     p: &CandyPalette,
     id: &'static str,
@@ -890,60 +894,55 @@ fn home_nav_row(
     tag_text: Option<&str>,
     tag_tone: TagTone,
     sub: &str,
+    highlight: bool,
     reduced: bool,
 ) -> bool {
-    let mut navigated = false;
-    let pill_op = if tag_text.is_some() {
-        let tag_active = !matches!(tag_tone, TagTone::Neutral);
-        let raw_pill = ui.animate_with(
-            ("home_pill", id),
-            if tag_active { 1.0 } else { 0.0 },
-            decel(0.14, reduced),
-        );
-        let pill_t = if tag_active { raw_pill } else { 1.0 - raw_pill };
-        0.40 + 0.60 * pill_t
-    } else {
-        1.0
-    };
-    ui.row().w_fill().px(3.0).py(2.0).body(|ui| {
-        let resp = ui
-            .row()
-            .w(Sizing::FILL)
+    let mut card = ui
+        .column()
+        .w_fill()
+        .h_fill()
+        .bg(p.l1)
+        .border(1.0, p.outline)
+        .rounded(R_CARD)
+        .px(12.0)
+        .py(9.0)
+        .gap(6.0)
+        .hover(move |s| s.bg(p.row_hover).border(1.0, p.outline_hover))
+        .active(move |s| s.bg(p.row_active).border(1.0, p.outline_hover));
+    if !p.dark {
+        card = card.shadow(4.0, 1.0, p.shadow_card);
+    }
+    let resp = card.body_with_response(|ui| {
+        ui.row()
+            .w_fill()
+            .justify_between()
             .items_center()
-            .gap(11.0)
-            .px(9.0)
-            .py(5.0)
-            .rounded(R_ROW)
-            .row_interactive(p)
-            .body_with_response(|ui| {
-                row_icon_box(ui, p, icon);
-                ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
-                    ui.row().items_center().gap(7.0).body(|ui| {
-                        ui.text(title)
-                            .text_size(FS_BODY)
-                            .font_medium()
-                            .text_color(p.text1);
-                        if let Some(tag) = tag_text {
-                            ui.row().opacity(pill_op).body(|ui| {
-                                pill_tag(ui, p, tag, tag_tone);
-                            });
-                        }
-                    });
-                    ui.text(sub)
-                        .text_size(FS_SUB)
-                        .tabular_nums(true)
-                        .text_color(p.text2)
-                        .truncate();
+            .gap(6.0)
+            .body(|ui| {
+                animated_icon_badge(ui, ("home_tool", id), p, icon, highlight, reduced);
+                ui.row().items_center().gap(5.0).body(|ui| {
+                    if let Some(tag) = tag_text {
+                        pill_tag(ui, p, tag, tag_tone);
+                    }
+                    ui.icon(IconName::ChevronRight)
+                        .size(13.0)
+                        .text_color(p.text3);
                 });
-                ui.icon(IconName::ChevronRight)
-                    .size(13.0)
-                    .text_color(p.text3);
             });
-        if resp.clicked() {
-            navigated = true;
-        }
+        ui.column().w_fill().gap(1.0).body(|ui| {
+            ui.text(title)
+                .text_size(FS_BODY)
+                .font_semibold()
+                .text_color(p.text1)
+                .truncate();
+            ui.text(sub)
+                .text_size(FS_SUB)
+                .tabular_nums(true)
+                .text_color(p.text2)
+                .truncate();
+        });
     });
-    navigated
+    resp.clicked()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -958,6 +957,7 @@ fn home_feature_row(
     sub: &str,
     tip: &str,
     mut checked: bool,
+    switch_disabled: bool,
     reduced: bool,
 ) -> (bool, Option<bool>) {
     let mut navigated = false;
@@ -991,7 +991,14 @@ fn home_feature_row(
                 .rounded(R_ROW)
                 .row_interactive(p)
                 .body_with_response(|ui| {
-                    animated_icon_badge(ui, ("home_row", id), p, icon, checked, false, reduced);
+                    animated_icon_badge(
+                        ui,
+                        ("home_row", id),
+                        p,
+                        icon,
+                        checked && !switch_disabled,
+                        reduced,
+                    );
                     ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
                         ui.row().items_center().gap(7.0).body(|ui| {
                             ui.text(title)
@@ -1017,10 +1024,13 @@ fn home_feature_row(
             }
             vertical_row_divider(ui, p);
             let mut sw = ui.switch(&mut checked, "").min_h(28.0);
+            if switch_disabled {
+                sw = sw.disabled(true);
+            }
             if !tip.is_empty() {
                 sw = sw.tooltip(tip);
             }
-            if sw.changed() {
+            if !switch_disabled && sw.changed() {
                 toggled = Some(checked);
             }
         });

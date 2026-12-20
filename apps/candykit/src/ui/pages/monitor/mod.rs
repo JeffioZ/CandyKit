@@ -943,7 +943,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         .active(|s| s.bg(p.row_active))
                         .body_with_response(|ui| {
                             // Unified 28×28 logical px icon slot matching Startup & Context Menu
-                            let icon_style = AppIconStyle::outlined(p, fallback_icon, 28.0, 15.0);
+                            let icon_style = AppIconStyle::outlined(p, fallback_icon, 28.0, 16.0);
                             render_app_icon(ui, p, bmp, light_g, dark_g, icon_style);
 
                             // Middle 2-line metadata
