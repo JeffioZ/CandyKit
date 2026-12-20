@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 108 108" fill="none" shape-rendering="geometricPrecision">
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 108 108" fill="none" shape-rendering="geometricPrecision">
   <defs>
     <linearGradient id="bg" x1="22" y1="14" x2="88" y2="96" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#4585FF"/>
@@ -33,22 +33,21 @@
   <rect x="3" y="3" width="102" height="102" rx="26" ry="26" fill="url(#sky)"/>
   <rect x="3" y="3" width="102" height="102" rx="26" ry="26" fill="url(#cyan)"/>
   <g transform="translate(0,3.0)" opacity="0.08">
-    <path d="M 79 49 L 79 67 Q 79 79 67 79 L 41 79 Q 29 79 29 67 L 29 41 Q 29 29 41 29 L 59 29" stroke="#102A7A" stroke-width="10.0" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 79 49 L 79 67 A 12 12 0 0 1 67 79 L 41 79 A 12 12 0 0 1 29 67 L 29 41 A 12 12 0 0 1 41 29 L 59 29" stroke="#102A7A" stroke-width="10.0" stroke-linecap="round" stroke-linejoin="round"/>
     <rect x="42.7" y="42.7" width="22.6" height="22.6" rx="6.5" fill="#102A7A"/>
     <circle cx="74.5" cy="33.5" r="6.1" fill="#102A7A"/>
   </g>
   <g transform="translate(0,1.9)" opacity="0.10">
-    <path d="M 79 49 L 79 67 Q 79 79 67 79 L 41 79 Q 29 79 29 67 L 29 41 Q 29 29 41 29 L 59 29" stroke="#102A7A" stroke-width="9.0" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 79 49 L 79 67 A 12 12 0 0 1 67 79 L 41 79 A 12 12 0 0 1 29 67 L 29 41 A 12 12 0 0 1 41 29 L 59 29" stroke="#102A7A" stroke-width="9.0" stroke-linecap="round" stroke-linejoin="round"/>
     <rect x="43.2" y="43.2" width="21.6" height="21.6" rx="6.2" fill="#102A7A"/>
     <circle cx="74.5" cy="33.5" r="5.7" fill="#102A7A"/>
   </g>
   <g transform="translate(0,1.1)" opacity="0.07">
-    <path d="M 79 49 L 79 67 Q 79 79 67 79 L 41 79 Q 29 79 29 67 L 29 41 Q 29 29 41 29 L 59 29" stroke="#102A7A" stroke-width="8.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 79 49 L 79 67 A 12 12 0 0 1 67 79 L 41 79 A 12 12 0 0 1 29 67 L 29 41 A 12 12 0 0 1 41 29 L 59 29" stroke="#102A7A" stroke-width="8.2" stroke-linecap="round" stroke-linejoin="round"/>
     <rect x="43.5" y="43.5" width="21" height="21" rx="6" fill="#102A7A"/>
     <circle cx="74.5" cy="33.5" r="5.4" fill="#102A7A"/>
   </g>
-  <path d="M 79 49 L 79 67 Q 79 79 67 79 L 41 79 Q 29 79 29 67 L 29 41 Q 29 29 41 29 L 59 29" stroke="url(#fg)" stroke-width="8.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M 29.5 39 Q 29.5 29.5 41 29.5 L 58.5 29.5" stroke="#FFFFFF" stroke-opacity="0.70" stroke-width="1.4" stroke-linecap="round"/>
+  <path d="M 79 49 L 79 67 A 12 12 0 0 1 67 79 L 41 79 A 12 12 0 0 1 29 67 L 29 41 A 12 12 0 0 1 41 29 L 59 29" stroke="url(#fg)" stroke-width="8.2" stroke-linecap="round" stroke-linejoin="round"/>
   <rect x="43.5" y="43.5" width="21" height="21" rx="6" fill="url(#core)"/>
   <circle cx="74.5" cy="33.5" r="5.4" fill="url(#dot)"/>
 </svg>
