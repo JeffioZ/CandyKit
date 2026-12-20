@@ -39,7 +39,7 @@
   - Optional **Pause while the screen is locked** suspends Stay Awake during screen lock and resumes it on unlock.
 - **Timed Stay Awake** presets on **Overview** (and in the tray right-click menu) keep the PC awake for **30 minutes**, **1 hour**, or **2 hours** (if permanent Stay Awake is currently on, it automatically switches to timed mode so Stay Awake stops when the countdown expires).
   - It expires automatically, clears on restart, and ends early when you click the armed preset again, click **End timer** (`×`), or toggle Stay Awake.
-  - The topbar status pill and tray tooltip show the active state and remaining countdown.
+  - The Overview Stay Awake card, tray menu, and tray tooltip show the active state and remaining countdown.
 - **Idle Monitoring** tracks real Windows keyboard and mouse inactivity and starts a fresh countdown when enabled.
   - Any input, cancellation, or action change cancels an active countdown. Countdowns run for at least 10 seconds and can always be canceled.
   - **Enhanced idle detection** (off by default) handles machines where Windows' idle counter is periodically reset; ordinary input still resets the timer.
@@ -221,7 +221,7 @@ The **Screen HUD** page is split into two sub-tabs — **Keyboard** and **Mouse*
   - **Keystroke HUD (off by default)**: listens for keystrokes only while enabled (and unregisters immediately when off), with trigger scope (shortcuts only by default), modifier accent, key symbols, modifier+mouse combos, history stack size, linger duration, automatic silence in password fields and common password managers, and an optional global toggle hotkey (unbound by default).
   - **Appearance & General**: both keyboard notices share 4 card styles (CandyKit Pill / Elevated Keycap / Minimal Flat / Mechanical), 3 animations, 3 sizes, 9-grid screen placement, multi-monitor targeting, and fullscreen hiding; they stack cleanly without overlapping when triggered together, with a live preview at the top of the page.
 - **Mouse**:
-  - **Find My Mouse (off by default)**: multi-monitor spotlight across all displays that dims the surroundings and softly highlights the area around the cursor (clearly visible even on dark desktops), centered on the cursor body.
+  - **Find My Mouse (off by default)**: multi-monitor spotlight across all displays that dims the surroundings and softly highlights the area around the cursor (clearly visible even on dark desktops), centered on the cursor hotspot.
   - Trigger via **double-tap Left Ctrl** (cancels automatically if another key is pressed in between or if Ctrl is held longer than 0.5 seconds, avoiding conflicts with shortcuts like `Ctrl+C`) and/or **shake mouse**; choose Small / Medium / Large spotlight size (scales automatically per monitor DPI); dismisses on click, keypress, or after 2.5 seconds; respects fullscreen auto-hide.
 
 <details>

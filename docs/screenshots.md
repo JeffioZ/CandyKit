@@ -1,10 +1,10 @@
 # Screenshots / 界面截图
 
-CandyKit has 9 sidebar pages. This gallery shows 7 of them in light and dark themes, in English and Simplified Chinese; screenshots for **Startup** and **Project Updates** (new in v4.0) are still pending. Click any image to view full resolution.
+CandyKit has 9 sidebar pages across 5 UI languages (`English`, `简体中文`, `繁體中文`, `日本語`, `한국어`). This gallery shows all 9 pages in light and dark themes for every language. Click any image to view full resolution.
 
-CandyKit 侧栏共有 9 个页面。此处提供其中 7 个页面的浅色与深色对照图（英文 / 简体中文），v4.0 新增的 **启动管理** 与 **项目更新** 截图尚未补齐。点击图片可查看大图。
+CandyKit 侧栏共有 9 个页面，支持 5 种界面语言（`English`、`简体中文`、`繁體中文`、`日本語`、`한국어`）。此处提供全部 5 种语言 × 9 个页面的浅色与深色对照图，点击图片可查看大图。
 
-[English](#english) · [简体中文](#简体中文)
+[English](#english) · [简体中文](#简体中文) · [繁體中文](#繁體中文) · [日本語](#日本語) · [한국어](#한국어)
 
 ---
 
@@ -64,13 +64,17 @@ Live preview and settings for Lock Key Notice, Keystroke HUD, and Find My Mouse 
 
 Startup apps, scheduled tasks, and Windows services, with admin changes applied through a single UAC prompt.
 
-> Screenshots pending. TODO (maintainer): add `images/startup-en-light.png` and `images/startup-en-dark.png`.
+| Light | Dark |
+| :---: | :---: |
+| <img alt="CandyKit Startup — Light (English)" src="images/startup-en-light.png" width="440"> | <img alt="CandyKit Startup — Dark (English)" src="images/startup-en-dark.png" width="440"> |
 
 ### Project Updates
 
 GitHub release and commit tracking for local apps, folders, and repositories, with release notes, asset downloads, and download acceleration settings.
 
-> Screenshots pending. TODO (maintainer): add `images/monitor-en-light.png` and `images/monitor-en-dark.png`.
+| Light | Dark |
+| :---: | :---: |
+| <img alt="CandyKit Project Updates — Light (English)" src="images/monitor-en-light.png" width="440"> | <img alt="CandyKit Project Updates — Dark (English)" src="images/monitor-en-dark.png" width="440"> |
 
 ### Settings
 
@@ -138,13 +142,17 @@ Windows 资源管理器菜单管理（支持 Win11 新菜单与经典菜单）�
 
 管理开机自启、计划任务与系统服务，需要管理员权限的改动通过一次 UAC 确认统一应用。
 
-> 截图待补。TODO（维护者）：添加 `images/startup-zh-light.png` 与 `images/startup-zh-dark.png`。
+| 浅色 | 深色 |
+| :---: | :---: |
+| <img alt="CandyKit 启动管理 — 浅色（简体中文）" src="images/startup-zh-light.png" width="440"> | <img alt="CandyKit 启动管理 — 深色（简体中文）" src="images/startup-zh-dark.png" width="440"> |
 
 ### 项目更新
 
 为本地软件、项目目录和 GitHub 仓库跟踪 Release 与提交，可查看更新说明、下载安装文件并设置下载加速。
 
-> 截图待补。TODO（维护者）：添加 `images/monitor-zh-light.png` 与 `images/monitor-zh-dark.png`。
+| 浅色 | 深色 |
+| :---: | :---: |
+| <img alt="CandyKit 项目更新 — 浅色（简体中文）" src="images/monitor-zh-light.png" width="440"> | <img alt="CandyKit 项目更新 — 深色（简体中文）" src="images/monitor-zh-dark.png" width="440"> |
 
 ### 应用设置
 
@@ -153,6 +161,69 @@ Windows 资源管理器菜单管理（支持 Win11 新菜单与经典菜单）�
 | 浅色 | 深色 |
 | :---: | :---: |
 | <img alt="CandyKit 应用设置 — 浅色（简体中文）" src="images/settings-zh-light.png" width="440"> | <img alt="CandyKit 应用设置 — 深色（简体中文）" src="images/settings-zh-dark.png" width="440"> |
+
+---
+
+## 繁體中文
+
+<details>
+<summary>展開全部 9 頁（淺色 / 深色）</summary>
+
+| 頁面 | 淺色 | 深色 |
+| --- | :---: | :---: |
+| 狀態概覽 | <img alt="狀態概覽 — 淺色" src="images/home-zh-tw-light.png" width="360"> | <img alt="狀態概覽 — 深色" src="images/home-zh-tw-dark.png" width="360"> |
+| 電源管理 | <img alt="電源管理 — 淺色" src="images/power-zh-tw-light.png" width="360"> | <img alt="電源管理 — 深色" src="images/power-zh-tw-dark.png" width="360"> |
+| 晝夜主題 | <img alt="晝夜主題 — 淺色" src="images/theme-zh-tw-light.png" width="360"> | <img alt="晝夜主題 — 深色" src="images/theme-zh-tw-dark.png" width="360"> |
+| 自動任務 | <img alt="自動任務 — 淺色" src="images/tasks-zh-tw-light.png" width="360"> | <img alt="自動任務 — 深色" src="images/tasks-zh-tw-dark.png" width="360"> |
+| 右鍵選單 | <img alt="右鍵選單 — 淺色" src="images/menu-zh-tw-light.png" width="360"> | <img alt="右鍵選單 — 深色" src="images/menu-zh-tw-dark.png" width="360"> |
+| 螢幕 HUD | <img alt="螢幕 HUD — 淺色" src="images/hud-zh-tw-light.png" width="360"> | <img alt="螢幕 HUD — 深色" src="images/hud-zh-tw-dark.png" width="360"> |
+| 啟動管理 | <img alt="啟動管理 — 淺色" src="images/startup-zh-tw-light.png" width="360"> | <img alt="啟動管理 — 深色" src="images/startup-zh-tw-dark.png" width="360"> |
+| 專案更新 | <img alt="專案更新 — 淺色" src="images/monitor-zh-tw-light.png" width="360"> | <img alt="專案更新 — 深色" src="images/monitor-zh-tw-dark.png" width="360"> |
+| 設定 | <img alt="設定 — 淺色" src="images/settings-zh-tw-light.png" width="360"> | <img alt="設定 — 深色" src="images/settings-zh-tw-dark.png" width="360"> |
+
+</details>
+
+---
+
+## 日本語
+
+<details>
+<summary>全 9 ページを展開（ライト / ダーク）</summary>
+
+| ページ | ライト | ダーク |
+| --- | :---: | :---: |
+| 概要 | <img alt="概要 — ライト" src="images/home-ja-light.png" width="360"> | <img alt="概要 — ダーク" src="images/home-ja-dark.png" width="360"> |
+| 電源 | <img alt="電源 — ライト" src="images/power-ja-light.png" width="360"> | <img alt="電源 — ダーク" src="images/power-ja-dark.png" width="360"> |
+| 昼夜モード | <img alt="昼夜モード — ライト" src="images/theme-ja-light.png" width="360"> | <img alt="昼夜モード — ダーク" src="images/theme-ja-dark.png" width="360"> |
+| 自動タスク | <img alt="自動タスク — ライト" src="images/tasks-ja-light.png" width="360"> | <img alt="自動タスク — ダーク" src="images/tasks-ja-dark.png" width="360"> |
+| コンテキストメニュー | <img alt="コンテキストメニュー — ライト" src="images/menu-ja-light.png" width="360"> | <img alt="コンテキストメニュー — ダーク" src="images/menu-ja-dark.png" width="360"> |
+| 画面 HUD | <img alt="画面 HUD — ライト" src="images/hud-ja-light.png" width="360"> | <img alt="画面 HUD — ダーク" src="images/hud-ja-dark.png" width="360"> |
+| スタートアップ | <img alt="スタートアップ — ライト" src="images/startup-ja-light.png" width="360"> | <img alt="スタートアップ — ダーク" src="images/startup-ja-dark.png" width="360"> |
+| プロジェクト更新 | <img alt="プロジェクト更新 — ライト" src="images/monitor-ja-light.png" width="360"> | <img alt="プロジェクト更新 — ダーク" src="images/monitor-ja-dark.png" width="360"> |
+| 設定 | <img alt="設定 — ライト" src="images/settings-ja-light.png" width="360"> | <img alt="設定 — ダーク" src="images/settings-ja-dark.png" width="360"> |
+
+</details>
+
+---
+
+## 한국어
+
+<details>
+<summary>전체 9페이지 펼치기 (라이트 / 다크)</summary>
+
+| 페이지 | 라이트 | 다크 |
+| --- | :---: | :---: |
+| 개요 | <img alt="개요 — 라이트" src="images/home-ko-light.png" width="360"> | <img alt="개요 — 다크" src="images/home-ko-dark.png" width="360"> |
+| 전원 | <img alt="전원 — 라이트" src="images/power-ko-light.png" width="360"> | <img alt="전원 — 다크" src="images/power-ko-dark.png" width="360"> |
+| 주간/야간 | <img alt="주간/야간 — 라이트" src="images/theme-ko-light.png" width="360"> | <img alt="주간/야간 — 다크" src="images/theme-ko-dark.png" width="360"> |
+| 자동 작업 | <img alt="자동 작업 — 라이트" src="images/tasks-ko-light.png" width="360"> | <img alt="자동 작업 — 다크" src="images/tasks-ko-dark.png" width="360"> |
+| 컨텍스트 메뉴 | <img alt="컨텍스트 메뉴 — 라이트" src="images/menu-ko-light.png" width="360"> | <img alt="컨텍스트 메뉴 — 다크" src="images/menu-ko-dark.png" width="360"> |
+| 화면 HUD | <img alt="화면 HUD — 라이트" src="images/hud-ko-light.png" width="360"> | <img alt="화면 HUD — 다크" src="images/hud-ko-dark.png" width="360"> |
+| 시작 프로그램 | <img alt="시작 프로그램 — 라이트" src="images/startup-ko-light.png" width="360"> | <img alt="시작 프로그램 — 다크" src="images/startup-ko-dark.png" width="360"> |
+| 프로젝트 업데이트 | <img alt="프로젝트 업데이트 — 라이트" src="images/monitor-ko-light.png" width="360"> | <img alt="프로젝트 업데이트 — 다크" src="images/monitor-ko-dark.png" width="360"> |
+| 설정 | <img alt="설정 — 라이트" src="images/settings-ko-light.png" width="360"> | <img alt="설정 — 다크" src="images/settings-ko-dark.png" width="360"> |
+
+</details>
 
 ---
 

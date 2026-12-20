@@ -25,7 +25,7 @@
   <a href="https://github.com/JeffioZ/CandyKit/releases/latest/download/CandyKit-x64.exe"><img alt="下载适用于 64 位 Windows 的 x64 版本" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-x64-2658D6?style=flat&amp;logo=windows11&amp;logoColor=white"></a>
 </p>
 
-<p><a href="README.md">English</a></p>
+<p><a href="README.md">English</a> · <strong>简体中文</strong> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a></p>
 
 </div>
 
@@ -48,19 +48,27 @@
 </p>
 
 <details>
-<summary>展开查看其余页面：电源管理、自动任务与应用设置（浅色 / 深色）</summary>
+<summary>展开查看其余页面：电源管理、自动任务、启动管理、项目更新与应用设置（浅色 / 深色）</summary>
 
-<p align="center"><sub><strong>浅色模式</strong> · 电源管理 / 自动任务 / 应用设置</sub></p>
+<p align="center"><sub><strong>浅色模式</strong> · 电源管理 / 自动任务 / 启动管理 / 项目更新 / 应用设置</sub></p>
 <p align="center">
   <a href="docs/images/power-zh-light.png"><img src="docs/images/power-zh-light.png" alt="浅色模式下的电源管理页" width="32%"></a>
   <a href="docs/images/tasks-zh-light.png"><img src="docs/images/tasks-zh-light.png" alt="浅色模式下的自动任务页" width="32%"></a>
+  <a href="docs/images/startup-zh-light.png"><img src="docs/images/startup-zh-light.png" alt="浅色模式下的启动管理页" width="32%"></a>
+</p>
+<p align="center">
+  <a href="docs/images/monitor-zh-light.png"><img src="docs/images/monitor-zh-light.png" alt="浅色模式下的项目更新页" width="32%"></a>
   <a href="docs/images/settings-zh-light.png"><img src="docs/images/settings-zh-light.png" alt="浅色模式下的应用设置页" width="32%"></a>
 </p>
 
-<p align="center"><sub><strong>深色模式</strong> · 电源管理 / 自动任务 / 应用设置</sub></p>
+<p align="center"><sub><strong>深色模式</strong> · 电源管理 / 自动任务 / 启动管理 / 项目更新 / 应用设置</sub></p>
 <p align="center">
   <a href="docs/images/power-zh-dark.png"><img src="docs/images/power-zh-dark.png" alt="深色模式下的电源管理页" width="32%"></a>
   <a href="docs/images/tasks-zh-dark.png"><img src="docs/images/tasks-zh-dark.png" alt="深色模式下的自动任务页" width="32%"></a>
+  <a href="docs/images/startup-zh-dark.png"><img src="docs/images/startup-zh-dark.png" alt="深色模式下的启动管理页" width="32%"></a>
+</p>
+<p align="center">
+  <a href="docs/images/monitor-zh-dark.png"><img src="docs/images/monitor-zh-dark.png" alt="深色模式下的项目更新页" width="32%"></a>
   <a href="docs/images/settings-zh-dark.png"><img src="docs/images/settings-zh-dark.png" alt="深色模式下的应用设置页" width="32%"></a>
 </p>
 
@@ -82,7 +90,9 @@
 | 📦&nbsp;**项&#8288;目&#8288;更&#8288;新** | 为本地 EXE、项目目录或仅关注的仓库跟踪 GitHub Release 与提交，查看更新说明并直接下载 Windows 安装文件；可批量导入已安装软件与 AI 插件，发现新版时托盘通知（见[指南](docs/user-guide.zh-CN.md#项目更新)）。 |
 | 🔄&nbsp;**自&#8288;动&#8288;更&#8288;新** | 支持后台静默检查与手动检查，确认后自动下载、完成 SHA-256 校验并重启更新；可选通过 HTTPS 镜像加速下载。 |
 
-**轻量免安装：** CandyKit 基于 Rust 与 [`cpui`](https://github.com/DEEIX-AI/cpui) 构建，免安装单文件 EXE，仅使用 Windows 系统字体，无需安装器、后台服务、WebView、模拟键鼠或额外运行时。所有配置以可读的 TOML 文件保存在 `%LOCALAPPDATA%\CandyKit`（便携模式下为 EXE 旁的 `data` 目录）。
+**轻量免安装：** CandyKit 用 Rust 与 [`cpui`](https://github.com/DEEIX-AI/cpui) 编写，是免安装的单文件 EXE。界面支持 5 种语言（`English`、`简体中文`、`繁體中文`、`日本語`、`한국어`），只使用 Windows 系统字体，不需要安装器、后台服务、WebView、模拟键鼠或额外运行时。所有配置都以可读的 TOML 文件保存在 `%LOCALAPPDATA%\CandyKit`（便携模式下为 EXE 旁的 `data` 目录）。
+
+> **关于本项目：** CandyKit 是作者借助 AI 辅助开发、用来满足个人日常小众需求的 Windows 工具，把保持唤醒、昼夜主题、右键菜单整理、启动管理和 GitHub 项目更新跟踪这些零散习惯收进了同一个单文件 EXE。功能取舍和默认行为偏向作者自己的使用方式，按 MIT 协议开源分享，适合有类似需求的人直接拿去用或按需修改。
 
 > **系统要求：** 64 位 Windows 10 1607 / Windows Server 2016 及以上（x64）。
 

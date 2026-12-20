@@ -25,7 +25,7 @@
   <a href="https://github.com/JeffioZ/CandyKit/releases/latest/download/CandyKit-x64.exe"><img alt="Download x64 for 64-bit Windows" src="https://img.shields.io/badge/Download-x64-2658D6?style=flat&amp;logo=windows11&amp;logoColor=white"></a>
 </p>
 
-<p><a href="README.zh-CN.md">简体中文</a></p>
+<p><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a></p>
 
 </div>
 
@@ -48,19 +48,27 @@
 </p>
 
 <details>
-<summary>More pages: Power, Automatic Tasks &amp; Settings (Light / Dark)</summary>
+<summary>More pages: Power, Automatic Tasks, Startup, Project Updates &amp; Settings (Light / Dark)</summary>
 
-<p align="center"><sub><strong>Light Mode</strong> · Power / Automatic Tasks / Settings</sub></p>
+<p align="center"><sub><strong>Light Mode</strong> · Power / Automatic Tasks / Startup / Project Updates / Settings</sub></p>
 <p align="center">
   <a href="docs/images/power-en-light.png"><img src="docs/images/power-en-light.png" alt="Power page — Light" width="32%"></a>
   <a href="docs/images/tasks-en-light.png"><img src="docs/images/tasks-en-light.png" alt="Automatic Tasks page — Light" width="32%"></a>
+  <a href="docs/images/startup-en-light.png"><img src="docs/images/startup-en-light.png" alt="Startup page — Light" width="32%"></a>
+</p>
+<p align="center">
+  <a href="docs/images/monitor-en-light.png"><img src="docs/images/monitor-en-light.png" alt="Project Updates page — Light" width="32%"></a>
   <a href="docs/images/settings-en-light.png"><img src="docs/images/settings-en-light.png" alt="Settings page — Light" width="32%"></a>
 </p>
 
-<p align="center"><sub><strong>Dark Mode</strong> · Power / Automatic Tasks / Settings</sub></p>
+<p align="center"><sub><strong>Dark Mode</strong> · Power / Automatic Tasks / Startup / Project Updates / Settings</sub></p>
 <p align="center">
   <a href="docs/images/power-en-dark.png"><img src="docs/images/power-en-dark.png" alt="Power page — Dark" width="32%"></a>
   <a href="docs/images/tasks-en-dark.png"><img src="docs/images/tasks-en-dark.png" alt="Automatic Tasks page — Dark" width="32%"></a>
+  <a href="docs/images/startup-en-dark.png"><img src="docs/images/startup-en-dark.png" alt="Startup page — Dark" width="32%"></a>
+</p>
+<p align="center">
+  <a href="docs/images/monitor-en-dark.png"><img src="docs/images/monitor-en-dark.png" alt="Project Updates page — Dark" width="32%"></a>
   <a href="docs/images/settings-en-dark.png"><img src="docs/images/settings-en-dark.png" alt="Settings page — Dark" width="32%"></a>
 </p>
 
@@ -82,7 +90,9 @@
 | 📦&nbsp;**Project&nbsp;Updates** | Track GitHub releases or commits for local EXEs, project folders, or watch-only repos; read release notes, download Windows assets in place, bulk-import installed apps and AI plugins, and get tray notifications ([guide](docs/user-guide.md#project-updates)). |
 | 🔄&nbsp;**Self-Update** | Quiet background checks with on-demand checks from the tray or Settings; confirm once to download, verify with SHA-256, and restart. Optional download acceleration through HTTPS mirrors. |
 
-**Lightweight and self-contained:** CandyKit is a single standalone native Windows EXE built with Rust and [`cpui`](https://github.com/DEEIX-AI/cpui). It uses system fonts only and needs no installer, background service, WebView, simulated input, or extra runtime. All settings stay in a readable TOML file inside `%LOCALAPPDATA%\CandyKit` (or a `data` folder beside the EXE in portable mode).
+**Lightweight and self-contained:** CandyKit is a single standalone native Windows EXE built with Rust and [`cpui`](https://github.com/DEEIX-AI/cpui). It ships with five UI languages (`English`, `简体中文`, `繁體中文`, `日本語`, `한국어`), uses system fonts only, and needs no installer, background service, WebView, simulated input, or extra runtime. All settings stay in a readable TOML file inside `%LOCALAPPDATA%\CandyKit` (or a `data` folder beside the EXE in portable mode).
+
+> **About this project:** CandyKit is an AI-assisted project built to scratch the author's own niche Windows workflow needs—bundling Stay Awake, Day/Night themes, context-menu cleanup, startup management, and GitHub update tracking into one standalone EXE. Feature scope and defaults reflect personal habits; it is shared openly under MIT in case it fits your workflow too.
 
 > **System requirements:** 64-bit Windows 10 1607 / Windows Server 2016 or later (x64).
 
