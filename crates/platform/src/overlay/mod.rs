@@ -4,13 +4,14 @@
 
 pub mod text;
 
-use windows::Win32::Foundation::{HWND, POINT, SIZE};
+use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateCompatibleDC,
     CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, HBITMAP, HDC, HGDIOBJ, SelectObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW, UpdateLayeredWindow,
+    SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW, ULW_ALPHA, UPDATELAYEREDWINDOWINFO,
+    UpdateLayeredWindow, UpdateLayeredWindowIndirect,
 };
 
 /// Returns true when Windows client-area animations are enabled.
@@ -169,12 +170,67 @@ impl LayeredSurface {
                 Some(&size),
                 Some(self.dc),
                 Some(&src),
-                windows::Win32::Foundation::COLORREF(0),
+                COLORREF(0),
                 Some(&blend),
-                windows::Win32::UI::WindowsAndMessaging::ULW_ALPHA,
+                ULW_ALPHA,
             )
             .is_ok()
         }
+    }
+
+    /// Presents this surface onto `hwnd` with an optional client-coordinate `dirty`
+    /// rectangle (`[left, right) x [top, bottom)`) via `UpdateLayeredWindowIndirect`.
+    ///
+    /// Pass `dirty = None` on the first present after creating/resizing the surface
+    /// so DWM initializes the full redirection surface; subsequent frames can pass
+    /// only the changed region while still updating `SourceConstantAlpha` hardware-side.
+    pub fn present_dirty(
+        &self,
+        hwnd: HWND,
+        x: i32,
+        y: i32,
+        alpha: u8,
+        dirty: Option<RECT>,
+    ) -> bool {
+        let dst = POINT { x, y };
+        let src = POINT { x: 0, y: 0 };
+        let size = SIZE {
+            cx: self.width,
+            cy: self.height,
+        };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: alpha,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        let clamped_dirty = dirty.and_then(|r| {
+            let left = r.left.clamp(0, self.width);
+            let top = r.top.clamp(0, self.height);
+            let right = r.right.clamp(0, self.width);
+            let bottom = r.bottom.clamp(0, self.height);
+            (left < right && top < bottom).then_some(RECT {
+                left,
+                top,
+                right,
+                bottom,
+            })
+        });
+        let info = UPDATELAYEREDWINDOWINFO {
+            cbSize: std::mem::size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
+            hdcDst: HDC::default(),
+            pptDst: &dst,
+            psize: &size,
+            hdcSrc: self.dc,
+            pptSrc: &src,
+            crKey: COLORREF(0),
+            pblend: &blend,
+            dwFlags: ULW_ALPHA,
+            prcDirty: clamped_dirty
+                .as_ref()
+                .map_or(std::ptr::null(), |r| r as *const RECT),
+        };
+        unsafe { UpdateLayeredWindowIndirect(hwnd, &info).as_bool() }
     }
 }
 

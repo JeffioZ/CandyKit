@@ -2,48 +2,72 @@
 //!
 //! Triggered by a clean double-tap of Left Ctrl (cancels if any other key is
 //! pressed in between, preventing Ctrl+C/Ctrl+V misfires) and/or rapid mouse
-//! shaking. Renders a 60fps cursor-tracking radial spotlight on the active
-//! monitor via `UpdateLayeredWindow` and frees its backing DIB when hidden.
+//! shaking. Renders a VSync-locked (`DwmFlush`) cursor-tracking radial spotlight
+//! via `UpdateLayeredWindowIndirect` dirty-rect updates and DWM hardware
+//! `SourceConstantAlpha`, freeing its backing DIB immediately when hidden.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use candykit_core::schema::AppConfig;
+use candykit_core::schema::{FindMouseTrigger, HudSize};
 use candykit_platform::overlay::LayeredSurface;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
 };
+use windows::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_LCONTROL, VK_MBUTTON, VK_RBUTTON,
-    VK_XBUTTON1, VK_XBUTTON2,
 };
 use windows::Win32::UI::Input::{MOUSE_MOVE_ABSOLUTE, RAWINPUT, RIM_TYPEKEYBOARD, RIM_TYPEMOUSE};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GetCursorPos, GetSystemMetrics, HWND_TOPMOST, KillTimer,
-    RI_KEY_BREAK, RI_KEY_E0, RI_KEY_E1, RI_MOUSE_BUTTON_4_DOWN, RI_MOUSE_BUTTON_5_DOWN,
-    RI_MOUSE_HWHEEL, RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_MIDDLE_BUTTON_DOWN,
-    RI_MOUSE_RIGHT_BUTTON_DOWN, RI_MOUSE_WHEEL, RegisterClassW, SM_CXVIRTUALSCREEN,
-    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_SHOWWINDOW, SetTimer, SetWindowPos, ShowWindow, WM_DESTROY, WM_TIMER,
-    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
-    WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetSystemMetrics,
+    HWND_TOPMOST, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW,
+    QS_ALLINPUT, RI_KEY_BREAK, RI_KEY_E0, RI_KEY_E1, RI_MOUSE_BUTTON_4_DOWN, RI_MOUSE_BUTTON_4_UP,
+    RI_MOUSE_BUTTON_5_DOWN, RI_MOUSE_BUTTON_5_UP, RI_MOUSE_HWHEEL, RI_MOUSE_LEFT_BUTTON_DOWN,
+    RI_MOUSE_LEFT_BUTTON_UP, RI_MOUSE_MIDDLE_BUTTON_DOWN, RI_MOUSE_MIDDLE_BUTTON_UP,
+    RI_MOUSE_RIGHT_BUTTON_DOWN, RI_MOUSE_RIGHT_BUTTON_UP, RI_MOUSE_WHEEL, RegisterClassW,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow,
+    TranslateMessage, WM_DESTROY, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::PCWSTR;
 
 use crate::wide;
 
-const TIMER_ANIM: usize = 71;
-const FRAME_MS: u32 = 16;
 const FADE_IN_MS: f32 = 240.0;
 const HOLD_MS: f32 = 2500.0;
-const FADE_OUT_MS: f32 = 220.0;
+const FADE_OUT_MS: f32 = 160.0;
 const DOUBLE_TAP_WINDOW_MS: u128 = 380;
+const DISMISS_GRACE_MS: u128 = 220;
+const KEY_DISMISS_GRACE_MS: u128 = 160;
+const DPI_SMOOTH_RATE: f32 = 24.0;
+const SCRIM_ALPHA_F: f32 = 0.50;
+const SCRIM_PX: u32 = 128u32 << 24; // round(0.50 * 255) = 128
 
-static OVERLAY_HWND: AtomicIsize = AtomicIsize::new(0);
+const BTN_LEFT: u8 = 1 << 0;
+const BTN_RIGHT: u8 = 1 << 1;
+const BTN_MIDDLE: u8 = 1 << 2;
+const BTN_X1: u8 = 1 << 3;
+const BTN_X2: u8 = 1 << 4;
+
+static WORKER_STARTED: AtomicBool = AtomicBool::new(false);
+static WAKE_EVENT: AtomicIsize = AtomicIsize::new(0);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Copyable slice of `AppConfig.hud.find_mouse` read on the `WM_INPUT` hot path
+/// without cloning the full application configuration.
+#[derive(Clone, Copy)]
+pub struct FindMouseInputCfg {
+    pub enabled: bool,
+    pub trigger: FindMouseTrigger,
+    pub size: HudSize,
+    pub skip_fullscreen: bool,
+}
 
 #[derive(Default)]
 struct DetectorState {
@@ -52,32 +76,32 @@ struct DetectorState {
     other_key_pressed: bool,
     first_tap_clean: bool,
     last_ctrl_up: Option<Instant>,
-    // Mouse shake tracking (accumulated across high-polling-rate 1000Hz packets)
+    // Track held mouse buttons from Raw Input flags (zero GetAsyncKeyState syscalls).
+    buttons_held: u8,
+    // Vector-based mouse shake tracking (handles 1000Hz mice & diagonal/circular shakes).
     accum_dx: i32,
     accum_dy: i32,
-    last_dir: i32,
+    has_last_dir: bool,
+    last_nx: f32,
+    last_ny: f32,
     reversals: u32,
-    travel_px: i32,
+    travel_px: f32,
     last_reversal_at: Option<Instant>,
     shake_start: Option<Instant>,
 }
 
-struct OverlayState {
-    phase: Phase,
-    phase_start: Instant,
-    shown_at: Instant,
-    mon_rect: RECT,
-    base_radius: f32,
-    radius_px: f32,
-    dark_mode: bool,
-    animated: bool,
-    hc_ring_rgb: Option<(u8, u8, u8)>,
-    alpha_cur: f32,
-    radius_cur: f32,
-    last_drawn_pt: Option<(i32, i32)>,
-    last_dirty: Option<(i32, i32, i32, i32)>,
-    last_scrim_px: u32,
-    surface: Option<LayeredSurface>,
+impl DetectorState {
+    fn reset_shake(&mut self) {
+        self.accum_dx = 0;
+        self.accum_dy = 0;
+        self.has_last_dir = false;
+        self.last_nx = 0.0;
+        self.last_ny = 0.0;
+        self.reversals = 0;
+        self.travel_px = 0.0;
+        self.shake_start = None;
+        self.last_reversal_at = None;
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -88,34 +112,81 @@ enum Phase {
     FadeOut,
 }
 
-impl Default for OverlayState {
+/// Compact shared control state between the `HIDDEN` input thread and the
+/// dedicated VSync overlay thread. Locks are held only for nanoseconds.
+struct ControlState {
+    phase: Phase,
+    phase_start: Instant,
+    shown_at: Instant,
+    mon_rect: RECT,
+    base_radius: f32,
+    radius_target: f32,
+    alpha_start: f32,
+    alpha_cur: f32,
+    radius_start: f32,
+    radius_cur: f32,
+    dark_mode: bool,
+    animated: bool,
+    hc_ring_rgb: Option<(u8, u8, u8)>,
+    poll_dismiss: bool,
+    hide_now: bool,
+}
+
+impl Default for ControlState {
     fn default() -> Self {
+        let now = Instant::now();
         Self {
             phase: Phase::Hidden,
-            phase_start: Instant::now(),
-            shown_at: Instant::now(),
+            phase_start: now,
+            shown_at: now,
             mon_rect: RECT::default(),
             base_radius: 116.0,
-            radius_px: 116.0,
+            radius_target: 116.0,
+            alpha_start: 0.0,
+            alpha_cur: 0.0,
+            radius_start: 116.0,
+            radius_cur: 116.0,
             dark_mode: false,
             animated: true,
             hc_ring_rgb: None,
-            alpha_cur: 0.0,
-            radius_cur: 104.0,
-            last_drawn_pt: None,
-            last_dirty: None,
-            last_scrim_px: 0,
-            surface: None,
+            poll_dismiss: false,
+            hide_now: false,
         }
     }
 }
 
-impl OverlayState {
-    fn free_surface(&mut self) {
+/// Thread-local rendering resources owned exclusively by the VSync overlay thread.
+#[derive(Default)]
+struct RenderState {
+    surface: Option<LayeredSurface>,
+    surface_initialized: bool,
+    window_visible: bool,
+    last_mon_rect: RECT,
+    last_dark_mode: bool,
+    last_hc_ring_rgb: Option<(u8, u8, u8)>,
+    last_drawn_pt: Option<(i32, i32)>,
+    last_dirty: Option<(i32, i32, i32, i32)>,
+    last_drawn_r: f32,
+    last_alpha_u8: u8,
+    smooth_radius: f32,
+    last_frame_at: Option<Instant>,
+}
+
+impl RenderState {
+    fn reset_and_free(&mut self, hwnd: HWND) {
+        if self.window_visible {
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+            }
+            self.window_visible = false;
+        }
         self.surface = None;
+        self.surface_initialized = false;
         self.last_drawn_pt = None;
         self.last_dirty = None;
-        self.last_scrim_px = 0;
+        self.last_drawn_r = 0.0;
+        self.last_alpha_u8 = 0;
+        self.last_frame_at = None;
     }
 
     fn ensure_surface(&mut self, w: i32, h: i32) -> bool {
@@ -126,8 +197,12 @@ impl OverlayState {
         {
             return true;
         }
-        self.free_surface();
         self.surface = LayeredSurface::new(w, h);
+        self.surface_initialized = false;
+        self.last_drawn_pt = None;
+        self.last_dirty = None;
+        self.last_drawn_r = 0.0;
+        self.last_alpha_u8 = 0;
         self.surface.is_some()
     }
 }
@@ -138,25 +213,53 @@ static DETECTOR: Mutex<DetectorState> = Mutex::new(DetectorState {
     other_key_pressed: false,
     first_tap_clean: false,
     last_ctrl_up: None,
+    buttons_held: 0,
     accum_dx: 0,
     accum_dy: 0,
-    last_dir: 0,
+    has_last_dir: false,
+    last_nx: 0.0,
+    last_ny: 0.0,
     reversals: 0,
-    travel_px: 0,
+    travel_px: 0.0,
     last_reversal_at: None,
     shake_start: None,
 });
-static OVERLAY: Mutex<Option<OverlayState>> = Mutex::new(None);
+static CONTROL: Mutex<Option<ControlState>> = Mutex::new(None);
 
-fn overlay_hwnd() -> HWND {
-    HWND(OVERLAY_HWND.load(Ordering::SeqCst) as *mut _)
+fn wake_worker() {
+    let raw = WAKE_EVENT.load(Ordering::Acquire);
+    if raw != 0 {
+        unsafe {
+            let _ = SetEvent(HANDLE(raw as *mut _));
+        }
+    }
 }
 
-/// Creates the hidden layered spotlight window once on the hidden UI thread.
+/// Starts the dedicated VSync overlay thread and creates its hidden layered window once.
 pub fn create() {
-    if !overlay_hwnd().is_invalid() {
+    if WORKER_STARTED
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
         return;
     }
+    let event = unsafe { CreateEventW(None, false, false, None) };
+    let Ok(event) = event else {
+        WORKER_STARTED.store(false, Ordering::SeqCst);
+        return;
+    };
+    WAKE_EVENT.store(event.0 as isize, Ordering::Release);
+    let ev_raw = event.0 as isize;
+    if std::thread::Builder::new()
+        .name("find-mouse-overlay".into())
+        .spawn(move || overlay_thread_main(HANDLE(ev_raw as *mut _)))
+        .is_err()
+    {
+        WORKER_STARTED.store(false, Ordering::SeqCst);
+    }
+}
+
+fn create_overlay_hwnd() -> Option<HWND> {
     let hinstance: HINSTANCE = unsafe {
         windows::Win32::System::LibraryLoader::GetModuleHandleW(None)
             .map(Into::into)
@@ -171,7 +274,7 @@ pub fn create() {
     };
     unsafe {
         let _ = RegisterClassW(&wc);
-        let Ok(hwnd) = CreateWindowExW(
+        CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             PCWSTR(cls.as_ptr()),
             PCWSTR::null(),
@@ -184,20 +287,86 @@ pub fn create() {
             None,
             Some(hinstance),
             None,
-        ) else {
-            return;
-        };
-        OVERLAY_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
+        )
+        .ok()
     }
 }
 
-/// Processes Raw Input from `key_hud::handle_raw_input` on the hidden UI thread.
-pub fn on_raw_input(raw: &RAWINPUT, cfg: &AppConfig) {
-    if !cfg.hud.find_mouse.enabled {
+fn pump_messages() {
+    let mut msg = MSG::default();
+    unsafe {
+        while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
+fn wait_vsync() {
+    let t0 = Instant::now();
+    let ok = unsafe { DwmFlush().is_ok() };
+    // Guard against DWM disabled / RDP / headless environments where DwmFlush fails
+    // or returns instantaneously, preventing a busy-spin loop.
+    if !ok || t0.elapsed() < Duration::from_millis(1) {
+        std::thread::sleep(Duration::from_millis(8));
+    }
+}
+
+fn overlay_thread_main(wake_event: HANDLE) {
+    let Some(hwnd) = create_overlay_hwnd() else {
+        return;
+    };
+    let mut rstate = RenderState::default();
+    let handles = [wake_event];
+
+    loop {
+        pump_messages();
+        let active = {
+            let mut guard = crate::runtime::lock(&CONTROL);
+            if let Some(st) = guard.as_mut() {
+                if st.hide_now {
+                    st.hide_now = false;
+                    st.phase = Phase::Hidden;
+                    st.alpha_cur = 0.0;
+                    ACTIVE.store(false, Ordering::SeqCst);
+                    false
+                } else {
+                    st.phase != Phase::Hidden
+                }
+            } else {
+                false
+            }
+        };
+
+        if !active {
+            rstate.reset_and_free(hwnd);
+            unsafe {
+                let _ = MsgWaitForMultipleObjectsEx(
+                    Some(&handles),
+                    INFINITE,
+                    QS_ALLINPUT,
+                    MWMO_INPUTAVAILABLE,
+                );
+            }
+            continue;
+        }
+
+        let keep_running = render_frame(hwnd, &mut rstate);
+        if !keep_running {
+            rstate.reset_and_free(hwnd);
+            continue;
+        }
+        wait_vsync();
+    }
+}
+
+/// Processes Raw Input from `key_hud::handle_raw_input` on the hidden window thread.
+pub fn on_raw_input(raw: &RAWINPUT, cfg: FindMouseInputCfg) {
+    if !cfg.enabled {
         return;
     }
     let header_type = raw.header.dwType;
-    let trigger = cfg.hud.find_mouse.trigger.as_str();
+    let trigger = cfg.trigger.as_str();
     let want_ctrl = matches!(trigger, "ctrl" | "both");
     let want_shake = matches!(trigger, "shake" | "both");
 
@@ -210,9 +379,15 @@ pub fn on_raw_input(raw: &RAWINPUT, cfg: &AppConfig) {
         let is_left_ctrl =
             vk == VK_LCONTROL.0 || (vk == VK_CONTROL.0 && (flags & (RI_KEY_E0 | RI_KEY_E1)) == 0);
 
-        // Any non-Ctrl keydown immediately dismisses an active spotlight.
-        if !is_up && !is_left_ctrl && ACTIVE.load(Ordering::SeqCst) {
-            begin_fade_out();
+        // Escape dismisses immediately; other non-Ctrl keydowns dismiss after a brief grace window.
+        if !is_up && !is_left_ctrl && ACTIVE.load(Ordering::Acquire) {
+            let allow = vk == VK_ESCAPE.0
+                || crate::runtime::lock(&CONTROL)
+                    .as_ref()
+                    .is_some_and(|o| o.shown_at.elapsed().as_millis() >= KEY_DISMISS_GRACE_MS);
+            if allow {
+                begin_fade_out();
+            }
         }
 
         if !want_ctrl {
@@ -262,6 +437,7 @@ pub fn on_raw_input(raw: &RAWINPUT, cfg: &AppConfig) {
     } else if header_type == RIM_TYPEMOUSE.0 {
         let mouse = unsafe { raw.data.mouse };
         let btn_flags = u32::from(unsafe { mouse.Anonymous.Anonymous.usButtonFlags });
+
         let click_or_wheel = (btn_flags
             & (RI_MOUSE_LEFT_BUTTON_DOWN
                 | RI_MOUSE_RIGHT_BUTTON_DOWN
@@ -271,24 +447,54 @@ pub fn on_raw_input(raw: &RAWINPUT, cfg: &AppConfig) {
                 | RI_MOUSE_WHEEL
                 | RI_MOUSE_HWHEEL))
             != 0;
-        if click_or_wheel {
-            // Cancel any in-progress Ctrl double-tap (prevents Ctrl+Click / Ctrl+Wheel misfires).
-            {
-                let mut st = crate::runtime::lock(&DETECTOR);
+        let any_button_event = btn_flags != 0;
+
+        if any_button_event {
+            let mut st = crate::runtime::lock(&DETECTOR);
+            if (btn_flags & RI_MOUSE_LEFT_BUTTON_DOWN) != 0 {
+                st.buttons_held |= BTN_LEFT;
+            }
+            if (btn_flags & RI_MOUSE_LEFT_BUTTON_UP) != 0 {
+                st.buttons_held &= !BTN_LEFT;
+            }
+            if (btn_flags & RI_MOUSE_RIGHT_BUTTON_DOWN) != 0 {
+                st.buttons_held |= BTN_RIGHT;
+            }
+            if (btn_flags & RI_MOUSE_RIGHT_BUTTON_UP) != 0 {
+                st.buttons_held &= !BTN_RIGHT;
+            }
+            if (btn_flags & RI_MOUSE_MIDDLE_BUTTON_DOWN) != 0 {
+                st.buttons_held |= BTN_MIDDLE;
+            }
+            if (btn_flags & RI_MOUSE_MIDDLE_BUTTON_UP) != 0 {
+                st.buttons_held &= !BTN_MIDDLE;
+            }
+            if (btn_flags & RI_MOUSE_BUTTON_4_DOWN) != 0 {
+                st.buttons_held |= BTN_X1;
+            }
+            if (btn_flags & RI_MOUSE_BUTTON_4_UP) != 0 {
+                st.buttons_held &= !BTN_X1;
+            }
+            if (btn_flags & RI_MOUSE_BUTTON_5_DOWN) != 0 {
+                st.buttons_held |= BTN_X2;
+            }
+            if (btn_flags & RI_MOUSE_BUTTON_5_UP) != 0 {
+                st.buttons_held &= !BTN_X2;
+            }
+            if click_or_wheel {
+                // Cancel any in-progress Ctrl double-tap (prevents Ctrl+Click / Ctrl+Wheel misfires).
                 st.other_key_pressed = true;
                 st.first_tap_clean = false;
                 st.last_ctrl_up = None;
-                st.accum_dx = 0;
-                st.accum_dy = 0;
-                st.reversals = 0;
-                st.travel_px = 0;
-                st.shake_start = None;
-                st.last_reversal_at = None;
+                st.reset_shake();
             }
-            if ACTIVE.load(Ordering::SeqCst) {
-                let past_grace = crate::runtime::lock(&OVERLAY)
+        }
+
+        if click_or_wheel {
+            if ACTIVE.load(Ordering::Acquire) {
+                let past_grace = crate::runtime::lock(&CONTROL)
                     .as_ref()
-                    .is_some_and(|o| o.shown_at.elapsed().as_millis() > 220);
+                    .is_some_and(|o| o.shown_at.elapsed().as_millis() > DISMISS_GRACE_MS);
                 if past_grace {
                     begin_fade_out();
                 }
@@ -307,75 +513,67 @@ pub fn on_raw_input(raw: &RAWINPUT, cfg: &AppConfig) {
         if dx == 0 && dy == 0 {
             return;
         }
-        // Suppress shake detection while dragging or holding any mouse button.
-        let button_held = unsafe {
-            (GetAsyncKeyState(i32::from(VK_LBUTTON.0)) as u16 & 0x8000) != 0
-                || (GetAsyncKeyState(i32::from(VK_RBUTTON.0)) as u16 & 0x8000) != 0
-                || (GetAsyncKeyState(i32::from(VK_MBUTTON.0)) as u16 & 0x8000) != 0
-                || (GetAsyncKeyState(i32::from(VK_XBUTTON1.0)) as u16 & 0x8000) != 0
-                || (GetAsyncKeyState(i32::from(VK_XBUTTON2.0)) as u16 & 0x8000) != 0
-        };
-        if button_held {
-            let mut st = crate::runtime::lock(&DETECTOR);
-            st.accum_dx = 0;
-            st.accum_dy = 0;
-            st.reversals = 0;
-            st.travel_px = 0;
-            st.shake_start = None;
-            st.last_reversal_at = None;
-            return;
-        }
         let now = Instant::now();
         let mut fire = false;
         {
             let mut st = crate::runtime::lock(&DETECTOR);
+            // Suppress shake detection while dragging or holding any mouse button.
+            if st.buttons_held != 0 {
+                st.reset_shake();
+                return;
+            }
             if st
                 .last_reversal_at
                 .is_some_and(|t| now.duration_since(t).as_millis() > 280)
             {
-                st.accum_dx = 0;
-                st.accum_dy = 0;
-                st.reversals = 0;
-                st.travel_px = 0;
-                st.shake_start = None;
+                st.reset_shake();
             }
-            // Accumulate deltas so 1000Hz mice with 1-5 count packets still trigger reliably.
-            // Encode axis + sign (+1/-1 for X, +2/-2 for Y) so smooth diagonal sweeps
-            // never register bogus reversals.
+            // Accumulate deltas so 1000Hz mice with 1-5 count packets trigger reliably,
+            // and use 2D unit-vector dot products so horizontal, vertical, diagonal, and
+            // tight circular shakes all register naturally.
             st.accum_dx = st.accum_dx.saturating_add(dx);
             st.accum_dy = st.accum_dy.saturating_add(dy);
-            let (dominant, axis_mag) = if st.accum_dx.abs() >= st.accum_dy.abs() {
-                (st.accum_dx, 1)
-            } else {
-                (st.accum_dy, 2)
-            };
-            if dominant.abs() < 12 {
+            let dist_sq = i64::from(st.accum_dx) * i64::from(st.accum_dx)
+                + i64::from(st.accum_dy) * i64::from(st.accum_dy);
+            if dist_sq < 256 {
                 return;
             }
-            let dir = if dominant > 0 { axis_mag } else { -axis_mag };
-            st.travel_px = st.travel_px.saturating_add(dominant.abs());
+            let dist = (dist_sq as f32).sqrt();
+            let nx = st.accum_dx as f32 / dist;
+            let ny = st.accum_dy as f32 / dist;
+            st.travel_px += dist;
             st.accum_dx = 0;
             st.accum_dy = 0;
-            if st.last_dir == -dir {
-                if st.shake_start.is_none() {
-                    st.shake_start = Some(now);
+
+            if st.has_last_dir {
+                let dot = nx * st.last_nx + ny * st.last_ny;
+                if dot < -0.45 {
+                    if st.shake_start.is_none() {
+                        st.shake_start = Some(now);
+                    }
+                    st.reversals += 1;
+                    st.last_reversal_at = Some(now);
+                    if st.reversals >= 4
+                        && st.travel_px >= 160.0
+                        && st
+                            .shake_start
+                            .is_some_and(|t| now.duration_since(t).as_millis() <= 480)
+                    {
+                        fire = true;
+                        st.reset_shake();
+                    } else {
+                        st.last_nx = nx;
+                        st.last_ny = ny;
+                    }
+                } else {
+                    st.last_nx = nx;
+                    st.last_ny = ny;
                 }
-                st.reversals += 1;
-                st.last_reversal_at = Some(now);
-                if st.reversals >= 4
-                    && st.travel_px >= 160
-                    && st
-                        .shake_start
-                        .is_some_and(|t| now.duration_since(t).as_millis() <= 450)
-                {
-                    fire = true;
-                    st.reversals = 0;
-                    st.travel_px = 0;
-                    st.shake_start = None;
-                    st.last_reversal_at = None;
-                }
+            } else {
+                st.has_last_dir = true;
+                st.last_nx = nx;
+                st.last_ny = ny;
             }
-            st.last_dir = dir;
         }
         if fire {
             trigger_spotlight(cfg, false);
@@ -385,101 +583,90 @@ pub fn on_raw_input(raw: &RAWINPUT, cfg: &AppConfig) {
 
 /// Triggers the live spotlight from the Screen HUD preview button (ignores fullscreen skip).
 pub fn show_preview() {
-    let cfg = crate::cfg_map(Clone::clone);
-    trigger_spotlight(&cfg, true);
+    let cfg = crate::cfg_map(|c| FindMouseInputCfg {
+        enabled: c.hud.find_mouse.enabled,
+        trigger: c.hud.find_mouse.trigger,
+        size: c.hud.find_mouse.size,
+        skip_fullscreen: c.hud.find_mouse.skip_fullscreen,
+    });
+    trigger_spotlight(cfg, true);
 }
 
 /// Immediately hides the spotlight overlay, releases its DIB surface, and
-/// resets detector state (guarding against stuck `ctrl_down` after lock/UAC).
+/// resets detector state (guarding against stuck `ctrl_down` / buttons after lock/UAC).
 pub fn hide() {
     {
         let mut det = crate::runtime::lock(&DETECTOR);
         *det = DetectorState::default();
     }
-    let hwnd = overlay_hwnd();
-    if hwnd.is_invalid() {
-        return;
-    }
     ACTIVE.store(false, Ordering::SeqCst);
-    unsafe {
-        let _ = KillTimer(Some(hwnd), TIMER_ANIM);
-        let _ = ShowWindow(hwnd, SW_HIDE);
+    {
+        let mut guard = crate::runtime::lock(&CONTROL);
+        if let Some(st) = guard.as_mut() {
+            st.hide_now = true;
+            st.phase = Phase::Hidden;
+        }
     }
-    let mut guard = crate::runtime::lock(&OVERLAY);
-    if let Some(st) = guard.as_mut() {
-        st.phase = Phase::Hidden;
-        st.free_surface();
-    }
+    wake_worker();
 }
 
 fn begin_fade_out() {
-    let mut instant_hide = false;
+    let mut changed = false;
     {
-        let mut guard = crate::runtime::lock(&OVERLAY);
+        let mut guard = crate::runtime::lock(&CONTROL);
         if let Some(st) = guard.as_mut()
             && matches!(st.phase, Phase::FadeIn | Phase::Hold)
         {
             if st.animated {
                 st.phase = Phase::FadeOut;
                 st.phase_start = Instant::now();
+                st.alpha_start = st.alpha_cur.clamp(0.0, 1.0);
+                st.radius_start = st.radius_cur.max(8.0);
             } else {
-                instant_hide = true;
+                st.hide_now = true;
+                st.phase = Phase::Hidden;
+                ACTIVE.store(false, Ordering::SeqCst);
             }
+            changed = true;
         }
     }
-    if instant_hide {
-        hide();
+    if changed {
+        wake_worker();
     }
 }
 
-fn any_non_ctrl_key_down() -> bool {
-    unsafe {
-        for vk in 0x08..=0xFE {
-            if vk == i32::from(VK_CONTROL.0) || vk == i32::from(VK_LCONTROL.0) || vk == 0xA3
-            // VK_RCONTROL
-            {
-                continue;
-            }
-            if (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-fn trigger_spotlight(cfg: &AppConfig, is_preview: bool) {
-    if !is_preview
-        && cfg.hud.find_mouse.skip_fullscreen
-        && crate::display::foreground_is_fullscreen()
+fn query_monitor_dpi(pt: POINT, fallback_hwnd: HWND) -> f32 {
+    let hmon = unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) };
+    let mut dpi_x = 0u32;
+    let mut dpi_y = 0u32;
+    if unsafe { GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) }.is_ok()
+        && dpi_x >= 96
     {
+        dpi_x as f32
+    } else if !fallback_hwnd.is_invalid() {
+        unsafe { GetDpiForWindow(fallback_hwnd) }.max(96) as f32
+    } else {
+        96.0
+    }
+}
+
+fn trigger_spotlight(cfg: FindMouseInputCfg, is_preview: bool) {
+    if !is_preview && cfg.skip_fullscreen && crate::display::foreground_is_fullscreen() {
         return;
     }
-    let hwnd = overlay_hwnd();
-    if hwnd.is_invalid() {
-        return;
-    }
+    create();
     let mut pt = POINT::default();
     if unsafe { GetCursorPos(&mut pt) }.is_err() {
         return;
     }
-    let hmon = unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) };
-    let mut dpi_x = 0u32;
-    let mut dpi_y = 0u32;
-    let dpi = if unsafe { GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) }
-        .is_ok()
-        && dpi_x >= 96
-    {
-        dpi_x as f32
-    } else {
-        unsafe { GetDpiForWindow(hwnd) }.max(96) as f32
-    };
+    let dpi = query_monitor_dpi(pt, HWND::default());
     let scale = dpi / 96.0;
-    let base_radius = match cfg.hud.find_mouse.size.as_str() {
+    let base_radius = match cfg.size.as_str() {
         "sm" => 84.0,
         "lg" => 156.0,
         _ => 116.0,
     };
+    let target_r = base_radius * scale;
 
     // Cover the entire virtual desktop so multi-monitor setups dim uniformly.
     let vx = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
@@ -494,6 +681,7 @@ fn trigger_spotlight(cfg: &AppConfig, is_preview: bool) {
             bottom: vy + vh,
         }
     } else {
+        let hmon = unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) };
         let mut mi = MONITORINFO {
             cbSize: std::mem::size_of::<MONITORINFO>() as u32,
             ..Default::default()
@@ -515,278 +703,519 @@ fn trigger_spotlight(cfg: &AppConfig, is_preview: bool) {
             ((c >> 16) & 0xFF) as u8,
         )
     });
+
     {
-        let mut guard = crate::runtime::lock(&OVERLAY);
-        let st = guard.get_or_insert_with(OverlayState::default);
+        let mut guard = crate::runtime::lock(&CONTROL);
+        let st = guard.get_or_insert_with(ControlState::default);
+        let was_phase = st.phase;
+        let prev_alpha = st.alpha_cur;
+        let prev_radius = st.radius_cur;
+
+        st.hide_now = false;
         st.mon_rect = mon_rect;
         st.base_radius = base_radius;
-        st.radius_px = base_radius * scale;
+        st.radius_target = target_r;
         st.dark_mode = dark_mode;
         st.animated = animated;
         st.hc_ring_rgb = hc_ring_rgb;
-        st.phase = if animated { Phase::FadeIn } else { Phase::Hold };
-        st.phase_start = now;
+        // When previewing while Find My Mouse is disabled, Raw Input may not be registered;
+        // enable a lightweight 4-key fallback poll so click/Esc still dismisses preview early.
+        st.poll_dismiss = is_preview && !cfg.enabled;
         st.shown_at = now;
-        st.alpha_cur = if animated { 0.0 } else { 1.0 };
-        st.radius_cur = if animated {
-            st.radius_px * 3.4
+
+        if !animated {
+            st.phase = Phase::Hold;
+            st.phase_start = now;
+            st.alpha_start = 1.0;
+            st.alpha_cur = 1.0;
+            st.radius_start = target_r;
+            st.radius_cur = target_r;
+        } else if was_phase == Phase::Hold {
+            // Smoothly extend Hold without flashing or replaying the zoom-in entrance.
+            st.phase_start = now;
+            st.alpha_cur = 1.0;
+        } else if matches!(was_phase, Phase::FadeOut | Phase::FadeIn) && prev_alpha > 0.02 {
+            // Seamlessly reverse from current alpha/radius without dipping to 0.
+            st.phase = Phase::FadeIn;
+            st.phase_start = now;
+            st.alpha_start = prev_alpha.clamp(0.0, 1.0);
+            st.radius_start = prev_radius.max(target_r);
         } else {
-            st.radius_px
-        };
-        st.last_drawn_pt = None;
-        st.last_dirty = None;
-        st.last_scrim_px = 0;
+            st.phase = Phase::FadeIn;
+            st.phase_start = now;
+            st.alpha_start = 0.0;
+            st.alpha_cur = 0.0;
+            st.radius_start = target_r * 3.4;
+            st.radius_cur = st.radius_start;
+        }
     }
     ACTIVE.store(true, Ordering::SeqCst);
-    paint_frame(hwnd);
-    unsafe {
-        // Re-promote above all existing topmost/pinned windows and taskbar.
-        // SWP_NOMOVE | SWP_NOSIZE prevents invalidating UpdateLayeredWindow's surface (no horizontal flash).
-        let _ = SetWindowPos(
-            hwnd,
-            Some(HWND_TOPMOST),
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-        );
-        let _ = SetTimer(Some(hwnd), TIMER_ANIM, FRAME_MS, None);
-    }
+    wake_worker();
 }
 
-fn paint_frame(hwnd: HWND) {
+#[derive(Clone, Copy)]
+struct FrameParams {
+    mon_rect: RECT,
+    dark_mode: bool,
+    hc_ring_rgb: Option<(u8, u8, u8)>,
+    alpha: f32,
+    cur_r: f32,
+    phase: Phase,
+    dpi_scale: f32,
+}
+
+fn render_frame(hwnd: HWND, rstate: &mut RenderState) -> bool {
     let mut pt = POINT::default();
     let _ = unsafe { GetCursorPos(&mut pt) };
+    let now = Instant::now();
+    let dt = rstate.last_frame_at.map_or(1.0 / 60.0, |prev| {
+        now.duration_since(prev).as_secs_f32().clamp(0.001, 0.05)
+    });
+    rstate.last_frame_at = Some(now);
 
-    let mut finish_hide = false;
-    {
-        let mut guard = crate::runtime::lock(&OVERLAY);
+    // Step 1: Advance animation state under a short lock and extract a Copy snapshot.
+    let params = {
+        let mut guard = crate::runtime::lock(&CONTROL);
         let Some(st) = guard.as_mut() else {
-            return;
+            return false;
         };
-        let now = Instant::now();
-
-        // Dynamically adapt spotlight radius to whichever monitor's DPI the cursor is on.
-        if st.last_drawn_pt != Some((pt.x, pt.y)) {
-            let hmon = unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) };
-            let mut dpi_x = 0u32;
-            let mut dpi_y = 0u32;
-            if unsafe { GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) }.is_ok()
-                && dpi_x >= 96
-            {
-                st.radius_px = st.base_radius * (dpi_x as f32 / 96.0);
-            }
+        if st.hide_now || st.phase == Phase::Hidden {
+            st.hide_now = false;
+            st.phase = Phase::Hidden;
+            ACTIVE.store(false, Ordering::SeqCst);
+            return false;
         }
 
-        // Dismiss on mouse click, Escape, or any non-Ctrl keypress after a brief 220ms grace period.
-        if matches!(st.phase, Phase::FadeIn | Phase::Hold)
-            && now.duration_since(st.shown_at).as_millis() > 220
-        {
-            let dismissed = unsafe {
-                (GetAsyncKeyState(i32::from(VK_LBUTTON.0)) as u16 & 0x8000) != 0
-                    || (GetAsyncKeyState(i32::from(VK_RBUTTON.0)) as u16 & 0x8000) != 0
-                    || (GetAsyncKeyState(i32::from(VK_MBUTTON.0)) as u16 & 0x8000) != 0
-                    || (GetAsyncKeyState(i32::from(VK_ESCAPE.0)) as u16 & 0x8000) != 0
-            } || any_non_ctrl_key_down();
-            if dismissed {
+        // Lightweight dismiss fallback only when previewing while Raw Input is inactive.
+        if st.poll_dismiss && matches!(st.phase, Phase::FadeIn | Phase::Hold) {
+            let esc_down =
+                unsafe { (GetAsyncKeyState(i32::from(VK_ESCAPE.0)) as u16 & 0x8000) != 0 };
+            let click_down = now.duration_since(st.shown_at).as_millis() > DISMISS_GRACE_MS
+                && unsafe {
+                    (GetAsyncKeyState(i32::from(VK_LBUTTON.0)) as u16 & 0x8000) != 0
+                        || (GetAsyncKeyState(i32::from(VK_RBUTTON.0)) as u16 & 0x8000) != 0
+                        || (GetAsyncKeyState(i32::from(VK_MBUTTON.0)) as u16 & 0x8000) != 0
+                };
+            if esc_down || click_down {
                 if st.animated {
                     st.phase = Phase::FadeOut;
                     st.phase_start = now;
+                    st.alpha_start = st.alpha_cur.clamp(0.0, 1.0);
+                    st.radius_start = st.radius_cur.max(8.0);
                 } else {
-                    finish_hide = true;
+                    st.phase = Phase::Hidden;
+                    ACTIVE.store(false, Ordering::SeqCst);
+                    return false;
                 }
             }
+        }
+
+        // Adapt target radius to whichever monitor's DPI the cursor is currently on.
+        if rstate.last_drawn_pt != Some((pt.x, pt.y)) || !rstate.surface_initialized {
+            let dpi = query_monitor_dpi(pt, hwnd);
+            st.radius_target = st.base_radius * (dpi / 96.0);
+        }
+        if !rstate.surface_initialized || rstate.smooth_radius <= 1.0 {
+            rstate.smooth_radius = st.radius_target;
+        } else if (rstate.smooth_radius - st.radius_target).abs() > 0.2 {
+            // Smoothly damp cross-monitor DPI changes instead of snapping abruptly.
+            let k = 1.0 - (-dt * DPI_SMOOTH_RATE).exp();
+            rstate.smooth_radius += (st.radius_target - rstate.smooth_radius) * k;
+        } else {
+            rstate.smooth_radius = st.radius_target;
         }
 
         let elapsed = now.duration_since(st.phase_start).as_secs_f32() * 1000.0;
-        let (alpha, cur_r) = if finish_hide {
-            (0.0, st.radius_cur)
-        } else {
-            match st.phase {
-                Phase::Hidden => return,
-                Phase::FadeIn => {
-                    let t = (elapsed / FADE_IN_MS).clamp(0.0, 1.0);
-                    if t >= 1.0 {
-                        st.phase = Phase::Hold;
+        let (alpha, cur_r, finished) = match st.phase {
+            Phase::Hidden => return false,
+            Phase::FadeIn => {
+                // Start slightly above 0 on the very first frame so we never waste a full
+                // frame presenting an invisible surface.
+                let t = (elapsed / FADE_IN_MS).clamp(0.04, 1.0);
+                if elapsed >= FADE_IN_MS {
+                    st.phase = Phase::Hold;
+                    st.phase_start = now;
+                }
+                let ease_r = 1.0 - (1.0 - t).powi(4);
+                let ease_a = 1.0 - (1.0 - t).powi(2);
+                let a = st.alpha_start + (1.0 - st.alpha_start) * ease_a;
+                let r = st.radius_start + (rstate.smooth_radius - st.radius_start) * ease_r;
+                (a, r, false)
+            }
+            Phase::Hold => {
+                if elapsed >= HOLD_MS {
+                    if st.animated {
+                        st.phase = Phase::FadeOut;
                         st.phase_start = now;
-                    }
-                    // PowerToys-inspired zoom-in: spotlight shrinks smoothly from 3.4× to 1.0×
-                    // with quintic ease-out while scrim fades in smoothly.
-                    let ease = 1.0 - (1.0 - t).powi(4);
-                    let a = 1.0 - (1.0 - t).powi(2);
-                    let r = st.radius_px * (3.4 - 2.4 * ease);
-                    (a, r)
-                }
-                Phase::Hold => {
-                    if elapsed >= HOLD_MS {
-                        if st.animated {
-                            st.phase = Phase::FadeOut;
-                            st.phase_start = now;
-                        } else {
-                            finish_hide = true;
-                        }
-                    }
-                    (1.0, st.radius_px)
-                }
-                Phase::FadeOut => {
-                    if !st.animated {
-                        finish_hide = true;
-                        (0.0, st.radius_cur)
+                        st.alpha_start = 1.0;
+                        st.radius_start = rstate.smooth_radius;
+                        (1.0, rstate.smooth_radius, false)
                     } else {
-                        let t = (elapsed / FADE_OUT_MS).clamp(0.0, 1.0);
-                        if t >= 1.0 {
-                            finish_hide = true;
-                            (0.0, st.radius_cur)
-                        } else {
-                            let ease = t * t;
-                            let a = st.alpha_cur * (1.0 - ease);
-                            let r = st.radius_cur * (1.0 + 0.35 * ease);
-                            (a, r)
-                        }
+                        st.phase = Phase::Hidden;
+                        ACTIVE.store(false, Ordering::SeqCst);
+                        (0.0, rstate.smooth_radius, true)
                     }
+                } else {
+                    (1.0, rstate.smooth_radius, false)
+                }
+            }
+            Phase::FadeOut => {
+                if !st.animated || elapsed >= FADE_OUT_MS {
+                    st.phase = Phase::Hidden;
+                    ACTIVE.store(false, Ordering::SeqCst);
+                    (0.0, st.radius_cur, true)
+                } else {
+                    let t = (elapsed / FADE_OUT_MS).clamp(0.0, 1.0);
+                    // Decelerate ease-out: fast, responsive dismissal that settles gently.
+                    let ease = 1.0 - (1.0 - t).powi(3);
+                    let a = st.alpha_start * (1.0 - ease);
+                    let r = st.radius_start * (1.0 + 0.35 * ease);
+                    (a, r, false)
                 }
             }
         };
-        if !matches!(st.phase, Phase::FadeOut) {
-            st.alpha_cur = alpha;
-            st.radius_cur = cur_r;
+
+        if finished {
+            st.alpha_cur = 0.0;
+            return false;
         }
+        st.alpha_cur = alpha;
+        st.radius_cur = cur_r;
 
-        if !finish_hide {
-            let w = st.mon_rect.right - st.mon_rect.left;
-            let h = st.mon_rect.bottom - st.mon_rect.top;
-            if !st.ensure_surface(w, h) {
-                return;
-            }
-            // Skip redundant redraws when holding steady and cursor hasn't moved.
-            if st.phase == Phase::Hold && st.last_drawn_pt == Some((pt.x, pt.y)) {
-                return;
-            }
-
-            let st = &mut *st;
-            // Center directly on the cursor hotspot pixel center (matching PowerToys
-            // Find My Mouse) so arrow tips, I-beams, crosshairs, and custom cursors align.
-            let dpi_scale = (st.radius_px / st.base_radius.max(1.0)).clamp(1.0, 3.0);
-            let cx = (pt.x - st.mon_rect.left) as f32 + 0.5;
-            let cy = (pt.y - st.mon_rect.top) as f32 + 0.5;
-            let r = cur_r;
-            let Some(surface) = st.surface.as_mut() else {
-                return;
-            };
-            let pixels = surface.pixels_mut();
-
-            // Neutral charcoal scrim (50% max opacity) works cleanly on both light & dark desktops.
-            let scrim_f = 0.50 * alpha;
-            let scrim_a = (scrim_f * 255.0).round().clamp(0.0, 255.0) as u32;
-            let scrim_px = scrim_a << 24;
-
-            // Subtle flashlight interior illumination (stronger in dark mode so dark IDEs/terminals
-            // visibly light up around the cursor, like PowerToys Find My Mouse).
-            let inner_veil_f = if st.dark_mode {
-                0.14 * alpha
-            } else {
-                0.05 * alpha
-            };
-            let inner_v = (inner_veil_f * 255.0).round().clamp(0.0, 255.0) as u32;
-            let inner_px = (inner_v << 24) | (inner_v << 16) | (inner_v << 8) | inner_v;
-
-            // Dirty-rect optimization: when scrim opacity hasn't changed (Hold phase),
-            // only clear the previous spotlight box instead of rewriting the entire virtual screen!
-            if st.last_scrim_px == scrim_px
-                && let Some((px0, py0, px1, py1)) = st.last_dirty
-            {
-                let rx0 = px0.clamp(0, w - 1) as usize;
-                let rx1 = px1.clamp(0, w - 1) as usize;
-                let ry0 = py0.clamp(0, h - 1);
-                let ry1 = py1.clamp(0, h - 1);
-                for y in ry0..=ry1 {
-                    let row = (y as usize) * (w as usize);
-                    pixels[row + rx0..=row + rx1].fill(scrim_px);
-                }
-            } else {
-                pixels.fill(scrim_px);
-                st.last_scrim_px = scrim_px;
-            }
-
-            // Pure PowerToys-grade optical spotlight: crisp 4px C² anti-aliased edge
-            // (zero jaggedness, zero thick foggy ring or halo) separating the 50% charcoal
-            // scrim from the softly illuminated interior disc. In High Contrast mode, draw
-            // a crisp 2px system-highlight ring along the aperture perimeter.
-            let half_feather = 2.0 * dpi_scale;
-            let hc_ring_half = if st.hc_ring_rgb.is_some() {
-                1.0 * dpi_scale
-            } else {
-                0.0
-            };
-            let inner_r = (r - half_feather - hc_ring_half).max(8.0);
-            let outer_r = r + half_feather + hc_ring_half;
-            let inner_r2 = inner_r * inner_r;
-            let outer_r2 = outer_r * outer_r;
-            let inv_span = 1.0 / (2.0 * half_feather).max(1.0);
-
-            let x0 = ((cx - outer_r).floor() as i32).max(0);
-            let x1 = ((cx + outer_r).ceil() as i32).min(w - 1);
-            let y0 = ((cy - outer_r).floor() as i32).max(0);
-            let y1 = ((cy + outer_r).ceil() as i32).min(h - 1);
-            st.last_dirty = Some((x0, y0, x1, y1));
-            st.last_drawn_pt = Some((pt.x, pt.y));
-
-            for y in y0..=y1 {
-                let dy = (y as f32 + 0.5) - cy;
-                let dy2 = dy * dy;
-                let row_off = (y as usize) * (w as usize);
-                for x in x0..=x1 {
-                    let dx = (x as f32 + 0.5) - cx;
-                    let dist2 = dx * dx + dy2;
-                    if dist2 <= inner_r2 {
-                        pixels[row_off + x as usize] = inner_px;
-                        continue;
-                    }
-                    if dist2 >= outer_r2 {
-                        continue;
-                    }
-                    let dist = dist2.sqrt();
-                    if let Some((rr, rg, rb)) = st.hc_ring_rgb {
-                        let ring_dist = (dist - r).abs();
-                        let ring_cov =
-                            (1.0 - ((ring_dist - hc_ring_half) / 1.0).clamp(0.0, 1.0)) * alpha;
-                        if ring_cov > 0.01 {
-                            let base_a = if dist < r { inner_veil_f } else { scrim_f };
-                            let out_a = (ring_cov + base_a * (1.0 - ring_cov)).clamp(0.0, 1.0);
-                            let r_pre = (f32::from(rr) * ring_cov).round().clamp(0.0, 255.0) as u32;
-                            let g_pre = (f32::from(rg) * ring_cov).round().clamp(0.0, 255.0) as u32;
-                            let b_pre = (f32::from(rb) * ring_cov).round().clamp(0.0, 255.0) as u32;
-                            let a_u8 = (out_a * 255.0).round().clamp(0.0, 255.0) as u32;
-                            pixels[row_off + x as usize] =
-                                (a_u8 << 24) | (r_pre << 16) | (g_pre << 8) | b_pre;
-                            continue;
-                        }
-                        pixels[row_off + x as usize] = if dist < r { inner_px } else { scrim_px };
-                        continue;
-                    }
-                    let t = ((dist - (r - half_feather)) * inv_span).clamp(0.0, 1.0);
-                    // C² quintic smootherstep for razor-clean vector-like anti-aliasing
-                    let smooth = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
-                    let a_bg = scrim_f * smooth;
-                    let a_veil = inner_veil_f * (1.0 - smooth);
-
-                    let out_a = (a_veil + a_bg * (1.0 - a_veil)).clamp(0.0, 1.0);
-                    let w_pre = (255.0 * a_veil).round().clamp(0.0, 255.0) as u32;
-                    let a_u8 = (out_a * 255.0).round().clamp(0.0, 255.0) as u32;
-                    pixels[row_off + x as usize] =
-                        (a_u8 << 24) | (w_pre << 16) | (w_pre << 8) | w_pre;
-                }
-            }
-
-            if let Some(surface) = st.surface.as_ref() {
-                let _ = surface.present(hwnd, st.mon_rect.left, st.mon_rect.top, 255);
-            }
+        FrameParams {
+            mon_rect: st.mon_rect,
+            dark_mode: st.dark_mode,
+            hc_ring_rgb: st.hc_ring_rgb,
+            alpha,
+            cur_r,
+            phase: st.phase,
+            dpi_scale: (rstate.smooth_radius / st.base_radius.max(1.0)).clamp(1.0, 3.0),
         }
+    };
+
+    // Step 2: Ensure surface and skip redundant work when completely steady.
+    let w = params.mon_rect.right - params.mon_rect.left;
+    let h = params.mon_rect.bottom - params.mon_rect.top;
+    if !rstate.ensure_surface(w, h) {
+        return false;
     }
 
-    if finish_hide {
-        hide();
+    let alpha_u8 = (params.alpha * 255.0).round().clamp(0.0, 255.0) as u8;
+    let style_changed = rstate.last_mon_rect != params.mon_rect
+        || rstate.last_dark_mode != params.dark_mode
+        || rstate.last_hc_ring_rgb != params.hc_ring_rgb;
+    if style_changed {
+        rstate.surface_initialized = false;
+        rstate.last_mon_rect = params.mon_rect;
+        rstate.last_dark_mode = params.dark_mode;
+        rstate.last_hc_ring_rgb = params.hc_ring_rgb;
+    }
+
+    let geom_changed = !rstate.surface_initialized
+        || rstate.last_drawn_pt != Some((pt.x, pt.y))
+        || (params.cur_r - rstate.last_drawn_r).abs() >= 0.15;
+
+    if params.phase == Phase::Hold && !geom_changed && alpha_u8 == rstate.last_alpha_u8 {
+        return true;
+    }
+
+    // Step 3: Rasterize only the local spotlight region at full opacity (alpha = 1.0);
+    // DWM hardware SourceConstantAlpha handles global fade-in/fade-out with zero full-screen fill.
+    let prev_dirty = rstate.last_dirty;
+    let mut dirty_union: Option<RECT> = None;
+
+    if geom_changed {
+        let cx = (pt.x - params.mon_rect.left) as f32 + 0.5;
+        let cy = (pt.y - params.mon_rect.top) as f32 + 0.5;
+        let Some(surface) = rstate.surface.as_mut() else {
+            return false;
+        };
+        let pixels = surface.pixels_mut();
+
+        if !rstate.surface_initialized {
+            pixels.fill(SCRIM_PX);
+        } else if let Some((px0, py0, px1, py1)) = prev_dirty {
+            let rx0 = px0.clamp(0, w - 1) as usize;
+            let rx1 = px1.clamp(0, w - 1) as usize;
+            let ry0 = py0.clamp(0, h - 1);
+            let ry1 = py1.clamp(0, h - 1);
+            for y in ry0..=ry1 {
+                let row = (y as usize) * (w as usize);
+                pixels[row + rx0..=row + rx1].fill(SCRIM_PX);
+            }
+        }
+
+        let curr_dirty = draw_spotlight_scanlines(
+            pixels,
+            w,
+            h,
+            cx,
+            cy,
+            params.cur_r,
+            params.dpi_scale,
+            params.dark_mode,
+            params.hc_ring_rgb,
+        );
+
+        rstate.last_dirty = curr_dirty;
+        rstate.last_drawn_pt = Some((pt.x, pt.y));
+        rstate.last_drawn_r = params.cur_r;
+
+        if rstate.surface_initialized {
+            dirty_union = merge_dirty_rects(prev_dirty, curr_dirty);
+        }
+    } else if rstate.surface_initialized {
+        // Only SourceConstantAlpha changed; pass a minimal 1x1 dirty rect so DWM updates blend.
+        dirty_union = Some(RECT {
+            left: 0,
+            top: 0,
+            right: 1,
+            bottom: 1,
+        });
+    }
+
+    // Step 4: Present via UpdateLayeredWindowIndirect (full surface once, dirty-rect thereafter).
+    let present_dirty = if rstate.surface_initialized {
+        dirty_union
+    } else {
+        None
+    };
+    if let Some(surface) = rstate.surface.as_ref() {
+        let _ = surface.present_dirty(
+            hwnd,
+            params.mon_rect.left,
+            params.mon_rect.top,
+            alpha_u8,
+            present_dirty,
+        );
+    }
+    rstate.surface_initialized = true;
+    rstate.last_alpha_u8 = alpha_u8;
+
+    if !rstate.window_visible {
+        unsafe {
+            // Re-promote above all existing topmost/pinned windows and taskbar.
+            // SWP_NOMOVE | SWP_NOSIZE prevents invalidating UpdateLayeredWindow's surface.
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+        }
+        rstate.window_visible = true;
+    }
+
+    true
+}
+
+fn merge_dirty_rects(
+    a: Option<(i32, i32, i32, i32)>,
+    b: Option<(i32, i32, i32, i32)>,
+) -> Option<RECT> {
+    let (x0, y0, x1, y1) = match (a, b) {
+        (Some((ax0, ay0, ax1, ay1)), Some((bx0, by0, bx1, by1))) => {
+            (ax0.min(bx0), ay0.min(by0), ax1.max(bx1), ay1.max(by1))
+        }
+        (Some(r), None) | (None, Some(r)) => r,
+        (None, None) => return None,
+    };
+    Some(RECT {
+        left: x0,
+        top: y0,
+        right: x1 + 1,
+        bottom: y1 + 1,
+    })
+}
+
+/// Scanline-analytic spotlight rasterizer at full opacity (`alpha = 1.0`).
+///
+/// Fills the interior disc with contiguous `slice::fill` spans and evaluates
+/// per-pixel `sqrt` + C² smootherstep anti-aliasing only on the narrow `4..8px`
+/// perimeter arcs, cutting CPU pixel work by >99% at large radii.
+#[allow(clippy::too_many_arguments)]
+fn draw_spotlight_scanlines(
+    pixels: &mut [u32],
+    w: i32,
+    h: i32,
+    cx: f32,
+    cy: f32,
+    r: f32,
+    dpi_scale: f32,
+    dark_mode: bool,
+    hc_ring_rgb: Option<(u8, u8, u8)>,
+) -> Option<(i32, i32, i32, i32)> {
+    let inner_veil_f = if dark_mode { 0.14_f32 } else { 0.05_f32 };
+    let inner_v = (inner_veil_f * 255.0).round() as u32;
+    let inner_px = (inner_v << 24) | (inner_v << 16) | (inner_v << 8) | inner_v;
+
+    let half_feather = 2.0 * dpi_scale;
+    let (inner_r, outer_r) = if hc_ring_rgb.is_some() {
+        let ring_half = 1.0 * dpi_scale;
+        let aa_pad = 1.25;
+        ((r - ring_half - aa_pad).max(0.0), r + ring_half + aa_pad)
+    } else {
+        ((r - half_feather).max(0.0), r + half_feather)
+    };
+
+    let x0 = ((cx - outer_r).floor() as i32).max(0);
+    let x1 = ((cx + outer_r).ceil() as i32).min(w - 1);
+    let y0 = ((cy - outer_r).floor() as i32).max(0);
+    let y1 = ((cy + outer_r).ceil() as i32).min(h - 1);
+    if x0 > x1 || y0 > y1 {
+        return None;
+    }
+
+    let inner_r2 = inner_r * inner_r;
+    let outer_r2 = outer_r * outer_r;
+    let inv_span = 1.0 / (2.0 * half_feather).max(1.0);
+    let feather_start = r - half_feather;
+    let hc_ring_half = 1.0 * dpi_scale;
+    let stride = w as usize;
+
+    for y in y0..=y1 {
+        let dy = (y as f32 + 0.5) - cy;
+        let dy2 = dy * dy;
+        if dy2 >= outer_r2 {
+            continue;
+        }
+        let outer_dx = (outer_r2 - dy2).sqrt();
+        let ox0 = ((cx - outer_dx).floor() as i32).max(x0);
+        let ox1 = ((cx + outer_dx).ceil() as i32).min(x1);
+        if ox0 > ox1 {
+            continue;
+        }
+
+        let row = &mut pixels[(y as usize) * stride..(y as usize + 1) * stride];
+
+        if dy2 < inner_r2 {
+            let inner_dx = (inner_r2 - dy2).sqrt();
+            let ix0 = ((cx - inner_dx).ceil() as i32).max(ox0);
+            let ix1 = ((cx + inner_dx).floor() as i32).min(ox1);
+            if ix0 <= ix1 {
+                row[ix0 as usize..=ix1 as usize].fill(inner_px);
+                shade_arc_span(
+                    row,
+                    ox0..ix0,
+                    cx,
+                    dy2,
+                    r,
+                    inner_r2,
+                    outer_r2,
+                    feather_start,
+                    inv_span,
+                    hc_ring_half,
+                    inner_veil_f,
+                    inner_px,
+                    hc_ring_rgb,
+                );
+                shade_arc_span(
+                    row,
+                    (ix1 + 1)..(ox1 + 1),
+                    cx,
+                    dy2,
+                    r,
+                    inner_r2,
+                    outer_r2,
+                    feather_start,
+                    inv_span,
+                    hc_ring_half,
+                    inner_veil_f,
+                    inner_px,
+                    hc_ring_rgb,
+                );
+                continue;
+            }
+        }
+
+        shade_arc_span(
+            row,
+            ox0..(ox1 + 1),
+            cx,
+            dy2,
+            r,
+            inner_r2,
+            outer_r2,
+            feather_start,
+            inv_span,
+            hc_ring_half,
+            inner_veil_f,
+            inner_px,
+            hc_ring_rgb,
+        );
+    }
+
+    Some((x0, y0, x1, y1))
+}
+
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn shade_arc_span(
+    row: &mut [u32],
+    xs: std::ops::Range<i32>,
+    cx: f32,
+    dy2: f32,
+    r: f32,
+    inner_r2: f32,
+    outer_r2: f32,
+    feather_start: f32,
+    inv_span: f32,
+    hc_ring_half: f32,
+    inner_veil_f: f32,
+    inner_px: u32,
+    hc_ring_rgb: Option<(u8, u8, u8)>,
+) {
+    for x in xs {
+        let dx = (x as f32 + 0.5) - cx;
+        let dist2 = dx * dx + dy2;
+        if dist2 <= inner_r2 {
+            row[x as usize] = inner_px;
+            continue;
+        }
+        if dist2 >= outer_r2 {
+            continue;
+        }
+        let dist = dist2.sqrt();
+        if let Some((rr, rg, rb)) = hc_ring_rgb {
+            // Smooth anti-aliased high-contrast highlight ring over smooth base transition.
+            let ring_dist = (dist - r).abs();
+            let ring_t = ((ring_dist - hc_ring_half) / 1.1).clamp(0.0, 1.0);
+            let ring_cov = 1.0 - ring_t * ring_t * (3.0 - 2.0 * ring_t);
+            let base_t = ((dist - (r - 1.0)) * 0.5).clamp(0.0, 1.0);
+            let base_smooth = base_t * base_t * (3.0 - 2.0 * base_t);
+            let a_bg = SCRIM_ALPHA_F * base_smooth;
+            let a_veil = inner_veil_f * (1.0 - base_smooth);
+            let base_a = a_veil + a_bg * (1.0 - a_veil);
+            let base_w = 255.0 * a_veil;
+
+            let inv_ring = 1.0 - ring_cov;
+            let out_a = (ring_cov + base_a * inv_ring).clamp(0.0, 1.0);
+            let r_pre = (f32::from(rr) * ring_cov + base_w * inv_ring)
+                .round()
+                .clamp(0.0, 255.0) as u32;
+            let g_pre = (f32::from(rg) * ring_cov + base_w * inv_ring)
+                .round()
+                .clamp(0.0, 255.0) as u32;
+            let b_pre = (f32::from(rb) * ring_cov + base_w * inv_ring)
+                .round()
+                .clamp(0.0, 255.0) as u32;
+            let a_u8 = (out_a * 255.0).round().clamp(0.0, 255.0) as u32;
+            row[x as usize] = (a_u8 << 24) | (r_pre << 16) | (g_pre << 8) | b_pre;
+        } else {
+            let t = ((dist - feather_start) * inv_span).clamp(0.0, 1.0);
+            // C² quintic smootherstep for razor-clean vector-like anti-aliasing.
+            let smooth = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+            let a_bg = SCRIM_ALPHA_F * smooth;
+            let a_veil = inner_veil_f * (1.0 - smooth);
+
+            let out_a = (a_veil + a_bg * (1.0 - a_veil)).clamp(0.0, 1.0);
+            let w_pre = (255.0 * a_veil).round().clamp(0.0, 255.0) as u32;
+            let a_u8 = (out_a * 255.0).round().clamp(0.0, 255.0) as u32;
+            row[x as usize] = (a_u8 << 24) | (w_pre << 16) | (w_pre << 8) | w_pre;
+        }
     }
 }
 
@@ -796,19 +1225,8 @@ unsafe extern "system" fn wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    if msg == WM_TIMER && wparam.0 == TIMER_ANIM {
-        paint_frame(hwnd);
-        return LRESULT(0);
-    }
     if msg == WM_DESTROY {
         ACTIVE.store(false, Ordering::SeqCst);
-        unsafe {
-            let _ = KillTimer(Some(hwnd), TIMER_ANIM);
-        }
-        if let Some(st) = crate::runtime::lock(&OVERLAY).as_mut() {
-            st.phase = Phase::Hidden;
-            st.free_surface();
-        }
         return LRESULT(0);
     }
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }

@@ -121,7 +121,7 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
      2. **二级深度回收（隐藏 30s 后）：** 若无托盘菜单打开且无未保存抽屉草稿，销毁 `Window::MAIN` 释放 `winit::Window`、`AccessKit`、`Touchpad`、`FrameClock` 与共享 `FontSystem`/字形图集，清理临时缓存，并调用 `SetProcessWorkingSetSize(..., usize::MAX, usize::MAX)` 回收空闲工作集；无主窗时右键菜单关闭后立即触发工作集回收。
    - **桌面非激活浮层（`popups/` / `key_hud.rs` / `find_mouse.rs` / `ui/countdown.rs`）：**
      - 锁定键胶囊 HUD 与按键提示（Keystroke HUD）共用 Win32 `UpdateLayeredWindow` 分层浮卡载体：前者由主线程 50ms `GetKeyState` 轮询驱动（仅开启时运行），固定最小高度 `38px`、停留不透明度 `236/255`（约 92.5%）；后者仅在开启时注册 `WM_INPUT` 原始键盘输入并遵循密码框静默规则，内置 4 套浮卡样式（CandyKit 胶囊 / 立体键帽 / 极简平面 / 机械键帽）与 3 种进出动效（上浮淡入 / 缩放弹出 / 仅淡入），与锁定键浮卡共享安全区避让（纵向 `8px` 间距）及「屏幕提示 → 键盘提示」页 1:1 预览。
-     - 查找鼠标（Find My Mouse）使用覆盖全虚拟桌面的非激活顶层分层窗（`CandyKitFindMouse`，`UpdateLayeredWindow`），唤起时以 `SetWindowPos(HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW)` 置顶于其他顶层窗口之上；采用 50% 中性炭灰遮罩、内圈微光（深色 14% / 浅色 5%）与 `±2px` `C²` 五次平滑边缘，圆心按 `(+6, +10) × DPI` 偏移至光标几何视觉中心，支持 `84 / 116 / 156 px` 三档半径与独立全屏暂停，遵循系统减弱动画（零缩放直显/直隐）与高对比度（`2px` 系统高亮描边），仅重绘脏矩形，闲置时零内存常驻。
+     - 查找鼠标（Find My Mouse）使用覆盖全虚拟桌面的非激活顶层分层窗（`CandyKitFindMouse`，独立 `DwmFlush` VSync 线程驱动 + `UpdateLayeredWindowIndirect` 脏矩形上传 + DWM `SourceConstantAlpha` 硬件淡入淡出），唤起时以 `SetWindowPos(HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW)` 置顶于其他顶层窗口之上；采用 50% 中性炭灰遮罩、内圈微光（深色 14% / 浅色 5%）与 `±2px` `C²` 五次平滑边缘，圆心精准对齐光标 hotspot 像素中心，支持 `84 / 116 / 156 px` 三档半径、跨屏 DPI 阻尼平滑与独立全屏暂停，遵循系统减弱动画（零缩放直显/直隐）与高对比度（`2px` 抗锯齿系统高亮描边），扫描线区间填充，闲置时零内存常驻。
      - 空闲预警与自动任务动作倒计时统一使用 `cpui` 非激活圆角窗口（`ui/countdown.rs`，`412 × 164px`，随系统文字缩放动态增高，`WS_EX_NOACTIVATE`），不抢占当前前台应用焦点。
 3. **`cpui` 优先原则：**
    - 凡 `cpui` 原生提供的控件（`Switch`、`Checkbox`、`Select`、`Segmented`、`TextInput`、`DatePicker`、`TimeInput`、`DropdownMenu`、`Collapsible`、`Sheet`、`Dialog`、`AlertDialog`、`Alert`、`Badge`、`Progress`、`Empty`、`Toast`、`Tooltip`、`FileDialog`），均直接使用原生组件并映射 CandyKit 主题 Token。`ui.canvas` 仅用于无原生替代的 V3-B 矢量 Logo 与 24 小时太阳时间轴。
@@ -264,7 +264,7 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
 | 抽屉 / 弹窗 / 分段器 / 折叠面板 | `200ms` | `cpui` 内置 `motion × 5/3` |
 | 太阳时间轴与微进度条指针 | `320ms` | 日出/日落与当前时刻平滑滑移 |
 | 锁定键 / 按键浮卡 | 锁定键进 `120ms`（上浮 `6px`）/ 停 `1450ms` / 出 `150ms`；按键浮卡可配置停留 `0.8–4.0s` 与 3 种进出动效 | Win32 `UpdateLayeredWindow` 分层动画，双浮卡纵向 `8px` 自动避让 |
-| 查找鼠标聚光灯 | 进 `240ms`（`3.4× → 1.0×` 四次缓出）/ 停 `2.5s` / 出 `220ms`（`1.0× → 1.35×`）；减弱动画下零缩放直显/直隐 | 全虚拟桌面分层窗，高对比度绘制 `2px` 高亮圈，仅重绘脏矩形，闲置零内存 |
+| 查找鼠标聚光灯 | 进 `240ms`（`3.4× → 1.0×` 四次缓出）/ 停 `2.5s` / 出 `160ms`（`1.0× → 1.35×` 三次缓出）；减弱动画下零缩放直显/直隐 | 独立 `DwmFlush` VSync 线程 + `UpdateLayeredWindowIndirect` 脏矩形 + 硬件 `SourceConstantAlpha`，支持中断平滑接续与跨屏 DPI 阻尼，闲置零内存 |
 | 倒计时进度条 | 30fps（`33ms` 步进，减弱动画降为 1Hz） | 关闭内建插值，直接由剩余毫秒驱动 |
 | 托盘右键菜单 | `0ms` | 匹配原生系统菜单的零拖影焦点切换 |
 
