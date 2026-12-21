@@ -16,8 +16,7 @@ use std::time::{Duration, Instant};
 
 use candykit_core::hosts::{
     self as core_hosts, DomainResolveStatus, HostsGroupKind, HostsPreset, HostsSourceKind,
-    HostsTrashEntry, HostsWriteMode, MAX_TRASH_ITEMS, MergedLine, SYSTEM_PRESET_ID,
-    doh_provider_spec,
+    HostsTrashEntry, HostsWriteMode, MAX_TRASH_ITEMS, SYSTEM_PRESET_ID, doh_provider_spec,
 };
 use cpui::{IconName, Sizing, Ui};
 
@@ -636,10 +635,14 @@ fn render_left_list(
     let meta_text = if pending_cnt > 0 {
         t_args("hosts_pending_meta", &[&merged.total_mappings.to_string()])
     } else if enabled_custom_count == 0 {
-        t_args(
-            "hosts_current_base_only_meta",
-            &[&merged.total_mappings.to_string()],
-        )
+        if merged.total_mappings == 0 {
+            t_pub("hosts_current_none_meta")
+        } else {
+            t_args(
+                "hosts_current_base_only_meta",
+                &[&merged.total_mappings.to_string()],
+            )
+        }
     } else {
         t_args(
             "hosts_current_meta",
@@ -908,178 +911,12 @@ fn render_merged_pane(
 
     row_divider(ui, p);
 
-    // Subbar
-    let mode_sub = t_pub(match cfg.write_mode {
-        HostsWriteMode::Append => "hosts_mode_append_sub",
-        HostsWriteMode::Overwrite => "hosts_mode_overwrite_sub",
+    // Compact status subbar: write mode + precedence on left, permission state on right
+    let mode_short = t_pub(match cfg.write_mode {
+        HostsWriteMode::Append => "hosts_settings_append",
+        HostsWriteMode::Overwrite => "hosts_settings_overwrite",
     });
-    ui.row()
-        .w_fill()
-        .px(14.0)
-        .py(6.0)
-        .bg(p.l0)
-        .items_center()
-        .justify_between()
-        .gap(8.0)
-        .body(|ui| {
-            ui.text(&mode_sub)
-                .text_size(FS_SUB)
-                .text_color(p.text2)
-                .truncate();
-            ui.text(t_pub("hosts_precedence_hint"))
-                .text_size(FS_META)
-                .text_color(p.text3);
-        });
-
-    row_divider(ui, p);
-
-    // Scrollable merged preview body
-    let has_custom = state.hosts.has_custom_presets();
-    let mut open_new_kind: Option<HostsSourceKind> = None;
-
-    ui.scroll().w_fill().h(Sizing::FILL).body(|ui| {
-        ui.column().w_fill().py(4.0).body(|ui| {
-            let mut line_no = 1usize;
-            for item in &merged.lines {
-                match item {
-                    MergedLine::PresetHeader { title, .. } => {
-                        if line_no > 1 {
-                            row_divider(ui, p);
-                        }
-                        ui.row().w_fill().px(12.0).py(4.0).bg(p.l0).body(|ui| {
-                            ui.text(format!("# {title}"))
-                                .text_size(FS_META)
-                                .font_semibold()
-                                .text_color(p.text2)
-                                .truncate();
-                        });
-                        row_divider(ui, p);
-                    }
-                    MergedLine::Comment(txt) => {
-                        ui.row().w_fill().px(12.0).py(1.5).gap(8.0).body(|ui| {
-                            ui.text(format!("{line_no:>3}"))
-                                .mono()
-                                .text_size(FS_META)
-                                .tabular_nums(true)
-                                .text_color(p.text3);
-                            ui.text(txt)
-                                .mono()
-                                .text_size(FS_SUB)
-                                .text_color(p.text3)
-                                .truncate();
-                        });
-                        line_no += 1;
-                    }
-                    MergedLine::Entry {
-                        ip,
-                        hosts,
-                        comment,
-                        duplicate_of,
-                        commented_as_duplicate,
-                        ..
-                    } => {
-                        let is_dup = duplicate_of.is_some();
-                        let mut row = ui
-                            .row()
-                            .w_fill()
-                            .px(12.0)
-                            .py(2.0)
-                            .items_center()
-                            .justify_between()
-                            .gap(8.0);
-                        if is_dup {
-                            row = row.bg(p.warning_bg);
-                        }
-                        row.body(|ui| {
-                            ui.row().w(Sizing::FILL).items_center().gap(8.0).body(|ui| {
-                                ui.text(format!("{line_no:>3}"))
-                                    .mono()
-                                    .text_size(FS_META)
-                                    .tabular_nums(true)
-                                    .text_color(p.text3);
-                                if *commented_as_duplicate {
-                                    ui.text(format!("# repeated: {ip} {hosts}"))
-                                        .mono()
-                                        .text_size(FS_SUB)
-                                        .text_color(p.text3)
-                                        .truncate();
-                                } else {
-                                    ui.row().w(128.0).items_center().body(|ui| {
-                                        ui.row().px(4.0).rounded(3.0).bg(ip_highlight_bg(p)).body(
-                                            |ui| {
-                                                ui.text(ip)
-                                                    .mono()
-                                                    .text_size(FS_SUB)
-                                                    .text_color(p.text1);
-                                            },
-                                        );
-                                    });
-                                    let host_line = if comment.is_empty() {
-                                        hosts.clone()
-                                    } else {
-                                        format!("{hosts}  # {comment}")
-                                    };
-                                    ui.text(host_line)
-                                        .mono()
-                                        .text_size(FS_SUB)
-                                        .text_color(p.text1)
-                                        .truncate();
-                                }
-                            });
-                            if let Some(dup) = duplicate_of {
-                                ui.text(&dup.preset_title)
-                                    .text_size(10.5)
-                                    .text_color(p.warning)
-                                    .truncate();
-                            }
-                        });
-                        line_no += 1;
-                    }
-                }
-            }
-
-            // Empty-state onboarding when 0 custom presets exist
-            if !has_custom {
-                ui.column().w_fill().p(14.0).body(|ui| {
-                    ui.column()
-                        .w_fill()
-                        .p(16.0)
-                        .rounded(R_ROW)
-                        .bg(p.l0)
-                        .border(1.0, p.outline)
-                        .items_center()
-                        .gap(8.0)
-                        .body(|ui| {
-                            ui.text(t_pub("hosts_empty_title"))
-                                .text_size(FS_BODY)
-                                .font_semibold()
-                                .text_color(p.text1);
-                            ui.text(t_pub("hosts_empty_desc"))
-                                .text_size(FS_SUB)
-                                .text_color(p.text3);
-                            ui.row().pt(4.0).gap(8.0).body(|ui| {
-                                if ui.button(t_pub("hosts_empty_add_local")).small().clicked() {
-                                    open_new_kind = Some(HostsSourceKind::Local);
-                                }
-                                if ui.button(t_pub("hosts_empty_add_remote")).small().clicked() {
-                                    open_new_kind = Some(HostsSourceKind::RemoteUrl);
-                                }
-                            });
-                        });
-                });
-            }
-        });
-    });
-
-    if let Some(kind) = open_new_kind {
-        state.hosts.preset_drawer = Some(HostsPresetDrawer::new_empty(kind));
-        state.open_dialog_queue.push("hosts_preset_drawer");
-    }
-
-    row_divider(ui, p);
-
-    // Footer
-    let perm_hint = t_pub(if state.hosts.can_write_directly {
+    let perm_short = t_pub(if state.hosts.can_write_directly {
         "hosts_footer_perm_direct"
     } else {
         "hosts_footer_perm_uac"
@@ -1088,19 +925,64 @@ fn render_merged_pane(
         .w_fill()
         .px(14.0)
         .py(6.0)
-        .justify_between()
         .items_center()
+        .justify_between()
         .gap(8.0)
         .body(|ui| {
-            ui.text(t_pub("hosts_footer_ipv"))
+            ui.text(format!("{mode_short} · {}", t_pub("hosts_precedence_hint")))
                 .text_size(FS_META)
-                .text_color(p.text3)
+                .text_color(p.text2)
                 .truncate();
-            ui.text(&perm_hint)
+            ui.text(&perm_short)
                 .text_size(FS_META)
                 .text_color(p.text3)
                 .truncate();
         });
+
+    row_divider(ui, p);
+
+    // Native selectable read-only merged preview
+    let has_custom = state.hosts.has_custom_presets();
+    let mut open_new_kind: Option<HostsSourceKind> = None;
+
+    render_readonly_lines(ui, p, &merged.managed_text);
+
+    // Empty-state onboarding docked cleanly below when 0 custom presets exist
+    if !has_custom {
+        row_divider(ui, p);
+        ui.column().w_fill().p(12.0).body(|ui| {
+            ui.column()
+                .w_fill()
+                .p(14.0)
+                .rounded(R_ROW)
+                .bg(p.l0)
+                .border(1.0, p.outline)
+                .items_center()
+                .gap(6.0)
+                .body(|ui| {
+                    ui.text(t_pub("hosts_empty_title"))
+                        .text_size(FS_BODY)
+                        .font_semibold()
+                        .text_color(p.text1);
+                    ui.text(t_pub("hosts_empty_desc"))
+                        .text_size(FS_SUB)
+                        .text_color(p.text3);
+                    ui.row().pt(4.0).gap(8.0).body(|ui| {
+                        if ui.button(t_pub("hosts_empty_add_local")).small().clicked() {
+                            open_new_kind = Some(HostsSourceKind::Local);
+                        }
+                        if ui.button(t_pub("hosts_empty_add_remote")).small().clicked() {
+                            open_new_kind = Some(HostsSourceKind::RemoteUrl);
+                        }
+                    });
+                });
+        });
+    }
+
+    if let Some(kind) = open_new_kind {
+        state.hosts.preset_drawer = Some(HostsPresetDrawer::new_empty(kind));
+        state.open_dialog_queue.push("hosts_preset_drawer");
+    }
 }
 
 fn render_preset_pane(
@@ -1146,6 +1028,9 @@ fn render_preset_pane(
         HostsGroupKind::Addon | HostsGroupKind::Base => "hosts_badge_addon",
     });
 
+    let local_validation = (preset_meta.source == HostsSourceKind::Local)
+        .then(|| core_hosts::validate_hosts_text(&state.hosts.draft[idx].content));
+
     let mut do_move: Option<isize> = None;
     let mut do_edit = false;
     let mut do_delete = false;
@@ -1168,6 +1053,21 @@ fn render_preset_pane(
                     .text_color(p.text1)
                     .truncate();
                 pill_tag(ui, p, &group_badge, TagTone::Neutral);
+                if let Some(ref val) = local_validation {
+                    let stat_lbl = if !val.errors.is_empty() {
+                        t_args("hosts_local_err_cnt", &[&val.errors.len().to_string()])
+                    } else {
+                        t_args("hosts_local_valid_cnt", &[&val.mapping_count.to_string()])
+                    };
+                    ui.text(&stat_lbl)
+                        .text_size(FS_META)
+                        .tabular_nums(true)
+                        .text_color(if val.errors.is_empty() {
+                            p.text3
+                        } else {
+                            p.error
+                        });
+                }
             });
 
             ui.row().items_center().gap(4.0).body(|ui| {
@@ -1261,42 +1161,6 @@ fn render_preset_pane(
     // Body by source kind
     match preset_meta.source {
         HostsSourceKind::Local => {
-            let validation = core_hosts::validate_hosts_text(&state.hosts.draft[idx].content);
-            let stat_lbl = if !validation.errors.is_empty() {
-                t_args(
-                    "hosts_local_err_cnt",
-                    &[&validation.errors.len().to_string()],
-                )
-            } else {
-                t_args(
-                    "hosts_local_valid_cnt",
-                    &[&validation.mapping_count.to_string()],
-                )
-            };
-            ui.row()
-                .w_fill()
-                .px(14.0)
-                .py(6.0)
-                .bg(p.l0)
-                .items_center()
-                .justify_between()
-                .gap(8.0)
-                .body(|ui| {
-                    ui.text(t_pub("hosts_local_sub"))
-                        .text_size(FS_SUB)
-                        .text_color(p.text2)
-                        .truncate();
-                    ui.text(&stat_lbl)
-                        .text_size(FS_META)
-                        .tabular_nums(true)
-                        .text_color(if validation.errors.is_empty() {
-                            p.text3
-                        } else {
-                            p.error
-                        });
-                });
-            row_divider(ui, p);
-
             // Native cpui monospace unframed multiline textarea with subtle IP / error highlights
             let ip_bg = ip_highlight_bg(p);
             let err_bg = err_highlight_bg(p);
@@ -1323,15 +1187,14 @@ fn render_preset_pane(
                     }
                 });
 
-            row_divider(ui, p);
-            ui.row()
-                .w_fill()
-                .px(14.0)
-                .py(6.0)
-                .justify_between()
-                .items_center()
-                .body(|ui| {
-                    if let Some(first_err) = validation.errors.first() {
+            if let Some(first_err) = local_validation.as_ref().and_then(|v| v.errors.first()) {
+                row_divider(ui, p);
+                ui.row()
+                    .w_fill()
+                    .px(14.0)
+                    .py(6.0)
+                    .items_center()
+                    .body(|ui| {
                         ui.text(t_args(
                             "hosts_local_err_footer",
                             &[&first_err.line_no.to_string()],
@@ -1339,19 +1202,14 @@ fn render_preset_pane(
                         .text_size(FS_META)
                         .text_color(p.error)
                         .truncate();
-                    } else {
-                        ui.text(t_pub("hosts_local_ok_footer"))
-                            .text_size(FS_META)
-                            .text_color(p.text3);
-                    }
-                });
+                    });
+            }
         }
         HostsSourceKind::RemoteUrl => {
             ui.row()
                 .w_fill()
                 .px(14.0)
                 .py(6.0)
-                .bg(p.l0)
                 .items_center()
                 .justify_between()
                 .gap(8.0)
@@ -1387,13 +1245,6 @@ fn render_preset_pane(
             }
 
             render_readonly_lines(ui, p, &state.hosts.draft[idx].content);
-            row_divider(ui, p);
-            ui.row().w_fill().px(14.0).py(6.0).body(|ui| {
-                ui.text(t_pub("hosts_remote_footer"))
-                    .text_size(FS_META)
-                    .text_color(p.text3)
-                    .truncate();
-            });
         }
         HostsSourceKind::DohDomains => {
             let prov_lbl = doh_provider_spec(cfg.doh_provider)
@@ -1403,7 +1254,6 @@ fn render_preset_pane(
                 .w_fill()
                 .px(14.0)
                 .py(6.0)
-                .bg(p.l0)
                 .items_center()
                 .justify_between()
                 .gap(8.0)
@@ -1473,14 +1323,6 @@ fn render_preset_pane(
                     });
                 });
             }
-
-            row_divider(ui, p);
-            ui.row().w_fill().px(14.0).py(6.0).body(|ui| {
-                ui.text(t_pub("hosts_doh_footer"))
-                    .text_size(FS_META)
-                    .text_color(p.text3)
-                    .truncate();
-            });
         }
         HostsSourceKind::SystemBase => {}
     }
@@ -1552,75 +1394,56 @@ fn collect_hosts_highlights(
     (ip_ranges, err_ranges)
 }
 
+fn warn_highlight_bg(p: &CandyPalette) -> cpui::Color {
+    p.warning.alpha(if p.dark { 0.16 } else { 0.14 })
+}
+
+fn collect_repeated_highlights(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut ranges = Vec::new();
+    let mut offset = 0usize;
+    for raw_line in text.split_inclusive('\n') {
+        let line = raw_line.trim_end_matches(['\r', '\n']);
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("# repeated:") {
+            let lead = line.len() - trimmed.len();
+            ranges.push(offset + lead..offset + line.len());
+        }
+        offset += raw_line.len();
+    }
+    ranges
+}
+
 fn render_readonly_lines(ui: &mut Ui<'_>, p: &CandyPalette, content: &str) {
     let ip_bg = ip_highlight_bg(p);
     let err_bg = err_highlight_bg(p);
-    ui.scroll().w_fill().h(Sizing::FILL).body(|ui| {
-        ui.column().w_fill().py(6.0).body(|ui| {
-            for (i, line) in content.lines().enumerate() {
-                let trimmed = line.trim();
-                let is_comment = trimmed.starts_with('#');
-                ui.row()
-                    .w_fill()
-                    .px(12.0)
-                    .py(1.5)
-                    .items_center()
-                    .gap(8.0)
-                    .body(|ui| {
-                        ui.text(format!("{:>3}", i + 1))
-                            .mono()
-                            .text_size(FS_META)
-                            .tabular_nums(true)
-                            .text_color(p.text3);
-                        if trimmed.is_empty() || is_comment {
-                            ui.text(line)
-                                .mono()
-                                .text_size(FS_SUB)
-                                .text_color(p.text3)
-                                .truncate();
-                        } else {
-                            let (before_comment, comment_part) = match line.split_once('#') {
-                                Some((a, b)) => (a.trim(), Some(b.trim())),
-                                None => (trimmed, None),
-                            };
-                            let mut parts = before_comment.split_whitespace();
-                            if let Some(ip) = parts.next() {
-                                let hosts: Vec<&str> = parts.collect();
-                                if !hosts.is_empty() && core_hosts::parse_ip_version(ip).is_some() {
-                                    ui.row().w(128.0).items_center().body(|ui| {
-                                        ui.row().px(4.0).rounded(3.0).bg(ip_bg).body(|ui| {
-                                            ui.text(ip)
-                                                .mono()
-                                                .text_size(FS_SUB)
-                                                .text_color(p.text1);
-                                        });
-                                    });
-                                    let rest = match comment_part {
-                                        Some(c) if !c.is_empty() => {
-                                            format!("{}  # {c}", hosts.join(" "))
-                                        }
-                                        _ => hosts.join(" "),
-                                    };
-                                    ui.text(rest)
-                                        .mono()
-                                        .text_size(FS_SUB)
-                                        .text_color(p.text1)
-                                        .truncate();
-                                } else {
-                                    ui.row().px(4.0).rounded(3.0).bg(err_bg).body(|ui| {
-                                        ui.text(line)
-                                            .mono()
-                                            .text_size(FS_SUB)
-                                            .text_color(p.text1)
-                                            .truncate();
-                                    });
-                                }
-                            }
-                        }
-                    });
+    let warn_bg = warn_highlight_bg(p);
+    let (ip_ranges, err_ranges) = collect_hosts_highlights(content);
+    let rep_ranges = collect_repeated_highlights(content);
+    let mut buf = content.to_string();
+    ui.column()
+        .w_fill()
+        .h(Sizing::FILL)
+        .px(8.0)
+        .py(6.0)
+        .body(|ui| {
+            let mut ta = ui
+                .textarea(&mut buf)
+                .read_only()
+                .mono()
+                .no_wrap()
+                .unframed()
+                .w_fill()
+                .h_fill();
+            for r in ip_ranges {
+                ta = ta.highlight(r, ip_bg);
+            }
+            for r in rep_ranges {
+                ta = ta.highlight(r, warn_bg);
+            }
+            for r in err_ranges {
+                ta = ta.highlight(r, err_bg);
             }
         });
-    });
 }
 
 /// Renders all Hosts drawers and modals (wired via `PAGES` table).
