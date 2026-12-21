@@ -37,7 +37,7 @@ const CORE_DEPS: &[OpenSourceDep] = &[
     },
     OpenSourceDep {
         name: "cpui",
-        version: "0.4.0",
+        version: "0.4.3",
         license: "Apache-2.0",
         desc_key: "lic_desc_cpui",
         url: "https://github.com/DEEIX-AI/cpui",

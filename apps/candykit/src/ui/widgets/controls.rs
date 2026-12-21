@@ -362,7 +362,7 @@ pub fn menu_select<V: PartialEq + Clone>(
 
 /// Scoped `cpui::Theme` for right-side `Sheet` drawer outer shell (`L0` canvas
 /// contrasting inner `L1` cards + crisp subtle border). Clears outer sheet
-/// shadow to avoid `cpui 0.4.0`'s `overflow_hidden` shadow-in-corner-tile
+/// shadow to avoid `cpui 0.4.x`'s `overflow_hidden` shadow-in-corner-tile
 /// square artifact; `sheet_inner_theme` restores `p.shadow_l3` for inner popups.
 pub fn sheet_canvas_theme(ui: &Ui<'_>, p: &CandyPalette) -> cpui::Theme {
     let mut t = ui.theme();
@@ -751,7 +751,7 @@ fn hard_wrap_mono(raw: &str, max_cols: usize) -> String {
 /// - every wrapped line fills the box width evenly with symmetrical padding;
 /// - mouse drag-selection works seamlessly across lines inside a single text node.
 ///
-/// NOTE: Do NOT add `.overflow_hidden()` on a height-less column in `cpui 0.4.0`:
+/// NOTE: Do NOT add `.overflow_hidden()` on a height-less column in `cpui 0.4.x`:
 /// `overflow_hidden` stops the column from growing along its main axis and shrinks
 /// it down to its vertical padding.
 pub fn render_mono_path_box(

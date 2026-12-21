@@ -527,7 +527,7 @@ pub fn pill_tag(ui: &mut Ui<'_>, p: &CandyPalette, text: &str, tone: TagTone) {
 /// weekdays. Uses `Outline` when inactive and `Secondary` scoped to Mineral
 /// Cobalt `primary_container` when active so BOTH active and inactive states
 /// keep full native Rest / Hover / Active (press-down) / Focus feedback
-/// (whereas `cpui 0.4.0`'s `Toggle` still drops hover & press feedback once active).
+/// (whereas `cpui 0.4.x`'s `Toggle` still drops hover & press feedback once active).
 #[allow(clippy::too_many_arguments)]
 pub fn chip_button(
     ui: &mut Ui<'_>,

@@ -1,5 +1,5 @@
 //! Lightweight, zero-dependency GitHub Release Notes Markdown renderer
-//! built on `cpui 0.4.0`'s native `Ui::rich_text`.
+//! built on `cpui 0.4.x`'s native `Ui::rich_text`.
 //!
 //! Supports:
 //! - Headings (`#`, `##`, `###`)

@@ -1,7 +1,7 @@
 //! CandyKit v3.0 Mineral Cobalt design tokens mapped onto `cpui::Theme`,
 //! with synchronized palette interpolation and Decelerate motion curves.
 
-use cpui::{Color, FontSet, Locale, Motion, Theme};
+use cpui::{Color, FontFeature, FontSet, Locale, Motion, Theme};
 
 // ---- Typography Scale (Spec §2.2) ------------------------------------------
 pub const FS_PAGE: f32 = 18.0;
@@ -478,6 +478,7 @@ pub fn build_cpui_theme(dark: bool, reduced_motion: bool) -> Theme {
 /// user paths or process names follow the OS locale.
 pub fn candy_fonts(lang: candykit_core::i18n::Lang) -> FontSet {
     let mut fonts = FontSet::default();
+    fonts.features.mono = vec![FontFeature::on(*b"zero")];
     fonts.cjk_language = lang.cjk_language().map(Into::into);
     fonts
 }

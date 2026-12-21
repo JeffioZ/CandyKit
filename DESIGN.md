@@ -1,6 +1,6 @@
 ---
 name: CandyKit Desktop Design System
-description: Pure-solid Mineral Cobalt design specification for CandyKit v4.0 on Windows (cpui 0.4.0 + lightweight Win32 tray & layered HUD)
+description: Pure-solid Mineral Cobalt design specification for CandyKit v4.0 on Windows (cpui 0.4.3 + lightweight Win32 tray & layered HUD)
 colors:
   l0-light: "#F4F6F9"
   l1-light: "#FFFFFF"
@@ -99,9 +99,9 @@ components:
 
 # CandyKit Desktop Design System Specification (`DESIGN.md`)
 
-> **版本基线：** CandyKit v4.0.0 × `cpui 0.4.0` 桌面端设计规范  
+> **版本基线：** CandyKit v4.0.0 × `cpui 0.4.3` 桌面端设计规范  
 > **目标平台：** Windows 10 1607 / Windows Server 2016 及以上（`x86_64-pc-windows-msvc`）  
-> **UI 栈：** `cpui 0.4.0`（纯 Rust CPU 渲染 + 内置 `Motion` / `cpui-icons` / `FileDialog`）+ 轻量 Win32 系统托盘与分层浮卡  
+> **UI 栈：** `cpui 0.4.3`（纯 Rust CPU 渲染 + 内置 `Motion` / `cpui-icons` / `FileDialog`）+ 轻量 Win32 系统托盘与分层浮卡  
 > **家族对齐：** 视觉基调、色阶与动效语汇与移动端产品 `CandyTick` 保持一致（Mineral Cobalt + L0–L3 纯实底、无实时模糊）
 
 ---
@@ -171,7 +171,7 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
 
 ### 2.2 阴影与 Windows 高对比度模式
 
-- **克制阴影：** 浅色 `L1` 卡片带极轻接触影（`shadow_card = rgba(11,15,25,0.045)`，半径 `4px`、下偏 `1px`），深色 `L1` 卡片零阴影、仅靠亮度阶梯与 `1px Outline` 区分层级；`L3` 浮层阴影为 `rgba(11,15,25,0.16)`（浅）/ `rgba(0,0,0,0.45)`（深）。右侧 `Sheet` 外壳显式清零阴影以规避 `cpui 0.4.0` 的圆角溢出伪影，进入抽屉内容区后通过 `sheet_inner_theme` 恢复 `shadow_l3`。
+- **克制阴影：** 浅色 `L1` 卡片带极轻接触影（`shadow_card = rgba(11,15,25,0.045)`，半径 `4px`、下偏 `1px`），深色 `L1` 卡片零阴影、仅靠亮度阶梯与 `1px Outline` 区分层级；`L3` 浮层阴影为 `rgba(11,15,25,0.16)`（浅）/ `rgba(0,0,0,0.45)`（深）。右侧 `Sheet` 外壳显式清零阴影以规避 `cpui 0.4.x` 的圆角溢出伪影，进入抽屉内容区后通过 `sheet_inner_theme` 恢复 `shadow_l3`。
 - **禁用态防双重变暗：** `Theme::disabled_opacity` 为 `0.44`（高对比度 `0.55`）。`setting_row` 禁用时仅对左侧静态文本列施加 `0.54` 透明度，右侧控件单独交由 `cpui` 原生 `.disabled(true)` 处理，避免父子叠加导致 `0.44 × 0.44 ≈ 19%` 过暗。
 - **高对比度兜底（`theme/contrast.rs`）：** 检测到 `SPI_GETHIGHCONTRAST` 时自动切换至系统四色对（`COLOR_WINDOW` / `COLOR_WINDOWTEXT` / `COLOR_HIGHLIGHT` / `COLOR_HIGHLIGHTTEXT`），清零所有阴影并将边框抬升至 `1.5px`（锁定键浮卡）或 `1px` 高亮描边。
 
@@ -231,7 +231,7 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
   - `Ghost`（静息透明）：用于顶栏置顶图钉、关闭按钮、列表行编辑/复制/上下移/删除图标钮（危险项仅悬停淡入柔红 `error_bg`），以及 `ghost_accent_btn`（`PrimaryVariant` 文字的链接式轻操作，如「查看发布说明」「工作日」「每天」「清除已选」「打开文件位置」「定位注册表」）。
 - **右键菜单图标槽位规则：** 通过 `PrivateExtractIconsW`（64px）+ `GetIconInfo`/`GetDIBits` 无损提取带 Alpha 图标；普通彩色图标按 `26 × 26`（抽屉头 `34 × 34`）无框直出；基于色度与亮度判定为单色白/黑剪影的图标自动衬高对比度圆角底板（浅色 `#232B3A` / 深色 `#E6ECF5`）；未命中图标时使用带 `1px Outline` 描边的 `L1/L2` 兜底槽位，避免在列表行悬停态融底。
 - **状态胶囊（`pill_tag`）：** 基于原生 `cpui::Badge`，其中 `Neutral` 使用透明墨色叠加（浅色 `Text1 @ 7.5%` / 深色 `10%`），确保父行悬停或按下时胶囊边界依然清晰。
-- **开关胶囊（`chip_button`）：** 采用原生 `Button::small()` 驱动（激活态 `PrimaryContainer / OnPrimaryContainer`，未激活态 `L2 / Text2`），替代 `cpui 0.4.0` 激活后丢失悬停/按下反馈的 `Toggle`。
+- **开关胶囊（`chip_button`）：** 采用原生 `Button::small()` 驱动（激活态 `PrimaryContainer / OnPrimaryContainer`，未激活态 `L2 / Text2`），替代 `cpui 0.4.x` 激活后丢失悬停/按下反馈的 `Toggle`。
 - **拆分行（Split Row）与工具入口卡：** 首页「快捷开关」（空闲监测 / 自动任务 / 右键菜单）与任务/规则/Hosts 列表统一采用「左侧圆角可点击导航/编辑区（`R_ROW`）+ `1px × 18px` 竖分割线 + 右侧独立 `Switch`」，避免误触开关（自动任务为空时右侧开关保持原位并设为原生禁用态）；首页下方纯导航入口（屏幕提示 / 启动管理 / 项目更新 / Hosts 管理）归入「更多工具」2×2 同级 `L1` 卡片，避免有/无开关混排。
 - **分组下拉（`menu_select`）：** 当下拉列表需要分组分隔线或底部动作项（如壁纸「浏览图片… / 移除当前壁纸」、光标「安装 .inf…」）时，以统一触发器样式挂载原生 `DropdownMenu`；其余纯平铺单选一律使用原生 `cpui::Select`（`select_index`）。
 - **顶栏上下文胶囊与空态引导：** 融合顶栏左侧不展示全局运行态胶囊，仅在首页（带电池设备）紧跟标题展示供电状态胶囊（点击直达电源管理页），以及在电源管理页异常暂停态展示警告胶囊；顶栏右侧保留新版本/下载中更新胶囊；自动任务与右键菜单在总开关开启且列表为空时，于空态说明下方提供 2 个高频模板 `Secondary` 快捷入口。
