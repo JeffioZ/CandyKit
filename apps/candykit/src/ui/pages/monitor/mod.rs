@@ -270,10 +270,10 @@ pub(crate) fn on_bg_sync_finished(state: &mut UiState, updated: Option<RepoMonit
 const MIN_BUSY_MS: u64 = 350;
 const ON_OPEN_COOLDOWN_SECS: u64 = 5 * 60;
 
-/// Called whenever the user navigates to the Project Updates page.
-/// Loads `repo_monitor.json` once, refreshes local file/folder versions with zero network I/O,
-/// and if `check_on_open` is enabled and cooldown (5 min) has elapsed, triggers a silent check.
-pub(crate) fn on_enter_page(state: &mut UiState) {
+/// Refreshes local installed EXE/folder versions with zero network I/O so the
+/// sidebar badge and Home card stay accurate even when the user updated an app
+/// externally and opened CandyKit on another page.
+pub(crate) fn refresh_local_versions_now(state: &mut UiState) {
     if !state.monitor.loaded {
         state.monitor.store = service::load_store();
         state.monitor.loaded = true;
@@ -281,6 +281,13 @@ pub(crate) fn on_enter_page(state: &mut UiState) {
     if service::refresh_local_versions(&mut state.monitor.store) {
         let _ = service::save_store(&state.monitor.store);
     }
+}
+
+/// Called whenever the user navigates to the Project Updates page.
+/// Loads `repo_monitor.json` once, refreshes local file/folder versions with zero network I/O,
+/// and if `check_on_open` is enabled and cooldown (5 min) has elapsed, triggers a silent check.
+pub(crate) fn on_enter_page(state: &mut UiState) {
+    refresh_local_versions_now(state);
     let check_on_open = crate::cfg_map(|c| c.monitor.check_on_open);
     let cooldown_ok = state
         .monitor

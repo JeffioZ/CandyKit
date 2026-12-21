@@ -892,6 +892,7 @@ pub(super) fn execute_undo(state: &mut UiState, payload: UndoPayload) {
                 state.hosts.draft.push(preset);
             }
             state.hosts.selected_id = Some(id);
+            crate::ui::pages::hosts::apply_immediately_if_direct(state);
         }
         UndoPayload::RestoreWallpaper {
             path,

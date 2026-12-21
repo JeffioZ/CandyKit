@@ -287,6 +287,7 @@ impl CandyKitApp {
         self.state.dark = crate::theme::is_dark();
         self.state.reduced_motion = !crate::popups::client_area_animations();
         self.state.lang = crate::current_lang();
+        pages::monitor::refresh_local_versions_now(&mut self.state);
         let main_exists = app.windows().contains(&Window::MAIN);
         let hidden_theme_stale = main_exists
             && !app.is_window_visible(Window::MAIN)

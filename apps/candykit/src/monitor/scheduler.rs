@@ -110,7 +110,7 @@ fn run_overdue_sync(
     if store.repos.is_empty() {
         return None;
     }
-    service::refresh_local_versions(&mut store);
+    let local_changed = service::refresh_local_versions(&mut store);
 
     let now_unix = service::now_unix_secs();
     let overdue: Vec<_> = store
@@ -128,6 +128,10 @@ fn run_overdue_sync(
         .collect();
 
     if overdue.is_empty() {
+        if local_changed {
+            let _ = service::save_store(&store);
+            return Some(store);
+        }
         return None;
     }
 

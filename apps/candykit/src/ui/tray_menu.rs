@@ -988,10 +988,7 @@ fn render_hosts_subview(
     if let Some(id) = toggle_id {
         if !state.hosts.op_busy {
             candykit_core::hosts::toggle_preset_in_list(&mut state.hosts.draft, &id);
-            if state.hosts.can_write_directly {
-                state.hosts.silent_applying = true;
-                crate::ui::pages::hosts::spawn_apply(state, false, None);
-            }
+            crate::ui::pages::hosts::apply_immediately_if_direct(state);
         }
         ui.request_repaint();
         return false;

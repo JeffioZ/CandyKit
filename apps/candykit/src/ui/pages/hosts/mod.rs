@@ -41,6 +41,7 @@ pub struct HostsApplyTaskResult {
     pub trash: Vec<HostsTrashEntry>,
     pub outcome: Result<svc::ApplyOutcome, String>,
     pub can_write_directly: bool,
+    pub silent: bool,
 }
 
 pub struct HostsRefreshTaskResult {
@@ -194,11 +195,22 @@ pub fn request_apply_pending(state: &mut UiState) {
     }
 }
 
+/// In direct-write mode, immediately applies staged Hosts changes silently
+/// (no bottom apply banner or extra click needed). No-op when UAC is required.
+pub fn apply_immediately_if_direct(state: &mut UiState) {
+    if state.hosts.can_write_directly && !state.hosts.op_busy {
+        state.hosts.auto_apply_deadline = None;
+        state.hosts.silent_applying = true;
+        spawn_apply(state, false, None);
+    }
+}
+
 pub fn spawn_apply(state: &mut UiState, grant_acl: bool, custom_label: Option<String>) {
     if state.hosts.op_busy {
         return;
     }
     state.hosts.op_busy = true;
+    let silent = state.hosts.silent_applying;
     let presets = state.hosts.draft.clone();
     let mut history = state.hosts.history.clone();
     let trash = state.hosts.trash.clone();
@@ -219,6 +231,7 @@ pub fn spawn_apply(state: &mut UiState, grant_acl: bool, custom_label: Option<St
                 trash,
                 outcome,
                 can_write_directly,
+                silent,
             }
         });
 }
@@ -248,6 +261,7 @@ pub fn spawn_restore_baseline(state: &mut UiState) {
                 trash,
                 outcome,
                 can_write_directly,
+                silent: false,
             }
         });
 }
@@ -266,7 +280,9 @@ pub fn on_apply_finished(state: &mut UiState, res: HostsApplyTaskResult) {
             let custom_path = cfg_map(|c| c.hosts.custom_hosts_path.clone());
             poll_external_hosts_change(state, &custom_path, true);
             if outcome.unchanged {
-                state.toast(ToastKind::Info, t_pub("hosts_toast_unchanged"));
+                if !res.silent {
+                    state.toast(ToastKind::Info, t_pub("hosts_toast_unchanged"));
+                }
             } else if let Some(cmd_err) = outcome.post_cmd_error {
                 state.toast(
                     ToastKind::Warning,
@@ -394,6 +410,11 @@ pub fn on_refresh_finished(state: &mut UiState, res: HostsRefreshTaskResult) {
     } else {
         state.toast(ToastKind::Success, t_pub("hosts_toast_refreshed"));
     }
+    if state.hosts.can_write_directly
+        && core_hosts::count_draft_changes(&state.hosts.committed, &state.hosts.draft) > 0
+    {
+        apply_immediately_if_direct(state);
+    }
 }
 
 pub fn spawn_acl_change(state: &mut UiState, grant: bool) {
@@ -469,6 +490,7 @@ pub fn move_preset_to_trash(state: &mut UiState, id: &str) {
             preset: removed,
         },
     );
+    apply_immediately_if_direct(state);
 }
 
 // ============================================================================
@@ -573,6 +595,29 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     ensure_loaded(state);
     let hosts_cfg = cfg_map(|c| c.hosts.clone());
     poll_external_hosts_change(state, &hosts_cfg.custom_hosts_path, false);
+
+    // Flush debounced auto-apply for local edits in direct-write mode.
+    if let Some(deadline) = state.hosts.auto_apply_deadline {
+        let now = Instant::now();
+        if now >= deadline {
+            state.hosts.auto_apply_deadline = None;
+            let has_enabled_err = state.hosts.draft.iter().any(|item| {
+                item.meta.source == HostsSourceKind::Local
+                    && item.meta.enabled
+                    && !core_hosts::validate_hosts_text(&item.content)
+                        .errors
+                        .is_empty()
+            });
+            if !has_enabled_err
+                && core_hosts::count_draft_changes(&state.hosts.committed, &state.hosts.draft) > 0
+            {
+                apply_immediately_if_direct(state);
+            }
+        } else {
+            ui.request_repaint_after(deadline.saturating_duration_since(now));
+        }
+    }
+
     let pending_cnt = state.hosts.pending_count();
     let preview_presets: Vec<HostsPreset> = if hosts_cfg.write_mode == HostsWriteMode::Append
         && let Some(ref ext) = state.hosts.live_system_external
@@ -857,6 +902,7 @@ fn render_left_list(
     }
     if let Some(id) = toggle_req {
         core_hosts::toggle_preset_in_list(&mut state.hosts.draft, &id);
+        apply_immediately_if_direct(state);
     }
 }
 
@@ -1165,6 +1211,7 @@ fn render_preset_pane(
             let ip_bg = ip_highlight_bg(p);
             let err_bg = err_highlight_bg(p);
             let (ip_ranges, err_ranges) = collect_hosts_highlights(&state.hosts.draft[idx].content);
+            let mut local_edited = false;
             ui.column()
                 .w_fill()
                 .h(Sizing::FILL)
@@ -1185,7 +1232,13 @@ fn render_preset_pane(
                     for r in err_ranges {
                         ta = ta.highlight(r, err_bg);
                     }
+                    if ta.changed() {
+                        local_edited = true;
+                    }
                 });
+            if local_edited && state.hosts.can_write_directly {
+                state.hosts.auto_apply_deadline = Some(Instant::now() + Duration::from_millis(700));
+            }
 
             if let Some(first_err) = local_validation.as_ref().and_then(|v| v.errors.first()) {
                 row_divider(ui, p);
@@ -1330,6 +1383,7 @@ fn render_preset_pane(
     // Apply deferred actions
     if let Some(delta) = do_move {
         core_hosts::move_preset_in_group(&mut state.hosts.draft, &sel_id, delta);
+        apply_immediately_if_direct(state);
     }
     if do_edit {
         let preset_clone = state.hosts.draft[idx].clone();
@@ -1394,56 +1448,67 @@ fn collect_hosts_highlights(
     (ip_ranges, err_ranges)
 }
 
-fn warn_highlight_bg(p: &CandyPalette) -> cpui::Color {
-    p.warning.alpha(if p.dark { 0.16 } else { 0.14 })
-}
-
-fn collect_repeated_highlights(text: &str) -> Vec<std::ops::Range<usize>> {
-    let mut ranges = Vec::new();
-    let mut offset = 0usize;
-    for raw_line in text.split_inclusive('\n') {
-        let line = raw_line.trim_end_matches(['\r', '\n']);
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("# repeated:") {
-            let lead = line.len() - trimmed.len();
-            ranges.push(offset + lead..offset + line.len());
-        }
-        offset += raw_line.len();
-    }
-    ranges
-}
-
 fn render_readonly_lines(ui: &mut Ui<'_>, p: &CandyPalette, content: &str) {
-    let ip_bg = ip_highlight_bg(p);
     let err_bg = err_highlight_bg(p);
-    let warn_bg = warn_highlight_bg(p);
-    let (ip_ranges, err_ranges) = collect_hosts_highlights(content);
-    let rep_ranges = collect_repeated_highlights(content);
-    let mut buf = content.to_string();
-    ui.column()
-        .w_fill()
-        .h(Sizing::FILL)
-        .px(8.0)
-        .py(6.0)
-        .body(|ui| {
-            let mut ta = ui
-                .textarea(&mut buf)
-                .read_only()
-                .mono()
-                .no_wrap()
-                .unframed()
-                .w_fill()
-                .h_fill();
-            for r in ip_ranges {
-                ta = ta.highlight(r, ip_bg);
-            }
-            for r in rep_ranges {
-                ta = ta.highlight(r, warn_bg);
-            }
-            for r in err_ranges {
-                ta = ta.highlight(r, err_bg);
-            }
+    ui.scroll().w_fill().h(Sizing::FILL).body(|ui| {
+        ui.column().w_fill().px(14.0).py(10.0).body(|ui| {
+            ui.rich_text::<()>(|t| {
+                let mut first = true;
+                for raw_line in content.lines() {
+                    if !first {
+                        t.text("\n").mono();
+                    }
+                    first = false;
+                    let line = raw_line.trim_end_matches('\r');
+                    let trimmed = line.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    if trimmed.starts_with("# ===") && trimmed.ends_with("===") {
+                        t.bold(line).mono().text_color(p.text2);
+                    } else if trimmed.starts_with("# repeated:") {
+                        t.text(line).mono().text_color(p.warning);
+                    } else if trimmed.starts_with('#') {
+                        t.text(line).mono().text_color(p.text3);
+                    } else {
+                        let (before_hash, hash_part) = match line.find('#') {
+                            Some(pos) => (&line[..pos], Some(&line[pos..])),
+                            None => (line, None),
+                        };
+                        let lead_len = before_hash.len() - before_hash.trim_start().len();
+                        let after_lead = &before_hash[lead_len..];
+                        let mut parts = after_lead.split_whitespace();
+                        let valid_ip_len = parts.next().and_then(|ip| {
+                            let has_host = parts.next().is_some();
+                            (has_host && core_hosts::parse_ip_version(ip).is_some())
+                                .then_some(ip.len())
+                        });
+                        if let Some(ip_len) = valid_ip_len {
+                            if lead_len > 0 {
+                                t.text(&before_hash[..lead_len]).mono().text_color(p.text1);
+                            }
+                            let ip_slice = &after_lead[..ip_len];
+                            let hosts_slice = &after_lead[ip_len..];
+                            t.text(ip_slice).mono().text_color(p.primary_variant);
+                            if !hosts_slice.is_empty() {
+                                t.text(hosts_slice).mono().text_color(p.text1);
+                            }
+                            if let Some(comment) = hash_part {
+                                t.text(comment).mono().text_color(p.text3);
+                            }
+                        } else {
+                            t.text(line).mono().text_color(p.error).bg(err_bg);
+                        }
+                    }
+                }
+            })
+            .text_size(FS_SUB)
+            .line_height(19.0)
+            .tabular_nums(true)
+            .w_fill()
+            .selectable();
         });
+    });
 }
 
 /// Renders all Hosts drawers and modals (wired via `PAGES` table).

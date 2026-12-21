@@ -53,6 +53,7 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                     ToastKind::Success,
                     t_args("hosts_toast_imported", &[&added.to_string()]),
                 );
+                apply_immediately_if_direct(state);
             }
             Err(err) => state.toast(ToastKind::Error, err),
         }
@@ -229,10 +230,12 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                                     if ui
                                                         .button(&perm_btn)
                                                         .small()
+                                                        .tooltip(&perm_desc)
                                                         .disabled(state.hosts.op_busy)
                                                         .clicked()
                                                     {
-                                                        req_acl = Some(!state.hosts.can_write_directly);
+                                                        req_acl =
+                                                            Some(!state.hosts.can_write_directly);
                                                     }
                                                 },
                                             );
@@ -546,7 +549,11 @@ pub fn render_history_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
             }
         }
         state.hosts.selected_id = None;
-        state.toast(ToastKind::Info, t_pub("hosts_toast_cleared_custom"));
+        if state.hosts.can_write_directly {
+            apply_immediately_if_direct(state);
+        } else {
+            state.toast(ToastKind::Info, t_pub("hosts_toast_cleared_custom"));
+        }
         request_close = true;
     } else if restore_baseline_req {
         state.hosts.selected_id = None;
@@ -572,6 +579,7 @@ pub fn render_history_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
             content: core_hosts::strip_managed_block(&content),
         });
         state.hosts.selected_id = None;
+        apply_immediately_if_direct(state);
         request_close = true;
     }
 
@@ -752,6 +760,7 @@ pub fn render_trash_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiStat
             ToastKind::Success,
             t_args("hosts_toast_restored", &[&title]),
         );
+        apply_immediately_if_direct(state);
         request_close = true;
     }
     if let Some(tid) = purge_tid {
@@ -1115,6 +1124,9 @@ pub fn render_preset_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                 state.hosts.selected_id = Some(id);
             }
             request_close = true;
+            if auto_refresh_id.is_none() {
+                apply_immediately_if_direct(state);
+            }
         }
     }
 

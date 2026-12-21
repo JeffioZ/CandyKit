@@ -874,8 +874,10 @@ pub struct HostsUiState {
     pub doh_view_text: bool,
     pub can_write_directly: bool,
     pub op_busy: bool,
-    /// Suppresses `uac_bar` pop-up during silent direct-write applies (e.g. tray toggle).
+    /// Suppresses `uac_bar` pop-up during silent direct-write applies (e.g. tray toggle / auto-apply).
     pub silent_applying: bool,
+    /// Debounce deadline for auto-applying local editor edits in direct-write mode.
+    pub auto_apply_deadline: Option<Instant>,
     pub refreshing: bool,
     pub refresh_started_at: Option<Instant>,
     pub settings_drawer_open: bool,
@@ -892,14 +894,20 @@ pub struct HostsUiState {
 
 impl HostsUiState {
     pub fn pending_count(&self) -> usize {
-        if !self.loaded || self.silent_applying {
+        if !self.loaded
+            || self.silent_applying
+            || (self.can_write_directly && self.auto_apply_deadline.is_some())
+        {
             return 0;
         }
         core_hosts::count_draft_changes(&self.committed, &self.draft)
     }
 
     pub fn is_preset_dirty(&self, preset: &core_hosts::HostsPreset) -> bool {
-        if !self.loaded || self.silent_applying {
+        if !self.loaded
+            || self.silent_applying
+            || (self.can_write_directly && self.auto_apply_deadline.is_some())
+        {
             return false;
         }
         self.committed
