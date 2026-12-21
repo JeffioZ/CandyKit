@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use candykit_core::automation as auto;
 use candykit_core::ctx_menu as core_ctx;
+use candykit_core::hosts as core_hosts;
 use candykit_core::repo_monitor as core_mon;
 
 use crate::automation::processes::PickItem;
@@ -21,6 +22,7 @@ pub enum Page {
     Startup,
     Ctx,
     Monitor,
+    Hosts,
     Settings,
 }
 
@@ -604,6 +606,10 @@ pub enum UndoPayload {
         index: usize,
         rule: core_ctx::CtxRule,
     },
+    RestoreHostsPreset {
+        trash_id: String,
+        preset: core_hosts::HostsPreset,
+    },
     RestoreWallpaper {
         path: String,
         light_was: bool,
@@ -790,6 +796,123 @@ pub struct TrayMenuState {
     /// True when `active_idx` was set via keyboard arrows (so pointer-out
     /// does not clear keyboard focus; pointer hover resets this to false).
     pub keyboard_nav: bool,
+    /// When true, renders the in-place Hosts Manager preset toggle list.
+    pub hosts_view: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct HostsPresetDrawer {
+    pub editing_id: Option<String>,
+    pub title: String,
+    pub source: core_hosts::HostsSourceKind,
+    pub group: core_hosts::HostsGroupKind,
+    pub url: String,
+    pub refresh_interval: core_hosts::HostsRefreshInterval,
+    pub domains_text: String,
+    pub error: Option<String>,
+    pub closing: bool,
+}
+
+impl HostsPresetDrawer {
+    pub fn new_empty(source: core_hosts::HostsSourceKind) -> Self {
+        Self {
+            editing_id: None,
+            title: String::new(),
+            source,
+            group: core_hosts::HostsGroupKind::Addon,
+            url: String::new(),
+            refresh_interval: core_hosts::HostsRefreshInterval::Hours6,
+            domains_text: String::new(),
+            error: None,
+            closing: false,
+        }
+    }
+
+    pub fn from_preset(preset: &core_hosts::HostsPreset) -> Self {
+        let domains_text = preset
+            .meta
+            .domains
+            .iter()
+            .map(|d| d.domain.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        Self {
+            editing_id: Some(preset.meta.id.clone()),
+            title: preset.meta.title.clone(),
+            source: preset.meta.source,
+            group: preset.meta.group,
+            url: preset.meta.url.clone(),
+            refresh_interval: preset.meta.refresh_interval,
+            domains_text,
+            error: None,
+            closing: false,
+        }
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        !self.title.trim().is_empty()
+            || !self.url.trim().is_empty()
+            || !self.domains_text.trim().is_empty()
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct HostsUiState {
+    pub loaded: bool,
+    pub committed: Vec<core_hosts::HostsPreset>,
+    pub draft: Vec<core_hosts::HostsPreset>,
+    pub history: Vec<core_hosts::HostsHistoryEntry>,
+    pub committed_trash: Vec<core_hosts::HostsTrashEntry>,
+    pub trash: Vec<core_hosts::HostsTrashEntry>,
+    /// Live external (non-managed) section of Windows system hosts currently on disk.
+    pub live_system_external: Option<String>,
+    pub last_sys_hosts_mtime: Option<std::time::SystemTime>,
+    pub last_sys_hosts_probe: Option<Instant>,
+    /// `None` selects "Current Hosts" (merged preview); `Some(id)` selects a single preset.
+    pub selected_id: Option<String>,
+    /// For DoH presets: `false` = domain status cards, `true` = generated hosts text.
+    pub doh_view_text: bool,
+    pub can_write_directly: bool,
+    pub op_busy: bool,
+    /// Suppresses `uac_bar` pop-up during silent direct-write applies (e.g. tray toggle).
+    pub silent_applying: bool,
+    pub refreshing: bool,
+    pub refresh_started_at: Option<Instant>,
+    pub settings_drawer_open: bool,
+    pub settings_drawer_closing: bool,
+    pub history_drawer_open: bool,
+    pub history_drawer_closing: bool,
+    pub trash_drawer_open: bool,
+    pub trash_drawer_closing: bool,
+    pub preset_drawer: Option<HostsPresetDrawer>,
+    pub apply_modal_open: bool,
+    pub apply_grant_check: bool,
+    pub empty_trash_modal_open: bool,
+}
+
+impl HostsUiState {
+    pub fn pending_count(&self) -> usize {
+        if !self.loaded || self.silent_applying {
+            return 0;
+        }
+        core_hosts::count_draft_changes(&self.committed, &self.draft)
+    }
+
+    pub fn is_preset_dirty(&self, preset: &core_hosts::HostsPreset) -> bool {
+        if !self.loaded || self.silent_applying {
+            return false;
+        }
+        self.committed
+            .iter()
+            .find(|c| c.meta.id == preset.meta.id)
+            .is_none_or(|c| c != preset)
+    }
+
+    pub fn has_custom_presets(&self) -> bool {
+        self.draft
+            .iter()
+            .any(|p| p.meta.source != core_hosts::HostsSourceKind::SystemBase)
+    }
 }
 
 /// Commands delivered from the Win32 tray/hidden-window layer to `CandyKitApp`.
@@ -840,6 +963,8 @@ pub struct UiState {
     pub startup: StartupUiState,
     /// Open-source Project Updates (GitHub) monitor page state.
     pub monitor: MonitorUiState,
+    /// System Hosts Manager page state.
+    pub hosts: HostsUiState,
     /// Open-source licenses right-side sheet.
     pub licenses_open: bool,
     /// HUD page live preview key (VK_CAPITAL / VK_NUMLOCK / VK_SCROLL) and on/off state.
@@ -941,6 +1066,7 @@ impl UiState {
                 loaded: true,
                 ..Default::default()
             },
+            hosts: HostsUiState::default(),
             licenses_open: false,
             hud_preview_vk: crate::popups::VK_CAPITAL,
             hud_preview_on: true,
@@ -1012,8 +1138,16 @@ impl UiState {
                 .is_some_and(|d| !d.closing && d.is_dirty())
             || !self.ctx_mgr.pending_hklm.is_empty()
             || !self.startup.pending_ops.is_empty()
+            || self.hosts.op_busy
+            || self.hosts.pending_count() > 0
             || self.ctx_mgr.op_busy
             || self.startup.op_busy
+            || self.hosts.op_busy
+            || self
+                .hosts
+                .preset_drawer
+                .as_ref()
+                .is_some_and(|d| !d.closing && d.is_dirty())
     }
 
     /// Switches active page with rail-indicator glide, scroll reset, and
@@ -1095,6 +1229,9 @@ impl UiState {
         if next == Page::Monitor {
             crate::ui::pages::monitor::on_enter_page(self);
         }
+        if next == Page::Hosts {
+            crate::ui::pages::hosts::on_enter_page(self);
+        }
         if let Some(d) = self.auto_drawer.as_mut()
             && !d.closing
         {
@@ -1165,6 +1302,32 @@ impl UiState {
             self.monitor.network_drawer_closing = true;
             self.close_dialog_queue.push("monitor_network_drawer");
         }
+        if self.hosts.settings_drawer_open && !self.hosts.settings_drawer_closing {
+            self.hosts.settings_drawer_closing = true;
+            self.close_dialog_queue.push("hosts_settings_drawer");
+        }
+        if self.hosts.history_drawer_open && !self.hosts.history_drawer_closing {
+            self.hosts.history_drawer_closing = true;
+            self.close_dialog_queue.push("hosts_history_drawer");
+        }
+        if self.hosts.trash_drawer_open && !self.hosts.trash_drawer_closing {
+            self.hosts.trash_drawer_closing = true;
+            self.close_dialog_queue.push("hosts_trash_drawer");
+        }
+        if let Some(d) = self.hosts.preset_drawer.as_mut()
+            && !d.closing
+        {
+            d.closing = true;
+            self.close_dialog_queue.push("hosts_preset_drawer");
+        }
+        if self.hosts.apply_modal_open {
+            self.hosts.apply_modal_open = false;
+            self.close_dialog_queue.push("hosts_apply_modal");
+        }
+        if self.hosts.empty_trash_modal_open {
+            self.hosts.empty_trash_modal_open = false;
+            self.close_dialog_queue.push("hosts_empty_trash_modal");
+        }
         if self.licenses_open {
             self.licenses_open = false;
             self.close_dialog_queue.push("licenses_drawer");
@@ -1228,6 +1391,15 @@ impl UiState {
                 .tasks()
                 .cancel(crate::ui::pages::startup::SLOT_STARTUP_SCAN);
         }
+        self.hosts.settings_drawer_open = false;
+        self.hosts.settings_drawer_closing = false;
+        self.hosts.history_drawer_open = false;
+        self.hosts.history_drawer_closing = false;
+        self.hosts.trash_drawer_open = false;
+        self.hosts.trash_drawer_closing = false;
+        self.hosts.preset_drawer = None;
+        self.hosts.apply_modal_open = false;
+        self.hosts.empty_trash_modal_open = false;
         self.licenses_open = false;
     }
 

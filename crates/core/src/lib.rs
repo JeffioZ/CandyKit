@@ -6,6 +6,7 @@ pub mod ctx_catalog;
 pub mod ctx_menu;
 pub mod encoding;
 pub mod error;
+pub mod hosts;
 pub mod i18n;
 pub mod key_hud;
 mod lz4;

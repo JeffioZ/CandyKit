@@ -59,6 +59,7 @@ mod display_recovery;
 mod find_mouse;
 mod github;
 mod host_window;
+mod hosts;
 mod idle_monitor;
 mod monitor;
 mod power_ctrl;
@@ -295,6 +296,12 @@ fn main() {
     let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     if raw_args.first().is_some_and(|arg| arg == "--ctx-elevated") {
         std::process::exit(ctx::manager::run_elevated_ops(&raw_args[1..]));
+    }
+    if raw_args
+        .first()
+        .is_some_and(|arg| arg == "--hosts-elevated")
+    {
+        std::process::exit(hosts::elevation::run_elevated_ops(&raw_args[1..]));
     }
     if raw_args.first().is_some_and(|arg| arg == "ctx") {
         std::process::exit(ctx::exec::run_ctx(&raw_args[1..]));

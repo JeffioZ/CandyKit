@@ -11,7 +11,10 @@ use crate::{t_args, t_pub};
 pub(crate) fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let ctx_cnt = state.ctx_mgr.pending_hklm.len();
     let startup_cnt = state.startup.pending_ops.len();
-    let total = ctx_cnt + startup_cnt;
+    let hosts_cnt = state.hosts.pending_count();
+    let total = ctx_cnt + startup_cnt + hosts_cnt;
+    let hosts_only_direct =
+        hosts_cnt > 0 && ctx_cnt == 0 && startup_cnt == 0 && state.hosts.can_write_directly;
     let show = total > 0;
     let mut display_total = 1usize;
     ui.local_mut(
@@ -34,7 +37,7 @@ pub(crate) fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     }
     let x = ((t - 0.55) / 0.45).clamp(0.0, 1.0);
     let reveal = x * x * (3.0 - 2.0 * x);
-    let busy = state.ctx_mgr.op_busy || state.startup.op_busy;
+    let busy = state.ctx_mgr.op_busy || state.startup.op_busy || state.hosts.op_busy;
     let hc = crate::theme::contrast::active();
     let (bg, border, fg) = if hc {
         (p.l0, p.primary, p.text1)
@@ -63,7 +66,12 @@ pub(crate) fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             .px(12.0)
             .py(7.0)
             .body(|ui| {
-                ui.text(t_args("startup_uac_banner", &[&display_total.to_string()]))
+                let banner_msg = if hosts_only_direct {
+                    t_args("hosts_uac_banner_direct", &[&display_total.to_string()])
+                } else {
+                    t_args("startup_uac_banner", &[&display_total.to_string()])
+                };
+                ui.text(banner_msg)
                     .w(Sizing::FILL)
                     .text_size(FS_SUB)
                     .font_medium()
@@ -77,16 +85,24 @@ pub(crate) fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     if discard.clicked() && !busy && show {
                         state.ctx_mgr.pending_hklm.clear();
                         state.startup.pending_ops.clear();
+                        if hosts_cnt > 0 {
+                            state.hosts.draft = state.hosts.committed.clone();
+                            state.hosts.trash = state.hosts.committed_trash.clone();
+                        }
                     }
-                    let mut apply = ui
-                        .button(t_args("ctxm_apply_hklm", &[&display_total.to_string()]))
-                        .primary()
-                        .small();
+                    let apply_lbl = if hosts_only_direct {
+                        t_args("hosts_apply_direct", &[&display_total.to_string()])
+                    } else {
+                        t_args("ctxm_apply_hklm", &[&display_total.to_string()])
+                    };
+                    let mut apply = ui.button(apply_lbl).primary().small();
                     if busy {
                         apply = apply.disabled(true);
                     }
                     if apply.clicked() && !busy && show {
-                        if startup_cnt > 0 && ctx_cnt == 0 {
+                        if hosts_cnt > 0 && ctx_cnt == 0 && startup_cnt == 0 {
+                            crate::ui::pages::hosts::request_apply_pending(state);
+                        } else if startup_cnt > 0 && ctx_cnt == 0 {
                             state.open_confirm(ConfirmModal::ApplyPendingStartup);
                         } else {
                             state.open_confirm(ConfirmModal::ApplyPendingHklm);

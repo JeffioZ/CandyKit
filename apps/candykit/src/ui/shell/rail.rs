@@ -10,6 +10,7 @@ use crate::ui::widgets::{ContainerDynExt, UiDynExt, draw_brand_logo};
 pub(crate) fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let ctx_pending = state.ctx_mgr.pending_hklm.len();
     let startup_pending = state.startup.pending_ops.len();
+    let hosts_pending = state.hosts.pending_count();
     let monitor_updatable = state.monitor.updatable_count();
     let mut nav_page = state.page;
 
@@ -87,6 +88,7 @@ pub(crate) fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 Page::Startup => startup_pending,
                                 Page::Ctx => ctx_pending,
                                 Page::Monitor => monitor_updatable,
+                                Page::Hosts => hosts_pending,
                                 _ => 0,
                             };
                             if badge > 0 {

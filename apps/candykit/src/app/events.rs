@@ -18,6 +18,8 @@ pub enum AppEvent {
     ThemeUpdated,
     /// Lightweight repaint + locale/update-pill resync request.
     UiRefresh,
+    /// Hosts presets/history/trash changed on disk (CLI or background refresh).
+    HostsReloaded,
     Toast {
         kind: ToastKind,
         message: String,

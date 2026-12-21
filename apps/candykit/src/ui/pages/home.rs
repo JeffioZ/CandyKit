@@ -761,7 +761,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         }
     });
 
-    // ---- Section 2: More tools (3-column navigation cards) -----------------
+    // ---- Section 2: More tools (2x2 navigation cards) ----------------------
     ui.text(t_pub("section_more_tools"))
         .text_size(FS_CTRL)
         .font_semibold()
@@ -769,7 +769,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         .mt(10.0)
         .mb(5.0)
         .ml(2.0);
-    ui.grid_cols(3).w_fill().gap(10.0).body(|ui| {
+    ui.grid_cols(2).w_fill().gap(10.0).body(|ui| {
         // Tile 1: Screen HUD
         let mut active_parts: Vec<String> = Vec::new();
         if cfg.hud.lock_keys.enabled {
@@ -880,6 +880,29 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             reduced,
         ) {
             state.navigate_to(Page::Monitor);
+        }
+
+        // Tile 4: Hosts Manager
+        let hosts_pending = state.hosts.pending_count();
+        let hosts_tag = (hosts_pending > 0)
+            .then(|| t_args("home_startup_pending_tag", &[&hosts_pending.to_string()]));
+        if home_tool_card(
+            ui,
+            p,
+            "hosts",
+            IconName::Globe,
+            &t_pub("page_hosts"),
+            hosts_tag.as_deref(),
+            if hosts_pending > 0 {
+                TagTone::Warning
+            } else {
+                TagTone::Neutral
+            },
+            &t_pub("home_hosts_sub"),
+            false,
+            reduced,
+        ) {
+            state.navigate_to(Page::Hosts);
         }
     });
 }

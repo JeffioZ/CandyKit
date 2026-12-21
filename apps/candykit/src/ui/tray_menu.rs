@@ -15,14 +15,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     ShowWindow,
 };
 
-use crate::ui::state::{TrayMenuPlacement, TrayMenuState};
+use crate::ui::state::{Page, TrayMenuPlacement, TrayMenuState, UiState};
 use crate::ui::tokens::{
     CandyPalette, FS_CTRL, FS_SUB, HUD_COUNT_BG_DARK_RGB, HUD_COUNT_FG_DARK_RGB,
     L3_BORDER_DARK_RGB, L3_PILL_IDLE_DARK_RGB, R_SM, build_cpui_theme, candy_fonts, candy_locale,
     palette,
 };
 use crate::ui::widgets::{ContainerDynExt, UiDynExt};
-use crate::{cfg_map, t_pub};
+use crate::{cfg_map, t_args, t_pub};
 
 pub const MENU_W_ZH: f32 = 188.0;
 pub const MENU_W_EN: f32 = 208.0;
@@ -42,11 +42,12 @@ fn menu_width() -> f32 {
     menu_width_for(crate::current_lang())
 }
 
-fn menu_height() -> f32 {
+fn menu_height(has_hosts: bool) -> f32 {
+    let extra = if has_hosts { 30.0 } else { 0.0 };
     if crate::system::is_windows_11() {
-        MENU_H
+        MENU_H + extra
     } else {
-        MENU_H + 2.0
+        MENU_H + extra + 2.0
     }
 }
 
@@ -61,11 +62,12 @@ pub fn compute_placement(
     cursor_px: (i32, i32),
     work_px: (i32, i32, i32, i32),
     dpi: u32,
+    has_hosts: bool,
 ) -> TrayMenuPlacement {
     let dpi = dpi.max(96);
     let scale = (dpi as f32) / 96.0;
     let w_px = (menu_width() * scale).round() as i32;
-    let h_px = (menu_height() * scale).round() as i32;
+    let h_px = (menu_height(has_hosts) * scale).round() as i32;
     let margin_px = (6.0 * scale).round() as i32;
     let offset_x_px = (16.0 * scale).round() as i32;
 
@@ -92,6 +94,7 @@ pub fn window_options(
     placement: TrayMenuPlacement,
     dark: bool,
     lang: candykit_core::i18n::Lang,
+    has_hosts: bool,
 ) -> Options {
     // Crisp zero-trail hover matching native OS context menus (prevents
     // adjacent rows from fusing during fast pointer sweeps).
@@ -107,7 +110,7 @@ pub fn window_options(
     }
 
     Options::new("CandyKit Tray Menu")
-        .size(menu_width_for(lang), menu_height())
+        .size(menu_width_for(lang), menu_height(has_hosts))
         .position(placement.win_x, placement.win_y)
         .decorations(false)
         .transparent(false)
@@ -133,6 +136,7 @@ enum TrayAction {
     TimedPreset(u64),
     ToggleIdle,
     SwitchTheme,
+    EnterHosts,
     OpenSettings,
     CheckUpdates,
     Exit,
@@ -157,19 +161,39 @@ fn format_remaining_compact(secs: u64) -> String {
 }
 
 /// Renders the opaque rounded `cpui` tray menu. Returns `true` to close.
-pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark: bool) -> bool {
+pub fn render(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    menu: &mut TrayMenuState,
+    state: &mut UiState,
+    dark: bool,
+) -> bool {
+    let has_hosts = state.hosts.has_custom_presets();
     if menu.chrome_dark != Some(dark) {
         let first_frame = menu.chrome_dark.is_none();
         menu.chrome_dark = Some(dark);
-        apply_tray_window_chrome(ui, dark, first_frame, menu.placement);
+        apply_tray_window_chrome(ui, dark, first_frame, menu.placement, has_hosts);
     }
 
     let focused = ui.window_focused();
     if focused {
         menu.had_focus = true;
     }
-    if ui.key_pressed(Key::Escape) || (menu.had_focus && !focused) {
+    if ui.key_pressed(Key::Escape) {
+        if menu.hosts_view {
+            menu.hosts_view = false;
+            menu.active_idx = None;
+            ui.request_repaint();
+            return false;
+        }
         return true;
+    }
+    if menu.had_focus && !focused {
+        return true;
+    }
+
+    if menu.hosts_view {
+        return render_hosts_subview(ui, p, menu, state, dark);
     }
 
     let (nosleep_on, idle_on) = cfg_map(|c| (c.power.stay_awake, c.idle.enabled));
@@ -190,6 +214,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
         TrayAction::TimedPreset(120),
         TrayAction::ToggleIdle,
         TrayAction::SwitchTheme,
+    ]);
+    if has_hosts {
+        actions.push(TrayAction::EnterHosts);
+    }
+    actions.extend([
         TrayAction::OpenSettings,
         TrayAction::CheckUpdates,
         TrayAction::Exit,
@@ -468,6 +497,14 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
         });
         loop_ctx.row(ui, p, MenuRow::new(&theme_lbl, TrayAction::SwitchTheme));
 
+        if has_hosts {
+            loop_ctx.row(
+                ui,
+                p,
+                MenuRow::new(&t_pub("page_hosts"), TrayAction::EnterHosts).submenu(),
+            );
+        }
+
         menu_sep(ui, dark);
 
         // App Settings (opens main window directly to Settings page)
@@ -541,6 +578,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
                 crate::theme::engine::manual_switch();
                 close_now = true;
             }
+            TrayAction::EnterHosts => {
+                menu.hosts_view = true;
+                menu.active_idx = None;
+                ui.request_repaint();
+            }
             TrayAction::OpenSettings => {
                 crate::show_settings();
                 close_now = true;
@@ -592,10 +634,10 @@ pub fn hide_window(ui: &Ui<'_>) {
 /// Applies exact physical-pixel position and size in a single atomic Win32
 /// `SetWindowPos` call (handles mixed-DPI multi-monitor setups; no-op when the
 /// initial `winit` placement already matches exact pixels).
-fn apply_menu_bounds(ui: &mut Ui<'_>, placement: TrayMenuPlacement) {
+fn apply_menu_bounds(ui: &mut Ui<'_>, placement: TrayMenuPlacement, has_hosts: bool) {
     let scale = (placement.dpi.max(96) as f32) / 96.0;
     let w_px = (menu_width() * scale).round() as i32;
-    let h_logical = menu_height();
+    let h_logical = menu_height(has_hosts);
     let h_px = (h_logical * scale).round() as i32;
     if let Some(hwnd) = tray_hwnd(ui) {
         unsafe {
@@ -629,13 +671,14 @@ fn apply_tray_window_chrome(
     dark: bool,
     first_frame: bool,
     placement: TrayMenuPlacement,
+    has_hosts: bool,
 ) {
     let Some(hwnd) = tray_hwnd(ui) else {
         return;
     };
     crate::ui::apply_frameless_dwm_chrome(hwnd, dark, crate::theme::elevated_brush());
     if first_frame {
-        apply_menu_bounds(ui, placement);
+        apply_menu_bounds(ui, placement, has_hosts);
         unsafe {
             let _ = SetForegroundWindow(hwnd);
         }
@@ -666,6 +709,7 @@ struct MenuRow<'a> {
     bold: bool,
     checked: bool,
     danger: bool,
+    submenu: bool,
 }
 
 impl<'a> MenuRow<'a> {
@@ -676,6 +720,7 @@ impl<'a> MenuRow<'a> {
             bold: false,
             checked: false,
             danger: false,
+            submenu: false,
         }
     }
 
@@ -691,6 +736,11 @@ impl<'a> MenuRow<'a> {
 
     fn danger(mut self) -> Self {
         self.danger = true;
+        self
+    }
+
+    fn submenu(mut self) -> Self {
+        self.submenu = true;
         self
     }
 }
@@ -771,6 +821,7 @@ fn menu_row(
             });
         let txt = ui
             .text(item.label)
+            .w(Sizing::FILL)
             .text_size(FS_CTRL)
             .text_color(fg)
             .truncate();
@@ -779,6 +830,181 @@ fn menu_row(
         } else {
             txt.font_normal();
         }
+        if item.submenu {
+            ui.icon(IconName::ChevronRight)
+                .size(12.0)
+                .text_color(p.text3);
+        }
     });
     (resp.clicked(), resp.hovered())
+}
+
+/// In-place Hosts Manager preset toggle list inside the same tray menu window.
+fn render_hosts_subview(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    menu: &mut TrayMenuState,
+    state: &mut UiState,
+    dark: bool,
+) -> bool {
+    let mut go_back = false;
+    let mut toggle_id: Option<String> = None;
+    let mut apply_now = false;
+    let mut open_hosts_page = false;
+
+    let pending_cnt = state.hosts.pending_count();
+    let direct_write = state.hosts.can_write_directly;
+
+    let mut root = ui.column().fill().p(4.0).gap(2.0).bg(p.l3);
+    if !crate::system::is_windows_11() {
+        root = root.border(1.0, p.outline);
+    }
+    root.body(|ui| {
+        // Back row
+        let back_resp = ui
+            .row()
+            .w_fill()
+            .h(28.0)
+            .px(8.0)
+            .rounded(R_SM)
+            .items_center()
+            .gap(6.0)
+            .hover(|s| s.bg(p.menu_hover))
+            .active(|s| s.bg(p.menu_active))
+            .body_with_response(|ui| {
+                ui.icon(IconName::ChevronLeft)
+                    .size(12.0)
+                    .text_color(p.text2);
+                ui.text(t_pub("hosts_tray_back"))
+                    .text_size(FS_CTRL)
+                    .font_semibold()
+                    .text_color(p.text1)
+                    .truncate();
+            });
+        if back_resp.clicked() {
+            go_back = true;
+        }
+
+        menu_sep(ui, dark);
+
+        // Scrollable custom presets list
+        ui.scroll().w_fill().h(Sizing::FILL).body(|ui| {
+            ui.column().w_fill().gap(2.0).body(|ui| {
+                for preset in &state.hosts.draft {
+                    if preset.meta.source == candykit_core::hosts::HostsSourceKind::SystemBase {
+                        continue;
+                    }
+                    let id = preset.meta.id.clone();
+                    let checked = preset.meta.enabled;
+                    let resp = ui
+                        .row()
+                        .w_fill()
+                        .h(28.0)
+                        .px(8.0)
+                        .rounded(R_SM)
+                        .items_center()
+                        .gap(6.0)
+                        .hover(|s| s.bg(p.menu_hover))
+                        .active(|s| s.bg(p.menu_active))
+                        .body_with_response(|ui| {
+                            ui.row()
+                                .w(14.0)
+                                .h(14.0)
+                                .items_center()
+                                .justify_center()
+                                .body(|ui| {
+                                    if checked {
+                                        ui.icon(IconName::Check).size(12.0).text_color(p.primary);
+                                    }
+                                });
+                            ui.text(&preset.meta.title)
+                                .text_size(FS_CTRL)
+                                .text_color(p.text1)
+                                .truncate();
+                        });
+                    if resp.clicked() {
+                        toggle_id = Some(id);
+                    }
+                }
+            });
+        });
+
+        menu_sep(ui, dark);
+
+        // Footer action: Apply (when pending under UAC) or Open Hosts Manager
+        if !direct_write && pending_cnt > 0 {
+            let lbl = t_args("ctxm_apply_hklm", &[&pending_cnt.to_string()]);
+            let resp = ui
+                .row()
+                .w_fill()
+                .h(28.0)
+                .px(8.0)
+                .rounded(R_SM)
+                .items_center()
+                .gap(6.0)
+                .hover(|s| s.bg(p.menu_hover))
+                .active(|s| s.bg(p.menu_active))
+                .body_with_response(|ui| {
+                    ui.icon(IconName::Shield).size(12.0).text_color(p.primary);
+                    ui.text(&lbl)
+                        .text_size(FS_CTRL)
+                        .font_semibold()
+                        .text_color(p.primary_variant)
+                        .truncate();
+                });
+            if resp.clicked() {
+                apply_now = true;
+            }
+        } else {
+            let resp = ui
+                .row()
+                .w_fill()
+                .h(28.0)
+                .px(8.0)
+                .rounded(R_SM)
+                .items_center()
+                .gap(6.0)
+                .hover(|s| s.bg(p.menu_hover))
+                .active(|s| s.bg(p.menu_active))
+                .body_with_response(|ui| {
+                    ui.row().w(14.0).h(14.0).body(|_| {});
+                    ui.text(t_pub("hosts_tray_open"))
+                        .text_size(FS_CTRL)
+                        .text_color(p.text2)
+                        .truncate();
+                });
+            if resp.clicked() {
+                open_hosts_page = true;
+            }
+        }
+    });
+
+    if go_back {
+        menu.hosts_view = false;
+        menu.active_idx = None;
+        ui.request_repaint();
+        return false;
+    }
+    if let Some(id) = toggle_id {
+        if !state.hosts.op_busy {
+            candykit_core::hosts::toggle_preset_in_list(&mut state.hosts.draft, &id);
+            if state.hosts.can_write_directly {
+                state.hosts.silent_applying = true;
+                crate::ui::pages::hosts::spawn_apply(state, false, None);
+            }
+        }
+        ui.request_repaint();
+        return false;
+    }
+    if apply_now {
+        crate::ui::pages::hosts::spawn_apply(state, false, None);
+        menu.hosts_view = false;
+        return true;
+    }
+    if open_hosts_page {
+        crate::ui::open_page(Page::Hosts);
+        menu.hosts_view = false;
+        return true;
+    }
+    false
 }

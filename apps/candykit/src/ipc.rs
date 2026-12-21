@@ -221,6 +221,12 @@ fn handle_request(request: &str) -> String {
             Ok(()) => "ok reload".into(),
             Err(error) => format!("err: {error}"),
         },
+        "hosts:reload" => {
+            crate::app::AppRuntime::global()
+                .bus()
+                .publish(crate::app::AppEvent::HostsReloaded);
+            "ok hosts:reload".into()
+        }
         "ping" => "pong".into(),
         _ => format!("err: unknown request: {request}"),
     }
@@ -276,7 +282,7 @@ pub fn run_cli(args: &[String]) -> i32 {
     let rest = &args[1..];
     let arguments_valid = match command.as_str() {
         // nosleep validates its own flags below (allows --for plus --screen).
-        "nosleep" => true,
+        "nosleep" | "hosts" => true,
         "monitor" | "autostart" => rest.len() <= 1,
         "screen" => rest.len() == 1 && rest[0] == "off",
         "logoff" => rest.is_empty(),
@@ -392,6 +398,7 @@ pub fn run_cli(args: &[String]) -> i32 {
                 }
             }
         }
+        "hosts" => run_hosts_cli(rest),
         "config:reload" => pipe_or_error("config:reload"),
         "status" => pipe_or_error("status"),
         "version" | "--version" | "-V" => {
@@ -405,6 +412,114 @@ pub fn run_cli(args: &[String]) -> i32 {
         _ => {
             console_println(&crate::t_pub("cli_unknown"));
             console_println(&crate::t_pub("cli_usage"));
+            1
+        }
+    }
+}
+
+/// Runs `candykit hosts <list|show|on|off|toggle|use|refresh> [name_or_id]`.
+fn run_hosts_cli(args: &[String]) -> i32 {
+    let sub = args.first().map(String::as_str).unwrap_or("list");
+    let cfg = candykit_core::schema::load_config(&crate::paths::read_config_path())
+        .map(|l| l.config.hosts)
+        .unwrap_or_default();
+    let mut store = crate::hosts::store::load_store(&cfg.custom_hosts_path);
+
+    match sub {
+        "list" => {
+            for p in &store.presets {
+                if p.meta.source == candykit_core::hosts::HostsSourceKind::SystemBase {
+                    continue;
+                }
+                let flag = if p.meta.enabled { "[ON] " } else { "[OFF]" };
+                console_println(&format!("{} {}  ({})", flag, p.meta.title, p.meta.id));
+            }
+            0
+        }
+        "show" => {
+            let merged = candykit_core::hosts::merge_presets(&store.presets, cfg.remove_duplicate);
+            console_println(&merged.managed_text);
+            0
+        }
+        "on" | "off" | "toggle" | "use" => {
+            let Some(query) = args.get(1) else {
+                console_error("usage: CandyKit hosts <list|show|on|off|toggle|use|refresh> [name]");
+                return 1;
+            };
+            let Some(idx) = store.presets.iter().position(|p| {
+                p.meta.source != candykit_core::hosts::HostsSourceKind::SystemBase
+                    && (p.meta.id.eq_ignore_ascii_case(query)
+                        || p.meta.title.eq_ignore_ascii_case(query))
+            }) else {
+                console_error(&format!("hosts profile not found: {query}"));
+                return 1;
+            };
+            let id = store.presets[idx].meta.id.clone();
+            match sub {
+                "toggle" => {
+                    candykit_core::hosts::toggle_preset_in_list(&mut store.presets, &id);
+                }
+                "on" | "use" => {
+                    if !store.presets[idx].meta.enabled {
+                        candykit_core::hosts::toggle_preset_in_list(&mut store.presets, &id);
+                    }
+                }
+                "off" => {
+                    store.presets[idx].meta.enabled = false;
+                }
+                _ => {}
+            }
+            match crate::hosts::apply_presets(&store.presets, &mut store.history, &cfg, false, None)
+            {
+                Ok(_) => {
+                    let _ = send("hosts:reload");
+                    console_println(&crate::t_pub("hosts_toast_applied"));
+                    0
+                }
+                Err(err) => {
+                    console_error(&err);
+                    1
+                }
+            }
+        }
+        "refresh" => {
+            let mut changed_enabled = false;
+            for preset in &mut store.presets {
+                if matches!(
+                    preset.meta.source,
+                    candykit_core::hosts::HostsSourceKind::RemoteUrl
+                        | candykit_core::hosts::HostsSourceKind::DohDomains
+                ) {
+                    if let Err(err) = crate::hosts::refresh_single_preset(
+                        preset,
+                        cfg.doh_provider,
+                        &cfg.doh_custom_url,
+                    ) {
+                        console_error(&format!("{}: {err}", preset.meta.title));
+                    } else if preset.meta.enabled {
+                        changed_enabled = true;
+                    }
+                }
+            }
+            let _ = crate::hosts::store::save_presets(&store.presets);
+            if changed_enabled
+                && let Err(err) = crate::hosts::apply_presets(
+                    &store.presets,
+                    &mut store.history,
+                    &cfg,
+                    false,
+                    None,
+                )
+            {
+                console_error(&err);
+                return 1;
+            }
+            let _ = send("hosts:reload");
+            console_println(&crate::t_pub("hosts_toast_refreshed"));
+            0
+        }
+        _ => {
+            console_error("usage: CandyKit hosts <list|show|on|off|toggle|use|refresh> [name]");
             1
         }
     }

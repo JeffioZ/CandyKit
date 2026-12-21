@@ -88,6 +88,7 @@
 | ⌨️&nbsp;**화면 HUD** | **키보드** 알림(잠금 키 배지 + 4가지 스타일, 9분할 배치, 암호 입력창 자동 음소거를 지원하는 키 입력 HUD)과 **마우스** 찾기(왼쪽 Ctrl 두 번 누르기/마우스 흔들기로 실행하는 다중 모니터 스포트라이트). |
 | 🚀&nbsp;**시작 프로그램** | 시작 앱(레지스트리 Run 키, 시작 폴더, 스토어 앱), 예약된 작업, Windows 서비스를 관리합니다. 관리자 권한이 필요한 변경은 대기열에 모아 한 번의 UAC 승인으로 일괄 적용합니다. |
 | 📦&nbsp;**프로젝트 업데이트** | 로컬 EXE, 프로젝트 폴더 또는 관심 저장소의 GitHub 릴리스/커밋을 추적합니다. 릴리스 노트 확인, Windows 파일 직접 다운로드, 설치된 앱 및 AI 플러그인 일괄 가져오기, 트레이 알림을 지원합니다. |
+| 🌐&nbsp;**Hosts&nbsp;관리** | 로컬 규칙, 원격 URL 구독, 공개 DoH 도메인 조회를 지원합니다. 환경 단일 선택 및 규칙 중복 적용, 실시간 병합 미리보기, IPv4/IPv6 개별 중복 제거, 기록 스냅샷, 휴지통, 변경 사항 일괄 UAC 적용(선택적 단일 파일 직접 쓰기 권한 허용), 트레이 내 전환 및 자동 DNS 캐시 초기화를 제공합니다. |
 | 🔄&nbsp;**자동 업데이트** | 백그라운드 자동 확인과 수동 확인을 지원하며, 승인 후 다운로드·SHA-256 검증·재시작을 자동으로 처리합니다. HTTPS 미러를 통한 다운로드 가속도 선택할 수 있습니다. |
 
 **가볍고 독립적인 단일 실행 파일:** CandyKit은 Rust와 [`cpui`](https://github.com/DEEIX-AI/cpui)로 만든 네이티브 Windows 단일 EXE입니다. 5개 UI 언어(`English`, `简体中文`, `繁體中文`, `日本語`, `한국어`)를 지원하고 시스템 글꼴만 사용하며, 설치 프로그램, 백그라운드 서비스, WebView, 입력 시뮬레이션 또는 별도 런타임이 필요 없습니다. 모든 설정은 `%LOCALAPPDATA%\CandyKit`(포터블 모드에서는 EXE 옆 `data` 폴더)의 읽기 쉬운 TOML 파일에 저장됩니다.
@@ -115,7 +116,7 @@
 
 ## 🤝 크레딧
 
-CandyKit은 [cpui](https://github.com/DEEIX-AI/cpui), [windows-rs](https://crates.io/crates/windows), [serde](https://serde.rs) / [toml](https://github.com/toml-rs/toml) 등 오픈소스 라이브러리를 사용합니다(전체 라이선스 목록은 앱 내 **설정 → 오픈소스 라이선스**에서 확인할 수 있습니다). 절전 방지 기능은 [NoSleep](https://github.com/CHerSun/NoSleep)에서 영감을 받았고, Windows 11 테마 복구는 [Auto Dark Mode의 DWM 새로고침 전략](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs)을 참고해 독립적으로 구현했습니다.
+CandyKit은 [cpui](https://github.com/DEEIX-AI/cpui), [windows-rs](https://crates.io/crates/windows), [serde](https://serde.rs) / [toml](https://github.com/toml-rs/toml) 등 오픈소스 라이브러리를 사용합니다(전체 라이선스 목록은 앱 내 **설정 → 오픈소스 라이선스**에서 확인할 수 있습니다). 절전 방지 기능은 [NoSleep](https://github.com/CHerSun/NoSleep)에서 영감을 받았고, Windows 11 테마 복구는 [Auto Dark Mode의 DWM 새로고침 전략](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs)을 참고해 독립적으로 구현했습니다. Hosts 관리 역시 [SwitchHosts](https://github.com/oldj/SwitchHosts)의 설계를 참고해 독립적으로 구현했습니다.
 
 ## 📄 라이선스
 

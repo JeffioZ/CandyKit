@@ -88,6 +88,7 @@
 | ⌨️&nbsp;**螢幕 HUD** | **鍵盤提示**（鎖定鍵浮卡與可選按鍵提示，支援 4 套樣式、9 宮格停靠與密碼欄自動靜默）與 **滑鼠提示**（跨多螢幕「尋找滑鼠」聚光燈，雙擊左 Ctrl 或晃動滑鼠即可定位游標）。 |
 | 🚀&nbsp;**啟動管理** | 啟用、停用、新增或刪除開機自啟項（登錄 Run 機碼、啟動資料夾、市集應用程式），管理排程工作，啟動/停止系統服務或修改啟動類型；需要系統管理員權限的變更會先暫存，再透過一次 UAC 確認統一套用。 |
 | 📦&nbsp;**專案更新** | 為本機 EXE、專案目錄或僅關注的倉庫追蹤 GitHub Release 與提交，檢視更新說明並直接下載 Windows 安裝檔；可批次匯入已安裝軟體與 AI 外掛，發現新版時系統匣通知。 |
+| 🌐&nbsp;**Hosts&nbsp;管理** | 支援本機規則、遠端 URL 訂閱與公共 DoH 網域解析，提供環境互斥與規則疊加、合併即時預覽、IPv4/IPv6 獨立去重、歷史快照、資源回收筒、暫存後一次 UAC 提權寫入（可選單檔免提權授權）與原位系統匣快捷切換，寫入後自動重新整理 DNS 快取。 |
 | 🔄&nbsp;**自動更新** | 支援背景靜默檢查與手動檢查，確認後自動下載、完成 SHA-256 校驗並重新啟動更新；可選透過 HTTPS 鏡像加速下載。 |
 
 **輕量免安裝：** CandyKit 以 Rust 與 [`cpui`](https://github.com/DEEIX-AI/cpui) 撰寫，為免安裝單一執行檔。介面支援 5 種語言（`English`、`简体中文`、`繁體中文`、`日本語`、`한국어`），僅使用 Windows 系統字型，不需要安裝程式、背景服務、WebView、模擬輸入或額外執行階段。所有設定以可讀的 TOML 檔案保存在 `%LOCALAPPDATA%\CandyKit`（可攜模式下為 EXE 旁的 `data` 目錄）。
@@ -115,7 +116,7 @@
 
 ## 🤝 致謝
 
-CandyKit 使用 [cpui](https://github.com/DEEIX-AI/cpui)、[windows-rs](https://crates.io/crates/windows) 與 [serde](https://serde.rs) / [toml](https://github.com/toml-rs/toml) 等開源函式庫（完整開源授權清單可在應用程式內 **設定 → 開源授權** 檢視）。保持喚醒功能受 [NoSleep](https://github.com/CHerSun/NoSleep) 啟發；Windows 11 主題修復為獨立實作，其重新整理思路參考了 [Auto Dark Mode 的 DWM 刷新策略](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs)。
+CandyKit 使用 [cpui](https://github.com/DEEIX-AI/cpui)、[windows-rs](https://crates.io/crates/windows) 與 [serde](https://serde.rs) / [toml](https://github.com/toml-rs/toml) 等開源函式庫（完整開源授權清單可在應用程式內 **設定 → 開源授權** 檢視）。保持喚醒功能受 [NoSleep](https://github.com/CHerSun/NoSleep) 啟發；Windows 11 主題修復為獨立實作，其重新整理思路參考了 [Auto Dark Mode 的 DWM 刷新策略](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs)；Hosts 管理為獨立實作，功能設計參考了 [SwitchHosts](https://github.com/oldj/SwitchHosts)。
 
 ## 📄 授權
 

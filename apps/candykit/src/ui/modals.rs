@@ -885,6 +885,14 @@ pub(super) fn execute_undo(state: &mut UiState, payload: UndoPayload) {
                 state.toast(ToastKind::Error, err.message());
             }
         }
+        UndoPayload::RestoreHostsPreset { trash_id, preset } => {
+            state.hosts.trash.retain(|t| t.trash_id != trash_id);
+            let id = preset.meta.id.clone();
+            if !state.hosts.draft.iter().any(|p| p.meta.id == id) {
+                state.hosts.draft.push(preset);
+            }
+            state.hosts.selected_id = Some(id);
+        }
         UndoPayload::RestoreWallpaper {
             path,
             light_was,

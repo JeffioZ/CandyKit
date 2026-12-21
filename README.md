@@ -88,6 +88,7 @@
 | ⌨️&nbsp;**Screen&nbsp;HUD** | **Keyboard** notices (lock-key pills + optional Keystroke HUD with 4 styles, 9-grid placement, and password-field silence) and **Mouse** locator (optional multi-monitor **Find My Mouse** spotlight via double-tap Left Ctrl or mouse shake). |
 | 🚀&nbsp;**Startup** | Enable, disable, add, or delete startup apps (registry Run keys, Startup folders, Store apps), manage scheduled tasks, and start/stop Windows services or change their startup type. Admin changes are queued and applied with one UAC prompt ([guide](docs/user-guide.md#startup-management)). |
 | 📦&nbsp;**Project&nbsp;Updates** | Track GitHub releases or commits for local EXEs, project folders, or watch-only repos; read release notes, download Windows assets in place, bulk-import installed apps and AI plugins, and get tray notifications ([guide](docs/user-guide.md#project-updates)). |
+| 🌐&nbsp;**Hosts&nbsp;Manager** | Manage local rules, remote URL feeds, and public DoH domain resolution with exclusive environments and stackable rules, live merged preview, IPv4/IPv6-separated deduplication, permanent original backup & history snapshots, trash, batched one-shot UAC apply (or optional single-file direct write), in-place tray toggle, and automatic DNS cache flush ([guide](docs/user-guide.md#hosts-manager)). |
 | 🔄&nbsp;**Self-Update** | Quiet background checks with on-demand checks from the tray or Settings; confirm once to download, verify with SHA-256, and restart. Optional download acceleration through HTTPS mirrors. |
 
 **Lightweight and self-contained:** CandyKit is a single standalone native Windows EXE built with Rust and [`cpui`](https://github.com/DEEIX-AI/cpui). It ships with five UI languages (`English`, `简体中文`, `繁體中文`, `日本語`, `한국어`), uses system fonts only, and needs no installer, background service, WebView, simulated input, or extra runtime. All settings stay in a readable TOML file inside `%LOCALAPPDATA%\CandyKit` (or a `data` folder beside the EXE in portable mode).
@@ -115,7 +116,7 @@
 
 ## 🤝 Credits
 
-CandyKit is built with [cpui](https://github.com/DEEIX-AI/cpui), [windows-rs](https://crates.io/crates/windows), and [serde](https://serde.rs) / [toml](https://github.com/toml-rs/toml) (full open-source license attributions are available in **Settings → Open-Source Licenses**). Stay Awake was inspired by [NoSleep](https://github.com/CHerSun/NoSleep). Windows 11 theme repair is an independent implementation informed by [Auto Dark Mode's DWM refresh strategy](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs).
+CandyKit is built with [cpui](https://github.com/DEEIX-AI/cpui), [windows-rs](https://crates.io/crates/windows), and [serde](https://serde.rs) / [toml](https://github.com/toml-rs/toml) (full open-source license attributions are available in **Settings → Open-Source Licenses**). Stay Awake was inspired by [NoSleep](https://github.com/CHerSun/NoSleep). Windows 11 theme repair is an independent implementation informed by [Auto Dark Mode's DWM refresh strategy](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs). Hosts Manager is an independent implementation inspired by [SwitchHosts](https://github.com/oldj/SwitchHosts).
 
 ## 📄 License
 

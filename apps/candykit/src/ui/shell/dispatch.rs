@@ -22,6 +22,12 @@ pub(crate) fn drain_event_bus(state: &mut UiState) -> Vec<UiCmd> {
                     bus_cmds.push(UiCmd::Refresh);
                 }
             }
+            crate::app::AppEvent::HostsReloaded => {
+                crate::ui::pages::hosts::reload_from_disk(state);
+                if !matches!(bus_cmds.last(), Some(UiCmd::Refresh)) {
+                    bus_cmds.push(UiCmd::Refresh);
+                }
+            }
             crate::app::AppEvent::TaskFinished {
                 slot,
                 generation,

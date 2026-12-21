@@ -157,6 +157,7 @@ pub(crate) unsafe extern "system" fn hidden_proc(
                     ui::request_reclaim_idle();
                 }
                 monitor::scheduler::tick();
+                hosts::scheduler::tick();
                 LRESULT(0)
             }
             WM_TIMER if wparam.0 == POWER_STATUS_TIMER => {
@@ -315,6 +316,7 @@ pub(crate) unsafe extern "system" fn hidden_proc(
                     theme::refresh_from_registry();
                     theme::apply_to_all();
                     monitor::scheduler::on_system_resume();
+                    hosts::scheduler::on_system_resume();
                 }
                 LRESULT(1)
             }

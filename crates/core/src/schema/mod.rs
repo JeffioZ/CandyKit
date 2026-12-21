@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::automation::{self, Rule};
 use crate::ctx_menu::CtxRule;
+use crate::hosts::{self, DohProviderId, HostsWriteMode};
 use crate::key_hud;
 use crate::repo_monitor::{GitHubAccelPrefs, MonitorSyncFrequency};
 pub use store::{LoadedConfig, load_config, save_config, serialize_config};
@@ -47,6 +48,8 @@ pub struct AppConfig {
     pub github: GitHubSection,
     #[serde(default)]
     pub monitor: MonitorSection,
+    #[serde(default)]
+    pub hosts: HostsSection,
     /// Open extension table for future built-in modules and external plugins,
     /// keyed by `module_id`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -66,6 +69,7 @@ impl Default for AppConfig {
             ctx: CtxSection::default(),
             github: GitHubSection::default(),
             monitor: MonitorSection::default(),
+            hosts: HostsSection::default(),
             extensions: BTreeMap::new(),
         }
     }
@@ -427,6 +431,36 @@ impl Default for MonitorSection {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HostsSection {
+    pub write_mode: HostsWriteMode,
+    #[serde(default = "default_true")]
+    pub remove_duplicate: bool,
+    pub refresh_on_startup: bool,
+    pub doh_provider: DohProviderId,
+    pub doh_custom_url: String,
+    pub history_limit: u32,
+    pub post_apply_cmd: String,
+    /// Optional hidden override for the system hosts path (defaults to Windows hosts).
+    pub custom_hosts_path: String,
+}
+
+impl Default for HostsSection {
+    fn default() -> Self {
+        Self {
+            write_mode: HostsWriteMode::Append,
+            remove_duplicate: true,
+            refresh_on_startup: false,
+            doh_provider: DohProviderId::AliDns,
+            doh_custom_url: String::new(),
+            history_limit: hosts::DEFAULT_HISTORY_LIMIT,
+            post_apply_cmd: String::new(),
+            custom_hosts_path: String::new(),
+        }
+    }
+}
+
 impl AppConfig {
     /// Clamps numeric bounds and resets invalid time/hotkey strings to safe defaults.
     pub fn sanitized(mut self) -> Self {
@@ -465,6 +499,7 @@ impl AppConfig {
             self.ctx.enhance.tree_max_depth = 4;
         }
         self.github.accel = self.github.accel.with_migrated_built_in_nodes();
+        self.hosts.history_limit = self.hosts.history_limit.clamp(1, hosts::MAX_HISTORY_LIMIT);
         self
     }
 

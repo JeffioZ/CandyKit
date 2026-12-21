@@ -448,7 +448,10 @@ impl App for CandyKitApp {
                     if app.windows().contains(&tray_win) {
                         app.close_window(tray_win);
                     }
-                    let placement = tray_menu::compute_placement(cursor_px, work_area_px, dpi);
+                    pages::hosts::ensure_loaded(&mut self.state);
+                    let has_hosts = self.state.hosts.has_custom_presets();
+                    let placement =
+                        tray_menu::compute_placement(cursor_px, work_area_px, dpi, has_hosts);
                     self.state.dark = crate::theme::is_dark();
                     self.state.reduced_motion = !crate::popups::client_area_animations();
                     self.state.lang = crate::current_lang();
@@ -460,10 +463,15 @@ impl App for CandyKitApp {
                         chrome_dark: None,
                         active_idx: None,
                         keyboard_nav: false,
+                        hosts_view: false,
                     });
                     TRAY_MENU_OPEN.store(true, Ordering::SeqCst);
-                    let opts =
-                        tray_menu::window_options(placement, self.state.dark, self.state.lang);
+                    let opts = tray_menu::window_options(
+                        placement,
+                        self.state.dark,
+                        self.state.lang,
+                        has_hosts,
+                    );
                     app.open_window(tray_win, opts);
                 }
                 UiCmd::OpenCountdown(kind) => {
@@ -657,12 +665,15 @@ impl App for CandyKitApp {
 
         // Dispatch secondary custom tray-menu window
         if ui.window() == tray_menu::tray_window_key() {
-            let p = palette(self.state.dark);
-            let should_close = if let Some(menu) = self.state.tray_menu.as_mut() {
-                tray_menu::render(ui, &p, menu, self.state.dark)
+            let dark = self.state.dark;
+            let p = palette(dark);
+            let mut tray_menu_state = self.state.tray_menu.take();
+            let should_close = if let Some(menu) = tray_menu_state.as_mut() {
+                tray_menu::render(ui, &p, menu, &mut self.state, dark)
             } else {
                 true
             };
+            self.state.tray_menu = tray_menu_state;
             if should_close {
                 tray_menu::hide_window(ui);
                 ui.close_window();
@@ -726,10 +737,16 @@ impl App for CandyKitApp {
             execute_undo(&mut self.state, payload);
         }
 
-        // Main-window keyboard shortcuts (derived from `PAGES` order; skipped while a modal/sheet is open).
+        // Main-window keyboard shortcuts (derived from `PAGES` order; Ctrl+1..9, Ctrl+0 for 10th).
         if !any_overlay_open(&self.state) {
             for (idx, spec) in PAGES.iter().enumerate() {
-                let ch = (b'1' + idx as u8) as char;
+                let ch = if idx < 9 {
+                    (b'1' + idx as u8) as char
+                } else if idx == 9 {
+                    '0'
+                } else {
+                    continue;
+                };
                 if ui.shortcut_pressed(Shortcut::command(ch)) {
                     self.state.navigate_to(spec.page);
                     break;

@@ -88,6 +88,7 @@
 | ⌨️&nbsp;**屏&#8288;幕&#8288;提&#8288;示** | **键盘提示**（锁定键浮卡与可选按键提示，支持 4 套样式、9 宫格停靠与密码框自动静默）和 **鼠标提示**（跨多屏「查找鼠标」聚光灯，双击左 Ctrl 或晃动鼠标即可定位光标）。 |
 | 🚀&nbsp;**启&#8288;动&#8288;管&#8288;理** | 启用、禁用、添加或删除开机自启项（注册表 Run 键、启动文件夹、商店应用），管理计划任务，启动/停止系统服务或修改启动类型；需要管理员权限的改动先暂存，再通过一次 UAC 确认统一应用（见[指南](docs/user-guide.zh-CN.md#启动管理)）。 |
 | 📦&nbsp;**项&#8288;目&#8288;更&#8288;新** | 为本地 EXE、项目目录或仅关注的仓库跟踪 GitHub Release 与提交，查看更新说明并直接下载 Windows 安装文件；可批量导入已安装软件与 AI 插件，发现新版时托盘通知（见[指南](docs/user-guide.zh-CN.md#项目更新)）。 |
+| 🌐&nbsp;**Hosts&nbsp;管&#8288;理** | 管理本地规则、远程 URL 订阅和公共 DoH 域名解析，支持环境互斥、规则叠加、合并预览与 IPv4/IPv6 独立去重。改动先暂存，确认后一次 UAC 写入并自动刷新 DNS 缓存（可选单文件免提权），附带历史快照、回收站和托盘原位切换（见[指南](docs/user-guide.zh-CN.md#hosts-管理)）。 |
 | 🔄&nbsp;**自&#8288;动&#8288;更&#8288;新** | 支持后台静默检查与手动检查，确认后自动下载、完成 SHA-256 校验并重启更新；可选通过 HTTPS 镜像加速下载。 |
 
 **轻量免安装：** CandyKit 用 Rust 与 [`cpui`](https://github.com/DEEIX-AI/cpui) 编写，是免安装的单文件 EXE。界面支持 5 种语言（`English`、`简体中文`、`繁體中文`、`日本語`、`한국어`），只使用 Windows 系统字体，不需要安装器、后台服务、WebView、模拟键鼠或额外运行时。所有配置都以可读的 TOML 文件保存在 `%LOCALAPPDATA%\CandyKit`（便携模式下为 EXE 旁的 `data` 目录）。
@@ -115,7 +116,7 @@
 
 ## 🤝 致谢
 
-CandyKit 使用 [cpui](https://github.com/DEEIX-AI/cpui)、[windows-rs](https://crates.io/crates/windows) 与 [serde](https://serde.rs) / [toml](https://github.com/toml-rs/toml) 等开源库（完整开源协议清单可在应用内 **设置 → 开源许可** 查看）。保持唤醒功能受 [NoSleep](https://github.com/CHerSun/NoSleep) 启发；Windows 11 主题修复为独立实现，其刷新思路参考了 [Auto Dark Mode 的 DWM 刷新策略](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs)。
+CandyKit 使用 [cpui](https://github.com/DEEIX-AI/cpui)、[windows-rs](https://crates.io/crates/windows) 与 [serde](https://serde.rs) / [toml](https://github.com/toml-rs/toml) 等开源库（完整开源协议清单可在应用内 **设置 → 开源许可** 查看）。保持唤醒功能受 [NoSleep](https://github.com/CHerSun/NoSleep) 启发；Windows 11 主题修复为独立实现，其刷新思路参考了 [Auto Dark Mode 的 DWM 刷新策略](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs)；Hosts 管理为独立实现，功能设计参考了 [SwitchHosts](https://github.com/oldj/SwitchHosts)。
 
 ## 📄 许可证
 

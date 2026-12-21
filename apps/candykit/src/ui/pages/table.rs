@@ -274,8 +274,36 @@ fn settings_overlay_open(s: &UiState) -> bool {
     s.licenses_open
 }
 
-/// Ordered table of all 9 built-in pages (matches left rail & `Ctrl+1..9`).
-pub(crate) static PAGES: [PageSpec; 9] = [
+fn hosts_on_task(
+    state: &mut UiState,
+    slot: &str,
+    payload: Box<dyn Any + Send>,
+) -> Option<Box<dyn Any + Send>> {
+    match slot {
+        pages::hosts::SLOT_HOSTS_APPLY => {
+            if let Ok(res) = payload.downcast::<pages::hosts::HostsApplyTaskResult>() {
+                pages::hosts::on_apply_finished(state, *res);
+            }
+            None
+        }
+        pages::hosts::SLOT_HOSTS_REFRESH => {
+            if let Ok(res) = payload.downcast::<pages::hosts::HostsRefreshTaskResult>() {
+                pages::hosts::on_refresh_finished(state, *res);
+            }
+            None
+        }
+        pages::hosts::SLOT_HOSTS_ACL => {
+            if let Ok(res) = payload.downcast::<pages::hosts::HostsAclTaskResult>() {
+                pages::hosts::on_acl_finished(state, *res);
+            }
+            None
+        }
+        _ => Some(payload),
+    }
+}
+
+/// Ordered table of all 10 built-in pages (matches left rail & `Ctrl+1..9`).
+pub(crate) static PAGES: [PageSpec; 10] = [
     PageSpec {
         page: Page::Home,
         group: NavGroup::Overview,
@@ -387,6 +415,20 @@ pub(crate) static PAGES: [PageSpec; 9] = [
         overlay_open: monitor_overlay_open,
         owns_scroll: no_own_scroll,
         on_task: Some(monitor_on_task),
+    },
+    PageSpec {
+        page: Page::Hosts,
+        group: NavGroup::SystemTools,
+        nav_label: MsgKey::PageHosts,
+        title: MsgKey::PageHosts,
+        icon: IconName::Globe,
+        header: Some(pages::hosts::render_header),
+        topbar_pill: None,
+        render: pages::hosts::render,
+        overlays: Some(pages::hosts::render_overlays),
+        overlay_open: pages::hosts::overlay_open,
+        owns_scroll: always_own_scroll,
+        on_task: Some(hosts_on_task),
     },
     PageSpec {
         page: Page::Settings,

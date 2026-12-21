@@ -3,6 +3,7 @@ pub use auto as auto_page;
 pub mod ctx;
 pub use ctx as ctx_page;
 pub mod home;
+pub mod hosts;
 pub mod hud_page;
 pub mod monitor;
 pub mod power;

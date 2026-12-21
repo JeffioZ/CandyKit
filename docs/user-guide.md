@@ -10,6 +10,7 @@
 - [Startup Management](#startup-management)
 - [Explorer Context Menu](#explorer-context-menu)
 - [Project Updates](#project-updates)
+- [Hosts Manager](#hosts-manager)
 - [Day / Night Themes and Screen HUD](#day--night-themes-and-screen-hud)
 - [Self-Update](#self-update)
 - [Files and Saves](#files-and-saves)
@@ -194,6 +195,18 @@ Off by default (`[github.accel]`); configured under **Monitor Settings** and use
 
 ---
 
+## Hosts Manager
+
+Manage the Windows `hosts` file (`%SystemRoot%\System32\drivers\etc\hosts`) without a background service or WebView.
+
+- **Three profile sources:** **Local** (built-in monospace multiline editor with subtle IP highlights, line validation, and one-click external editor), **Remote URL** (manual / 1h / 6h / 24h background auto-refresh with offline cache), and **DoH Domains** (queries public DNS over HTTPS — Ali DoH, DNSPod, Cloudflare, Google, or a custom `{domain}` template — to generate standard hosts lines without intercepting traffic).
+- **Groups and live preview:** Organize profiles into **Exclusive** (environments) and **Stackable** (add-on rules). The pinned **Current Hosts** view shows the live merged result (top wins), deduplicating IPv4 and IPv6 independently (duplicates can be commented out rather than dropped) and automatically reflecting external edits to the system `hosts` file.
+- **Batched one-shot UAC apply:** Toggling switches and editing rules stays in draft until you apply once via the bottom bar, preserving the original file encoding/line endings and flushing the Windows DNS cache automatically. You can optionally choose **Grant direct write for current user** on the single `hosts` file (reversible anytime under **Hosts Settings**).
+- **Safety and recovery:** Captures a permanent **System Original Backup** before first use, pinned at the top of the **History** drawer (with **Clear custom rules** and **Restore original** actions). Rolling snapshots are saved automatically after each apply, and deleted profiles move to **Trash** alongside a 4.5-second undo toast.
+- **In-place tray toggle:** When at least one custom profile exists, the tray menu shows a **Hosts Manager ›** row that drills into the profile checklist inside the same tray window.
+
+---
+
 ## Day / Night Themes and Screen HUD
 
 ### Theme Scheduling
@@ -293,6 +306,7 @@ Run from a terminal (`help` lists all options). Tray-state commands require a ru
 | `status` | Show effective runtime status |
 | `nosleep on\|off\|toggle\|status` | Control Stay Awake; add `--screen` to also keep the display on; `on --for <n>[m\|h\|s]` arms timed Stay Awake (bare numbers = minutes) |
 | `monitor on\|off\|toggle\|status` | Control Idle Monitoring |
+| `hosts list\|show\|on\|off\|toggle\|use\|refresh [name]` | List, toggle, or refresh Hosts profiles and apply to system `hosts` |
 | `config:reload` | Reload `config.toml` |
 | `autostart enable\|disable\|status` | Manage login startup |
 | `lock`, `sleep`, `hibernate`, `shutdown`, `restart`, `logoff` | Run a Windows action immediately |

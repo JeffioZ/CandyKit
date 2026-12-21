@@ -131,3 +131,13 @@ fallback_to_direct = true   # 加速节点全部失败时回退直连
 sync_frequency = "every6_hours"  # "manual" | "every1_hour" | "every3_hours" | "every6_hours" | "every12_hours" | "daily"
 check_on_open = true             # 打开「项目更新」页且距上次检查满 5 分钟时静默刷新
 notifications_enabled = true     # 发现新版本时发送托盘通知
+
+[hosts]
+write_mode = "append"            # append（仅托管 CandyKit 区块）| overwrite（完整覆盖）
+remove_duplicate = true          # 写入时按 IPv4/IPv6 独立去重并注释重复行
+refresh_on_startup = false       # 启动时后台刷新远程订阅与 DoH 域名解析
+doh_provider = "ali_dns"         # ali_dns | dnspod | cloudflare | google | custom
+doh_custom_url = ""              # 自定义 DoH URL 模板（须包含 {domain}）
+history_limit = 20               # 历史快照保留份数（1..50）
+post_apply_cmd = ""              # 可选：写入后执行的自定义命令（已内置自动刷新 DNS）
+custom_hosts_path = ""           # 可选：覆盖默认系统 hosts 路径（留空使用系统默认）

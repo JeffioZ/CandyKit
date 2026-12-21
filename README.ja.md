@@ -88,6 +88,7 @@
 | ⌨️&nbsp;**画面 HUD** | **キーボード**通知（ロックキー通知＋4 スタイル・9 分割配置・パスワード欄自動ミュート対応のキー入力 HUD）と **マウス**検出（左 Ctrl 2 回押し／マウスシェイクで起動するマルチモニター対応スポットライト）。 |
 | 🚀&nbsp;**スタートアップ** | スタートアップアプリ（レジストリ Run キー・スタートアップフォルダ・ストアアプリ）、スケジュール済みタスク、Windows サービスを一括管理。管理者権限が必要な変更はキューにまとめ、1 回の UAC 承認でまとめて適用します。 |
 | 📦&nbsp;**プロジェクト更新** | ローカル EXE・プロジェクトフォルダ・監視専用リポジトリの GitHub Release やコミットを追跡。リリースノート閲覧、Windows アセットの直接ダウンロード、インストール済みアプリや AI プラグインの一括取り込み、トレイ通知に対応。 |
+| 🌐&nbsp;**Hosts&nbsp;管理** | ローカルルール・リモート URL 購読・公開 DoH 解決をまとめて管理。排他環境と重ね掛けルール、リアルタイム結合プレビュー、IPv4/IPv6 別の重複除外、履歴スナップショット、ゴミ箱、変更をまとめて 1 回の UAC で適用（任意の単一ファイル直接書き込み権限付与も可）、トレイ内切替、自動 DNS キャッシュ更新に対応。 |
 | 🔄&nbsp;**自動アップデート** | バックグラウンドでの静かな確認と手動チェックに対応。確認後にダウンロード、SHA-256 検証、再起動を自動で行います。HTTPS ミラー経由のダウンロード高速化も選択可能。 |
 
 **軽量・単体完結：** CandyKit は Rust と [`cpui`](https://github.com/DEEIX-AI/cpui) で構築された単一のネイティブ Windows EXE です。UI は 5 言語（`English`、`简体中文`、`繁體中文`、`日本語`、`한국어`）に対応し、システムフォントのみを使用。インストーラー、常駐サービス、WebView、入力エミュレーション、追加ランタイムは不要です。設定は `%LOCALAPPDATA%\CandyKit`（ポータブルモードでは EXE と同階層の `data` フォルダ）に可読な TOML 形式で保存されます。
@@ -115,7 +116,7 @@
 
 ## 🤝 クレジット
 
-CandyKit は [cpui](https://github.com/DEEIX-AI/cpui)、[windows-rs](https://crates.io/crates/windows)、[serde](https://serde.rs) / [toml](https://github.com/toml-rs/toml) などのオープンソースライブラリを使用しています（詳細はアプリ内の **設定 → オープンソースライセンス** をご覧ください）。スリープ防止は [NoSleep](https://github.com/CHerSun/NoSleep) から着想を得ており、Windows 11 のテーマ修復は [Auto Dark Mode の DWM リフレッシュ手法](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs)を参考にした独自実装です。
+CandyKit は [cpui](https://github.com/DEEIX-AI/cpui)、[windows-rs](https://crates.io/crates/windows)、[serde](https://serde.rs) / [toml](https://github.com/toml-rs/toml) などのオープンソースライブラリを使用しています（詳細はアプリ内の **設定 → オープンソースライセンス** をご覧ください）。スリープ防止は [NoSleep](https://github.com/CHerSun/NoSleep) から着想を得ており、Windows 11 のテーマ修復は [Auto Dark Mode の DWM リフレッシュ手法](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs)を参考にした独自実装です。また、Hosts 管理は [SwitchHosts](https://github.com/oldj/SwitchHosts) の設計を参考にした独自実装です。
 
 ## 📄 ライセンス
 
