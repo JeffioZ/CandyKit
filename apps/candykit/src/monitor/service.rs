@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -20,6 +20,38 @@ use crate::monitor::detector;
 
 const CHECK_CONCURRENCY: usize = 3;
 
+static TOTAL_COUNT: AtomicUsize = AtomicUsize::new(0);
+static UPDATABLE_COUNT: AtomicUsize = AtomicUsize::new(0);
+static STORE_REVISION: AtomicU64 = AtomicU64::new(0);
+
+fn sync_summary_cache(store: &RepoMonitorStore, bump_revision: bool) {
+    TOTAL_COUNT.store(store.repos.len(), Ordering::Relaxed);
+    UPDATABLE_COUNT.store(store.updatable_count(), Ordering::Relaxed);
+    if bump_revision {
+        STORE_REVISION.fetch_add(1, Ordering::Release);
+    }
+}
+
+/// Returns `(total_tracked, updatable)` from the lock-free in-memory cache.
+pub fn cached_summary() -> (usize, usize) {
+    (
+        TOTAL_COUNT.load(Ordering::Relaxed),
+        UPDATABLE_COUNT.load(Ordering::Relaxed),
+    )
+}
+
+/// Monotonic revision bumped whenever `save_store` persists monitor state.
+pub fn store_revision() -> u64 {
+    STORE_REVISION.load(Ordering::Acquire)
+}
+
+/// Pre-warms the in-memory summary cache from disk at startup so the tray
+/// tooltip reflects persisted update counts immediately without waiting for the
+/// first background sync or main window open.
+pub fn warm_cache() {
+    let _ = load_store();
+}
+
 pub fn now_unix_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -34,7 +66,7 @@ pub fn store_file_path() -> PathBuf {
 
 pub fn load_store() -> RepoMonitorStore {
     let path = store_file_path();
-    match load_monitor_store(&path) {
+    let store = match load_monitor_store(&path) {
         Ok(store) => store,
         Err(err) => {
             crate::log_line(&format!(
@@ -43,12 +75,18 @@ pub fn load_store() -> RepoMonitorStore {
             ));
             RepoMonitorStore::default()
         }
-    }
+    };
+    sync_summary_cache(&store, false);
+    store
 }
 
 pub fn save_store(store: &RepoMonitorStore) -> Result<(), String> {
     let path = store_file_path();
-    save_monitor_store(&path, store).map_err(|e| e.to_string())
+    let res = save_monitor_store(&path, store).map_err(|e| e.to_string());
+    if res.is_ok() {
+        sync_summary_cache(store, true);
+    }
+    res
 }
 
 /// Applies freshly detected local target metadata to a `TrackedRepo`.

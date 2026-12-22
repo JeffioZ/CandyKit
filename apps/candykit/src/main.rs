@@ -442,6 +442,7 @@ fn main() {
     if !tray_alive {
         log_line("tray creation failed; keeping main window visible");
     }
+    monitor::service::warm_cache();
 
     if crate::cfg_map(|c| c.app.hotkeys_enabled) {
         let failed = system::register_all();

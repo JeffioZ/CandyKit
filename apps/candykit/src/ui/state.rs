@@ -526,6 +526,7 @@ pub struct ActiveAssetDownload {
 #[derive(Default)]
 pub struct MonitorUiState {
     pub loaded: bool,
+    pub synced_revision: u64,
     pub checking: bool,
     pub checking_since: Option<Instant>,
     pub checking_single_id: Option<String>,
@@ -565,11 +566,7 @@ pub struct MonitorUiState {
 
 impl MonitorUiState {
     pub fn updatable_count(&self) -> usize {
-        self.store
-            .repos
-            .iter()
-            .filter(|r| core_mon::compute_status(r, self.store.snapshots.get(&r.id)).is_updatable())
-            .count()
+        self.store.updatable_count()
     }
 }
 

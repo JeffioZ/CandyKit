@@ -263,6 +263,7 @@ pub(crate) fn on_bg_sync_finished(state: &mut UiState, updated: Option<RepoMonit
     if let Some(store) = updated {
         state.monitor.store = store;
         state.monitor.loaded = true;
+        state.monitor.synced_revision = service::store_revision();
         state.monitor.frozen_order = None;
     }
 }
@@ -274,12 +275,16 @@ const ON_OPEN_COOLDOWN_SECS: u64 = 5 * 60;
 /// sidebar badge and Home card stay accurate even when the user updated an app
 /// externally and opened CandyKit on another page.
 pub(crate) fn refresh_local_versions_now(state: &mut UiState) {
-    if !state.monitor.loaded {
+    let rev = service::store_revision();
+    if !state.monitor.loaded || state.monitor.synced_revision != rev {
         state.monitor.store = service::load_store();
         state.monitor.loaded = true;
+        state.monitor.synced_revision = rev;
     }
-    if service::refresh_local_versions(&mut state.monitor.store) {
-        let _ = service::save_store(&state.monitor.store);
+    if service::refresh_local_versions(&mut state.monitor.store)
+        && service::save_store(&state.monitor.store).is_ok()
+    {
+        state.monitor.synced_revision = service::store_revision();
     }
 }
 
@@ -406,6 +411,7 @@ pub(crate) fn on_check_all_finished(
         state.toast(ToastKind::Error, err);
         return;
     }
+    state.monitor.synced_revision = service::store_revision();
     if show_toast {
         let updatable = state.monitor.updatable_count();
         if failed > 0 {
@@ -448,6 +454,7 @@ pub(crate) fn on_check_one_finished(state: &mut UiState, outcome: CheckRepoOutco
         state.toast(ToastKind::Error, err);
         return;
     }
+    state.monitor.synced_revision = service::store_revision();
     if let Some(err) = err_opt {
         state.toast(
             ToastKind::Warning,
@@ -1032,8 +1039,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     ui.row().items_center().gap(2.0).pr(4.0).body(|ui| {
                         if is_row_busy {
                             ui.row()
-                                .w(26.0)
-                                .h(26.0)
+                                .w(28.0)
+                                .h(28.0)
                                 .items_center()
                                 .justify_center()
                                 .body(|ui| {

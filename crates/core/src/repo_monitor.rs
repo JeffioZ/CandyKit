@@ -809,6 +809,16 @@ impl Default for RepoMonitorStore {
     }
 }
 
+impl RepoMonitorStore {
+    /// Counts tracked repositories that currently have a newer release or commit available.
+    pub fn updatable_count(&self) -> usize {
+        self.repos
+            .iter()
+            .filter(|r| compute_status(r, self.snapshots.get(&r.id)).is_updatable())
+            .count()
+    }
+}
+
 // ============================================================================
 // Status evaluation
 // ============================================================================

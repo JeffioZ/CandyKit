@@ -452,6 +452,7 @@ pub fn ghost_icon_btn(
             .button(tip)
             .ghost()
             .small()
+            .w(28.0)
             .icon(icon)
             .icon_only()
             .tooltip(tip)

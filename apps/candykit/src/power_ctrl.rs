@@ -83,6 +83,7 @@ pub(crate) fn refresh_status() {
 }
 
 pub(crate) fn tray_update_tooltip(lines: &[(u8, String)]) {
+    const MAX_TOOLTIP_UTF16: usize = 125;
     static LAST: Mutex<Option<String>> = Mutex::new(None);
     let utf16_len = |text: &str| text.encode_utf16().count();
     let mut text = lines
@@ -90,16 +91,16 @@ pub(crate) fn tray_update_tooltip(lines: &[(u8, String)]) {
         .map(|(_, l)| l.as_str())
         .collect::<Vec<_>>()
         .join("\n");
-    if utf16_len(&text) > 118
+    if utf16_len(&text) > MAX_TOOLTIP_UTF16
         && let Some((first, rest)) = text.split_once('\n')
         && let Some((bare_name, _)) = first.split_once(" v")
     {
         let candidate = format!("{bare_name}\n{rest}");
-        if utf16_len(&candidate) <= 118 {
+        if utf16_len(&candidate) <= MAX_TOOLTIP_UTF16 {
             text = candidate;
         }
     }
-    if utf16_len(&text) > 118 {
+    if utf16_len(&text) > MAX_TOOLTIP_UTF16 {
         let mut drop_rank = lines.iter().filter(|(r, _)| *r > 0).map(|(r, _)| *r).max();
         while let Some(rank) = drop_rank {
             text = lines
@@ -108,7 +109,7 @@ pub(crate) fn tray_update_tooltip(lines: &[(u8, String)]) {
                 .map(|(_, l)| l.as_str())
                 .collect::<Vec<_>>()
                 .join("\n");
-            if utf16_len(&text) <= 118 {
+            if utf16_len(&text) <= MAX_TOOLTIP_UTF16 {
                 break;
             }
             drop_rank = lines
@@ -118,9 +119,9 @@ pub(crate) fn tray_update_tooltip(lines: &[(u8, String)]) {
                 .max();
         }
     }
-    let text = if utf16_len(&text) > 118 {
+    let text = if utf16_len(&text) > MAX_TOOLTIP_UTF16 {
         let mut wide: Vec<u16> = text.encode_utf16().collect();
-        let mut cut = 118;
+        let mut cut = MAX_TOOLTIP_UTF16;
         if (0xD800..0xDC00).contains(&wide[cut - 1]) {
             cut -= 1;
         }
@@ -177,7 +178,7 @@ pub(crate) fn build_tray_tooltip(
         && let Some((remaining, _)) = timed
     {
         lines.push((
-            3,
+            4,
             line("tooltip_nosleep_timed", format_remaining(remaining)),
         ));
     }
@@ -212,6 +213,21 @@ pub(crate) fn build_tray_tooltip(
                 t_args("status_automation_count", &[&enabled_count.to_string()]),
             ),
         ));
+    }
+
+    let (mon_total, mon_updatable) = crate::monitor::service::cached_summary();
+    if mon_total > 0 {
+        if mon_updatable > 0 {
+            lines.push((
+                2,
+                line(
+                    "tooltip_monitor",
+                    t_args("monitor_topbar_updatable", &[&mon_updatable.to_string()]),
+                ),
+            ));
+        } else {
+            lines.push((3, line("tooltip_monitor", t("monitor_status_latest"))));
+        }
     }
     lines
 }

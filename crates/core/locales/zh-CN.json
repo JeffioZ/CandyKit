@@ -103,6 +103,7 @@
   "menu_nosleep_timed_cancel": "结束计时",
   "tooltip_idle": "空闲监测",
   "tooltip_automation": "自动任务",
+  "tooltip_monitor": "项目更新",
   "tip_nosleep": "阻止电脑在空闲时自动睡眠，期间空闲监测暂停；手动睡眠或休眠不受影响",
   "tip_idle": "不能与保持唤醒同时开启；有任务保持唤醒时会自动暂停",
   "tip_nosleep_timed_presets": "限时保持唤醒，若常开已启用会转为限时；到期自动结束，再点一次可提前结束",

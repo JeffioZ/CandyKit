@@ -103,6 +103,7 @@
   "menu_nosleep_timed_cancel": "End timer",
   "tooltip_idle": "Idle Monitoring",
   "tooltip_automation": "Automatic tasks",
+  "tooltip_monitor": "Updates",
   "tip_nosleep": "Prevent the PC from sleeping while idle; idle monitoring pauses while this is on, and manual sleep and hibernate still work",
   "tip_idle": "Cannot be enabled together with Stay Awake; automatically paused while a task keeps the PC awake",
   "tip_nosleep_timed_presets": "Keep awake for a set duration (switches off permanent Stay Awake if on); ends at expiry, click again to end early",

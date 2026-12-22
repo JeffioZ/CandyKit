@@ -103,6 +103,7 @@
   "menu_nosleep_timed_cancel": "結束計時",
   "tooltip_idle": "閒置監測",
   "tooltip_automation": "自動任務",
+  "tooltip_monitor": "專案更新",
   "tip_nosleep": "防止電腦在閒置時自動睡眠，期間閒置監測會暫停；手動睡眠或休眠不受影響",
   "tip_idle": "無法與保持喚醒同時開啟；有任務保持喚醒時會自動暫停",
   "tip_nosleep_timed_presets": "限時保持喚醒，若常駐喚醒已啟用則轉為限時；到期自動結束，再點一次可提前結束",

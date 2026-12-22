@@ -1319,14 +1319,16 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                     {
                                         open_edit = true;
                                     }
+                                    const RECHECK_BTN_W: f32 = 96.0;
                                     if is_busy {
                                         ui.row()
+                                            .w(RECHECK_BTN_W)
                                             .h(28.0)
-                                            .px(10.0)
                                             .rounded(R_CTRL)
                                             .bg(p.l0)
                                             .border(1.0, p.outline)
                                             .items_center()
+                                            .justify_center()
                                             .gap(6.0)
                                             .body(|ui| {
                                                 ui.spinner().size(12.0);
@@ -1338,6 +1340,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                         .button(t_pub("monitor_detail_recheck"))
                                         .outline()
                                         .small()
+                                        .w(RECHECK_BTN_W)
                                         .clicked()
                                     {
                                         recheck = true;
