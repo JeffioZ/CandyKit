@@ -104,6 +104,48 @@ fn wide(s: &str) -> Vec<u16> {
         .collect()
 }
 
+fn is_valid_sid(sid: &str) -> bool {
+    sid.starts_with("S-1-")
+        && sid.len() <= 128
+        && !sid.ends_with('-')
+        && !sid.contains("--")
+        && sid[4..].bytes().all(|b| b.is_ascii_digit() || b == b'-')
+}
+
+fn normalize_win_path(path: &Path) -> Option<String> {
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return None;
+    }
+    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let s = resolved.to_string_lossy();
+    let stripped = s.strip_prefix(r"\\?\").unwrap_or(&s);
+    Some(stripped.replace('/', "\\").to_ascii_lowercase())
+}
+
+fn is_allowed_hosts_target(target: &Path) -> bool {
+    let Some(norm_target) = normalize_win_path(target) else {
+        return false;
+    };
+    let default_hosts = super::io::system_hosts_path("");
+    if normalize_win_path(&default_hosts).as_deref() == Some(norm_target.as_str()) {
+        return true;
+    }
+    if let Ok(loaded) = crate::schema::load_config(&crate::paths::read_config_path()) {
+        let custom = loaded.config.hosts.custom_hosts_path.trim();
+        if !custom.is_empty() {
+            let custom_hosts = super::io::system_hosts_path(custom);
+            if normalize_win_path(&custom_hosts).as_deref() == Some(norm_target.as_str()) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Resolves the current Windows user's SID string (e.g. `S-1-5-21-...`).
 pub fn current_user_sid() -> Result<String, String> {
     let out = Command::new("whoami.exe")
@@ -122,7 +164,7 @@ pub fn current_user_sid() -> Result<String, String> {
         .next()
         .map(|s| s.trim().trim_matches('"').to_string())
         .unwrap_or_default();
-    if !sid.starts_with("S-1-") {
+    if !is_valid_sid(&sid) {
         return Err(format!("unexpected SID output: {text}"));
     }
     Ok(sid)
@@ -252,7 +294,7 @@ fn run_elevated_payload(payload: &ElevatedPayload) -> Result<(), String> {
 }
 
 fn icacls_grant_single_file(target: &Path, user_sid: &str) -> Result<(), String> {
-    if !user_sid.starts_with("S-1-") {
+    if !is_valid_sid(user_sid) {
         return Err("invalid user SID".into());
     }
     let grant_arg = format!("*{user_sid}:(M)");
@@ -270,7 +312,7 @@ fn icacls_grant_single_file(target: &Path, user_sid: &str) -> Result<(), String>
 }
 
 fn icacls_remove_single_file(target: &Path, user_sid: &str) -> Result<(), String> {
-    if !user_sid.starts_with("S-1-") {
+    if !is_valid_sid(user_sid) {
         return Err("invalid user SID".into());
     }
     let sid_arg = format!("*{user_sid}");
@@ -298,6 +340,15 @@ pub fn run_elevated_ops(args: &[OsString]) -> i32 {
     let Some(payload) = ElevatedPayload::from_json_bytes(&raw) else {
         return 4;
     };
+
+    let target = match &payload {
+        ElevatedPayload::WriteHosts { target, .. }
+        | ElevatedPayload::GrantUserAcl { target, .. }
+        | ElevatedPayload::RestoreDefaultAcl { target, .. } => target.as_path(),
+    };
+    if !is_allowed_hosts_target(target) {
+        return 5;
+    }
 
     let res = match payload {
         ElevatedPayload::WriteHosts {

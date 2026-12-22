@@ -10,9 +10,10 @@
 //!   current user already has direct write permission to system hosts, applies
 //!   silently without ever popping up an unexpected UAC prompt in the background.
 
-use std::sync::LazyLock;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Instant;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use candykit_core::hosts::{HostsPreset, HostsSourceKind};
 
@@ -24,12 +25,15 @@ pub const SLOT_HOSTS_BG_REFRESH: &str = "hosts.bg_refresh";
 const STARTUP_DELAY_SECS: u64 = 20;
 const RESUME_DELAY_SECS: u64 = 15;
 const POLL_CHECK_INTERVAL_SECS: u64 = 60;
+const FAILURE_RETRY_BACKOFF: Duration = Duration::from_secs(30 * 60);
 
 static BOOT_INSTANT: LazyLock<Instant> = LazyLock::new(Instant::now);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static STARTUP_DONE: AtomicBool = AtomicBool::new(false);
 static LAST_POLL_TICK_SECS: AtomicU64 = AtomicU64::new(0);
 static RESUME_DUE_SECS: AtomicU64 = AtomicU64::new(0);
+static FAILED_AT: LazyLock<Mutex<HashMap<String, Instant>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn uptime_secs() -> u64 {
     BOOT_INSTANT.elapsed().as_secs()
@@ -84,12 +88,30 @@ fn is_refreshable(preset: &HostsPreset) -> bool {
     )
 }
 
+fn is_in_failure_backoff(preset_id: &str) -> bool {
+    let map = crate::runtime::lock(&FAILED_AT);
+    map.get(preset_id)
+        .is_some_and(|at| at.elapsed() < FAILURE_RETRY_BACKOFF)
+}
+
+fn record_refresh_result(preset_id: &str, ok: bool) {
+    let mut map = crate::runtime::lock(&FAILED_AT);
+    if ok {
+        map.remove(preset_id);
+    } else {
+        map.insert(preset_id.to_string(), Instant::now());
+    }
+}
+
 fn is_due(preset: &HostsPreset, now_ms: i64, force_all: bool) -> bool {
     if !is_refreshable(preset) {
         return false;
     }
     if force_all {
         return true;
+    }
+    if is_in_failure_backoff(&preset.meta.id) {
+        return false;
     }
     let Some(secs) = preset.meta.refresh_interval.seconds() else {
         return false;
@@ -120,42 +142,64 @@ fn trigger_check(force_all: bool) {
 }
 
 fn run_bg_refresh(cfg: &candykit_core::schema::HostsSection, force_all: bool) {
-    let mut loaded = store::load_store(&cfg.custom_hosts_path);
+    let initial = store::load_store(&cfg.custom_hosts_path);
     let now_ms = store::now_ms();
-    let any_due = loaded.presets.iter().any(|p| is_due(p, now_ms, force_all));
-    if !any_due {
+    let mut due_presets: Vec<HostsPreset> = initial
+        .presets
+        .into_iter()
+        .filter(|p| is_due(p, now_ms, force_all))
+        .collect();
+    if due_presets.is_empty() {
         return;
     }
 
-    let mut any_updated = false;
-    let mut enabled_content_changed = false;
-    for preset in &mut loaded.presets {
-        if !is_due(preset, now_ms, force_all) {
-            continue;
-        }
-        let prev_content = preset.content.clone();
+    let mut refreshed: Vec<(HostsPreset, bool)> = Vec::with_capacity(due_presets.len());
+    for preset in &mut due_presets {
         let res =
             crate::hosts::refresh_single_preset(preset, cfg.doh_provider, &cfg.doh_custom_url);
-        any_updated = true;
-        if res.is_ok() && preset.meta.enabled && preset.content != prev_content {
+        let ok = res.is_ok();
+        record_refresh_result(&preset.meta.id, ok);
+        refreshed.push((preset.clone(), ok));
+    }
+
+    // Reload latest store before merging so user edits/toggles/deletions made
+    // while network requests were in flight are never clobbered.
+    let mut latest = store::load_store(&cfg.custom_hosts_path);
+    let mut any_merged = false;
+    let mut enabled_content_changed = false;
+    for (updated, ok) in refreshed {
+        let Some(target) = latest
+            .presets
+            .iter_mut()
+            .find(|p| p.meta.id == updated.meta.id)
+        else {
+            continue;
+        };
+        let prev_content = target.content.clone();
+        target.content = updated.content;
+        target.meta.domains = updated.meta.domains;
+        target.meta.updated_at_ms = updated.meta.updated_at_ms;
+        target.meta.last_error = updated.meta.last_error;
+        any_merged = true;
+        if ok && target.meta.enabled && target.content != prev_content {
             enabled_content_changed = true;
         }
     }
 
-    if !any_updated {
+    if !any_merged {
         return;
     }
 
     let target = io::system_hosts_path(&cfg.custom_hosts_path);
     if enabled_content_changed && io::can_write_directly(&target) {
         if let Err(err) =
-            crate::hosts::apply_presets(&loaded.presets, &mut loaded.history, cfg, false, None)
+            crate::hosts::apply_presets(&latest.presets, &mut latest.history, cfg, false, None)
         {
             crate::log_line(&format!("hosts background apply failed: {err}"));
-            let _ = store::save_presets(&loaded.presets);
+            let _ = store::save_presets(&latest.presets);
         }
     } else {
-        let _ = store::save_presets(&loaded.presets);
+        let _ = store::save_presets(&latest.presets);
     }
 
     AppRuntime::global().bus().publish(AppEvent::HostsReloaded);

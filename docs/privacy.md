@@ -6,9 +6,9 @@ CandyKit 完全运行在本机，不含遥测、崩溃上报或分析请求，�
 
 ## Network use / 联网行为
 
-Four features can touch the network. Each contacts the listed service directly over HTTPS, and two of them are off until you turn them on:
+Five features can touch the network. Each contacts the listed service directly over HTTPS (except user-entered remote Hosts URLs if you explicitly enter an HTTP address), and two of them are off until you turn them on:
 
-以下四项功能可能联网，均通过 HTTPS 直接访问所列服务，其中两项默认关闭：
+以下五项功能可能联网，默认均通过 HTTPS 直接访问所列服务（仅 Hosts 远程订阅在你主动填写 HTTP 地址时例外），其中两项默认关闭：
 
 - **Update check** (on by default, `[app] update_check`): fetches this project's GitHub Releases feed when the window opens, plus manual checks from the tray menu and Settings. After you confirm an update, the new EXE is downloaded and must match the SHA-256 in `SHA256SUMS.txt` before it replaces the running copy. Turn the automatic check off in Settings if you prefer to update manually.
 
@@ -28,6 +28,10 @@ Four features can touch the network. Each contacts the listed service directly o
 
 - **下载加速**（默认关闭，`[github.accel]`）：将 GitHub `releases/download` 文件和公开 raw 文件改经内置或自行添加的 HTTPS 镜像节点下载，也可填写远程 HTTPS JSON 订阅地址拉取节点。适用于项目更新的下载和 CandyKit 自更新 EXE。自动模式会对节点测速（首次下载最多等待 1.2 秒），镜像失败时默认回退直连。发往 `api.github.com` 的请求和带 `Authorization` 头的请求不会经过镜像；自更新使用的 `SHA256SUMS.txt` 始终直连 github.com 获取；HTTPS 被重定向降级为 HTTP 时会拒绝。
 
+- **Hosts Manager** (only after you add remote URL or DoH domain profiles): fetches the remote hosts URLs you configure, or queries the public DoH resolver you choose (Ali DoH, DNSPod, Cloudflare, Google, or a custom template) for IPv4 `A` records of the domains you list — either manually or on the per-profile schedule you set. CandyKit never intercepts, proxies, or inspects your other network traffic.
+
+- **Hosts 管理**（仅在添加远程 URL 订阅或 DoH 域名方案后联网）：按手动触发或你为方案设置的刷新周期，拉取你填写的远程 hosts 地址，或向你选择的公共 DoH 服务（Ali DoH、DNSPod、Cloudflare、Google 或自定义模板）查询所列域名的 IPv4 `A` 记录。CandyKit 不会拦截、代理或检查其他网络流量。
+
 These services see what any HTTPS request from your PC reveals — your IP address and standard request headers — plus the URL being requested (for mirrors, that includes which GitHub file you download). CandyKit sends nothing else: no identifiers, no diagnostics, no content from your files.
 
 上述服务能看到普通 HTTPS 请求自带的信息，即你的 IP 地址和标准请求头，以及所请求的 URL（经镜像下载时，镜像可以知道你下载的是哪个 GitHub 文件）。除此之外，CandyKit 不会发送任何标识符、诊断数据或文件内容。
@@ -44,6 +48,8 @@ These services see what any HTTPS request from your PC reveals — your IP addre
 - **按键提示**与**查找鼠标**默认均关闭。开启后仅在内存中通过 Win32 Raw Input（`WM_INPUT`）监听输入，关闭即停止监听并释放；按键内容不会记录、落盘或上传，且按键提示会在密码输入框与常见密码管理器内自动静默。
 - **Context Menu Manager** inspects registry keys, PE version/icon resources, and MSIX `AppxManifest.xml` strictly as read-only data and never loads or executes third-party COM DLLs.
 - **菜单管理**只读解析注册表、PE 版本/图标资源与 MSIX `AppxManifest.xml`，不加载也不执行第三方 COM DLL。
+- **Hosts Manager** stores its profiles, initial system backup, rolling history, and trash under `<data folder>\hosts\`. It writes to `%SystemRoot%\System32\drivers\etc\hosts` (and flushes the Windows DNS cache) only when you apply changes or when a background refresh updates an enabled profile while direct write is already permitted. If you opt into **Grant direct write for current user**, only that single `hosts` file receives a current-user Modify grant via UAC, which can be restored to the system default ACL at any time in **Hosts Settings**.
+- **Hosts 管理**将方案、初始系统备份、历史快照与回收站保存在 `<数据目录>\hosts\`。只有在你确认应用改动，或已放行免提权写入且后台刷新更新了已启用方案时，才会写入 `%SystemRoot%\System32\drivers\etc\hosts` 并刷新 Windows DNS 缓存。若你主动勾选**授权当前用户免提权写入**，只会通过一次 UAC 放开 `hosts` 单文件的当前用户写入权限，随时可在 **Hosts 设置** 中恢复系统默认权限。
 
 Questions or concerns? [Open an issue](https://github.com/JeffioZ/CandyKit/issues).
 
