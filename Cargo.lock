@@ -495,16 +495,18 @@ dependencies = [
 
 [[package]]
 name = "candypack"
-version = "1.0.0"
-source = "git+https://github.com/JeffioZ/CandyPack.git?tag=v1.0.0#4c7e673c7af100ca1d2ed38e5a47f896fcb652e9"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "de815e478aa873e1d766d2d31c41940459e31211c749db4698de2debbd524783"
 dependencies = [
  "candypack-derive",
 ]
 
 [[package]]
 name = "candypack-derive"
-version = "1.0.0"
-source = "git+https://github.com/JeffioZ/CandyPack.git?tag=v1.0.0#4c7e673c7af100ca1d2ed38e5a47f896fcb652e9"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0cb4719b11796795187a310756b59c80a36d50ffd0f58d8a77998bd947762f71"
 
 [[package]]
 name = "cc"
