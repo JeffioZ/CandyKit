@@ -23,7 +23,7 @@ path = "build_version.rs"
 [dependencies]
 candykit-core = { workspace = true }
 candykit-platform = { workspace = true }
-candypack = { workspace = true }
+candypack = { workspace = true, features = ["json"] }
 cpui = { workspace = true }
 tracing = { workspace = true }
 windows = { workspace = true }

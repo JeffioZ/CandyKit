@@ -7,9 +7,9 @@ license.workspace = true
 publish = false
 
 [dependencies]
-candypack = { workspace = true }
+candypack = { workspace = true, features = ["derive", "json", "toml"] }
 miniz_oxide = { workspace = true }
 
 [build-dependencies]
-candypack = { workspace = true, default-features = false, features = ["json"] }
+candypack = { workspace = true, features = ["json"] }
 miniz_oxide = { workspace = true }
