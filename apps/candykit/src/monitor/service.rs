@@ -214,6 +214,7 @@ pub fn check_single_repo(repo: &TrackedRepo, prev: Option<&RepoSnapshot>) -> Che
     }
 
     // 2. Fetch releases page (with ETag)
+    snap.scrub_disallowed_prerelease(effective_repo.include_prerelease);
     match api::fetch_releases(&owner, &name, snap.release_page_etag.as_deref()) {
         Ok(ReleasesResult::NotModified) => {}
         Ok(ReleasesResult::Page { releases, etag }) => {

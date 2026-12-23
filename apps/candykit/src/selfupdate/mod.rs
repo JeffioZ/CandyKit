@@ -21,7 +21,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
-use serde_json::Value as Json;
+use candypack::Value as Json;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
@@ -737,19 +737,19 @@ mod tests {
     }
 
     fn api_asset_json(digest: Option<String>, url: &str, channel: &Channel) -> Json {
-        let mut asset = serde_json::Map::new();
-        asset.insert("name".into(), Json::String(channel.asset.into()));
-        asset.insert("state".into(), Json::String("uploaded".into()));
-        asset.insert("browser_download_url".into(), Json::String(url.into()));
+        let mut asset = candypack::Table::new();
+        asset.insert("name".into(), Json::Str(channel.asset.into()));
+        asset.insert("state".into(), Json::Str("uploaded".into()));
+        asset.insert("browser_download_url".into(), Json::Str(url.into()));
         if let Some(digest) = digest {
-            asset.insert("digest".into(), Json::String(digest));
+            asset.insert("digest".into(), Json::Str(digest));
         }
-        let mut root = serde_json::Map::new();
-        root.insert("tag_name".into(), Json::String("v0.2.0".into()));
+        let mut root = candypack::Table::new();
+        root.insert("tag_name".into(), Json::Str("v0.2.0".into()));
         root.insert("draft".into(), Json::Bool(false));
         root.insert("prerelease".into(), Json::Bool(false));
-        root.insert("assets".into(), Json::Array(vec![Json::Object(asset)]));
-        Json::Object(root)
+        root.insert("assets".into(), Json::Array(vec![Json::Table(asset)]));
+        Json::Table(root)
     }
 
     fn channel_asset_url(channel: &Channel) -> String {
@@ -980,23 +980,23 @@ mod tests {
     fn api_asset_allows_prerelease_only_for_prerelease_target() {
         let digest = "a".repeat(64);
         let payload = |tag: &str, pre: bool| -> Json {
-            let mut asset = serde_json::Map::new();
-            asset.insert("name".into(), Json::String(PRIMARY.asset.into()));
-            asset.insert("state".into(), Json::String("uploaded".into()));
+            let mut asset = candypack::Table::new();
+            asset.insert("name".into(), Json::Str(PRIMARY.asset.into()));
+            asset.insert("state".into(), Json::Str("uploaded".into()));
             asset.insert(
                 "browser_download_url".into(),
-                Json::String(format!(
+                Json::Str(format!(
                     "https://github.com/{}/releases/download/v{tag}/{}",
                     PRIMARY.repo, PRIMARY.asset
                 )),
             );
-            asset.insert("digest".into(), Json::String(format!("sha256:{digest}")));
-            let mut root = serde_json::Map::new();
-            root.insert("tag_name".into(), Json::String(format!("v{tag}")));
+            asset.insert("digest".into(), Json::Str(format!("sha256:{digest}")));
+            let mut root = candypack::Table::new();
+            root.insert("tag_name".into(), Json::Str(format!("v{tag}")));
             root.insert("draft".into(), Json::Bool(false));
             root.insert("prerelease".into(), Json::Bool(pre));
-            root.insert("assets".into(), Json::Array(vec![Json::Object(asset)]));
-            Json::Object(root)
+            root.insert("assets".into(), Json::Array(vec![Json::Table(asset)]));
+            Json::Table(root)
         };
         assert!(
             parse_api_asset(

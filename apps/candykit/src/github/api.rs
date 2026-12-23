@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use candykit_core::repo_monitor::{CommitRecord, ReleaseAsset, ReleaseRecord};
 use candykit_platform::net::{HttpResponse, NetError, Timeouts, http_get_with_headers};
-use serde_json::Value;
+use candypack::Value;
 
 const API_BASE: &str = "https://api.github.com";
 const API_TIMEOUTS: Timeouts = (8_000, 8_000, 10_000, 15_000);
@@ -121,7 +121,7 @@ pub fn verify_token(candidate: &str) -> TokenValidation {
     }
     clear_token_rejected();
     update_rate_limit(&resp, true);
-    let username = serde_json::from_slice::<Value>(&resp.body)
+    let username = candypack::json::from_slice::<Value>(&resp.body)
         .ok()
         .and_then(|v| {
             v.get("login")
@@ -233,7 +233,7 @@ pub fn fetch_repo_info(
         return Ok(RepoInfoResult::NotModified);
     }
     let val: Value =
-        serde_json::from_slice(&resp.body).map_err(|e| GitHubError::Parse(e.to_string()))?;
+        candypack::json::from_slice(&resp.body).map_err(|e| GitHubError::Parse(e.to_string()))?;
     let obj = val
         .as_object()
         .ok_or_else(|| GitHubError::Parse("expected repo JSON object".into()))?;
@@ -315,7 +315,7 @@ pub fn fetch_releases(
     }
     check_status(&resp)?;
     let val: Value =
-        serde_json::from_slice(&resp.body).map_err(|e| GitHubError::Parse(e.to_string()))?;
+        candypack::json::from_slice(&resp.body).map_err(|e| GitHubError::Parse(e.to_string()))?;
     let arr = val
         .as_array()
         .ok_or_else(|| GitHubError::Parse("expected releases JSON array".into()))?;
@@ -426,7 +426,7 @@ pub fn fetch_commits(
     }
     check_status(&resp)?;
     let val: Value =
-        serde_json::from_slice(&resp.body).map_err(|e| GitHubError::Parse(e.to_string()))?;
+        candypack::json::from_slice(&resp.body).map_err(|e| GitHubError::Parse(e.to_string()))?;
     let arr = val
         .as_array()
         .ok_or_else(|| GitHubError::Parse("expected commits JSON array".into()))?;
@@ -507,7 +507,7 @@ pub fn compare_commits(
     if resp.status != 200 {
         return CommitCompareResult::Failed;
     }
-    let Ok(val) = serde_json::from_slice::<Value>(&resp.body) else {
+    let Ok(val) = candypack::json::from_slice::<Value>(&resp.body) else {
         return CommitCompareResult::Failed;
     };
     match val.get("status").and_then(Value::as_str).unwrap_or("") {
@@ -578,7 +578,7 @@ fn run_repo_search(url: &str) -> Vec<RepoSuggestion> {
     if resp.status != 200 {
         return Vec::new();
     }
-    let Ok(val) = serde_json::from_slice::<Value>(&resp.body) else {
+    let Ok(val) = candypack::json::from_slice::<Value>(&resp.body) else {
         return Vec::new();
     };
     let Some(items) = val.get("items").and_then(Value::as_array) else {

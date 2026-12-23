@@ -889,7 +889,8 @@ struct ParsedManifest {
 
 fn parse_json_manifest(path: &Path) -> Option<ParsedManifest> {
     let raw = std::fs::read_to_string(path).ok()?;
-    let val: serde_json::Value = serde_json::from_str(raw.trim_start_matches('\u{feff}')).ok()?;
+    let val: candypack::Value =
+        candypack::json::from_str(raw.trim_start_matches('\u{feff}')).ok()?;
     let obj = val.as_object()?;
 
     let raw_pkg_name = obj
@@ -911,8 +912,8 @@ fn parse_json_manifest(path: &Path) -> Option<ParsedManifest> {
     let author_str = obj
         .get("author")
         .and_then(|v| match v {
-            serde_json::Value::String(s) => Some(s.as_str()),
-            serde_json::Value::Object(m) => m.get("name").and_then(|n| n.as_str()),
+            candypack::Value::Str(s) => Some(s.as_str()),
+            candypack::Value::Table(m) => m.get("name").and_then(|n| n.as_str()),
             _ => None,
         })
         .map(str::trim)
@@ -940,8 +941,8 @@ fn parse_json_manifest(path: &Path) -> Option<ParsedManifest> {
     let mut github_slug = None;
     if let Some(repo_val) = obj.get("repository") {
         let url_str = match repo_val {
-            serde_json::Value::String(s) => Some(s.as_str()),
-            serde_json::Value::Object(map) => map.get("url").and_then(|u| u.as_str()),
+            candypack::Value::Str(s) => Some(s.as_str()),
+            candypack::Value::Table(map) => map.get("url").and_then(|u| u.as_str()),
             _ => None,
         };
         if let Some(u) = url_str {
@@ -957,8 +958,8 @@ fn parse_json_manifest(path: &Path) -> Option<ParsedManifest> {
         && let Some(bugs) = obj.get("bugs")
     {
         let u = match bugs {
-            serde_json::Value::String(s) => Some(s.as_str()),
-            serde_json::Value::Object(m) => m.get("url").and_then(|v| v.as_str()),
+            candypack::Value::Str(s) => Some(s.as_str()),
+            candypack::Value::Table(m) => m.get("url").and_then(|v| v.as_str()),
             _ => None,
         };
         if let Some(u) = u {

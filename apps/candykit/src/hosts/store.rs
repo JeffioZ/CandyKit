@@ -81,7 +81,7 @@ pub fn load_store(custom_hosts_path: &str) -> HostsStore {
     let manifest_path = dir.join("manifest.json");
     let mut metas: Vec<HostsPresetMeta> = std::fs::read_to_string(&manifest_path)
         .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
+        .and_then(|s| candypack::json::from_str(&s).ok())
         .unwrap_or_default();
 
     // Ensure the read-only system baseline entry always exists at the front.
@@ -114,12 +114,12 @@ pub fn load_store(custom_hosts_path: &str) -> HostsStore {
 
     let history: Vec<HostsHistoryEntry> = std::fs::read_to_string(dir.join("history.json"))
         .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
+        .and_then(|s| candypack::json::from_str(&s).ok())
         .unwrap_or_default();
 
     let trash: Vec<HostsTrashEntry> = std::fs::read_to_string(dir.join("trash.json"))
         .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
+        .and_then(|s| candypack::json::from_str(&s).ok())
         .unwrap_or_default();
 
     HostsStore {
@@ -142,19 +142,19 @@ pub fn save_presets(presets: &[HostsPreset]) -> Result<(), String> {
         }
     }
 
-    let json = serde_json::to_string_pretty(&metas).map_err(|e| e.to_string())?;
+    let json = candypack::json::to_string_pretty(&metas).map_err(|e| e.to_string())?;
     atomic_write(&dir.join("manifest.json"), json.as_bytes())
 }
 
 pub fn save_history(history: &[HostsHistoryEntry], limit: usize) -> Result<(), String> {
-    let capped: Vec<&HostsHistoryEntry> = history.iter().take(limit.max(1)).collect();
-    let json = serde_json::to_string_pretty(&capped).map_err(|e| e.to_string())?;
+    let capped: Vec<HostsHistoryEntry> = history.iter().take(limit.max(1)).cloned().collect();
+    let json = candypack::json::to_string_pretty(&capped).map_err(|e| e.to_string())?;
     atomic_write(&hosts_data_dir().join("history.json"), json.as_bytes())
 }
 
 pub fn save_trash(trash: &[HostsTrashEntry]) -> Result<(), String> {
-    let capped: Vec<&HostsTrashEntry> = trash.iter().take(MAX_TRASH_ITEMS).collect();
-    let json = serde_json::to_string_pretty(&capped).map_err(|e| e.to_string())?;
+    let capped: Vec<HostsTrashEntry> = trash.iter().take(MAX_TRASH_ITEMS).cloned().collect();
+    let json = candypack::json::to_string_pretty(&capped).map_err(|e| e.to_string())?;
     atomic_write(&hosts_data_dir().join("trash.json"), json.as_bytes())
 }
 

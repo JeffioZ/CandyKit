@@ -391,11 +391,16 @@ fn apply_outcome(state: &mut UiState, outcome: CheckRepoOutcome) {
     if let Some(key) = invalidate_icon_path {
         state.monitor.exe_icons.remove(&key);
     }
-    state
+    let include_prerelease = state
         .monitor
         .store
-        .snapshots
-        .insert(outcome.repo_id, outcome.snapshot);
+        .repos
+        .iter()
+        .find(|r| r.id == outcome.repo_id)
+        .is_none_or(|r| r.include_prerelease);
+    let mut snap = outcome.snapshot;
+    snap.scrub_disallowed_prerelease(include_prerelease);
+    state.monitor.store.snapshots.insert(outcome.repo_id, snap);
 }
 
 pub(crate) fn on_check_all_finished(

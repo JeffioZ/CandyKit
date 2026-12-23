@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, Ipv6Addr};
 
-use serde::{Deserialize, Serialize};
+use candypack::CandyPack;
 
 pub const BLOCK_START: &str = "# --- CandyKit Hosts Start ---";
 pub const BLOCK_END: &str = "# --- CandyKit Hosts End ---";
@@ -16,8 +16,8 @@ pub const DEFAULT_HISTORY_LIMIT: u32 = 20;
 pub const MAX_HISTORY_LIMIT: u32 = 50;
 pub const MAX_TRASH_ITEMS: usize = 20;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum HostsWriteMode {
     /// Only manage the `# --- CandyKit Hosts Start/End ---` section and keep
     /// any external user-edited lines intact.
@@ -27,8 +27,8 @@ pub enum HostsWriteMode {
     Overwrite,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum HostsGroupKind {
     Base,
     Env,
@@ -36,8 +36,8 @@ pub enum HostsGroupKind {
     Addon,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum HostsSourceKind {
     SystemBase,
     #[default]
@@ -46,8 +46,8 @@ pub enum HostsSourceKind {
     DohDomains,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum HostsRefreshInterval {
     Manual,
     Hours1,
@@ -67,8 +67,8 @@ impl HostsRefreshInterval {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum DohProviderId {
     #[default]
     AliDns,
@@ -140,8 +140,8 @@ pub fn build_doh_url(
     ))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum DomainResolveStatus {
     #[default]
     Resolved,
@@ -149,8 +149,8 @@ pub enum DomainResolveStatus {
     Failed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, Eq, CandyPack)]
+#[pack(default)]
 pub struct DomainResolveItem {
     pub domain: String,
     pub ip: String,
@@ -171,8 +171,8 @@ impl Default for DomainResolveItem {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, Eq, CandyPack)]
+#[pack(default)]
 pub struct HostsPresetMeta {
     pub id: String,
     pub title: String,
@@ -203,13 +203,13 @@ impl Default for HostsPresetMeta {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, CandyPack)]
 pub struct HostsPreset {
     pub meta: HostsPresetMeta,
     pub content: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, CandyPack)]
 pub struct HostsHistoryEntry {
     pub id: String,
     pub created_at_ms: i64,
@@ -218,14 +218,14 @@ pub struct HostsHistoryEntry {
     pub content: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, CandyPack)]
 pub struct HostsTrashEntry {
     pub trash_id: String,
     pub deleted_at_ms: i64,
     pub preset: HostsPreset,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, CandyPack)]
 pub struct HostsExportBundle {
     pub format_version: u32,
     pub presets: Vec<HostsPreset>,
@@ -692,13 +692,13 @@ pub fn export_presets_json(presets: &[HostsPreset]) -> Result<String, String> {
             .cloned()
             .collect(),
     };
-    serde_json::to_string_pretty(&bundle).map_err(|e| e.to_string())
+    candypack::json::to_string_pretty(&bundle).map_err(|e| e.to_string())
 }
 
 /// Parses an exported JSON bundle back into presets (excluding system snapshots).
 pub fn import_presets_json(json_text: &str) -> Result<Vec<HostsPreset>, String> {
-    let bundle: HostsExportBundle =
-        serde_json::from_str(json_text).map_err(|e| format!("invalid hosts export JSON: {e}"))?;
+    let bundle: HostsExportBundle = candypack::json::from_str(json_text)
+        .map_err(|e| format!("invalid hosts export JSON: {e}"))?;
     Ok(bundle
         .presets
         .into_iter()

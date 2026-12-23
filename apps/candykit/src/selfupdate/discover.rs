@@ -157,7 +157,8 @@ pub(super) fn fetch_api_meta(version: &str, channel: &Channel) -> Result<Release
     // another monomorphized JSON parser. Invalid UTF-8 is still rejected.
     let text =
         std::str::from_utf8(&response.body).map_err(|_| crate::t_pub(MsgKey::UpdateErrRead))?;
-    let json: Json = serde_json::from_str(text).map_err(|_| crate::t_pub(MsgKey::UpdateErrRead))?;
+    let json: Json =
+        candypack::json::from_str(text).map_err(|_| crate::t_pub(MsgKey::UpdateErrRead))?;
     let (asset_url, sha256) = parse_api_asset(&json, version, channel)?;
     Ok(ReleaseMeta {
         url: asset_url,
@@ -189,10 +190,7 @@ pub(super) fn parse_api_asset(
     {
         return Err(crate::t_pub(MsgKey::UpdateErrVersionMismatch));
     }
-    let assets = json
-        .get("assets")
-        .and_then(Json::as_array)
-        .map_or(&[][..], Vec::as_slice);
+    let assets = json.get("assets").and_then(Json::as_array).unwrap_or(&[]);
     let mut matched: Option<(&str, &Json)> = None;
     for &expected_name in candidate_assets(channel) {
         let matching: Vec<&Json> = assets

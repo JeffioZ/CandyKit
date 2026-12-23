@@ -162,9 +162,9 @@ fn run_overdue_sync(
         if let Some(name) = outcome.resolved_repo {
             repo.repo = name;
         }
-        latest
-            .snapshots
-            .insert(outcome.repo_id.clone(), outcome.snapshot);
+        let mut snap = outcome.snapshot;
+        snap.scrub_disallowed_prerelease(repo.include_prerelease);
+        latest.snapshots.insert(outcome.repo_id.clone(), snap);
 
         // Deduplicated notification check per (repo_id, tag_or_sha)
         if notifications_on

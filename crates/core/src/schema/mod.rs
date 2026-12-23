@@ -12,7 +12,7 @@ pub mod types;
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use candypack::CandyPack;
 
 use crate::automation::{self, Rule};
 use crate::ctx_menu::CtxRule;
@@ -32,10 +32,10 @@ fn default_true() -> bool {
     true
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, CandyPack)]
+#[pack(default)]
 pub struct AppConfig {
-    #[serde(default = "default_schema_version")]
+    #[pack(default = "default_schema_version")]
     pub schema_version: u32,
     pub app: AppSection,
     pub power: PowerSection,
@@ -44,16 +44,16 @@ pub struct AppConfig {
     pub theme: ThemeSection,
     pub hud: HudSection,
     pub ctx: CtxSection,
-    #[serde(default)]
+    #[pack(default)]
     pub github: GitHubSection,
-    #[serde(default)]
+    #[pack(default)]
     pub monitor: MonitorSection,
-    #[serde(default)]
+    #[pack(default)]
     pub hosts: HostsSection,
     /// Open extension table for future built-in modules and external plugins,
     /// keyed by `module_id`.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub extensions: BTreeMap<String, toml::Value>,
+    #[pack(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extensions: BTreeMap<String, candypack::Value>,
 }
 
 impl Default for AppConfig {
@@ -75,12 +75,12 @@ impl Default for AppConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, CandyPack)]
+#[pack(default)]
 pub struct AppSection {
     pub language: Language,
     pub logging: bool,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub update_check: bool,
     pub hotkeys_enabled: bool,
 }
@@ -96,8 +96,8 @@ impl Default for AppSection {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, CandyPack)]
+#[pack(default)]
 pub struct PowerSection {
     pub stay_awake: bool,
     pub keep_screen_on: bool,
@@ -118,15 +118,15 @@ impl Default for PowerSection {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, CandyPack)]
+#[pack(default)]
 pub struct IdleSection {
     pub enabled: bool,
     pub timeout_minutes: i32,
     pub action: SystemAction,
     pub warning_seconds: i32,
     pub enhanced_monitor: bool,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub pause_fullscreen: bool,
 }
 
@@ -143,12 +143,12 @@ impl Default for IdleSection {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, CandyPack)]
+#[pack(default)]
 pub struct AutomationSection {
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub enabled: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[pack(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<Rule>,
 }
 
@@ -161,8 +161,8 @@ impl Default for AutomationSection {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, CandyPack)]
+#[pack(default)]
 pub struct ThemeSection {
     pub enabled: bool,
     pub mode: ThemeMode,
@@ -170,21 +170,21 @@ pub struct ThemeSection {
     pub dark_time: String,
     pub ip_location: bool,
     pub dark_on_battery: bool,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub skip_fullscreen: bool,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[pack(default, skip_serializing_if = "String::is_empty")]
     pub light_wallpaper: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[pack(default, skip_serializing_if = "String::is_empty")]
     pub dark_wallpaper: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[pack(default, skip_serializing_if = "Vec::is_empty")]
     pub wallpapers: Vec<String>,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[pack(default, skip_serializing_if = "String::is_empty")]
     pub light_cursor_scheme: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[pack(default, skip_serializing_if = "String::is_empty")]
     pub dark_cursor_scheme: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[pack(default, skip_serializing_if = "String::is_empty")]
     pub restore_wallpaper: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[pack(default, skip_serializing_if = "String::is_empty")]
     pub restore_cursor: String,
 }
 
@@ -209,8 +209,8 @@ impl Default for ThemeSection {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, CandyPack)]
+#[pack(default)]
 pub struct HudSection {
     pub style: HudStyle,
     pub animation: HudAnimation,
@@ -237,17 +237,17 @@ impl Default for HudSection {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, CandyPack)]
+#[pack(default)]
 pub struct LockKeysConfig {
     pub enabled: bool,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub caps: bool,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub num: bool,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub scroll: bool,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub skip_fullscreen: bool,
 }
 
@@ -263,22 +263,22 @@ impl Default for LockKeysConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, CandyPack)]
+#[pack(default)]
 pub struct KeyCastConfig {
     pub enabled: bool,
     pub filter: KeyHudFilter,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub mod_accent: bool,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub icon_symbols: bool,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub mouse_combo: bool,
     pub max_history: i32,
     pub duration_ms: i32,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub password_safe: bool,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[pack(default, skip_serializing_if = "String::is_empty")]
     pub hotkey: String,
 }
 
@@ -298,13 +298,13 @@ impl Default for KeyCastConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, CandyPack)]
+#[pack(default)]
 pub struct FindMouseConfig {
     pub enabled: bool,
     pub trigger: FindMouseTrigger,
     pub size: HudSize,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub skip_fullscreen: bool,
 }
 
@@ -319,17 +319,17 @@ impl Default for FindMouseConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, CandyPack)]
+#[pack(default)]
 pub struct CtxSection {
     pub enabled: bool,
     pub win11_classic: bool,
     pub rules_submenu: bool,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub grouped: bool,
     pub copy: CopyPathConfig,
     pub enhance: CtxEnhanceConfig,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[pack(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<CtxRule>,
 }
 
@@ -347,10 +347,10 @@ impl Default for CtxSection {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, CandyPack)]
+#[pack(default)]
 pub struct CopyPathConfig {
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub enabled: bool,
     pub quote: CopyQuote,
     pub separator: CopySeparator,
@@ -366,8 +366,8 @@ impl Default for CopyPathConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, CandyPack)]
+#[pack(default)]
 pub struct CtxEnhanceConfig {
     pub copy_content: bool,
     pub file_hash: bool,
@@ -381,7 +381,7 @@ pub struct CtxEnhanceConfig {
     pub copy_tree: bool,
     pub tree_dirs_only: bool,
     pub tree_max_depth: i32,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub tree_ignore_noise: bool,
 }
 
@@ -405,19 +405,19 @@ impl Default for CtxEnhanceConfig {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, CandyPack)]
+#[pack(default)]
 pub struct GitHubSection {
     pub accel: GitHubAccelPrefs,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, Eq, CandyPack)]
+#[pack(default)]
 pub struct MonitorSection {
     pub sync_frequency: MonitorSyncFrequency,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub check_on_open: bool,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub notifications_enabled: bool,
 }
 
@@ -431,11 +431,11 @@ impl Default for MonitorSection {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, CandyPack)]
+#[pack(default)]
 pub struct HostsSection {
     pub write_mode: HostsWriteMode,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub remove_duplicate: bool,
     pub refresh_on_startup: bool,
     pub doh_provider: DohProviderId,
@@ -506,11 +506,11 @@ impl AppConfig {
     /// Reads a strongly-typed extension config block for a future module or plugin.
     pub fn extension<T>(&self, module_id: &str) -> Option<T>
     where
-        T: for<'de> Deserialize<'de>,
+        T: candypack::Unpack,
     {
         self.extensions
             .get(module_id)
-            .and_then(|val| val.clone().try_into().ok())
+            .and_then(|val| val.clone().into_typed().ok())
     }
 }
 
@@ -529,7 +529,7 @@ mod tests {
         cfg.ctx.enhance.copy_tree = true;
 
         let serialized = serialize_config(&cfg).expect("serialize");
-        let parsed: AppConfig = toml::from_str(&serialized).expect("deserialize");
+        let parsed: AppConfig = candypack::toml::from_str(&serialized).expect("deserialize");
         assert_eq!(parsed, cfg);
     }
 
@@ -564,7 +564,7 @@ mod tests {
     #[test]
     fn example_config_parses_with_every_section() {
         let text = include_str!("../../../../CandyKit.example.toml");
-        let parsed: AppConfig = toml::from_str(text).expect("example config must parse");
+        let parsed: AppConfig = candypack::toml::from_str(text).expect("example config must parse");
         assert_eq!(parsed.schema_version, SCHEMA_VERSION);
         assert_eq!(
             parsed.monitor.sync_frequency,

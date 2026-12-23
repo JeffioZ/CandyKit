@@ -106,8 +106,8 @@ fn query_single_doh(
     if resp.status < 200 || resp.status >= 300 {
         return Err(format!("HTTP {}", resp.status));
     }
-    let val: serde_json::Value =
-        serde_json::from_slice(&resp.body).map_err(|e| format!("invalid DoH JSON: {e}"))?;
+    let val: candypack::Value =
+        candypack::json::from_slice(&resp.body).map_err(|e| format!("invalid DoH JSON: {e}"))?;
     let status = val.get("Status").and_then(|v| v.as_i64()).unwrap_or(-1);
     if status != 0 {
         return Err(format!("DNS status {status}"));

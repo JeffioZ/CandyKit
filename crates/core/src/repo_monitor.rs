@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::io::Write;
 use std::path::Path;
 
-use serde::{Deserialize, Serialize};
+use candypack::CandyPack;
 
 use crate::error::CoreError;
 use crate::version_compare;
@@ -44,16 +44,16 @@ fn default_built_in_revision() -> u32 {
 // Config types (embedded in v4 AppConfig `[github]` and `[monitor]`)
 // ============================================================================
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum GitHubAccelRouting {
     #[default]
     Auto,
     Fixed,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum AccelNodeSource {
     #[default]
     BuiltIn,
@@ -61,13 +61,13 @@ pub enum AccelNodeSource {
     Subscription,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, Eq, CandyPack)]
+#[pack(default)]
 pub struct AccelNode {
     pub id: String,
     pub url: String,
     pub source: AccelNodeSource,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub enabled: bool,
 }
 
@@ -106,22 +106,22 @@ pub fn default_built_in_accel_nodes() -> Vec<AccelNode> {
         .collect()
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, Eq, CandyPack)]
+#[pack(default)]
 pub struct GitHubAccelPrefs {
     pub enabled: bool,
     pub routing: GitHubAccelRouting,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub fallback_to_direct: bool,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[pack(default, skip_serializing_if = "String::is_empty")]
     pub fixed_node: String,
-    #[serde(default = "default_built_in_revision")]
+    #[pack(default = "default_built_in_revision")]
     pub built_in_revision: u32,
-    #[serde(default = "default_built_in_accel_nodes")]
+    #[pack(default = "default_built_in_accel_nodes")]
     pub nodes: Vec<AccelNode>,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[pack(default, skip_serializing_if = "String::is_empty")]
     pub subscription_url: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[pack(default, skip_serializing_if = "String::is_empty")]
     pub download_dir: String,
 }
 
@@ -363,12 +363,12 @@ fn split_plain_accel_lines(text: &str) -> Vec<String> {
 }
 
 pub fn parse_accel_json_urls(json_text: &str) -> Option<Vec<String>> {
-    let val: serde_json::Value = serde_json::from_str(json_text.trim()).ok()?;
+    let val: candypack::Value = candypack::json::from_str(json_text.trim()).ok()?;
     match val {
-        serde_json::Value::Array(arr) => Some(extract_urls_from_json_array(&arr)),
-        serde_json::Value::Object(map) => {
+        candypack::Value::Array(arr) => Some(extract_urls_from_json_array(&arr)),
+        candypack::Value::Table(map) => {
             for key in ["nodes", "lines", "mirrors", "urls", "proxies", "data"] {
-                if let Some(serde_json::Value::Array(arr)) = map.get(key) {
+                if let Some(candypack::Value::Array(arr)) = map.get(key) {
                     return Some(extract_urls_from_json_array(arr));
                 }
             }
@@ -378,12 +378,12 @@ pub fn parse_accel_json_urls(json_text: &str) -> Option<Vec<String>> {
     }
 }
 
-fn extract_urls_from_json_array(arr: &[serde_json::Value]) -> Vec<String> {
+fn extract_urls_from_json_array(arr: &[candypack::Value]) -> Vec<String> {
     let mut out = Vec::new();
     for item in arr {
         match item {
-            serde_json::Value::String(s) => out.push(s.clone()),
-            serde_json::Value::Object(obj) => {
+            candypack::Value::Str(s) => out.push(s.clone()),
+            candypack::Value::Table(obj) => {
                 let url = obj
                     .get("url")
                     .or_else(|| obj.get("prefix"))
@@ -413,8 +413,8 @@ fn extract_urls_from_json_array(arr: &[serde_json::Value]) -> Vec<String> {
     out
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum MonitorSyncFrequency {
     Manual,
     Every1Hour,
@@ -442,8 +442,8 @@ impl MonitorSyncFrequency {
 // Tracked project & remote snapshot models (1:1 semantics with CandyTick)
 // ============================================================================
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum TargetKind {
     #[default]
     Exe,
@@ -451,8 +451,8 @@ pub enum TargetKind {
     WatchOnly,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum VersionSource {
     #[default]
     None,
@@ -466,45 +466,45 @@ pub enum VersionSource {
     Manual,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, Eq, CandyPack)]
+#[pack(default)]
 pub struct TrackedRepo {
     /// Stable local key (`"gh:<github_id>"` once synced, or provisional `"local:<ts>-<slug>"`).
     pub id: String,
     /// GitHub numeric repository ID (`None` until first successful API fetch).
     /// Survives repository renames and owner transfers.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub github_id: Option<u64>,
     pub owner: String,
     pub repo: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub note_name: Option<String>,
     /// When true, `note_name` was auto-derived from the local binary/plugin and
     /// may refresh automatically. Manual user edits set `auto_note = false`.
     pub auto_note: bool,
     pub target_kind: TargetKind,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[pack(default, skip_serializing_if = "String::is_empty")]
     pub local_path: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub manual_version: Option<String>,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub include_prerelease: bool,
-    #[serde(default = "default_true")]
+    #[pack(default = "default_true")]
     pub track_commits_fallback: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub pinned_at: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub preferred_asset_pattern: Option<String>,
     pub added_at: u64,
     // Local detection cache (refreshed on page open with zero network requests)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub detected_version: Option<String>,
     pub detected_source: VersionSource,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub detected_commit: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub detected_branch: Option<String>,
 }
 
@@ -578,24 +578,24 @@ impl TrackedRepo {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, CandyPack)]
+#[pack(default)]
 pub struct ReleaseAsset {
     pub name: String,
     pub download_url: String,
     pub size: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, CandyPack)]
+#[pack(default)]
 pub struct CommitRecord {
     pub sha: String,
     pub message: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub date: Option<String>,
 }
 
@@ -612,21 +612,21 @@ impl CommitRecord {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, CandyPack)]
+#[pack(default)]
 pub struct ReleaseRecord {
     pub tag_name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub published_at: Option<String>,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[pack(default, skip_serializing_if = "String::is_empty")]
     pub body: String,
     pub prerelease: bool,
     pub draft: bool,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[pack(default, skip_serializing_if = "String::is_empty")]
     pub html_url: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[pack(default, skip_serializing_if = "Vec::is_empty")]
     pub assets: Vec<ReleaseAsset>,
 }
 
@@ -683,7 +683,7 @@ impl ReleaseRecord {
 }
 
 /// Cached GitHub Compare API ruling for same-baseline different commit hashes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, CandyPack)]
 pub struct CommitVersionOrder {
     pub remote: String,
     pub local: String,
@@ -691,16 +691,16 @@ pub struct CommitVersionOrder {
 }
 
 /// Per-repo unread / recently-viewed memory (cap 128) for notification deduplication.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, CandyPack)]
+#[pack(default)]
 pub struct RepoActivity {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[pack(default, skip_serializing_if = "Vec::is_empty")]
     pub unread_release_tags: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[pack(default, skip_serializing_if = "Vec::is_empty")]
     pub unread_commit_shas: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[pack(default, skip_serializing_if = "Vec::is_empty")]
     pub recently_viewed_releases: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[pack(default, skip_serializing_if = "Vec::is_empty")]
     pub recently_viewed_commits: Vec<String>,
 }
 
@@ -736,43 +736,53 @@ impl RepoActivity {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, CandyPack)]
+#[pack(default)]
 pub struct RepoSnapshot {
     pub stars: u64,
     pub archived: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub default_branch: Option<String>,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[pack(default, skip_serializing_if = "String::is_empty")]
     pub html_url: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub etag: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub release_page_etag: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub commits_etag: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub last_sync_at: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub latest_release: Option<ReleaseRecord>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[pack(default, skip_serializing_if = "Vec::is_empty")]
     pub recent_commits: Vec<CommitRecord>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub last_commit_sha: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub last_commit_date: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub commit_version_order: Option<CommitVersionOrder>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[pack(default, skip_serializing_if = "Option::is_none")]
     pub notified_tag: Option<String>,
     pub activity: RepoActivity,
 }
 
 impl RepoSnapshot {
+    /// Drops a cached prerelease and its release-page ETag whenever the repo
+    /// no longer opts into prereleases, preventing stale 304 Not Modified loops
+    /// or in-flight background sync races from surfacing disallowed prereleases.
+    pub fn scrub_disallowed_prerelease(&mut self, include_prerelease: bool) {
+        if !include_prerelease && self.latest_release.as_ref().is_some_and(|r| r.prerelease) {
+            self.latest_release = None;
+            self.release_page_etag = None;
+        }
+    }
+
     pub fn compare_with_installed(&self, remote: &str, local: Option<&str>) -> Option<i32> {
         let local = local?;
         if let Some(cmp) = version_compare::compare_installed(remote, local) {
@@ -788,14 +798,14 @@ impl RepoSnapshot {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, Eq, CandyPack)]
+#[pack(default)]
 pub struct RepoMonitorStore {
-    #[serde(default = "default_store_version")]
+    #[pack(default = "default_store_version")]
     pub version: u32,
-    #[serde(default)]
+    #[pack(default)]
     pub repos: Vec<TrackedRepo>,
-    #[serde(default)]
+    #[pack(default)]
     pub snapshots: BTreeMap<String, RepoSnapshot>,
 }
 
@@ -981,7 +991,9 @@ pub fn compute_status(repo: &TrackedRepo, snap: Option<&RepoSnapshot>) -> Monito
         return MonitorStatus::WatchOnly;
     }
 
-    if let Some(rel) = &snap.latest_release {
+    if let Some(rel) = &snap.latest_release
+        && (repo.include_prerelease || !rel.prerelease)
+    {
         let remote_ver = rel.comparable_version();
         let Some(raw_local) = repo.effective_local_version() else {
             return MonitorStatus::Uncomparable;
@@ -1252,14 +1264,16 @@ pub fn load_monitor_store(path: &Path) -> Result<RepoMonitorStore, CoreError> {
             });
         }
     };
-    serde_json::from_str(raw.trim_start_matches('\u{feff}')).map_err(|err| CoreError::ParseConfig {
-        path: path.to_path_buf(),
-        detail: err.to_string(),
+    candypack::json::from_str(raw.trim_start_matches('\u{feff}')).map_err(|err| {
+        CoreError::ParseConfig {
+            path: path.to_path_buf(),
+            detail: err.to_string(),
+        }
     })
 }
 
 pub fn save_monitor_store(path: &Path, store: &RepoMonitorStore) -> Result<(), CoreError> {
-    let content = serde_json::to_string_pretty(store)
+    let content = candypack::json::to_string_pretty(store)
         .map_err(|e| CoreError::SerializeConfig(e.to_string()))?;
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
@@ -1319,8 +1333,8 @@ mod tests {
         ] {
             assert_eq!(normalize_accel_node_url(raw), None);
         }
-        let json: Vec<serde_json::Value> =
-            serde_json::from_str(r#"[{"host": "中文中文中文"}, {"host": "mirror.example"}]"#)
+        let json: Vec<candypack::Value> =
+            candypack::json::from_str(r#"[{"host": "中文中文中文"}, {"host": "mirror.example"}]"#)
                 .unwrap();
         let urls = extract_urls_from_json_array(&json);
         assert_eq!(urls.len(), 2);

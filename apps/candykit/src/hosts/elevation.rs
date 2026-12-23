@@ -43,28 +43,28 @@ impl ElevatedPayload {
                 target,
                 bytes,
                 grant_user_sid,
-            } => serde_json::json!({
+            } => candypack::json!({
                 "op": "write_hosts",
                 "target": target.to_string_lossy(),
                 "bytes": bytes,
                 "grant_user_sid": grant_user_sid,
             }),
-            Self::GrantUserAcl { target, user_sid } => serde_json::json!({
+            Self::GrantUserAcl { target, user_sid } => candypack::json!({
                 "op": "grant_user_acl",
                 "target": target.to_string_lossy(),
                 "user_sid": user_sid,
             }),
-            Self::RestoreDefaultAcl { target, user_sid } => serde_json::json!({
+            Self::RestoreDefaultAcl { target, user_sid } => candypack::json!({
                 "op": "restore_default_acl",
                 "target": target.to_string_lossy(),
                 "user_sid": user_sid,
             }),
         };
-        serde_json::to_vec(&val).map_err(|e| e.to_string())
+        candypack::json::to_vec(&val).map_err(|e| e.to_string())
     }
 
     fn from_json_bytes(raw: &[u8]) -> Option<Self> {
-        let val: serde_json::Value = serde_json::from_slice(raw).ok()?;
+        let val: candypack::Value = candypack::json::from_slice(raw).ok()?;
         let op = val.get("op")?.as_str()?;
         let target = PathBuf::from(val.get("target")?.as_str()?);
         match op {

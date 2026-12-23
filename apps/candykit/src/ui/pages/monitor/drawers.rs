@@ -682,11 +682,13 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                         existing.detected_commit = detected.git_commit;
                         existing.detected_branch = detected.git_branch;
 
-                        // Clear release ETag when prerelease flag or repo slug changes!
+                        // Clear release ETag (and any disallowed cached prerelease)
+                        // when prerelease flag or repo slug changes!
                         if (pre_changed || slug_changed)
                             && let Some(snap) = state.monitor.store.snapshots.get_mut(&edit_id)
                         {
                             snap.release_page_etag = None;
+                            snap.scrub_disallowed_prerelease(draft.include_prerelease);
                             if slug_changed {
                                 snap.etag = None;
                                 snap.commits_etag = None;

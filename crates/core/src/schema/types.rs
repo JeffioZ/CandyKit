@@ -1,21 +1,21 @@
 //! Strongly-typed configuration enums replacing raw stringly-typed settings.
 
-use serde::{Deserialize, Serialize};
+use candypack::CandyPack;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
 pub enum Language {
     #[default]
-    #[serde(rename = "auto")]
+    #[pack(rename = "auto")]
     Auto,
-    #[serde(rename = "en")]
+    #[pack(rename = "en")]
     En,
-    #[serde(rename = "zh-CN")]
+    #[pack(rename = "zh-CN")]
     ZhCn,
-    #[serde(rename = "zh-TW")]
+    #[pack(rename = "zh-TW")]
     ZhTw,
-    #[serde(rename = "ja")]
+    #[pack(rename = "ja")]
     Ja,
-    #[serde(rename = "ko")]
+    #[pack(rename = "ko")]
     Ko,
 }
 
@@ -43,8 +43,8 @@ impl Language {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum SystemAction {
     #[default]
     Sleep,
@@ -92,8 +92,8 @@ impl SystemAction {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum ThemeMode {
     Fixed,
     #[default]
@@ -116,8 +116,8 @@ impl ThemeMode {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum KeyHudFilter {
     #[default]
     Hotkey,
@@ -140,8 +140,8 @@ impl KeyHudFilter {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum HudStyle {
     #[default]
     Capsule,
@@ -170,8 +170,8 @@ impl HudStyle {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum HudAnimation {
     #[default]
     Slide,
@@ -197,8 +197,8 @@ impl HudAnimation {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum HudSize {
     Sm,
     #[default]
@@ -224,8 +224,8 @@ impl HudSize {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum HudAnchor {
     Tl,
     Tc,
@@ -269,8 +269,8 @@ impl HudAnchor {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum HudMonitor {
     #[default]
     Active,
@@ -296,8 +296,8 @@ impl HudMonitor {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum FindMouseTrigger {
     #[default]
     Ctrl,
@@ -323,8 +323,8 @@ impl FindMouseTrigger {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum CopyQuote {
     #[default]
     Auto,
@@ -350,8 +350,8 @@ impl CopyQuote {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum CopySeparator {
     #[default]
     Newline,

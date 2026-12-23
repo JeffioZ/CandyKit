@@ -56,10 +56,11 @@ pub fn load_config(path: &Path) -> Result<LoadedConfig, CoreError> {
         });
     }
 
-    let table: toml::Table = toml::from_str(raw_trimmed).map_err(|err| CoreError::ParseConfig {
-        path: path.to_path_buf(),
-        detail: err.to_string(),
-    })?;
+    let table: candypack::Table =
+        candypack::toml::from_str(raw_trimmed).map_err(|err| CoreError::ParseConfig {
+            path: path.to_path_buf(),
+            detail: err.to_string(),
+        })?;
 
     let has_v4_section = [
         "app",
@@ -73,11 +74,11 @@ pub fn load_config(path: &Path) -> Result<LoadedConfig, CoreError> {
         "monitor",
     ]
     .iter()
-    .any(|k| matches!(table.get(*k), Some(toml::Value::Table(_))));
+    .any(|k| matches!(table.get(*k), Some(candypack::Value::Table(_))));
 
     if table.contains_key("schema_version") || has_v4_section {
         let parsed: AppConfig =
-            toml::from_str(raw_trimmed).map_err(|err| CoreError::ParseConfig {
+            candypack::toml::from_str(raw_trimmed).map_err(|err| CoreError::ParseConfig {
                 path: path.to_path_buf(),
                 detail: err.to_string(),
             })?;
@@ -115,7 +116,7 @@ pub fn load_config(path: &Path) -> Result<LoadedConfig, CoreError> {
 pub fn serialize_config(config: &AppConfig) -> Result<String, CoreError> {
     let mut sanitized = config.clone().sanitized();
     sanitized.schema_version = SCHEMA_VERSION;
-    let body = toml::to_string_pretty(&sanitized)
+    let body = candypack::toml::to_string_pretty(&sanitized)
         .map_err(|e| CoreError::SerializeConfig(e.to_string()))?;
     Ok(format!("{FILE_HEADER}{body}"))
 }

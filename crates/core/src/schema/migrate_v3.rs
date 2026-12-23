@@ -4,7 +4,7 @@
 //! Kept in a standalone module with zero coupling to runtime services so it can
 //! be removed cleanly in a future major release.
 
-use serde::Deserialize;
+use candypack::Unpack;
 
 use super::{
     AppConfig, AppSection, AutomationSection, CopyPathConfig, CtxEnhanceConfig, CtxSection,
@@ -14,8 +14,8 @@ use super::{
 use crate::automation::Rule;
 use crate::ctx_menu::CtxRule;
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Default, Unpack)]
+#[pack(default)]
 struct V3FlatConfig {
     language: Option<String>,
     logging_enabled: Option<bool>,
@@ -106,7 +106,7 @@ struct V3FlatConfig {
 
 /// Converts a CandyKit v3.x flat TOML string into a sanitized v4 `AppConfig`.
 pub fn parse_v3_toml(raw: &str) -> Result<AppConfig, String> {
-    let flat: V3FlatConfig = toml::from_str(raw).map_err(|err| err.to_string())?;
+    let flat: V3FlatConfig = candypack::toml::from_str(raw).map_err(|err| err.to_string())?;
     let def = AppConfig::default();
 
     let cfg = AppConfig {

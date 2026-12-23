@@ -20,8 +20,8 @@ pub const SCOPE_BACKGROUND: &str = "background";
 pub const SCOPE_ALL: &str = "all";
 
 /// Missing fields keep the historical one-invocation-per-item behavior.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, candypack::CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum SelectionMode {
     Single,
     #[default]
@@ -48,8 +48,8 @@ pub const COPY_FORMAT_EXT: &str = "ext";
 pub const COPY_FORMAT_TARGET: &str = "target";
 
 /// One custom "open with" menu rule.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, candypack::CandyPack)]
+#[pack(default)]
 pub struct CtxRule {
     pub id: String,
     pub title: String,
@@ -72,11 +72,11 @@ pub struct CtxRule {
 
 impl CtxRule {
     pub fn to_json(&self) -> String {
-        serde_json::to_string(self).unwrap_or_else(|_| "{}".to_string())
+        candypack::json::to_string(self).unwrap_or_else(|_| "{}".to_string())
     }
 
     pub fn from_json(text: &str) -> Result<Self, String> {
-        serde_json::from_str(text).map_err(|err| err.to_string())
+        candypack::json::from_str(text).map_err(|err| err.to_string())
     }
 }
 

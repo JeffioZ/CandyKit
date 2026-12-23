@@ -161,7 +161,7 @@ pub fn format_key(lang: Lang, key: MsgKey, arguments: &[&str]) -> String {
 
 #[cfg(test)]
 fn parse_flat(text: &str) -> Option<(HashMap<String, String>, usize)> {
-    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    let value: candypack::Value = candypack::json::from_str(text).ok()?;
     let object = value.as_object()?;
     let mut map = HashMap::with_capacity(object.len());
     let mut non_strings = 0usize;

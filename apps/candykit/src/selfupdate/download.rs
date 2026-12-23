@@ -24,7 +24,7 @@ pub(super) fn part_path() -> PathBuf {
 /// and keeps release-notes links pointed at the right repository).
 pub(super) fn ready_state() -> Option<(String, String, &'static Channel)> {
     let text = std::fs::read_to_string(update_dir().join(READY_FILE)).ok()?;
-    let value: Json = serde_json::from_str(&text).ok()?;
+    let value: Json = candypack::json::from_str(&text).ok()?;
     Some((
         value.get("version")?.as_str()?.to_string(),
         value.get("sha256")?.as_str()?.to_string(),
@@ -33,18 +33,18 @@ pub(super) fn ready_state() -> Option<(String, String, &'static Channel)> {
 }
 
 pub(super) fn write_ready(version: &str, sha256: &str, channel: &Channel) -> Result<(), String> {
-    let mut map = serde_json::Map::new();
-    map.insert("version".to_string(), Json::String(version.to_string()));
-    map.insert("sha256".to_string(), Json::String(sha256.to_string()));
-    map.insert("repo".to_string(), Json::String(channel.repo.to_string()));
-    let document = Json::Object(map);
+    let mut map = candypack::Table::new();
+    map.insert("version".to_string(), Json::Str(version.to_string()));
+    map.insert("sha256".to_string(), Json::Str(sha256.to_string()));
+    map.insert("repo".to_string(), Json::Str(channel.repo.to_string()));
+    let document = Json::Table(map);
     std::fs::create_dir_all(update_dir()).map_err(|_| crate::t_pub(MsgKey::UpdateErrDir))?;
     // Write-then-rename: a crash mid-write must not leave a truncated
     // ready.json — that would strand the verified staged file as an orphan
     // reporting "no update pending" until the next successful round.
     let target = update_dir().join(READY_FILE);
     let temp = update_dir().join(format!("{READY_FILE}.new"));
-    let body = serde_json::to_string(&document).unwrap_or_else(|_| "{}".to_string());
+    let body = candypack::json::to_string(&document).unwrap_or_else(|_| "{}".to_string());
     std::fs::write(&temp, body)
         .map_err(|error| crate::t_args(MsgKey::UpdateErrWrite, &[&error.to_string()]))?;
     if let Err(error) = std::fs::rename(&temp, &target) {
