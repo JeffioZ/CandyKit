@@ -69,17 +69,20 @@ fn main() {
         }
     }
 
-    // Stream layout: [N * 6 LEB128 byte lengths (key, en, zh-CN, zh-TW, ja, ko)] + [UTF-8 text].
-    // Packing lengths alongside text eliminates the ~40 KiB uncompressed ENTRIES table in `.rdata`.
-    let mut packed = Vec::with_capacity(en.len() * 12);
+    // Stream layout: [N * 5 LEB128 byte lengths (en, zh-CN, zh-TW, ja, ko)] + [UTF-8 text].
+    // Keys are resolved at compile time via `MsgKey`, so key names are omitted from the blob.
+    let mut packed = Vec::with_capacity(en.len() * 10);
     let mut text = String::new();
     let mut enum_def = String::from(
         "#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]\n#[repr(u16)]\npub enum MsgKey {\n",
     );
+    let mut test_lookup = String::from(
+        "#[cfg(test)]\nfn from_key_str(key: &str) -> Option<MsgKey> {\n    match key {\n",
+    );
+    let mut test_variants =
+        String::from("#[cfg(test)]\nconst ALL_VARIANTS: &[(&str, &str)] = &[\n");
     let mut seen_variants = std::collections::HashSet::with_capacity(en.len());
     for (idx, (key, english)) in en.iter().enumerate() {
-        push_leb128(&mut packed, key.len());
-        text.push_str(key);
         push_leb128(&mut packed, english.len());
         text.push_str(english);
         for (_, map) in &extras {
@@ -94,6 +97,8 @@ fn main() {
             "duplicate MsgKey variant `{variant}` generated from locale key `{key}`"
         );
         writeln!(enum_def, "    {variant} = {idx},").unwrap();
+        writeln!(test_lookup, "        {key:?} => Some(MsgKey::{variant}),").unwrap();
+        writeln!(test_variants, "    ({key:?}, {variant:?}),").unwrap();
     }
     assert!(
         u16::try_from(en.len()).is_ok(),
@@ -105,6 +110,10 @@ fn main() {
     );
     enum_def.push_str("}\n");
     writeln!(enum_def, "const ENTRY_COUNT: usize = {};", en.len()).unwrap();
+    test_lookup.push_str("        _ => None,\n    }\n}\n");
+    test_variants.push_str("];\n");
+    enum_def.push_str(&test_lookup);
+    enum_def.push_str(&test_variants);
 
     packed.extend_from_slice(text.as_bytes());
     let compressed = miniz_oxide::deflate::compress_to_vec(&packed, 10);

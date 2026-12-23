@@ -66,7 +66,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub("startup_kv_publisher"),
+                                                &t_pub(MsgKey::StartupKvPublisher),
                                                 &item.publisher,
                                             );
                                             ui.separator();
@@ -74,7 +74,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 format!(
                                                     "{} ({})",
                                                     loc_label(item.location),
-                                                    t_pub("startup_needs_admin")
+                                                    t_pub(MsgKey::StartupNeedsAdmin)
                                                 )
                                             } else {
                                                 loc_label(item.location)
@@ -82,18 +82,18 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub("startup_kv_location"),
+                                                &t_pub(MsgKey::StartupKvLocation),
                                                 &loc_s,
                                             );
                                             ui.separator();
                                             drawer_kv_pill_row(
                                                 ui,
                                                 p,
-                                                &t_pub("startup_kv_sig"),
+                                                &t_pub(MsgKey::StartupKvSig),
                                                 &t_pub(if item.signed {
-                                                    "startup_signed"
+                                                    MsgKey::StartupSigned
                                                 } else {
-                                                    "startup_unsigned"
+                                                    MsgKey::StartupUnsigned
                                                 }),
                                                 if item.signed {
                                                     TagTone::Success
@@ -103,22 +103,31 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             );
                                             ui.separator();
                                             let (st_s, st_tone) = if item.broken {
-                                                (t_pub("startup_status_broken"), TagTone::Warning)
+                                                (
+                                                    t_pub(MsgKey::StartupStatusBroken),
+                                                    TagTone::Warning,
+                                                )
                                             } else if item.enabled {
-                                                (t_pub("startup_status_enabled"), TagTone::Success)
+                                                (
+                                                    t_pub(MsgKey::StartupStatusEnabled),
+                                                    TagTone::Success,
+                                                )
                                             } else {
-                                                (t_pub("startup_status_disabled"), TagTone::Neutral)
+                                                (
+                                                    t_pub(MsgKey::StartupStatusDisabled),
+                                                    TagTone::Neutral,
+                                                )
                                             };
                                             drawer_kv_pill_row(
                                                 ui,
                                                 p,
-                                                &t_pub("startup_kv_state"),
+                                                &t_pub(MsgKey::StartupKvState),
                                                 &st_s,
                                                 st_tone,
                                             );
                                         });
                                     });
-                                    sheet_card(ui, p, &t_pub("startup_kv_cmd"), |ui| {
+                                    sheet_card(ui, p, &t_pub(MsgKey::StartupKvCmd), |ui| {
                                         ui.column().w_fill().gap(8.0).body(|ui| {
                                             code_box(ui, p, &item.command);
                                             ui.row().w_fill().gap(6.0).body(|ui| {
@@ -127,22 +136,22 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                     && ghost_accent_btn(
                                                         ui,
                                                         p,
-                                                        &t_pub("ctxm_open_file_loc"),
+                                                        &t_pub(MsgKey::CtxmOpenFileLoc),
                                                         None,
                                                     )
                                                 {
                                                     open_file_req = Some(item.target_path.clone());
                                                 }
                                                 let copy_lbl = if copied_active {
-                                                    t_pub("startup_copied")
+                                                    t_pub(MsgKey::StartupCopied)
                                                 } else {
-                                                    t_pub("startup_copy_cmd")
+                                                    t_pub(MsgKey::StartupCopyCmd)
                                                 };
                                                 if ghost_accent_btn(ui, p, &copy_lbl, None) {
                                                     copy_req = Some(item.command.clone());
                                                 }
                                             });
-                                            ui.text(t_pub("startup_kv_source"))
+                                            ui.text(t_pub(MsgKey::StartupKvSource))
                                                 .text_size(FS_SUB)
                                                 .font_medium()
                                                 .text_color(p.text2);
@@ -152,7 +161,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                     if ghost_accent_btn(
                                                         ui,
                                                         p,
-                                                        &t_pub("ctxm_open_reg"),
+                                                        &t_pub(MsgKey::CtxmOpenReg),
                                                         None,
                                                     ) {
                                                         open_reg_req =
@@ -176,7 +185,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                 .body(|ui| {
                                     if item.location != StartupLocation::Uwp {
                                         if ui
-                                            .button(t_pub("startup_del_app_btn"))
+                                            .button(t_pub(MsgKey::StartupDelAppBtn))
                                             .danger()
                                             .small()
                                             .disabled(state.startup.op_busy || pending_del)
@@ -187,7 +196,12 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                     } else {
                                         ui.spacer();
                                     }
-                                    if ui.button(t_pub("btn_close")).outline().small().clicked() {
+                                    if ui
+                                        .button(t_pub(MsgKey::BtnClose))
+                                        .outline()
+                                        .small()
+                                        .clicked()
+                                    {
                                         request_close = true;
                                     }
                                 });
@@ -221,14 +235,14 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub("startup_task_author"),
+                                                &t_pub(MsgKey::StartupTaskAuthor),
                                                 &t.author,
                                             );
                                             ui.separator();
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub("startup_task_trigger"),
+                                                &t_pub(MsgKey::StartupTaskTrigger),
                                                 &t.trigger_text,
                                             );
                                             ui.separator();
@@ -243,19 +257,19 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub("startup_task_last"),
+                                                &t_pub(MsgKey::StartupTaskLast),
                                                 &res_s,
                                             );
                                             ui.separator();
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub("startup_task_next"),
+                                                &t_pub(MsgKey::StartupTaskNext),
                                                 &t.next_run,
                                             );
                                         });
                                     });
-                                    sheet_card(ui, p, &t_pub("startup_task_exec"), |ui| {
+                                    sheet_card(ui, p, &t_pub(MsgKey::StartupTaskExec), |ui| {
                                         ui.column().w_fill().gap(8.0).body(|ui| {
                                             let cmd_s = if t.command.is_empty() {
                                                 "—"
@@ -268,7 +282,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                     && ghost_accent_btn(
                                                         ui,
                                                         p,
-                                                        &t_pub("ctxm_open_file_loc"),
+                                                        &t_pub(MsgKey::CtxmOpenFileLoc),
                                                         None,
                                                     )
                                                 {
@@ -276,9 +290,9 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 }
                                                 if !t.command.is_empty() {
                                                     let copy_lbl = if copied_active {
-                                                        t_pub("startup_copied")
+                                                        t_pub(MsgKey::StartupCopied)
                                                     } else {
-                                                        t_pub("startup_copy_cmd")
+                                                        t_pub(MsgKey::StartupCopyCmd)
                                                     };
                                                     if ghost_accent_btn(ui, p, &copy_lbl, None) {
                                                         copy_req = Some(t.command.clone());
@@ -287,13 +301,13 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 if ghost_accent_btn(
                                                     ui,
                                                     p,
-                                                    &t_pub("startup_open_taskschd"),
+                                                    &t_pub(MsgKey::StartupOpenTaskschd),
                                                     None,
                                                 ) {
                                                     open_sched_req = true;
                                                 }
                                             });
-                                            ui.text(t_pub("startup_task_path"))
+                                            ui.text(t_pub(MsgKey::StartupTaskPath))
                                                 .text_size(FS_SUB)
                                                 .font_medium()
                                                 .text_color(p.text2);
@@ -308,15 +322,22 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                 .items_center()
                                 .pt(10.0)
                                 .body(|ui| {
-                                    let mut run_btn =
-                                        ui.button(t_pub("startup_task_run_now")).outline().small();
+                                    let mut run_btn = ui
+                                        .button(t_pub(MsgKey::StartupTaskRunNow))
+                                        .outline()
+                                        .small();
                                     if state.startup.op_busy {
                                         run_btn = run_btn.disabled(true);
                                     }
                                     if run_btn.clicked() && !state.startup.op_busy {
                                         run_task_req = Some((t.full_path.clone(), t.name.clone()));
                                     }
-                                    if ui.button(t_pub("btn_close")).outline().small().clicked() {
+                                    if ui
+                                        .button(t_pub(MsgKey::BtnClose))
+                                        .outline()
+                                        .small()
+                                        .clicked()
+                                    {
                                         request_close = true;
                                     }
                                 });
@@ -364,9 +385,9 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                 .gap(12.0)
                                 .body(|ui| {
                                     if s.is_protected {
-                                        ui.alert(t_pub("startup_svc_protected_alert")).warning();
+                                        ui.alert(t_pub(MsgKey::StartupSvcProtectedAlert)).warning();
                                     } else if s.is_microsoft {
-                                        ui.alert(t_pub("startup_svc_ms_alert")).warning();
+                                        ui.alert(t_pub(MsgKey::StartupSvcMsAlert)).warning();
                                     }
 
                                     sheet_card(ui, p, "", |ui| {
@@ -374,29 +395,29 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub("startup_svc_id"),
+                                                &t_pub(MsgKey::StartupSvcId),
                                                 &s.service_name,
                                             );
                                             ui.separator();
                                             let run_s = if let Some(pid) = s.pid {
                                                 format!(
                                                     "{} (PID {pid})",
-                                                    t_pub("startup_state_running")
+                                                    t_pub(MsgKey::StartupStateRunning)
                                                 )
                                             } else {
-                                                t_pub("startup_state_stopped")
+                                                t_pub(MsgKey::StartupStateStopped)
                                             };
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub("startup_kv_state"),
+                                                &t_pub(MsgKey::StartupKvState),
                                                 &run_s,
                                             );
                                             ui.separator();
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub("startup_svc_account"),
+                                                &t_pub(MsgKey::StartupSvcAccount),
                                                 if s.account.is_empty() {
                                                     "—"
                                                 } else {
@@ -411,15 +432,15 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 .gap(12.0)
                                                 .py(6.0)
                                                 .body(|ui| {
-                                                    ui.text(t_pub("startup_svc_start_type"))
+                                                    ui.text(t_pub(MsgKey::StartupSvcStartType))
                                                         .text_size(FS_CTRL)
                                                         .text_color(p.text3)
                                                         .truncate();
                                                     let labels = [
-                                                        t_pub("startup_svc_auto"),
-                                                        t_pub("startup_svc_delayed"),
-                                                        t_pub("startup_svc_manual"),
-                                                        t_pub("startup_svc_disabled"),
+                                                        t_pub(MsgKey::StartupSvcAuto),
+                                                        t_pub(MsgKey::StartupSvcDelayed),
+                                                        t_pub(MsgKey::StartupSvcManual),
+                                                        t_pub(MsgKey::StartupSvcDisabled),
                                                     ];
                                                     let refs: Vec<&str> =
                                                         labels.iter().map(String::as_str).collect();
@@ -443,14 +464,14 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                         });
                                     });
 
-                                    sheet_card(ui, p, &t_pub("startup_svc_desc_hdr"), |ui| {
+                                    sheet_card(ui, p, &t_pub(MsgKey::StartupSvcDescHdr), |ui| {
                                         ui.column().w_fill().gap(8.0).body(|ui| {
                                             if !s.description.is_empty() {
                                                 ui.text(&s.description)
                                                     .text_size(FS_SUB)
                                                     .text_color(p.text2);
                                             }
-                                            ui.text(t_pub("startup_svc_bin"))
+                                            ui.text(t_pub(MsgKey::StartupSvcBin))
                                                 .text_size(FS_SUB)
                                                 .font_medium()
                                                 .text_color(p.text2);
@@ -460,7 +481,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                     && ghost_accent_btn(
                                                         ui,
                                                         p,
-                                                        &t_pub("ctxm_open_file_loc"),
+                                                        &t_pub(MsgKey::CtxmOpenFileLoc),
                                                         None,
                                                     )
                                                 {
@@ -468,9 +489,9 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 }
                                                 if !s.binary_path.is_empty() {
                                                     let copy_lbl = if copied_active {
-                                                        t_pub("startup_copied")
+                                                        t_pub(MsgKey::StartupCopied)
                                                     } else {
-                                                        t_pub("startup_copy_cmd")
+                                                        t_pub(MsgKey::StartupCopyCmd)
                                                     };
                                                     if ghost_accent_btn(ui, p, &copy_lbl, None) {
                                                         copy_req = Some(s.binary_path.clone());
@@ -490,9 +511,9 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                     ui.row().items_center().gap(6.0).body(|ui| {
                                         let mut toggle_btn = ui
                                             .button(t_pub(if s.running {
-                                                "startup_svc_stop_btn"
+                                                MsgKey::StartupSvcStopBtn
                                             } else {
-                                                "startup_svc_start_btn"
+                                                MsgKey::StartupSvcStartBtn
                                             }))
                                             .outline()
                                             .small();
@@ -514,7 +535,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                         }
                                         if s.running {
                                             let mut restart_btn = ui
-                                                .button(t_pub("startup_svc_restart_btn"))
+                                                .button(t_pub(MsgKey::StartupSvcRestartBtn))
                                                 .outline()
                                                 .small();
                                             if s.is_protected || state.startup.op_busy {
@@ -529,7 +550,12 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             }
                                         }
                                     });
-                                    if ui.button(t_pub("btn_close")).outline().small().clicked() {
+                                    if ui
+                                        .button(t_pub(MsgKey::BtnClose))
+                                        .outline()
+                                        .small()
+                                        .clicked()
+                                    {
                                         request_close = true;
                                     }
                                 });
@@ -590,8 +616,8 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
             };
             if s.is_microsoft && next_st == ServiceStartType::Disabled {
                 state.startup.pending_ms_svc_op = Some((
-                    t_args("startup_ms_svc_disable_title", &[&s.display_name]),
-                    t_pub("startup_ms_svc_disable_desc"),
+                    t_args(MsgKey::StartupMsSvcDisableTitle, &[&s.display_name]),
+                    t_pub(MsgKey::StartupMsSvcDisableDesc),
                     op,
                 ));
                 state.open_confirm(ConfirmModal::ConfirmMsServiceOp);
@@ -608,8 +634,8 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
         };
         if s.is_microsoft && action == ServiceAction::Stop {
             state.startup.pending_ms_svc_op = Some((
-                t_args("startup_ms_svc_stop_title", &[&s.display_name]),
-                t_pub("startup_ms_svc_stop_desc"),
+                t_args(MsgKey::StartupMsSvcStopTitle, &[&s.display_name]),
+                t_pub(MsgKey::StartupMsSvcStopDesc),
                 op,
             ));
             state.open_confirm(ConfirmModal::ConfirmMsServiceOp);
@@ -686,7 +712,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                 };
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        if drawer_header(ui, p, &t_pub("startup_add_title")) {
+                        if drawer_header(ui, p, &t_pub(MsgKey::StartupAddTitle)) {
                             request_close = true;
                         }
 
@@ -699,13 +725,13 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                             .body(|ui| {
                                 sheet_card(ui, p, "", |ui| {
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub("startup_add_field_name"))
+                                        ui.text(t_pub(MsgKey::StartupAddFieldName))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
                                         if ui
                                             .text_input(&mut drawer.name)
-                                            .placeholder(t_pub("startup_add_name_ph"))
+                                            .placeholder(t_pub(MsgKey::StartupAddNamePh))
                                             .small()
                                             .w_fill()
                                             .changed()
@@ -714,7 +740,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                         }
                                     });
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub("startup_add_field_cmd"))
+                                        ui.text(t_pub(MsgKey::StartupAddFieldCmd))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
@@ -728,19 +754,20 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                             {
                                                 drawer.error = None;
                                             }
-                                            if ui.button(t_pub("btn_browse")).small().clicked() {
+                                            if ui.button(t_pub(MsgKey::BtnBrowse)).small().clicked()
+                                            {
                                                 browse_req = true;
                                             }
                                         });
                                     });
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub("startup_add_field_scope"))
+                                        ui.text(t_pub(MsgKey::StartupAddFieldScope))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
                                         let labels = [
-                                            t_pub("startup_add_scope_hkcu"),
-                                            t_pub("startup_add_scope_hklm"),
+                                            t_pub(MsgKey::StartupAddScopeHkcu),
+                                            t_pub(MsgKey::StartupAddScopeHklm),
                                         ];
                                         let refs = [labels[0].as_str(), labels[1].as_str()];
                                         if let Some(next) = select_index(
@@ -771,7 +798,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                             .pt(10.0)
                             .body(|ui| {
                                 if ui
-                                    .button(t_pub("common_cancel"))
+                                    .button(t_pub(MsgKey::CommonCancel))
                                     .outline()
                                     .small()
                                     .clicked()
@@ -779,7 +806,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                     request_close = true;
                                 }
                                 if ui
-                                    .button(t_pub("startup_add_btn"))
+                                    .button(t_pub(MsgKey::StartupAddBtn))
                                     .primary()
                                     .small()
                                     .clicked()
@@ -795,9 +822,9 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
     if browse_req {
         crate::ui::prepare_file_dialog(ui, state);
         let dlg = FileDialog::open_file()
-            .title(t_pub("ctx_browse_title"))
+            .title(t_pub(MsgKey::CtxBrowseTitle))
             .filter(
-                t_pub("ctx_filter_programs"),
+                t_pub(MsgKey::CtxFilterPrograms),
                 &["exe", "bat", "cmd", "lnk", "ps1"],
             );
         ui.show_file_dialog("startup_browse_exe", dlg);
@@ -828,18 +855,18 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
             )
         });
         if name.is_empty() {
-            d.error = Some(t_pub("startup_add_err_name"));
+            d.error = Some(t_pub(MsgKey::StartupAddErrName));
         } else if cmd.is_empty() {
-            d.error = Some(t_pub("startup_add_err_cmd"));
+            d.error = Some(t_pub(MsgKey::StartupAddErrCmd));
         } else if dup_existing || dup_pending {
-            d.error = Some(t_args("startup_add_err_dup", &[&name]));
+            d.error = Some(t_args(MsgKey::StartupAddErrDup, &[&name]));
         } else if loc == StartupLocation::HkcuRun {
             match crate::startup::apps::add_startup_app(loc, &name, &cmd) {
                 Ok(()) => {
                     d.closing = true;
                     ui.close_dialog("startup_add_drawer");
                     start_async_scan(state, false);
-                    state.toast(ToastKind::Success, t_args("startup_add_done", &[&name]));
+                    state.toast(ToastKind::Success, t_args(MsgKey::StartupAddDone, &[&name]));
                 }
                 Err(err) => {
                     d.error = Some(err);
@@ -857,7 +884,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
             state.startup.pending_ops.insert(op.dedup_key(), op);
             state.toast(
                 ToastKind::Info,
-                t_args("startup_add_queued", &[&toast_name]),
+                t_args(MsgKey::StartupAddQueued, &[&toast_name]),
             );
         }
     }

@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
+use candykit_core::i18n::MsgKey;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 
 use crate::ui::countdown::{CountdownKind, CountdownSnapshot};
@@ -16,7 +17,7 @@ pub(crate) static WARNING_PREVIEW_SESSION: AtomicBool = AtomicBool::new(false);
 static WARN_ACTION: Mutex<String> = Mutex::new(String::new());
 static WARN_DEADLINE: Mutex<Option<Instant>> = Mutex::new(None);
 
-fn t(key: &str) -> String {
+fn t(key: MsgKey) -> String {
     crate::t_pub(key)
 }
 
@@ -84,14 +85,14 @@ pub(crate) fn snapshot() -> Option<CountdownSnapshot> {
         (left, progress)
     };
     let action_key = crate::runtime::lock(&WARN_ACTION).clone();
-    let action_label = t(&format!("menu_action_{action_key}"));
+    let action_label = crate::menu_action_label(&action_key);
     Some(CountdownSnapshot {
         action: action_key,
-        title: crate::t_args("countdown_title", &[&action_label]),
-        subtitle: t("countdown_idle_sub"),
+        title: crate::t_args(MsgKey::CountdownTitle, &[&action_label]),
+        subtitle: t(MsgKey::CountdownIdleSub),
         remaining_pill: crate::ui::countdown::format_remaining_pill(secs),
         progress,
-        cancel_label: t("automation_cancel_once"),
+        cancel_label: t(MsgKey::AutomationCancelOnce),
         snooze_label: None,
         execute_label: None,
     })

@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use candykit_core::ctx_menu as core_ctx;
+use candykit_core::i18n::MsgKey;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 
 static CLASSIC_BUSY: AtomicBool = AtomicBool::new(false);
@@ -46,9 +47,9 @@ pub(crate) fn start_classic_toggle(enable: bool) -> Result<(), String> {
     }
     let state = menu::classic_state();
     if state == menu::ClassicState::Unavailable {
-        return Err(crate::t_pub("ctx_registry_failed"));
+        return Err(crate::t_pub(MsgKey::CtxRegistryFailed));
     }
-    menu::set_classic(enable).map_err(|err| crate::t_args("ctx_classic_failed", &[&err]))?;
+    menu::set_classic(enable).map_err(|err| crate::t_args(MsgKey::CtxClassicFailed, &[&err]))?;
     if let Err(err) = crate::edit_config(|c| c.ctx.win11_classic = enable) {
         crate::log_line(&format!("ctx win11 flag save failed: {err}"));
     }
@@ -58,7 +59,7 @@ pub(crate) fn start_classic_toggle(enable: bool) -> Result<(), String> {
         .spawn(move || {
             #[cfg(panic = "unwind")]
             let result = std::panic::catch_unwind(menu::restart_explorer)
-                .unwrap_or_else(|_| Err(crate::t_pub("ctx_restart_failed")))
+                .unwrap_or_else(|_| Err(crate::t_pub(MsgKey::CtxRestartFailed)))
                 .map(|()| enable);
             #[cfg(not(panic = "unwind"))]
             let result = menu::restart_explorer().map(|()| enable);
@@ -79,7 +80,7 @@ pub(crate) fn start_classic_toggle(enable: bool) -> Result<(), String> {
         }
         Err(_) => {
             CLASSIC_BUSY.store(false, Ordering::SeqCst);
-            Err(crate::t_pub("ctx_restart_failed"))
+            Err(crate::t_pub(MsgKey::CtxRestartFailed))
         }
     }
 }
@@ -94,13 +95,13 @@ pub(crate) fn conflict_text() -> String {
     let names = hits
         .iter()
         .map(|hit| match hit.as_str() {
-            "nilesoft" => crate::t_pub("ctx_conflict_nilesoft"),
-            "openxx" => crate::t_pub("ctx_conflict_openxx"),
+            "nilesoft" => crate::t_pub(MsgKey::CtxConflictNilesoft),
+            "openxx" => crate::t_pub(MsgKey::CtxConflictOpenxx),
             other => other.to_string(),
         })
         .collect::<Vec<_>>()
         .join(", ");
-    crate::t_args("ctx_conflict_warning", &[&names])
+    crate::t_args(MsgKey::CtxConflictWarning, &[&names])
 }
 
 /// Builds a preset `CtxRule`: 0 = Open with app, 1 = Open terminal here, 2 = Blank.
@@ -115,7 +116,7 @@ pub(crate) fn preset_rule(kind: usize) -> core_ctx::CtxRule {
     match kind {
         0 => core_ctx::CtxRule {
             id,
-            title: crate::t_pub("ctx_preset_open_with_title"),
+            title: crate::t_pub(MsgKey::CtxPresetOpenWithTitle),
             enabled: true,
             scope: core_ctx::SCOPE_FILE.into(),
             patterns: Vec::new(),
@@ -129,7 +130,7 @@ pub(crate) fn preset_rule(kind: usize) -> core_ctx::CtxRule {
         },
         1 => core_ctx::CtxRule {
             id,
-            title: crate::t_pub("ctx_preset_terminal_title"),
+            title: crate::t_pub(MsgKey::CtxPresetTerminalTitle),
             enabled: true,
             scope: core_ctx::SCOPE_BACKGROUND.into(),
             patterns: Vec::new(),
@@ -187,7 +188,7 @@ pub(crate) fn new_separator() -> core_ctx::CtxRule {
 pub(crate) fn preview_command(rule: &core_ctx::CtxRule) -> String {
     let cmd = rule.command.trim();
     if cmd.is_empty() {
-        return crate::t_pub("ctx_preview_empty_cmd");
+        return crate::t_pub(MsgKey::CtxPreviewEmptyCmd);
     }
     let sample = match rule.scope.as_str() {
         core_ctx::SCOPE_DIR | core_ctx::SCOPE_BACKGROUND => r"D:\Work",

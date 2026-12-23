@@ -2,11 +2,11 @@ use super::*;
 
 pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let loc_labels = [
-        t_pub("startup_loc_all"),
-        t_pub("startup_loc_hkcu"),
-        t_pub("startup_loc_hklm"),
-        t_pub("startup_loc_folder"),
-        t_pub("startup_loc_uwp"),
+        t_pub(MsgKey::StartupLocAll),
+        t_pub(MsgKey::StartupLocHkcu),
+        t_pub(MsgKey::StartupLocHklm),
+        t_pub(MsgKey::StartupLocFolder),
+        t_pub(MsgKey::StartupLocUwp),
     ];
     let loc_refs: Vec<&str> = loc_labels.iter().map(String::as_str).collect();
 
@@ -17,7 +17,7 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
         .mb(8.0)
         .body(|ui| {
             ui.text_input(&mut state.startup.app_query)
-                .placeholder(t_pub("startup_apps_search_ph"))
+                .placeholder(t_pub(MsgKey::StartupAppsSearchPh))
                 .small()
                 .w(Sizing::FILL);
             if let Some(next) = select_index(
@@ -80,22 +80,22 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
             let chips = [
                 (
                     0usize,
-                    format!("{} {total_cnt}", t_pub("ctxm_filter_all")),
+                    format!("{} {total_cnt}", t_pub(MsgKey::CtxmFilterAll)),
                     true,
                 ),
                 (
                     1,
-                    format!("{} {enabled_cnt}", t_pub("startup_status_enabled")),
+                    format!("{} {enabled_cnt}", t_pub(MsgKey::StartupStatusEnabled)),
                     true,
                 ),
                 (
                     2,
-                    format!("{} {disabled_cnt}", t_pub("startup_status_disabled")),
+                    format!("{} {disabled_cnt}", t_pub(MsgKey::StartupStatusDisabled)),
                     true,
                 ),
                 (
                     3,
-                    format!("{} {broken_cnt}", t_pub("startup_status_broken")),
+                    format!("{} {broken_cnt}", t_pub(MsgKey::StartupStatusBroken)),
                     broken_cnt > 0 || state.startup.app_status_idx == 3,
                 ),
             ];
@@ -136,10 +136,10 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                 || state.startup.app_loc_idx != 0
                 || state.startup.app_status_idx != 0;
             let mut clear = false;
-            ui.empty(t_pub("startup_apps_empty"))
+            ui.empty(t_pub(MsgKey::StartupAppsEmpty))
                 .icon(IconName::Rocket)
                 .body(|ui| {
-                    if has_flt && ui.button(t_pub("btn_clear_filters")).small().clicked() {
+                    if has_flt && ui.button(t_pub(MsgKey::BtnClearFilters)).small().clicked() {
                         clear = true;
                     }
                 });
@@ -252,7 +252,7 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                             pill_tag(
                                                 ui,
                                                 p,
-                                                &t_pub("startup_status_broken"),
+                                                &t_pub(MsgKey::StartupStatusBroken),
                                                 TagTone::Warning,
                                             );
                                         }
@@ -260,14 +260,14 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                             pill_tag(
                                                 ui,
                                                 p,
-                                                &t_pub("stage_pending_delete"),
+                                                &t_pub(MsgKey::StagePendingDelete),
                                                 TagTone::Warning,
                                             );
                                         } else if pending_toggle.is_some() {
                                             let badge = if shown_on {
-                                                t_pub("stage_pending_enable")
+                                                t_pub(MsgKey::StagePendingEnable)
                                             } else {
-                                                t_pub("stage_pending_disable")
+                                                t_pub(MsgKey::StagePendingDisable)
                                             };
                                             pill_tag(ui, p, &badge, TagTone::Warning);
                                         }

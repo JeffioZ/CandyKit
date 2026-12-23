@@ -22,6 +22,7 @@ pub use sendto_tab::{render_add_sendto_drawer, render_restore_sendto_modal};
 
 use candykit_core::ctx_catalog::{DisplayMode, EntryKind, SceneFilter};
 use candykit_core::ctx_menu as core_ctx;
+use candykit_core::i18n::MsgKey;
 use cpui::{Align, FileDialog, IconName, Side, Sizing, Ui};
 use dialogs::{RestoreDefaultsDialogSpec, render_restore_defaults_dialog};
 use enhance_tab::render_enhance_tab;
@@ -47,18 +48,18 @@ use crate::ui::widgets::{
     MONO_PATH_COLS_CARD, SheetDynExt, TagTone, UiDynExt, chip_button, drawer_error_dock,
     drawer_header, drawer_kv_group, drawer_kv_row, ghost_accent_btn, ghost_icon_btn, l1_card,
     l1_virtual_list, loading_state, outline_icon_btn, pill_tag, render_app_icon,
-    render_mono_path_box, row_divider, section_label, section_label_first, segmented_theme,
+    render_mono_path_box, row_divider, section_label, section_label_first, segmented_choice,
     select_index, setting_row, setting_switch_row, sheet_canvas_theme, sheet_card,
     sheet_inner_theme, sheet_list_card, text_display_cols, vertical_row_divider,
 };
 use crate::{cfg_map, t_args, t_pub};
 
-const SCOPES: [(&str, &str); 5] = [
-    (core_ctx::SCOPE_FILE, "ctx_scope_file"),
-    (core_ctx::SCOPE_DIR, "ctx_scope_dir"),
-    (core_ctx::SCOPE_FILE_DIR, "ctx_scope_file_dir"),
-    (core_ctx::SCOPE_BACKGROUND, "ctx_scope_background"),
-    (core_ctx::SCOPE_ALL, "ctx_scope_all"),
+const SCOPES: [(&str, MsgKey); 5] = [
+    (core_ctx::SCOPE_FILE, MsgKey::CtxScopeFile),
+    (core_ctx::SCOPE_DIR, MsgKey::CtxScopeDir),
+    (core_ctx::SCOPE_FILE_DIR, MsgKey::CtxScopeFileDir),
+    (core_ctx::SCOPE_BACKGROUND, MsgKey::CtxScopeBackground),
+    (core_ctx::SCOPE_ALL, MsgKey::CtxScopeAll),
 ];
 
 pub(crate) const SLOT_CTX_SCAN: &str = "ctx.scan";
@@ -96,14 +97,14 @@ pub(crate) fn on_scan_finished(state: &mut UiState, items: Vec<ManagedEntry>, sh
     if show_toast {
         state.toast(
             ToastKind::Info,
-            t_args("ctxm_refreshed_toast", &[&count.to_string()]),
+            t_args(MsgKey::CtxmRefreshedToast, &[&count.to_string()]),
         );
     }
 }
 
 pub(crate) fn start_async_ext_scan(state: &mut UiState, raw_ext: &str) {
     let Some(ext) = crate::ctx::manager::normalize_extension(raw_ext) else {
-        state.toast(ToastKind::Warning, t_pub("ctxm_ext_invalid"));
+        state.toast(ToastKind::Warning, t_pub(MsgKey::CtxmExtInvalid));
         return;
     };
     state.ctx_mgr.ext_query = ext.clone();
@@ -133,18 +134,20 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         .justify_between()
         .items_center()
         .body(|ui| {
-            let seg_th = segmented_theme(ui, p);
-            ui.with_theme_body(seg_th, |ui| {
-                if ui.segmented(&mut state.ctx_tab).small().children(|g| {
-                    g.item(CtxSubTab::Manage, t_pub("ctx_tab_manage"));
-                    g.item(CtxSubTab::NewMenu, t_pub("ctx_tab_new_menu"));
-                    g.item(CtxSubTab::SendTo, t_pub("ctx_tab_sendto"));
-                    g.item(CtxSubTab::Enhance, t_pub("ctx_tab_enhance"));
-                    g.item(CtxSubTab::Rules, t_pub("ctx_tab_rules"));
-                }) {
-                    state.reset_scroll = true;
-                }
-            });
+            if segmented_choice(
+                ui,
+                p,
+                &mut state.ctx_tab,
+                &[
+                    (CtxSubTab::Manage, crate::t_str(MsgKey::CtxTabManage)),
+                    (CtxSubTab::NewMenu, crate::t_str(MsgKey::CtxTabNewMenu)),
+                    (CtxSubTab::SendTo, crate::t_str(MsgKey::CtxTabSendto)),
+                    (CtxSubTab::Enhance, crate::t_str(MsgKey::CtxTabEnhance)),
+                    (CtxSubTab::Rules, crate::t_str(MsgKey::CtxTabRules)),
+                ],
+            ) {
+                state.reset_scroll = true;
+            }
 
             let busy = state.ctx_mgr.op_busy;
             ui.row().items_center().gap(6.0).body(|ui| {
@@ -153,7 +156,10 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         let modified_count = count_modified_entries(state);
                         if modified_count > 0 {
                             let mut restore_btn = ui
-                                .button(t_args("ctxm_restore_all", &[&modified_count.to_string()]))
+                                .button(t_args(
+                                    MsgKey::CtxmRestoreAll,
+                                    &[&modified_count.to_string()],
+                                ))
                                 .outline()
                                 .small();
                             if busy {
@@ -166,7 +172,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     }
                     CtxSubTab::NewMenu => {
                         let mut add_btn = ui
-                            .button(t_pub("ctx_new_add_btn"))
+                            .button(t_pub(MsgKey::CtxNewAddBtn))
                             .primary()
                             .small()
                             .icon(IconName::Plus);
@@ -180,7 +186,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     }
                     CtxSubTab::SendTo => {
                         let mut add_btn = ui
-                            .button(t_pub("ctx_sendto_add_btn"))
+                            .button(t_pub(MsgKey::CtxSendtoAddBtn))
                             .primary()
                             .small()
                             .icon(IconName::Plus);
@@ -200,7 +206,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         }
                         actions.body(|ui| {
                             let btn = ui
-                                .button(t_pub("ctx_add"))
+                                .button(t_pub(MsgKey::CtxAdd))
                                 .primary()
                                 .small()
                                 .icon(IconName::Plus)
@@ -210,17 +216,17 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 .side(Side::Bottom)
                                 .align(Align::End)
                                 .body(|ui| {
-                                    if ui.menu_item(t_pub("ctx_preset_open_with")).clicked() {
+                                    if ui.menu_item(t_pub(MsgKey::CtxPresetOpenWith)).clicked() {
                                         state.open_ctx_drawer(None, crate::ctx::preset_rule(0));
                                     }
-                                    if ui.menu_item(t_pub("ctx_preset_terminal")).clicked() {
+                                    if ui.menu_item(t_pub(MsgKey::CtxPresetTerminal)).clicked() {
                                         state.open_ctx_drawer(None, crate::ctx::preset_rule(1));
                                     }
-                                    if ui.menu_item(t_pub("ctx_preset_blank")).clicked() {
+                                    if ui.menu_item(t_pub(MsgKey::CtxPresetBlank)).clicked() {
                                         state.open_ctx_drawer(None, crate::ctx::preset_rule(2));
                                     }
                                     ui.menu_separator();
-                                    if ui.menu_item(t_pub("ctx_add_separator")).clicked() {
+                                    if ui.menu_item(t_pub(MsgKey::CtxAddSeparator)).clicked() {
                                         let base =
                                             crate::runtime::lock(&crate::ctx::exec::CTX_RULES)
                                                 .clone();
@@ -228,7 +234,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                             state.toast(
                                                 ToastKind::Error,
                                                 t_args(
-                                                    "ctx_issue_limit",
+                                                    MsgKey::CtxIssueLimit,
                                                     &[&core_ctx::MAX_CTX_RULES.to_string()],
                                                 ),
                                             );
@@ -248,7 +254,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 }
 
                 // Options drawer icon button (fixed 28x28 square so flex never squashes it)
-                if outline_icon_btn(ui, IconName::Settings, &t_pub("ctx_tab_options"), false) {
+                if outline_icon_btn(ui, IconName::Settings, &t_pub(MsgKey::CtxTabOptions), false) {
                     state.ctx_mgr.options_drawer_open = true;
                     state.open_dialog_queue.push("ctx_options_drawer");
                 }
@@ -258,7 +264,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 if outline_icon_btn(
                     ui,
                     IconName::Refresh,
-                    &t_pub("ctxm_rescan"),
+                    &t_pub(MsgKey::CtxmRescan),
                     refresh_disabled,
                 ) && !refresh_disabled
                 {
@@ -300,11 +306,11 @@ fn render_paused_banner(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) 
         .py(8.0)
         .mb(10.0)
         .body(|ui| {
-            ui.text(t_pub("ctx_manager_disabled"))
+            ui.text(t_pub(MsgKey::CtxManagerDisabled))
                 .text_size(FS_SUB)
                 .text_color(fg);
             if ui
-                .button(t_pub("ctx_quick_enable"))
+                .button(t_pub(MsgKey::CtxQuickEnable))
                 .primary()
                 .small()
                 .clicked()
@@ -358,11 +364,11 @@ fn render_win11_classic_hint(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
         .py(7.0)
         .mb(10.0)
         .body(|ui| {
-            ui.text(t_pub("ctx_win11_more_options_hint"))
+            ui.text(t_pub(MsgKey::CtxWin11MoreOptionsHint))
                 .w(Sizing::FILL)
                 .text_size(FS_SUB)
                 .text_color(fg);
-            if ghost_accent_btn(ui, p, &t_pub("ctx_win11_open_options"), None) {
+            if ghost_accent_btn(ui, p, &t_pub(MsgKey::CtxWin11OpenOptions), None) {
                 state.ctx_mgr.options_drawer_open = true;
                 state.open_dialog_queue.push("ctx_options_drawer");
             }
@@ -393,7 +399,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             let blocked = crate::ctx::menu::registration_blocked();
             if cfg.ctx.enabled && (blocked || !conflict.is_empty()) {
                 let msg = if blocked {
-                    t_pub("ctx_config_blocked")
+                    t_pub(MsgKey::CtxConfigBlocked)
                 } else {
                     conflict
                 };

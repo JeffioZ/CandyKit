@@ -2,6 +2,7 @@
 //! enabled at runtime by `CANDYKIT_DEVTOOLS=1`. Diagnostic overrides are
 //! runtime-only and do not rewrite the user's configuration.
 
+use candykit_core::i18n::MsgKey;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 pub static FORCE_LOG: AtomicBool = AtomicBool::new(false);
@@ -130,7 +131,7 @@ pub fn maybe_show_warning_preview() {
             action: "restart".into(),
             seconds: 10,
             once_date: None,
-            rule_id: crate::t_pub("countdown_preview_rule"),
+            rule_id: crate::t_pub(MsgKey::CountdownPreviewRule),
         };
         *crate::runtime::lock(&crate::automation::PENDING_ACTION) = Some(pending);
         unsafe {

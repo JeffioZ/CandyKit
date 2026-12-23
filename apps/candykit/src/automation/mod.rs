@@ -11,6 +11,7 @@ pub(crate) mod rules;
 mod scanner;
 mod schedule;
 
+use candykit_core::i18n::MsgKey;
 use scanner::*;
 pub use schedule::next_scheduled;
 use schedule::*;
@@ -811,7 +812,7 @@ fn dispatch_event(rule: &auto::Rule, occurrence: Option<String>, notify: impl Fn
         // a scheduled action silently is hard to diagnose from the tray.
         crate::runtime::lock(&SAVE_ERRORS).insert(
             format!("{}-busy", rule.id),
-            crate::t_args("automation_event_skipped_busy", &[&display_name(rule)]),
+            crate::t_args(MsgKey::AutomationEventSkippedBusy, &[&display_name(rule)]),
         );
         request_refresh();
         return;
@@ -852,7 +853,7 @@ fn record_occurrence(rule: &auto::Rule, occurrence: String) -> bool {
             crate::runtime::lock(&SAVE_ERRORS).insert(
                 rule.id.clone(),
                 crate::t_args(
-                    "automation_checkpoint_failed",
+                    MsgKey::AutomationCheckpointFailed,
                     &[&display_name(rule), &error.to_string()],
                 ),
             );
@@ -896,7 +897,7 @@ pub fn disable_rule_after_cancel(rule_id: &str) {
     if let Err(err) = crate::save_automation_rules(&base, &rules) {
         crate::runtime::lock(&SAVE_ERRORS).insert(
             format!("{rule_id}-disable"),
-            crate::t_args("automation_once_disable_failed", &[&rule_name, &err]),
+            crate::t_args(MsgKey::AutomationOnceDisableFailed, &[&rule_name, &err]),
         );
         request_refresh();
     }

@@ -1,6 +1,7 @@
 //! Runtime state layer: single source of truth `AppConfig`, serialized write
 //! transaction, hot reload, and log file.
 
+use candykit_core::i18n::MsgKey;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -212,18 +213,18 @@ pub(crate) fn commit_config(
 ) -> Result<(), String> {
     let writer = lock(&CONFIG_WRITER);
     if CONFIG_LOAD_FAILED.load(Ordering::SeqCst) {
-        return Err(crate::t_pub("warning_config_recovery"));
+        return Err(crate::t_pub(MsgKey::WarningConfigRecovery));
     }
     let path = lock(&CONFIG_PATH)
         .clone()
-        .ok_or_else(|| crate::t_pub("config_unavailable"))?;
+        .ok_or_else(|| crate::t_pub(MsgKey::ConfigUnavailable))?;
     let source = match std::fs::read_to_string(&path) {
         Ok(text) => Some(text),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
         Err(err) => return Err(err.to_string()),
     };
     if source.is_some() && source != *lock(&CONFIG_SOURCE) {
-        let mut message = crate::t_pub("settings_save_conflict");
+        let mut message = crate::t_pub(MsgKey::SettingsSaveConflict);
         if let Some(reason) = lock(&LAST_RELOAD_ERROR).clone() {
             message.push('\n');
             message.push_str(&reason);
@@ -232,13 +233,13 @@ pub(crate) fn commit_config(
     }
     let mut app_cfg = lock(&CONFIG_APP)
         .clone()
-        .ok_or_else(|| crate::t_pub("config_unavailable"))?;
+        .ok_or_else(|| crate::t_pub(MsgKey::ConfigUnavailable))?;
     let nosleep_was_on = app_cfg.power.stay_awake;
     edit(&mut app_cfg)?;
     let app_cfg = app_cfg.sanitized();
     let stay_awake_turned_off = nosleep_was_on && !app_cfg.power.stay_awake;
     let written = schema::save_config(&path, &app_cfg)
-        .map_err(|e| crate::t_args("msg_config_save_failed", &[&e.to_string()]))?;
+        .map_err(|e| crate::t_args(MsgKey::MsgConfigSaveFailed, &[&e.to_string()]))?;
     *lock(&CONFIG_SOURCE) = Some(written);
     *lock(&CONFIG_APP) = Some(app_cfg);
     CTX_SYNC_BLOCKED.store(false, Ordering::SeqCst);
@@ -269,7 +270,7 @@ pub(crate) fn reset_settings() -> Result<(), String> {
     let writer = lock(&CONFIG_WRITER);
     let path = lock(&CONFIG_PATH)
         .clone()
-        .ok_or_else(|| crate::t_pub("config_unavailable"))?;
+        .ok_or_else(|| crate::t_pub(MsgKey::ConfigUnavailable))?;
     let load_failed = CONFIG_LOAD_FAILED.load(Ordering::SeqCst);
     if !load_failed {
         let source = match std::fs::read_to_string(&path) {
@@ -278,7 +279,7 @@ pub(crate) fn reset_settings() -> Result<(), String> {
             Err(err) => return Err(err.to_string()),
         };
         if source.is_some() && source != *lock(&CONFIG_SOURCE) {
-            let mut message = crate::t_pub("settings_save_conflict");
+            let mut message = crate::t_pub(MsgKey::SettingsSaveConflict);
             if let Some(reason) = lock(&LAST_RELOAD_ERROR).clone() {
                 message.push('\n');
                 message.push_str(&reason);
@@ -297,7 +298,7 @@ pub(crate) fn reset_settings() -> Result<(), String> {
         next_app.ctx.win11_classic = current.ctx.win11_classic;
     }
     let written = schema::save_config(&path, &next_app)
-        .map_err(|e| crate::t_args("msg_config_save_failed", &[&e.to_string()]))?;
+        .map_err(|e| crate::t_args(MsgKey::MsgConfigSaveFailed, &[&e.to_string()]))?;
     *lock(&CONFIG_SOURCE) = Some(written);
     *lock(&CONFIG_APP) = Some(next_app);
     *lock(&LAST_RELOAD_ERROR) = None;
@@ -323,11 +324,14 @@ pub(crate) fn save_automation_rules(
         let existing_runtime =
             candykit_core::automation::runtime_rules(existing_norm, &existing_issues);
         if existing_runtime != base {
-            return Err(crate::t_pub("automation_changed_external"));
+            return Err(crate::t_pub(MsgKey::AutomationChangedExternal));
         }
         let (normalized, issues) = candykit_core::automation::prepare_rules(rules);
         if let Some(first) = issues.first() {
-            return Err(crate::t_args("automation_save_failed", &[&first.message]));
+            return Err(crate::t_args(
+                MsgKey::AutomationSaveFailed,
+                &[&first.message],
+            ));
         }
         app_cfg.automation.rules = normalized;
         Ok(())
@@ -358,11 +362,11 @@ pub(crate) fn save_ctx_rules(
     commit_config(|app_cfg| {
         let (existing_norm, _) = candykit_core::ctx_menu::prepare_rules(app_cfg.ctx.rules.clone());
         if existing_norm != base {
-            return Err(crate::t_pub("ctx_changed_external"));
+            return Err(crate::t_pub(MsgKey::CtxChangedExternal));
         }
         let (normalized, issues) = candykit_core::ctx_menu::prepare_rules(rules.to_vec());
         if let Some(first) = issues.first() {
-            return Err(crate::t_args("ctx_save_failed", &[&first.message]));
+            return Err(crate::t_args(MsgKey::CtxSaveFailed, &[&first.message]));
         }
         app_cfg.ctx.rules = normalized;
         Ok(())
@@ -371,7 +375,7 @@ pub(crate) fn save_ctx_rules(
     crate::ctx::menu::sync("rules");
     if crate::cfg_map(|c| c.ctx.enabled) && !crate::ctx::menu::registration_healthy() {
         return Err(SaveCtxError::RegistrySync(crate::t_pub(
-            "ctx_save_sync_failed",
+            MsgKey::CtxSaveSyncFailed,
         )));
     }
     Ok(())

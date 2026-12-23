@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 
+use candykit_core::i18n::MsgKey;
 use candykit_core::repo_monitor::{
     self as core_mon, MonitorStatus, MonitorSyncFrequency, RepoMonitorStore,
 };
@@ -194,14 +195,14 @@ fn run_overdue_sync(
     let _ = service::save_store(&latest);
 
     if !newly_notified.is_empty() {
-        let title = crate::t_pub("monitor_notify_title");
+        let title = crate::t_pub(MsgKey::MonitorNotifyTitle);
         let body = if newly_notified.len() == 1 {
             let (name, ver) = &newly_notified[0];
-            crate::t_args("monitor_notify_single", &[name, ver])
+            crate::t_args(MsgKey::MonitorNotifySingle, &[name, ver])
         } else {
             let first = &newly_notified[0].0;
             crate::t_args(
-                "monitor_notify_multi",
+                MsgKey::MonitorNotifyMulti,
                 &[first, &newly_notified.len().to_string()],
             )
         };

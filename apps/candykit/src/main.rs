@@ -21,6 +21,7 @@ use std::sync::atomic::{
 use std::time::Duration;
 
 use candykit_core::i18n;
+use candykit_core::i18n::MsgKey;
 use candykit_core::schema;
 use candykit_platform::{display, dpi, gpu_activity, net, reg, single_instance};
 use runtime::*;
@@ -194,15 +195,12 @@ pub(crate) fn current_lang() -> i18n::Lang {
     })
 }
 
-pub(crate) fn t_str(key: &str) -> &str {
+pub(crate) fn t_str(key: i18n::MsgKey) -> &'static str {
     let lang = I18N_LANG.load(Ordering::Relaxed);
-    if lang == 0 {
-        return key;
-    }
-    i18n::lookup(lang, key)
+    i18n::get(i18n::Lang::from_code(lang), key)
 }
 
-fn t(key: &str) -> String {
+fn t(key: i18n::MsgKey) -> String {
     t_str(key).to_string()
 }
 
@@ -331,7 +329,7 @@ fn main() {
                 .map(|l| l.config.app.language)
                 .unwrap_or_default();
             apply_language(language.as_str());
-            warn_dialog("", &crate::t_args("error_single_instance", &[&err]));
+            warn_dialog("", &crate::t_args(MsgKey::ErrorSingleInstance, &[&err]));
             return;
         }
     };
@@ -401,8 +399,8 @@ fn main() {
         log_line(&format!("config load failed, defaults used: {err}"));
         let body = format!(
             "{}\n{}\n\n{}",
-            t_pub("warning_config_defaults"),
-            t_pub("warning_config_recovery"),
+            t_pub(MsgKey::WarningConfigDefaults),
+            t_pub(MsgKey::WarningConfigRecovery),
             err
         );
         warn_dialog("", &body);
@@ -451,7 +449,7 @@ fn main() {
         } else {
             log_line(&format!("hotkeys failed: {}", failed.join(", ")));
             let body: String = failed.iter().map(|f| format!("\u{2022} {f}\n")).collect();
-            warn_dialog(&t_pub("msg_hotkey_conflict"), &body);
+            warn_dialog(&t_pub(MsgKey::MsgHotkeyConflict), &body);
         }
     }
 
@@ -480,7 +478,7 @@ fn main() {
     theme::engine::wake();
     system::unregister_all();
     key_hud::unregister_hotkey();
-    tray::set_tooltip(&t("status_exiting"));
+    tray::set_tooltip(&t(MsgKey::StatusExiting));
     unsafe {
         let _ = SetThreadExecutionState(ES_CONTINUOUS);
     }
@@ -498,9 +496,9 @@ pub(crate) fn finish_worker_on_ui_thread(worker: std::thread::JoinHandle<()>) {
     let mut next_notice = std::time::Instant::now();
     while !worker.is_finished() {
         if std::time::Instant::now() >= next_notice {
-            if !tray::set_tooltip(&t("status_exiting")) {
+            if !tray::set_tooltip(&t(MsgKey::StatusExiting)) {
                 tray::on_taskbar_created();
-                tray::set_tooltip(&t("status_exiting"));
+                tray::set_tooltip(&t(MsgKey::StatusExiting));
             }
             next_notice = std::time::Instant::now() + Duration::from_secs(1);
         }
@@ -605,7 +603,7 @@ pub fn toggle_nosleep_from_outside() {
     if next && was_idle {
         ui::push_toast(
             ui::state::ToastKind::Warning,
-            t_pub("toast_nosleep_paused_idle"),
+            t_pub(MsgKey::ToastNosleepPausedIdle),
         );
     }
     apply_stay_awake();
@@ -630,7 +628,7 @@ pub fn toggle_idle_from_outside() {
         if was_awake {
             ui::push_toast(
                 ui::state::ToastKind::Warning,
-                t_pub("toast_idle_paused_nosleep"),
+                t_pub(MsgKey::ToastIdlePausedNosleep),
             );
         }
     }
@@ -682,7 +680,7 @@ pub(crate) fn warn_dialog(heading: &str, body: &str) {
         _ => format!("{heading}\r\n\r\n{body}"),
     };
     let text_wide = wide(&text);
-    let title_wide = wide(&t_pub("app_title"));
+    let title_wide = wide(&t_pub(MsgKey::AppTitle));
     unsafe {
         let _ = windows::Win32::UI::WindowsAndMessaging::MessageBoxW(
             None,
@@ -776,12 +774,32 @@ fn spawn_config_watcher() {
 
 // ---- Module-facing helpers -----------------------------------------------
 
-pub fn t_pub(key: &str) -> String {
+pub fn t_pub(key: i18n::MsgKey) -> String {
     t(key)
 }
 
-pub fn t_args(key: &str, arguments: &[&str]) -> String {
+pub fn t_args(key: i18n::MsgKey, arguments: &[&str]) -> String {
     candykit_core::i18n::format(t_str(key), arguments)
+}
+
+pub(crate) const fn menu_action_key(action: &str) -> Option<i18n::MsgKey> {
+    match action.as_bytes() {
+        b"sleep" => Some(i18n::MsgKey::MenuActionSleep),
+        b"hibernate" => Some(i18n::MsgKey::MenuActionHibernate),
+        b"shutdown" => Some(i18n::MsgKey::MenuActionShutdown),
+        b"lock" => Some(i18n::MsgKey::MenuActionLock),
+        b"restart" => Some(i18n::MsgKey::MenuActionRestart),
+        b"screen_off" => Some(i18n::MsgKey::MenuActionScreenOff),
+        b"logoff" => Some(i18n::MsgKey::MenuActionLogoff),
+        _ => None,
+    }
+}
+
+pub(crate) fn menu_action_label(action: &str) -> String {
+    match menu_action_key(action) {
+        Some(key) => t_pub(key),
+        None => action.to_string(),
+    }
 }
 
 #[cfg(all(test, panic = "unwind"))]

@@ -1,6 +1,7 @@
 //! Window-level sticky UAC pending bar shown whenever Context Menu Manager or
 //! Startup & Services has queued administrator-level changes.
 
+use candykit_core::i18n::MsgKey;
 use cpui::{Sizing, Ui};
 
 use crate::ui::state::{ConfirmModal, UiState};
@@ -67,9 +68,9 @@ pub(crate) fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             .py(7.0)
             .body(|ui| {
                 let banner_msg = if hosts_only_direct {
-                    t_args("hosts_uac_banner_direct", &[&display_total.to_string()])
+                    t_args(MsgKey::HostsUacBannerDirect, &[&display_total.to_string()])
                 } else {
-                    t_args("startup_uac_banner", &[&display_total.to_string()])
+                    t_args(MsgKey::StartupUacBanner, &[&display_total.to_string()])
                 };
                 ui.text(banner_msg)
                     .w(Sizing::FILL)
@@ -78,7 +79,7 @@ pub(crate) fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     .tabular_nums(true)
                     .text_color(fg);
                 ui.row().items_center().gap(6.0).body(|ui| {
-                    let mut discard = ui.button(t_pub("ctxm_discard_hklm")).outline().small();
+                    let mut discard = ui.button(t_pub(MsgKey::CtxmDiscardHklm)).outline().small();
                     if busy {
                         discard = discard.disabled(true);
                     }
@@ -91,9 +92,9 @@ pub(crate) fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         }
                     }
                     let apply_lbl = if hosts_only_direct {
-                        t_args("hosts_apply_direct", &[&display_total.to_string()])
+                        t_args(MsgKey::HostsApplyDirect, &[&display_total.to_string()])
                     } else {
-                        t_args("ctxm_apply_hklm", &[&display_total.to_string()])
+                        t_args(MsgKey::CtxmApplyHklm, &[&display_total.to_string()])
                     };
                     let mut apply = ui.button(apply_lbl).primary().small();
                     if busy {

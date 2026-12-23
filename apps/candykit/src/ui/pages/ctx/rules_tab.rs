@@ -4,7 +4,7 @@ fn scope_label(scope: &str) -> String {
     SCOPES
         .iter()
         .find(|(k, _)| *k == scope)
-        .map(|(_, lk)| t_pub(lk))
+        .map(|(_, lk)| t_pub(*lk))
         .unwrap_or_else(|| scope.to_string())
 }
 
@@ -29,22 +29,22 @@ pub(super) fn render_rules_list(
                 let chips = [
                     (
                         0usize,
-                        format!("{} {total_cnt}", t_pub("ctxm_filter_all")),
+                        format!("{} {total_cnt}", t_pub(MsgKey::CtxmFilterAll)),
                         true,
                     ),
                     (
                         1,
-                        format!("{} {enabled_cnt}", t_pub("startup_status_enabled")),
+                        format!("{} {enabled_cnt}", t_pub(MsgKey::StartupStatusEnabled)),
                         true,
                     ),
                     (
                         2,
-                        format!("{} {disabled_cnt}", t_pub("startup_status_disabled")),
+                        format!("{} {disabled_cnt}", t_pub(MsgKey::StartupStatusDisabled)),
                         disabled_cnt > 0 || state.ctx_rules_filter_idx == 2,
                     ),
                     (
                         3,
-                        format!("{} {sep_cnt}", t_pub("ctx_sep_badge")),
+                        format!("{} {sep_cnt}", t_pub(MsgKey::CtxSepBadge)),
                         sep_cnt > 0 || state.ctx_rules_filter_idx == 3,
                     ),
                 ];
@@ -68,7 +68,7 @@ pub(super) fn render_rules_list(
     }
     l1_card(ui, p, |ui| {
         if rules.is_empty() {
-            let empty = t_pub("ctx_manager_empty");
+            let empty = t_pub(MsgKey::CtxManagerEmpty);
             let mut lines = empty.lines();
             let title = lines.next().unwrap_or("");
             let sub = lines.next().unwrap_or("");
@@ -85,10 +85,18 @@ pub(super) fn render_rules_list(
                     drop(e);
                     if !master_disabled {
                         ui.row().items_center().gap(8.0).body(|ui| {
-                            if ui.button(t_pub("ctx_preset_open_with")).small().clicked() {
+                            if ui
+                                .button(t_pub(MsgKey::CtxPresetOpenWith))
+                                .small()
+                                .clicked()
+                            {
                                 state.open_ctx_drawer(None, crate::ctx::preset_rule(0));
                             }
-                            if ui.button(t_pub("ctx_preset_terminal")).small().clicked() {
+                            if ui
+                                .button(t_pub(MsgKey::CtxPresetTerminal))
+                                .small()
+                                .clicked()
+                            {
                                 state.open_ctx_drawer(None, crate::ctx::preset_rule(1));
                             }
                         });
@@ -112,10 +120,10 @@ pub(super) fn render_rules_list(
 
         if visible_indices.is_empty() {
             let mut clear = false;
-            ui.empty(t_pub("ctx_rules_filter_empty"))
+            ui.empty(t_pub(MsgKey::CtxRulesFilterEmpty))
                 .icon(IconName::Menu)
                 .body(|ui| {
-                    if ui.button(t_pub("btn_clear_filters")).small().clicked() {
+                    if ui.button(t_pub(MsgKey::BtnClearFilters)).small().clicked() {
                         clear = true;
                     }
                 });
@@ -149,7 +157,7 @@ pub(super) fn render_rules_list(
                         ui.row().w(Sizing::FILL).body(|ui| {
                             ui.separator();
                         });
-                        pill_tag(ui, p, &t_pub("ctx_sep_badge"), TagTone::Neutral);
+                        pill_tag(ui, p, &t_pub(MsgKey::CtxSepBadge), TagTone::Neutral);
                         ui.row().w(Sizing::FILL).body(|ui| {
                             ui.separator();
                         });
@@ -158,7 +166,7 @@ pub(super) fn render_rules_list(
                                 ui,
                                 p,
                                 IconName::ChevronUp,
-                                &t_pub("ctx_up_short"),
+                                &t_pub(MsgKey::CtxUpShort),
                                 false,
                                 is_first && !master_disabled,
                             ) {
@@ -168,7 +176,7 @@ pub(super) fn render_rules_list(
                                 ui,
                                 p,
                                 IconName::ChevronDown,
-                                &t_pub("ctx_down_short"),
+                                &t_pub(MsgKey::CtxDownShort),
                                 false,
                                 is_last && !master_disabled,
                             ) {
@@ -178,7 +186,7 @@ pub(super) fn render_rules_list(
                                 ui,
                                 p,
                                 IconName::Trash,
-                                &t_pub("ctx_delete"),
+                                &t_pub(MsgKey::CtxDelete),
                                 true,
                                 false,
                             ) {
@@ -270,7 +278,7 @@ pub(super) fn render_rules_list(
                                 ui,
                                 p,
                                 IconName::ChevronUp,
-                                &t_pub("ctx_up_short"),
+                                &t_pub(MsgKey::CtxUpShort),
                                 false,
                                 is_first && !master_disabled,
                             ) {
@@ -280,7 +288,7 @@ pub(super) fn render_rules_list(
                                 ui,
                                 p,
                                 IconName::ChevronDown,
-                                &t_pub("ctx_down_short"),
+                                &t_pub(MsgKey::CtxDownShort),
                                 false,
                                 is_last && !master_disabled,
                             ) {
@@ -290,7 +298,7 @@ pub(super) fn render_rules_list(
                                 ui,
                                 p,
                                 IconName::Trash,
-                                &t_pub("ctx_delete"),
+                                &t_pub(MsgKey::CtxDelete),
                                 true,
                                 false,
                             ) {
@@ -323,9 +331,9 @@ pub(super) fn render_rules_list(
             let mut next = rules.clone();
             let removed = next.remove(idx);
             let msg = if removed.separator {
-                t_pub("toast_sep_deleted")
+                t_pub(MsgKey::ToastSepDeleted)
             } else {
-                t_args("toast_ctx_deleted", &[&removed.title])
+                t_args(MsgKey::ToastCtxDeleted, &[&removed.title])
             };
             if let Err(err) = crate::runtime::save_ctx_rules(&rules, &next) {
                 state.toast(ToastKind::Error, err.message());
@@ -358,7 +366,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if drawer.draft.title.trim().is_empty()
             && let Some(stem) = path.file_stem()
         {
-            drawer.draft.title = t_args("ctx_default_rule_title", &[&stem.to_string_lossy()]);
+            drawer.draft.title = t_args(MsgKey::CtxDefaultRuleTitle, &[&stem.to_string_lossy()]);
         }
         drawer.error = None;
     }
@@ -407,16 +415,16 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
                         // Header
                         let title = if drawer.editing_id.is_some() {
-                            t_pub("ctx_form_saved_title")
+                            t_pub(MsgKey::CtxFormSavedTitle)
                         } else {
-                            t_pub("ctx_form_new_title")
+                            t_pub(MsgKey::CtxFormNewTitle)
                         };
                         if drawer_header(ui, p, &title) {
                             request_close = true;
                         }
 
                         let scope_labels: Vec<String> =
-                            SCOPES.iter().map(|(_, lk)| t_pub(lk)).collect();
+                            SCOPES.iter().map(|(_, lk)| t_pub(*lk)).collect();
                         let scope_refs: Vec<&str> =
                             scope_labels.iter().map(String::as_str).collect();
                         const SEL_MODES: [core_ctx::SelectionMode; 3] = [
@@ -425,9 +433,9 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             core_ctx::SelectionMode::Together,
                         ];
                         let sel_labels = [
-                            t_pub("ctx_selection_single"),
-                            t_pub("ctx_selection_each"),
-                            t_pub("ctx_selection_together"),
+                            t_pub(MsgKey::CtxSelectionSingle),
+                            t_pub(MsgKey::CtxSelectionEach),
+                            t_pub(MsgKey::CtxSelectionTogether),
                         ];
                         let sel_refs = [
                             sel_labels[0].as_str(),
@@ -443,9 +451,9 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .gap(12.0)
                             .body(|ui| {
                                 // ---- Basic Config Card -------------------------
-                                sheet_card(ui, p, &t_pub("ctx_form_title"), |ui| {
+                                sheet_card(ui, p, &t_pub(MsgKey::CtxFormTitle), |ui| {
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub("ctx_field_title"))
+                                        ui.text(t_pub(MsgKey::CtxFieldTitle))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
@@ -454,7 +462,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                             .small()
                                             .w_fill()
                                             .max_length(64)
-                                            .placeholder(t_pub("ctx_title_placeholder"))
+                                            .placeholder(t_pub(MsgKey::CtxTitlePlaceholder))
                                             .changed()
                                         {
                                             drawer.error = None;
@@ -462,7 +470,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     });
 
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub("ctx_field_program"))
+                                        ui.text(t_pub(MsgKey::CtxFieldProgram))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
@@ -473,12 +481,12 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                 .mono()
                                                 .w(Sizing::FILL)
                                                 .max_length(512)
-                                                .placeholder(t_pub("ctx_program_placeholder"))
+                                                .placeholder(t_pub(MsgKey::CtxProgramPlaceholder))
                                                 .changed()
                                             {
                                                 drawer.error = None;
                                             }
-                                            let browse_prog_tip = t_pub("ctx_browse_title");
+                                            let browse_prog_tip = t_pub(MsgKey::CtxBrowseTitle);
                                             if outline_icon_btn(
                                                 ui,
                                                 IconName::Folder,
@@ -492,7 +500,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
                                     ui.grid_cols(2).w_fill().gap(8.0).body(|ui| {
                                         ui.column().w_fill().gap(4.0).body(|ui| {
-                                            ui.text(t_pub("ctx_field_args"))
+                                            ui.text(t_pub(MsgKey::CtxFieldArgs))
                                                 .text_size(FS_SUB)
                                                 .font_medium()
                                                 .text_color(p.text2);
@@ -502,15 +510,15 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                 .mono()
                                                 .w_fill()
                                                 .max_length(512)
-                                                .placeholder(t_pub("ctx_cue_args"))
-                                                .tooltip(t_pub("tip_ctx_f_args"))
+                                                .placeholder(t_pub(MsgKey::CtxCueArgs))
+                                                .tooltip(t_pub(MsgKey::TipCtxFArgs))
                                                 .changed()
                                             {
                                                 drawer.error = None;
                                             }
                                         });
                                         ui.column().w_fill().gap(4.0).body(|ui| {
-                                            ui.text(t_pub("ctx_field_scope"))
+                                            ui.text(t_pub(MsgKey::CtxFieldScope))
                                                 .text_size(FS_SUB)
                                                 .font_medium()
                                                 .text_color(p.text2);
@@ -534,7 +542,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
                                 // ---- Command Preview Box -----------------------
                                 let preview = t_args(
-                                    "ctx_live_preview_line",
+                                    MsgKey::CtxLivePreviewLine,
                                     &[&crate::ctx::preview_command(&drawer.draft)],
                                 );
                                 render_mono_path_box(
@@ -564,7 +572,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                             })
                                             .size(13.0)
                                             .text_color(p.text3);
-                                            let adv_lbl = t_pub("ctx_adv_summary");
+                                            let adv_lbl = t_pub(MsgKey::CtxAdvSummary);
                                             let mut lbl_el = ui
                                                 .text(&adv_lbl)
                                                 .w(Sizing::FILL)
@@ -585,7 +593,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                         sheet_card(ui, p, "", |ui| {
                                             ui.grid_cols(2).w_fill().gap(8.0).body(|ui| {
                                                 ui.column().w_fill().gap(4.0).body(|ui| {
-                                                    ui.text(t_pub("ctx_field_match"))
+                                                    ui.text(t_pub(MsgKey::CtxFieldMatch))
                                                         .text_size(FS_SUB)
                                                         .font_medium()
                                                         .text_color(p.text2);
@@ -595,8 +603,8 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                         .mono()
                                                         .w_fill()
                                                         .max_length(256)
-                                                        .placeholder(t_pub("ctx_cue_match"))
-                                                        .tooltip(t_pub("tip_ctx_f_match"))
+                                                        .placeholder(t_pub(MsgKey::CtxCueMatch))
+                                                        .tooltip(t_pub(MsgKey::TipCtxFMatch))
                                                         .changed()
                                                     {
                                                         drawer.match_text.retain(|c| {
@@ -615,7 +623,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                     }
                                                 });
                                                 ui.column().w_fill().gap(4.0).body(|ui| {
-                                                    ui.text(t_pub("ctx_selection_mode"))
+                                                    ui.text(t_pub(MsgKey::CtxSelectionMode))
                                                         .text_size(FS_SUB)
                                                         .font_medium()
                                                         .text_color(p.text2);
@@ -631,7 +639,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                         &sel_refs,
                                                         Sizing::FILL,
                                                         false,
-                                                        Some(&t_pub("tip_ctx_selection")),
+                                                        Some(&t_pub(MsgKey::TipCtxSelection)),
                                                     ) {
                                                         drawer.draft.selection_mode =
                                                             SEL_MODES[next];
@@ -673,11 +681,11 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                     .px(10.0)
                                                     .py(6.0)
                                                     .body(|ui| {
-                                                        ui.text(t_pub("ctx_together_args_hint"))
+                                                        ui.text(t_pub(MsgKey::CtxTogetherArgsHint))
                                                             .text_size(FS_SUB)
                                                             .text_color(p.warning);
                                                         if ui
-                                                            .button(t_pub("ctx_use_batch_args"))
+                                                            .button(t_pub(MsgKey::CtxUseBatchArgs))
                                                             .small()
                                                             .clicked()
                                                         {
@@ -721,7 +729,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                             }
 
                                             ui.column().w_fill().gap(4.0).body(|ui| {
-                                                ui.text(t_pub("ctx_field_icon"))
+                                                ui.text(t_pub(MsgKey::CtxFieldIcon))
                                                     .text_size(FS_SUB)
                                                     .font_medium()
                                                     .text_color(p.text2);
@@ -733,10 +741,10 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                             .w(Sizing::FILL)
                                                             .max_length(512)
                                                             .placeholder(t_pub(
-                                                                "ctx_icon_placeholder",
+                                                                MsgKey::CtxIconPlaceholder,
                                                             ));
                                                         let browse_icon_tip =
-                                                            t_pub("ctx_browse_icon_title");
+                                                            t_pub(MsgKey::CtxBrowseIconTitle);
                                                         if outline_icon_btn(
                                                             ui,
                                                             IconName::Folder,
@@ -750,7 +758,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                             });
 
                                             ui.column().w_fill().gap(4.0).body(|ui| {
-                                                ui.text(t_pub("ctx_working_dir"))
+                                                ui.text(t_pub(MsgKey::CtxWorkingDir))
                                                     .text_size(FS_SUB)
                                                     .font_medium()
                                                     .text_color(p.text2);
@@ -764,10 +772,10 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                         .w(Sizing::FILL)
                                                         .max_length(512)
                                                         .placeholder(t_pub(
-                                                            "ctx_workdir_placeholder",
+                                                            MsgKey::CtxWorkdirPlaceholder,
                                                         ));
                                                         let browse_work_tip =
-                                                            t_pub("ctx_browse_work_title");
+                                                            t_pub(MsgKey::CtxBrowseWorkTitle);
                                                         if outline_icon_btn(
                                                             ui,
                                                             IconName::Folder,
@@ -785,13 +793,13 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                 .justify_between()
                                                 .items_center()
                                                 .body(|ui| {
-                                                    ui.text(t_pub("ctx_console_label"))
+                                                    ui.text(t_pub(MsgKey::CtxConsoleLabel))
                                                         .text_size(FS_CTRL)
                                                         .font_medium()
                                                         .text_color(p.text1);
                                                     ui.switch(&mut drawer.draft.hidden_console, "")
                                                         .min_h(28.0)
-                                                        .tooltip(t_pub("tip_ctx_f_console"));
+                                                        .tooltip(t_pub(MsgKey::TipCtxFConsole));
                                                 });
                                         });
                                     }
@@ -813,14 +821,19 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .pt(10.0)
                             .body(|ui| {
                                 if ui
-                                    .button(t_pub("common_cancel"))
+                                    .button(t_pub(MsgKey::CommonCancel))
                                     .outline()
                                     .small()
                                     .clicked()
                                 {
                                     request_close = true;
                                 }
-                                if ui.button(t_pub("common_save")).primary().small().clicked() {
+                                if ui
+                                    .button(t_pub(MsgKey::CommonSave))
+                                    .primary()
+                                    .small()
+                                    .clicked()
+                                {
                                     save_now = true;
                                 }
                             });
@@ -834,21 +847,21 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         match kind {
             1 => {
                 let dlg = FileDialog::open_file()
-                    .title(t_pub("ctx_browse_title"))
+                    .title(t_pub(MsgKey::CtxBrowseTitle))
                     .filter(
-                        t_pub("ctx_filter_programs"),
+                        t_pub(MsgKey::CtxFilterPrograms),
                         &["exe", "bat", "cmd", "py", "pyw"],
                     );
                 ui.show_file_dialog("ctx_browse_program", dlg);
             }
             2 => {
                 let dlg = FileDialog::open_file()
-                    .title(t_pub("ctx_browse_icon_title"))
-                    .filter(t_pub("ctx_filter_icons"), &["ico", "exe", "dll"]);
+                    .title(t_pub(MsgKey::CtxBrowseIconTitle))
+                    .filter(t_pub(MsgKey::CtxFilterIcons), &["ico", "exe", "dll"]);
                 ui.show_file_dialog("ctx_browse_icon", dlg);
             }
             _ => {
-                let dlg = FileDialog::open_folder().title(t_pub("ctx_browse_work_title"));
+                let dlg = FileDialog::open_folder().title(t_pub(MsgKey::CtxBrowseWorkTitle));
                 ui.show_file_dialog("ctx_browse_workdir", dlg);
             }
         }
@@ -864,15 +877,15 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         rule.patterns = core_ctx::patterns_from_text(&drawer.match_text);
 
         let err = if rule.title.is_empty() {
-            Some(t_pub("ctx_issue_title"))
+            Some(t_pub(MsgKey::CtxIssueTitle))
         } else if rule.command.is_empty() {
-            Some(t_pub("ctx_issue_program"))
+            Some(t_pub(MsgKey::CtxIssueProgram))
         } else if rule.selection_mode == core_ctx::SelectionMode::Together
             && !rule.args.split_whitespace().any(|tok| tok == "%*")
         {
-            Some(t_pub("ctx_issue_args"))
+            Some(t_pub(MsgKey::CtxIssueArgs))
         } else if !drawer.match_text.trim().is_empty() && rule.patterns.is_empty() {
-            Some(t_pub("ctx_issue_pattern"))
+            Some(t_pub(MsgKey::CtxIssuePattern))
         } else {
             None
         };
@@ -891,7 +904,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             } else {
                 if proposed.len() >= core_ctx::MAX_CTX_RULES {
                     drawer.error = Some(t_args(
-                        "ctx_issue_limit",
+                        MsgKey::CtxIssueLimit,
                         &[&core_ctx::MAX_CTX_RULES.to_string()],
                     ));
                     return;

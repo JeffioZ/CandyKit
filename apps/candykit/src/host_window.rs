@@ -57,7 +57,7 @@ pub(crate) fn create_system_windows() {
         if let Err(spec) = key_hud::sync_hotkey() {
             ui::push_toast(
                 ui::state::ToastKind::Warning,
-                t_args("hud_key_hotkey_conflict", &[&spec]),
+                t_args(MsgKey::HudKeyHotkeyConflict, &[&spec]),
             );
         }
     }
@@ -173,7 +173,7 @@ pub(crate) unsafe extern "system" fn hidden_proc(
                     TIMED_ARMED_MINS.store(0, Ordering::SeqCst);
                     apply_stay_awake();
                     refresh_status();
-                    ui::push_toast(ui::state::ToastKind::Info, t_pub("toast_timed_ended"));
+                    ui::push_toast(ui::state::ToastKind::Info, t_pub(MsgKey::ToastTimedEnded));
                 }
                 LRESULT(0)
             }
@@ -270,7 +270,7 @@ pub(crate) unsafe extern "system" fn hidden_proc(
                 if let Err(spec) = key_hud::sync_hotkey() {
                     ui::push_toast(
                         ui::state::ToastKind::Warning,
-                        t_args("hud_key_hotkey_conflict", &[&spec]),
+                        t_args(MsgKey::HudKeyHotkeyConflict, &[&spec]),
                     );
                 }
                 apply_stay_awake();
@@ -337,7 +337,7 @@ pub(crate) unsafe extern "system" fn hidden_proc(
                         log_line(&format!("external config reload failed: {error}"));
                         ui::push_toast(
                             ui::state::ToastKind::Error,
-                            t_args("warning_config_reload_rejected", &[&error]),
+                            t_args(MsgKey::WarningConfigReloadRejected, &[&error]),
                         );
                     }
                 } else {
@@ -420,9 +420,9 @@ fn drain_classic_restart_result() {
                 ui::push_toast(
                     ui::state::ToastKind::Success,
                     t_pub(if enabled {
-                        "toast_win11_classic_on"
+                        MsgKey::ToastWin11ClassicOn
                     } else {
-                        "toast_win11_classic_off"
+                        MsgKey::ToastWin11ClassicOff
                     }),
                 );
             }
@@ -443,14 +443,14 @@ fn finish_theme_requests() {
                 log_line(&format!("manual theme switch failed: {error}"));
                 ui::push_toast(
                     ui::state::ToastKind::Error,
-                    t_args("theme_switch_failed", &[&error]),
+                    t_args(MsgKey::ThemeSwitchFailed, &[&error]),
                 );
             }
             Completion::Switch(Ok(())) => {}
             Completion::Appearance(Err(error)) => {
                 ui::push_toast(
                     ui::state::ToastKind::Error,
-                    t_args("theme_appearance_failed", &[&error]),
+                    t_args(MsgKey::ThemeAppearanceFailed, &[&error]),
                 );
             }
             Completion::Appearance(Ok(())) => {}
@@ -478,35 +478,37 @@ fn finish_theme_requests() {
                 let mut err_parts = Vec::new();
                 if let Some(res) = wall_res {
                     match res {
-                        Ok(()) => ok_parts.push(t_pub("settings_row_wallpaper")),
+                        Ok(()) => ok_parts.push(t_pub(MsgKey::SettingsRowWallpaper)),
                         Err(e) => {
-                            err_parts.push(format!("{}: {e}", t_pub("settings_row_wallpaper")))
+                            err_parts.push(format!("{}: {e}", t_pub(MsgKey::SettingsRowWallpaper)))
                         }
                     }
                 }
                 if let Some(res) = cur_res {
                     match res {
-                        Ok(()) => ok_parts.push(t_pub("settings_row_cursor")),
-                        Err(e) => err_parts.push(format!("{}: {e}", t_pub("settings_row_cursor"))),
+                        Ok(()) => ok_parts.push(t_pub(MsgKey::SettingsRowCursor)),
+                        Err(e) => {
+                            err_parts.push(format!("{}: {e}", t_pub(MsgKey::SettingsRowCursor)))
+                        }
                     }
                 }
                 if err_parts.is_empty() && !ok_parts.is_empty() {
                     ui::push_toast(
                         ui::state::ToastKind::Success,
-                        t_args("settings_restore_done", &[&ok_parts.join(" / ")]),
+                        t_args(MsgKey::SettingsRestoreDone, &[&ok_parts.join(" / ")]),
                     );
                 } else if !ok_parts.is_empty() {
                     ui::push_toast(
                         ui::state::ToastKind::Warning,
                         t_args(
-                            "settings_restore_partial",
+                            MsgKey::SettingsRestorePartial,
                             &[&ok_parts.join(" / "), &err_parts.join("; ")],
                         ),
                     );
                 } else if !err_parts.is_empty() {
                     ui::push_toast(
                         ui::state::ToastKind::Error,
-                        t_args("settings_restore_failed", &[&err_parts.join("; ")]),
+                        t_args(MsgKey::SettingsRestoreFailed, &[&err_parts.join("; ")]),
                     );
                 }
             }
@@ -515,13 +517,16 @@ fn finish_theme_requests() {
                 match result {
                     Ok(()) => {
                         log_line("theme repair completed");
-                        ui::push_toast(ui::state::ToastKind::Success, t_pub("theme_repair_done"));
+                        ui::push_toast(
+                            ui::state::ToastKind::Success,
+                            t_pub(MsgKey::ThemeRepairDone),
+                        );
                     }
                     Err(error) => {
                         log_line(&format!("theme repair failed: {error}"));
                         ui::push_toast(
                             ui::state::ToastKind::Error,
-                            t_args("theme_repair_failed", &[&error]),
+                            t_args(MsgKey::ThemeRepairFailed, &[&error]),
                         );
                     }
                 }

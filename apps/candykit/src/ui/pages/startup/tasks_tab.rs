@@ -2,10 +2,10 @@ use super::*;
 
 pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let trig_labels = [
-        t_pub("startup_trig_all"),
-        t_pub("startup_trig_logon"),
-        t_pub("startup_trig_boot"),
-        t_pub("startup_trig_schedule"),
+        t_pub(MsgKey::StartupTrigAll),
+        t_pub(MsgKey::StartupTrigLogon),
+        t_pub(MsgKey::StartupTrigBoot),
+        t_pub(MsgKey::StartupTrigSchedule),
     ];
     let trig_refs: Vec<&str> = trig_labels.iter().map(String::as_str).collect();
 
@@ -16,7 +16,7 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
         .mb(8.0)
         .body(|ui| {
             ui.text_input(&mut state.startup.task_query)
-                .placeholder(t_pub("startup_tasks_search_ph"))
+                .placeholder(t_pub(MsgKey::StartupTasksSearchPh))
                 .small()
                 .w(Sizing::FILL);
             if let Some(next) = select_index(
@@ -87,22 +87,22 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
                 let chips = [
                     (
                         0usize,
-                        format!("{} {total_cnt}", t_pub("ctxm_filter_all")),
+                        format!("{} {total_cnt}", t_pub(MsgKey::CtxmFilterAll)),
                         true,
                     ),
                     (
                         1,
-                        format!("{} {run_cnt}", t_pub("startup_state_running")),
+                        format!("{} {run_cnt}", t_pub(MsgKey::StartupStateRunning)),
                         run_cnt > 0 || state.startup.task_status_idx == 1,
                     ),
                     (
                         2,
-                        format!("{} {ready_cnt}", t_pub("startup_state_ready")),
+                        format!("{} {ready_cnt}", t_pub(MsgKey::StartupStateReady)),
                         true,
                     ),
                     (
                         3,
-                        format!("{} {dis_cnt}", t_pub("startup_status_disabled")),
+                        format!("{} {dis_cnt}", t_pub(MsgKey::StartupStatusDisabled)),
                         dis_cnt > 0 || state.startup.task_status_idx == 3,
                     ),
                 ];
@@ -125,7 +125,7 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
             });
             ui.checkbox(
                 &mut state.startup.task_hide_ms,
-                t_pub("startup_hide_ms_tasks"),
+                t_pub(MsgKey::StartupHideMsTasks),
             );
         });
 
@@ -149,10 +149,10 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
                 || state.startup.task_status_idx != 0
                 || state.startup.task_hide_ms;
             let mut clear = false;
-            ui.empty(t_pub("startup_tasks_empty"))
+            ui.empty(t_pub(MsgKey::StartupTasksEmpty))
                 .icon(IconName::Clock)
                 .body(|ui| {
-                    if has_flt && ui.button(t_pub("btn_clear_filters")).small().clicked() {
+                    if has_flt && ui.button(t_pub(MsgKey::BtnClearFilters)).small().clicked() {
                         clear = true;
                     }
                 });
@@ -244,30 +244,32 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
                                         }
                                         drop(n_el);
                                         let (st_lbl, st_tone) = match t.state {
-                                            TaskRunState::Running => {
-                                                (t_pub("startup_state_running"), TagTone::Success)
-                                            }
+                                            TaskRunState::Running => (
+                                                t_pub(MsgKey::StartupStateRunning),
+                                                TagTone::Success,
+                                            ),
                                             TaskRunState::Ready => {
-                                                (t_pub("startup_state_ready"), TagTone::Neutral)
+                                                (t_pub(MsgKey::StartupStateReady), TagTone::Neutral)
                                             }
-                                            TaskRunState::Disabled => {
-                                                (t_pub("startup_status_disabled"), TagTone::Neutral)
-                                            }
+                                            TaskRunState::Disabled => (
+                                                t_pub(MsgKey::StartupStatusDisabled),
+                                                TagTone::Neutral,
+                                            ),
                                         };
                                         pill_tag(ui, p, &st_lbl, st_tone);
                                         if t.is_microsoft {
                                             pill_tag(
                                                 ui,
                                                 p,
-                                                &t_pub("startup_badge_system"),
+                                                &t_pub(MsgKey::StartupBadgeSystem),
                                                 TagTone::Neutral,
                                             );
                                         }
                                         if pending.is_some() {
                                             let b = if shown_on {
-                                                t_pub("stage_pending_enable")
+                                                t_pub(MsgKey::StagePendingEnable)
                                             } else {
-                                                t_pub("stage_pending_disable")
+                                                t_pub(MsgKey::StagePendingDisable)
                                             };
                                             pill_tag(ui, p, &b, TagTone::Warning);
                                         }
@@ -275,7 +277,7 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
                                     let sub = format!(
                                         "{} · {} {}",
                                         t.trigger_text,
-                                        t_pub("startup_last_run_prefix"),
+                                        t_pub(MsgKey::StartupLastRunPrefix),
                                         t.last_run
                                     );
                                     let mut s_el = ui

@@ -1,5 +1,6 @@
 //! Startup Applications scanner & mutator (HKCU Run, HKLM Run, Startup Folders, UWP).
 
+use candykit_core::i18n::MsgKey;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -576,7 +577,7 @@ pub fn add_startup_app(loc: StartupLocation, name: &str, command: &str) -> Resul
     let name = name.trim();
     let command = command.trim();
     if name.is_empty() || command.is_empty() {
-        return Err(crate::t_pub("startup_err_empty"));
+        return Err(crate::t_pub(MsgKey::StartupErrEmpty));
     }
     let root = match loc {
         StartupLocation::HkcuRun => HKEY_CURRENT_USER,

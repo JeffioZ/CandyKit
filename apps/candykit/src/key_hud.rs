@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use candykit_core::i18n::MsgKey;
 use candykit_core::key_hud as core_kh;
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{
@@ -634,17 +635,17 @@ pub fn handle_raw_input(lparam: LPARAM) {
                 return;
             }
             let mouse_label = if (u32::from(flags) & RI_MOUSE_LEFT_BUTTON_DOWN) != 0 {
-                Some(crate::t_pub("hud_mouse_left"))
+                Some(crate::t_pub(MsgKey::HudMouseLeft))
             } else if (u32::from(flags) & RI_MOUSE_RIGHT_BUTTON_DOWN) != 0 {
-                Some(crate::t_pub("hud_mouse_right"))
+                Some(crate::t_pub(MsgKey::HudMouseRight))
             } else if (u32::from(flags) & RI_MOUSE_MIDDLE_BUTTON_DOWN) != 0 {
-                Some(crate::t_pub("hud_mouse_middle"))
+                Some(crate::t_pub(MsgKey::HudMouseMiddle))
             } else if (u32::from(flags) & RI_MOUSE_WHEEL) != 0 {
                 let delta = unsafe { mouse.Anonymous.Anonymous.usButtonData } as i16;
                 if delta > 0 {
-                    Some(crate::t_pub("hud_mouse_wheel_up"))
+                    Some(crate::t_pub(MsgKey::HudMouseWheelUp))
                 } else if delta < 0 {
-                    Some(crate::t_pub("hud_mouse_wheel_down"))
+                    Some(crate::t_pub(MsgKey::HudMouseWheelDown))
                 } else {
                     None
                 }

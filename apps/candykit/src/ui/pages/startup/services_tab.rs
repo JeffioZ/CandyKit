@@ -61,11 +61,11 @@ fn ensure_service_cache(state: &mut UiState) {
 
 pub(super) fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let type_labels = [
-        t_pub("startup_svc_type_all"),
-        t_pub("startup_svc_auto"),
-        t_pub("startup_svc_delayed"),
-        t_pub("startup_svc_manual"),
-        t_pub("startup_svc_disabled"),
+        t_pub(MsgKey::StartupSvcTypeAll),
+        t_pub(MsgKey::StartupSvcAuto),
+        t_pub(MsgKey::StartupSvcDelayed),
+        t_pub(MsgKey::StartupSvcManual),
+        t_pub(MsgKey::StartupSvcDisabled),
     ];
     let type_refs: Vec<&str> = type_labels.iter().map(String::as_str).collect();
 
@@ -76,7 +76,7 @@ pub(super) fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
         .mb(8.0)
         .body(|ui| {
             ui.text_input(&mut state.startup.svc_query)
-                .placeholder(t_pub("startup_svc_search_ph"))
+                .placeholder(t_pub(MsgKey::StartupSvcSearchPh))
                 .small()
                 .w(Sizing::FILL);
             if let Some(next) = select_index(
@@ -106,9 +106,18 @@ pub(super) fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
         .body(|ui| {
             ui.row().items_center().gap(5.0).body(|ui| {
                 for (idx, lbl) in [
-                    (0usize, format!("{} {total_cnt}", t_pub("ctxm_filter_all"))),
-                    (1, format!("{} {run_cnt}", t_pub("startup_state_running"))),
-                    (2, format!("{} {stop_cnt}", t_pub("startup_state_stopped"))),
+                    (
+                        0usize,
+                        format!("{} {total_cnt}", t_pub(MsgKey::CtxmFilterAll)),
+                    ),
+                    (
+                        1,
+                        format!("{} {run_cnt}", t_pub(MsgKey::StartupStateRunning)),
+                    ),
+                    (
+                        2,
+                        format!("{} {stop_cnt}", t_pub(MsgKey::StartupStateStopped)),
+                    ),
                 ] {
                     if chip_button(
                         ui,
@@ -126,7 +135,7 @@ pub(super) fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
             });
             ui.checkbox(
                 &mut state.startup.svc_hide_ms,
-                t_pub("startup_hide_ms_svcs"),
+                t_pub(MsgKey::StartupHideMsSvcs),
             );
         });
 
@@ -141,10 +150,10 @@ pub(super) fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                 || state.startup.svc_start_type_idx != 0
                 || state.startup.svc_hide_ms;
             let mut clear = false;
-            ui.empty(t_pub("startup_svc_empty"))
+            ui.empty(t_pub(MsgKey::StartupSvcEmpty))
                 .icon(IconName::Server)
                 .body(|ui| {
-                    if has_flt && ui.button(t_pub("btn_clear_filters")).small().clicked() {
+                    if has_flt && ui.button(t_pub(MsgKey::BtnClearFilters)).small().clicked() {
                         clear = true;
                     }
                 });
@@ -223,14 +232,14 @@ pub(super) fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                             pill_tag(
                                                 ui,
                                                 p,
-                                                &t_pub("startup_badge_protected"),
+                                                &t_pub(MsgKey::StartupBadgeProtected),
                                                 TagTone::Warning,
                                             );
                                         } else if s.is_microsoft {
                                             pill_tag(
                                                 ui,
                                                 p,
-                                                &t_pub("startup_badge_system"),
+                                                &t_pub(MsgKey::StartupBadgeSystem),
                                                 TagTone::Neutral,
                                             );
                                         }
@@ -241,11 +250,13 @@ pub(super) fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                         {
                                             let b = match action {
                                                 ServiceAction::Start => {
-                                                    t_pub("stage_pending_start")
+                                                    t_pub(MsgKey::StagePendingStart)
                                                 }
-                                                ServiceAction::Stop => t_pub("stage_pending_stop"),
+                                                ServiceAction::Stop => {
+                                                    t_pub(MsgKey::StagePendingStop)
+                                                }
                                                 ServiceAction::Restart => {
-                                                    t_pub("stage_pending_restart")
+                                                    t_pub(MsgKey::StagePendingRestart)
                                                 }
                                             };
                                             pill_tag(ui, p, &b, TagTone::Warning);
@@ -256,7 +267,7 @@ pub(super) fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                         }) = pending_type
                                         {
                                             let b = t_args(
-                                                "stage_pending_type",
+                                                MsgKey::StagePendingType,
                                                 &[&start_type_label(*start_type)],
                                             );
                                             pill_tag(ui, p, &b, TagTone::Warning);
@@ -288,9 +299,9 @@ pub(super) fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
 
                                 ui.row().items_center().gap(6.0).body(|ui| {
                                     let (run_lbl, run_tone) = if s.running {
-                                        (t_pub("startup_state_running"), TagTone::Success)
+                                        (t_pub(MsgKey::StartupStateRunning), TagTone::Success)
                                     } else {
-                                        (t_pub("startup_state_stopped"), TagTone::Neutral)
+                                        (t_pub(MsgKey::StartupStateStopped), TagTone::Neutral)
                                     };
                                     pill_tag(ui, p, &run_lbl, run_tone);
                                 });

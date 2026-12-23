@@ -1,4 +1,5 @@
 use super::*;
+use candykit_core::i18n::MsgKey;
 
 // ---- Download and verification ---------------------------------------------
 
@@ -37,7 +38,7 @@ pub(super) fn write_ready(version: &str, sha256: &str, channel: &Channel) -> Res
     map.insert("sha256".to_string(), Json::String(sha256.to_string()));
     map.insert("repo".to_string(), Json::String(channel.repo.to_string()));
     let document = Json::Object(map);
-    std::fs::create_dir_all(update_dir()).map_err(|_| crate::t_pub("update_err_dir"))?;
+    std::fs::create_dir_all(update_dir()).map_err(|_| crate::t_pub(MsgKey::UpdateErrDir))?;
     // Write-then-rename: a crash mid-write must not leave a truncated
     // ready.json — that would strand the verified staged file as an orphan
     // reporting "no update pending" until the next successful round.
@@ -45,10 +46,10 @@ pub(super) fn write_ready(version: &str, sha256: &str, channel: &Channel) -> Res
     let temp = update_dir().join(format!("{READY_FILE}.new"));
     let body = serde_json::to_string(&document).unwrap_or_else(|_| "{}".to_string());
     std::fs::write(&temp, body)
-        .map_err(|error| crate::t_args("update_err_write", &[&error.to_string()]))?;
+        .map_err(|error| crate::t_args(MsgKey::UpdateErrWrite, &[&error.to_string()]))?;
     if let Err(error) = std::fs::rename(&temp, &target) {
         let _ = std::fs::remove_file(&temp);
-        return Err(crate::t_args("update_err_write", &[&error.to_string()]));
+        return Err(crate::t_args(MsgKey::UpdateErrWrite, &[&error.to_string()]));
     }
     Ok(())
 }
@@ -57,24 +58,24 @@ pub(super) fn write_ready(version: &str, sha256: &str, channel: &Channel) -> Res
 /// itself again right before every use, covering the window between staging
 /// and applying.
 pub(super) fn verify_staged(path: &Path, expected_sha256: &str) -> Result<(), String> {
-    let meta = std::fs::metadata(path).map_err(|_| crate::t_pub("update_err_no_ready"))?;
+    let meta = std::fs::metadata(path).map_err(|_| crate::t_pub(MsgKey::UpdateErrNoReady))?;
     if meta.len() > MAX_EXE_BYTES {
-        return Err(crate::t_pub("update_err_oversize"));
+        return Err(crate::t_pub(MsgKey::UpdateErrOversize));
     }
     if meta.len() < MIN_EXE_BYTES {
-        return Err(crate::t_pub("update_err_too_small"));
+        return Err(crate::t_pub(MsgKey::UpdateErrTooSmall));
     }
     let mut file = std::fs::File::open(path).map_err(|error| error.to_string())?;
     let mut mz = [0u8; 2];
     file.read_exact(&mut mz)
         .map_err(|error| error.to_string())?;
     if &mz != b"MZ" {
-        return Err(crate::t_pub("update_err_no_mz"));
+        return Err(crate::t_pub(MsgKey::UpdateErrNoMz));
     }
     drop(file);
     let actual = sha256_file(path)?;
     if actual != expected_sha256.to_ascii_lowercase() {
-        return Err(crate::t_pub("update_err_hash"));
+        return Err(crate::t_pub(MsgKey::UpdateErrHash));
     }
     Ok(())
 }
@@ -88,7 +89,7 @@ pub(super) fn download_staged(
     channel: &Channel,
 ) -> Result<(), String> {
     let dir = update_dir();
-    std::fs::create_dir_all(&dir).map_err(|_| crate::t_pub("update_err_dir"))?;
+    std::fs::create_dir_all(&dir).map_err(|_| crate::t_pub(MsgKey::UpdateErrDir))?;
     let part = part_path();
     let _ = std::fs::remove_file(&part);
     let mut progress = |done: u64, total: u64| {
@@ -155,14 +156,14 @@ pub(super) fn notify_ui(force: bool) {
 pub(super) fn net_error(error: crate::net::NetError) -> String {
     match error {
         crate::net::NetError::Network(detail) => {
-            format!("{}: {detail}", crate::t_pub("update_err_network"))
+            format!("{}: {detail}", crate::t_pub(MsgKey::UpdateErrNetwork))
         }
         crate::net::NetError::Status(status) => t_http_error(status),
-        crate::net::NetError::Oversize => crate::t_pub("update_err_oversize"),
-        crate::net::NetError::Write(detail) => crate::t_args("update_err_write", &[&detail]),
-        crate::net::NetError::Cancelled => crate::t_pub("update_err_network"),
+        crate::net::NetError::Oversize => crate::t_pub(MsgKey::UpdateErrOversize),
+        crate::net::NetError::Write(detail) => crate::t_args(MsgKey::UpdateErrWrite, &[&detail]),
+        crate::net::NetError::Cancelled => crate::t_pub(MsgKey::UpdateErrNetwork),
         crate::net::NetError::UnexpectedContentType(ct) => {
-            format!("{}: {ct}", crate::t_pub("update_err_network"))
+            format!("{}: {ct}", crate::t_pub(MsgKey::UpdateErrNetwork))
         }
     }
 }
@@ -222,7 +223,7 @@ pub(super) fn http_download(
     .map(|_| ())
     .map_err(|error| match error {
         // The download cap is about the EXE size, not a document body.
-        crate::net::NetError::Oversize => crate::t_pub("update_err_download_size"),
+        crate::net::NetError::Oversize => crate::t_pub(MsgKey::UpdateErrDownloadSize),
         other => net_error(other),
     })
 }

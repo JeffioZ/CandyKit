@@ -8,6 +8,7 @@
 //! server thread. Without a running instance everything executes locally.
 
 use candykit_core::ctx_menu as core_ctx;
+use candykit_core::i18n::MsgKey;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -319,7 +320,7 @@ pub fn run_ctx(args: &[OsString]) -> i32 {
         return if run_enhancement(&param, &path) {
             0
         } else {
-            crate::warn_dialog("", &crate::t_pub("ctx_action_failed"));
+            crate::warn_dialog("", &crate::t_pub(MsgKey::CtxActionFailed));
             1
         };
     }
@@ -343,7 +344,7 @@ pub fn run_ctx(args: &[OsString]) -> i32 {
     if success {
         0
     } else {
-        crate::warn_dialog("", &crate::t_pub("ctx_action_failed"));
+        crate::warn_dialog("", &crate::t_pub(MsgKey::CtxActionFailed));
         1
     }
 }
@@ -664,7 +665,7 @@ fn enh_copy_content(path: &str) -> bool {
         return false;
     }
     if meta.len() > MAX_BYTES {
-        crate::warn_dialog("", &crate::t_pub("ctx_enh_copy_too_large"));
+        crate::warn_dialog("", &crate::t_pub(MsgKey::CtxEnhCopyTooLarge));
         return true;
     }
     let Ok(bytes) = std::fs::read(p) else {
@@ -689,7 +690,7 @@ fn enh_copy_content(path: &str) -> bool {
     } else {
         let probe = &bytes[..bytes.len().min(8192)];
         if probe.contains(&0) {
-            crate::warn_dialog("", &crate::t_pub("ctx_enh_copy_binary"));
+            crate::warn_dialog("", &crate::t_pub(MsgKey::CtxEnhCopyBinary));
             return true;
         }
         let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
@@ -829,8 +830,8 @@ fn enh_file_hash(path: &str) -> bool {
         .unwrap_or_else(|| path.to_string());
     let clip = format!("SHA-256: {sha256}\r\nMD5: {md5}");
     let _ = copy_to_clipboard(&clip);
-    let body = crate::t_args("ctx_enh_hash_result_body", &[&fname, &sha256, &md5]);
-    let title = crate::t_pub("ctx_enh_file_hash_title");
+    let body = crate::t_args(MsgKey::CtxEnhHashResultBody, &[&fname, &sha256, &md5]);
+    let title = crate::t_pub(MsgKey::CtxEnhFileHashTitle);
     unsafe {
         let _ = MessageBoxW(
             None,
@@ -874,8 +875,8 @@ fn enh_perm_delete(path: &str) -> bool {
     if !p.exists() {
         return false;
     }
-    let body = crate::t_args("ctx_enh_perm_delete_confirm", &[path]);
-    let title = crate::t_pub("ctx_enh_perm_delete_title");
+    let body = crate::t_args(MsgKey::CtxEnhPermDeleteConfirm, &[path]);
+    let title = crate::t_pub(MsgKey::CtxEnhPermDeleteTitle);
     let choice = unsafe {
         MessageBoxW(
             None,
@@ -1277,18 +1278,18 @@ fn enh_unblock_file(path: &str) -> bool {
         return false;
     }
 
-    let title = crate::t_pub("ctx_enh_unblock_title");
+    let title = crate::t_pub(MsgKey::CtxEnhUnblockTitle);
     let body = if unblocked > 0 && failed > 0 {
         crate::t_args(
-            "ctx_enh_unblock_partial",
+            MsgKey::CtxEnhUnblockPartial,
             &[&unblocked.to_string(), &failed.to_string()],
         )
     } else if unblocked > 0 {
-        crate::t_args("ctx_enh_unblock_done", &[&unblocked.to_string()])
+        crate::t_args(MsgKey::CtxEnhUnblockDone, &[&unblocked.to_string()])
     } else if failed > 0 {
-        crate::t_args("ctx_enh_unblock_failed", &[&failed.to_string()])
+        crate::t_args(MsgKey::CtxEnhUnblockFailed, &[&failed.to_string()])
     } else {
-        crate::t_pub("ctx_enh_unblock_none")
+        crate::t_pub(MsgKey::CtxEnhUnblockNone)
     };
     unsafe {
         let _ = MessageBoxW(
@@ -1437,7 +1438,7 @@ fn enh_copy_tree(path: &str) -> bool {
     );
     if truncated {
         lines.push(crate::t_args(
-            "ctx_enh_tree_truncated",
+            MsgKey::CtxEnhTreeTruncated,
             &[&MAX_TREE_ITEMS.to_string()],
         ));
     }

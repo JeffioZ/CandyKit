@@ -15,11 +15,11 @@ pub(super) fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
         .mb(8.0)
         .body(|ui| {
             ui.text_input(&mut state.ctx_mgr.new_query)
-                .placeholder(t_pub("ctx_new_search_ph"))
+                .placeholder(t_pub(MsgKey::CtxNewSearchPh))
                 .small()
                 .w(Sizing::FILL);
             let mut restore_btn = ui
-                .button(t_pub("ctx_new_restore_default_btn"))
+                .button(t_pub(MsgKey::CtxNewRestoreDefaultBtn))
                 .outline()
                 .small();
             if state.ctx_mgr.op_busy || state.ctx_mgr.scanning {
@@ -69,27 +69,27 @@ pub(super) fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                 for (flt, label, show) in [
                     (
                         NewMenuFilter::All,
-                        format!("{} {}", t_pub("ctxm_filter_all"), all_new.len()),
+                        format!("{} {}", t_pub(MsgKey::CtxmFilterAll), all_new.len()),
                         true,
                     ),
                     (
                         NewMenuFilter::System,
-                        format!("{} {sys_cnt}", t_pub("ctx_new_filter_system")),
+                        format!("{} {sys_cnt}", t_pub(MsgKey::CtxNewFilterSystem)),
                         true,
                     ),
                     (
                         NewMenuFilter::ThirdParty,
-                        format!("{} {third_cnt}", t_pub("ctx_new_filter_third")),
+                        format!("{} {third_cnt}", t_pub(MsgKey::CtxNewFilterThird)),
                         true,
                     ),
                     (
                         NewMenuFilter::Custom,
-                        format!("{} {custom_cnt}", t_pub("ctx_new_filter_custom")),
+                        format!("{} {custom_cnt}", t_pub(MsgKey::CtxNewFilterCustom)),
                         custom_cnt > 0 || state.ctx_mgr.new_filter == NewMenuFilter::Custom,
                     ),
                     (
                         NewMenuFilter::Disabled,
-                        format!("{} {dis_cnt}", t_pub("ctxm_filter_disabled")),
+                        format!("{} {dis_cnt}", t_pub(MsgKey::CtxmFilterDisabled)),
                         dis_cnt > 0 || state.ctx_mgr.new_filter == NewMenuFilter::Disabled,
                     ),
                 ] {
@@ -109,7 +109,7 @@ pub(super) fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                     }
                 }
             });
-            ui.text(t_pub("ctx_new_folder_note"))
+            ui.text(t_pub(MsgKey::CtxNewFolderNote))
                 .text_size(FS_META)
                 .text_color(p.text3)
                 .truncate();
@@ -117,7 +117,7 @@ pub(super) fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
 
     if state.ctx_mgr.scanning && !state.ctx_mgr.loaded {
         l1_card(ui, p, |ui| {
-            loading_state(ui, p, &t_pub("ctxm_scanning"));
+            loading_state(ui, p, &t_pub(MsgKey::CtxmScanning));
         });
         return;
     }
@@ -160,10 +160,10 @@ pub(super) fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
             let has_flt = !state.ctx_mgr.new_query.is_empty()
                 || state.ctx_mgr.new_filter != NewMenuFilter::All;
             let mut clear = false;
-            ui.empty(t_pub("ctx_new_empty"))
+            ui.empty(t_pub(MsgKey::CtxNewEmpty))
                 .icon(IconName::FilePlus)
                 .body(|ui| {
-                    if has_flt && ui.button(t_pub("btn_clear_filters")).small().clicked() {
+                    if has_flt && ui.button(t_pub(MsgKey::BtnClearFilters)).small().clicked() {
                         clear = true;
                     }
                 });
@@ -236,18 +236,18 @@ pub(super) fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                         drop(t_el);
                                         pill_tag(ui, p, &item.raw_key, TagTone::Neutral);
                                         let (src_lbl, src_tone) = if item.is_builtin {
-                                            (t_pub("ctx_new_filter_system"), TagTone::Neutral)
+                                            (t_pub(MsgKey::CtxNewFilterSystem), TagTone::Neutral)
                                         } else if is_custom {
-                                            (t_pub("ctx_new_filter_custom"), TagTone::Success)
+                                            (t_pub(MsgKey::CtxNewFilterCustom), TagTone::Success)
                                         } else {
-                                            (t_pub("ctx_new_filter_third"), TagTone::Neutral)
+                                            (t_pub(MsgKey::CtxNewFilterThird), TagTone::Neutral)
                                         };
                                         pill_tag(ui, p, &src_lbl, src_tone);
                                         if is_queued {
                                             let badge = if switch_on {
-                                                t_pub("stage_pending_enable")
+                                                t_pub(MsgKey::StagePendingEnable)
                                             } else {
-                                                t_pub("stage_pending_disable")
+                                                t_pub(MsgKey::StagePendingDisable)
                                             };
                                             pill_tag(ui, p, &badge, TagTone::Warning);
                                         }
@@ -274,7 +274,7 @@ pub(super) fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                     ui,
                                     p,
                                     IconName::Trash,
-                                    &t_pub("ctx_new_del_custom_tip"),
+                                    &t_pub(MsgKey::CtxNewDelCustomTip),
                                     true,
                                     state.ctx_mgr.op_busy,
                                 )
@@ -364,7 +364,7 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                 };
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        if drawer_header(ui, p, &t_pub("ctx_new_add_title")) {
+                        if drawer_header(ui, p, &t_pub(MsgKey::CtxNewAddTitle)) {
                             request_close = true;
                         }
 
@@ -376,13 +376,13 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                             .gap(12.0)
                             .body(|ui| {
                                 // Quick presets card
-                                sheet_card(ui, p, &t_pub("ctx_new_presets_label"), |ui| {
+                                sheet_card(ui, p, &t_pub(MsgKey::CtxNewPresetsLabel), |ui| {
                                     ui.flow().w_fill().gap(6.0).body(|ui| {
                                         for (ext, name_key) in [
-                                            (".md", "ctxm_new_preset_md"),
-                                            (".py", "ctxm_new_preset_py"),
-                                            (".yaml", "ctxm_new_preset_yaml"),
-                                            (".json", "ctxm_new_preset_json"),
+                                            (".md", MsgKey::CtxmNewPresetMd),
+                                            (".py", MsgKey::CtxmNewPresetPy),
+                                            (".yaml", MsgKey::CtxmNewPresetYaml),
+                                            (".json", MsgKey::CtxmNewPresetJson),
                                         ] {
                                             let active = drawer.ext.eq_ignore_ascii_case(ext);
                                             if chip_button(
@@ -406,7 +406,7 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                 // Form card
                                 sheet_card(ui, p, "", |ui| {
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub("ctx_new_field_ext"))
+                                        ui.text(t_pub(MsgKey::CtxNewFieldExt))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
@@ -421,13 +421,13 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                         }
                                     });
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub("ctx_new_field_name"))
+                                        ui.text(t_pub(MsgKey::CtxNewFieldName))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
                                         if ui
                                             .text_input(&mut drawer.name)
-                                            .placeholder(t_pub("ctx_new_field_name_ph"))
+                                            .placeholder(t_pub(MsgKey::CtxNewFieldNamePh))
                                             .small()
                                             .w_fill()
                                             .changed()
@@ -436,13 +436,13 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                         }
                                     });
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub("ctx_new_field_mode"))
+                                        ui.text(t_pub(MsgKey::CtxNewFieldMode))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
                                         let labels = [
-                                            t_pub("ctx_new_mode_blank"),
-                                            t_pub("ctx_new_mode_template"),
+                                            t_pub(MsgKey::CtxNewModeBlank),
+                                            t_pub(MsgKey::CtxNewModeTemplate),
                                         ];
                                         let refs = [labels[0].as_str(), labels[1].as_str()];
                                         let idx = usize::from(drawer.use_template);
@@ -455,21 +455,24 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                     });
                                     if drawer.use_template {
                                         ui.column().w_fill().gap(4.0).body(|ui| {
-                                            ui.text(t_pub("ctx_new_field_tpl"))
+                                            ui.text(t_pub(MsgKey::CtxNewFieldTpl))
                                                 .text_size(FS_SUB)
                                                 .font_medium()
                                                 .text_color(p.text2);
                                             ui.row().w_fill().gap(6.0).body(|ui| {
                                                 if ui
                                                     .text_input(&mut drawer.template_path)
-                                                    .placeholder(t_pub("ctx_new_field_tpl_ph"))
+                                                    .placeholder(t_pub(MsgKey::CtxNewFieldTplPh))
                                                     .small()
                                                     .w(Sizing::FILL)
                                                     .changed()
                                                 {
                                                     drawer.error = None;
                                                 }
-                                                if ui.button(t_pub("btn_browse")).small().clicked()
+                                                if ui
+                                                    .button(t_pub(MsgKey::BtnBrowse))
+                                                    .small()
+                                                    .clicked()
                                                 {
                                                     browse_req = true;
                                                 }
@@ -492,7 +495,7 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                             .pt(10.0)
                             .body(|ui| {
                                 if ui
-                                    .button(t_pub("common_cancel"))
+                                    .button(t_pub(MsgKey::CommonCancel))
                                     .outline()
                                     .small()
                                     .clicked()
@@ -500,7 +503,7 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                     request_close = true;
                                 }
                                 let mut save_btn =
-                                    ui.button(t_pub("ctx_new_add_submit")).primary().small();
+                                    ui.button(t_pub(MsgKey::CtxNewAddSubmit)).primary().small();
                                 if state.ctx_mgr.op_busy {
                                     save_btn = save_btn.disabled(true);
                                 }
@@ -515,7 +518,7 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
 
     if browse_req {
         crate::ui::prepare_file_dialog(ui, state);
-        let dlg = FileDialog::open_file().title(t_pub("ctx_new_field_tpl"));
+        let dlg = FileDialog::open_file().title(t_pub(MsgKey::CtxNewFieldTpl));
         ui.show_file_dialog("ctx_browse_new_tpl", dlg);
     }
 
@@ -534,20 +537,20 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
             && ext.len() <= 14
             && ext[1..].bytes().all(|b| b.is_ascii_alphanumeric());
         if ext.is_empty() {
-            d.error = Some(t_pub("ctx_new_err_ext_empty"));
+            d.error = Some(t_pub(MsgKey::CtxNewErrExtEmpty));
         } else if !valid_ext {
-            d.error = Some(t_pub("ctx_new_err_ext_invalid"));
+            d.error = Some(t_pub(MsgKey::CtxNewErrExtInvalid));
         } else if state
             .ctx_mgr
             .items
             .iter()
             .any(|i| i.kind == EntryKind::ShellNew && i.raw_key.eq_ignore_ascii_case(&ext))
         {
-            d.error = Some(t_args("ctx_new_err_ext_dup", &[&ext]));
+            d.error = Some(t_args(MsgKey::CtxNewErrExtDup, &[&ext]));
         } else if name.is_empty() {
-            d.error = Some(t_pub("ctx_new_err_name_empty"));
+            d.error = Some(t_pub(MsgKey::CtxNewErrNameEmpty));
         } else if d.use_template && tpl.is_empty() {
-            d.error = Some(t_pub("ctx_new_err_tpl_empty"));
+            d.error = Some(t_pub(MsgKey::CtxNewErrTplEmpty));
         } else {
             let tpl_opt = if d.use_template { Some(tpl) } else { None };
             match crate::ctx::manager::add_custom_shellnew(&ext, &name, tpl_opt.as_deref()) {
@@ -555,7 +558,7 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                     d.closing = true;
                     ui.close_dialog("add_new_menu_drawer");
                     start_async_scan(state, false);
-                    state.toast(ToastKind::Success, t_args("ctx_new_add_done", &[&ext]));
+                    state.toast(ToastKind::Success, t_args(MsgKey::CtxNewAddDone, &[&ext]));
                 }
                 Err(err) => {
                     d.error = Some(err);
@@ -634,22 +637,26 @@ pub fn render_restore_new_menu_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &
         || !enabled_third.is_empty()
         || will_disable_custom;
 
-    let sep = t_pub("automation_days_separator");
+    let sep = t_pub(MsgKey::AutomationDaysSeparator);
     let baseline_list = default_exts.join(&sep);
-    let custom_lbl = (!enabled_custom.is_empty())
-        .then(|| t_args("ctx_new_restore_keep_custom", &[&enabled_custom.join(&sep)]));
+    let custom_lbl = (!enabled_custom.is_empty()).then(|| {
+        t_args(
+            MsgKey::CtxNewRestoreKeepCustom,
+            &[&enabled_custom.join(&sep)],
+        )
+    });
     let spec = RestoreDefaultsDialogSpec {
         dialog_id: "restore_new_menu_modal",
-        title: t_pub("ctx_new_restore_title"),
-        desc: t_pub("ctx_new_restore_desc"),
-        baseline_note: t_args("ctx_new_restore_baseline", &[&baseline_list]),
+        title: t_pub(MsgKey::CtxNewRestoreTitle),
+        desc: t_pub(MsgKey::CtxNewRestoreDesc),
+        baseline_note: t_args(MsgKey::CtxNewRestoreBaseline, &[&baseline_list]),
         missing_defaults: &missing_or_disabled_defaults,
-        defaults_ok_text: t_args("ctx_new_restore_defaults_ok", &[&baseline_list]),
+        defaults_ok_text: t_args(MsgKey::CtxNewRestoreDefaultsOk, &[&baseline_list]),
         default_pills_per_row: 5,
         enabled_third: &enabled_third,
-        already_default_text: t_pub("ctx_new_restore_already_default"),
+        already_default_text: t_pub(MsgKey::CtxNewRestoreAlreadyDefault),
         custom_checkbox_label: custom_lbl,
-        confirm_btn_label: t_pub("ctx_new_restore_confirm_btn"),
+        confirm_btn_label: t_pub(MsgKey::CtxNewRestoreConfirmBtn),
         has_changes,
         op_busy: state.ctx_mgr.op_busy,
     };

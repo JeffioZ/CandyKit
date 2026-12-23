@@ -3,6 +3,7 @@
 //! dark preference, asynchronous location lookup, and fullscreen pause,
 //! coordinating serial appearance operations and system recovery.
 
+use candykit_core::i18n::MsgKey;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
@@ -231,9 +232,9 @@ fn local_utc_offset_minutes() -> i32 {
 }
 
 /// Nonblocking location resolution: cached IP, timezone, UTC offset, default.
-pub fn location(ip_enabled: bool) -> (f64, f64, &'static str) {
+pub fn location(ip_enabled: bool) -> (f64, f64, MsgKey) {
     if ip_enabled && let Some((lat, lon)) = crate::iplocate::request() {
-        return (lat, lon, "theme_location_ip");
+        return (lat, lon, MsgKey::ThemeLocationIp);
     }
     unsafe {
         let mut zone = windows::Win32::System::Time::DYNAMIC_TIME_ZONE_INFORMATION::default();
@@ -296,7 +297,7 @@ pub fn location(ip_enabled: bool) -> (f64, f64, &'static str) {
             _ => None,
         };
         if let Some((lat, lon)) = coordinates {
-            return (lat, lon, "theme_location_timezone");
+            return (lat, lon, MsgKey::ThemeLocationTimezone);
         }
         if state <= 2 {
             // Northern-hemisphere mid-latitude guess: a UTC offset alone
@@ -305,10 +306,10 @@ pub fn location(ip_enabled: bool) -> (f64, f64, &'static str) {
             return (
                 35.0,
                 (local_utc_offset_minutes() as f64 / 4.0).clamp(-180.0, 180.0),
-                "theme_location_utc_offset",
+                MsgKey::ThemeLocationUtcOffset,
             );
         }
-        (39.9, 116.4, "theme_location_default")
+        (39.9, 116.4, MsgKey::ThemeLocationDefault)
     }
 }
 
@@ -632,9 +633,9 @@ pub fn manual_override_status() -> Option<String> {
     let (dark, expiry) = manual_override()?;
     Some(crate::t_args(
         if dark {
-            "theme_manual_dark_until"
+            MsgKey::ThemeManualDarkUntil
         } else {
-            "theme_manual_light_until"
+            MsgKey::ThemeManualLightUntil
         },
         &[&deadline_text(expiry)],
     ))
@@ -776,7 +777,7 @@ pub fn spawn() -> std::thread::JoinHandle<()> {
                         completion = Some(run_request(request));
                     });
                     let completion = completion.unwrap_or_else(|| {
-                        let error = crate::t_pub("theme_operation_interrupted");
+                        let error = crate::t_pub(MsgKey::ThemeOperationInterrupted);
                         match request {
                             Request::Switch(_) => Completion::Switch(Err(error)),
                             Request::ApplyAppearance(_) => Completion::Appearance(Err(error)),

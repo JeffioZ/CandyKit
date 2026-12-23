@@ -1,5 +1,6 @@
 //! Merged `48px` draggable window topbar, status pills, pin & hide-to-tray controls.
 
+use candykit_core::i18n::MsgKey;
 use cpui::{Style, Ui};
 
 use crate::selfupdate::Phase;
@@ -100,14 +101,14 @@ pub(crate) fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) -> 
                 let top_update_pill: Option<(String, String, bool)> =
                     if let Some((ver, pct)) = &downloading_update {
                         Some((
-                            t_args("panel_update_downloading", &[&pct.to_string()]),
+                            t_args(MsgKey::PanelUpdateDownloading, &[&pct.to_string()]),
                             ver.clone(),
                             ver.contains('-'),
                         ))
                     } else {
-                        stable_update_ver
-                            .as_ref()
-                            .map(|ver| (t_args("title_update_pill", &[ver]), ver.clone(), false))
+                        stable_update_ver.as_ref().map(|ver| {
+                            (t_args(MsgKey::TitleUpdatePill, &[ver]), ver.clone(), false)
+                        })
                     };
                 if let Some((pill_lbl, ver, prerelease)) = top_update_pill {
                     let resp = topbar_pill(ui, p, &pill_lbl, true, true);
@@ -124,9 +125,9 @@ pub(crate) fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) -> 
                 }
 
                 let pin_tip = t_pub(if state.pinned {
-                    "tip_unpin_window"
+                    MsgKey::TipUnpinWindow
                 } else {
-                    "tip_pin_window"
+                    MsgKey::TipPinWindow
                 });
                 if crate::ui::widgets::pin_toggle_icon_btn(ui, p, state.pinned, &pin_tip) {
                     state.pinned = !state.pinned;
@@ -134,7 +135,7 @@ pub(crate) fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) -> 
                     crate::automation::save_window_pinned(state.pinned);
                 }
 
-                if crate::ui::widgets::window_close_btn(ui, p, &t_pub("tip_close_tray")) {
+                if crate::ui::widgets::window_close_btn(ui, p, &t_pub(MsgKey::TipCloseTray)) {
                     hide_requested = true;
                 }
             });

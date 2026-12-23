@@ -12,6 +12,7 @@ mod tasks_tab;
 pub use drawers::{render_add_drawer, render_detail_drawer};
 
 use apps_tab::render_apps_tab;
+use candykit_core::i18n::MsgKey;
 use services_tab::render_services_tab;
 use std::time::{Duration, Instant};
 use tasks_tab::render_tasks_tab;
@@ -31,7 +32,7 @@ use crate::ui::widgets::{
     AppIconStyle, ContainerDynExt, EmptyDynExt, MONO_PATH_COLS_CARD, SheetDynExt, TagTone,
     UiDynExt, chip_button, drawer_error_dock, drawer_header, drawer_kv_group, drawer_kv_pill_row,
     drawer_kv_row, ghost_accent_btn, l1_card, l1_virtual_list, loading_state, outline_icon_btn,
-    pill_tag, render_app_icon, render_mono_path_box, row_divider, segmented_theme, select_index,
+    pill_tag, render_app_icon, render_mono_path_box, row_divider, segmented_choice, select_index,
     sheet_canvas_theme, sheet_card, sheet_inner_theme, text_display_cols, vertical_row_divider,
 };
 use crate::{t_args, t_pub};
@@ -69,7 +70,7 @@ pub(crate) fn on_op_finished(state: &mut UiState, res: StartupOpResult) {
                 start_async_scan(state, false);
                 state.toast(
                     ToastKind::Success,
-                    t_args("startup_uac_done", &[&count.to_string()]),
+                    t_args(MsgKey::StartupUacDone, &[&count.to_string()]),
                 );
             }
             Err(err) => {
@@ -79,7 +80,7 @@ pub(crate) fn on_op_finished(state: &mut UiState, res: StartupOpResult) {
         StartupOpResult::RunTaskNow { name, result } => match result {
             Ok(()) => {
                 start_async_scan(state, false);
-                state.toast(ToastKind::Success, t_args("startup_task_ran", &[&name]));
+                state.toast(ToastKind::Success, t_args(MsgKey::StartupTaskRan, &[&name]));
             }
             Err(err) => {
                 state.toast(ToastKind::Error, err);
@@ -113,22 +114,27 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         .justify_between()
         .items_center()
         .body(|ui| {
-            let seg_th = segmented_theme(ui, p);
-            ui.with_theme_body(seg_th, |ui| {
-                if ui.segmented(&mut state.startup.tab).small().children(|g| {
-                    g.item(StartupSubTab::Apps, t_pub("startup_tab_apps"));
-                    g.item(StartupSubTab::Tasks, t_pub("startup_tab_tasks"));
-                    g.item(StartupSubTab::Services, t_pub("startup_tab_services"));
-                }) {
-                    state.reset_scroll = true;
-                }
-            });
+            if segmented_choice(
+                ui,
+                p,
+                &mut state.startup.tab,
+                &[
+                    (StartupSubTab::Apps, crate::t_str(MsgKey::StartupTabApps)),
+                    (StartupSubTab::Tasks, crate::t_str(MsgKey::StartupTabTasks)),
+                    (
+                        StartupSubTab::Services,
+                        crate::t_str(MsgKey::StartupTabServices),
+                    ),
+                ],
+            ) {
+                state.reset_scroll = true;
+            }
 
             let busy = state.startup.op_busy;
             ui.row().items_center().gap(6.0).body(|ui| {
                 if state.startup.tab == StartupSubTab::Apps {
                     let mut add_btn = ui
-                        .button(t_pub("startup_add_btn"))
+                        .button(t_pub(MsgKey::StartupAddBtn))
                         .primary()
                         .small()
                         .icon(IconName::Plus);
@@ -145,7 +151,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 if outline_icon_btn(
                     ui,
                     IconName::Refresh,
-                    &t_pub("ctxm_rescan"),
+                    &t_pub(MsgKey::CtxmRescan),
                     refresh_disabled,
                 ) && !refresh_disabled
                 {
@@ -158,7 +164,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     if state.startup.scanning && !state.startup.loaded {
         l1_card(ui, p, |ui| {
-            loading_state(ui, p, &t_pub("startup_scanning"));
+            loading_state(ui, p, &t_pub(MsgKey::StartupScanning));
         });
         return;
     }
@@ -172,19 +178,19 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
 fn loc_label(loc: StartupLocation) -> String {
     match loc {
-        StartupLocation::HkcuRun => t_pub("startup_loc_hkcu"),
-        StartupLocation::HklmRun => t_pub("startup_loc_hklm"),
-        StartupLocation::StartupFolder => t_pub("startup_loc_folder"),
-        StartupLocation::Uwp => t_pub("startup_loc_uwp"),
+        StartupLocation::HkcuRun => t_pub(MsgKey::StartupLocHkcu),
+        StartupLocation::HklmRun => t_pub(MsgKey::StartupLocHklm),
+        StartupLocation::StartupFolder => t_pub(MsgKey::StartupLocFolder),
+        StartupLocation::Uwp => t_pub(MsgKey::StartupLocUwp),
     }
 }
 
 fn start_type_label(st: ServiceStartType) -> String {
     match st {
-        ServiceStartType::Auto => t_pub("startup_svc_auto"),
-        ServiceStartType::DelayedAuto => t_pub("startup_svc_delayed"),
-        ServiceStartType::Manual => t_pub("startup_svc_manual"),
-        ServiceStartType::Disabled => t_pub("startup_svc_disabled"),
+        ServiceStartType::Auto => t_pub(MsgKey::StartupSvcAuto),
+        ServiceStartType::DelayedAuto => t_pub(MsgKey::StartupSvcDelayed),
+        ServiceStartType::Manual => t_pub(MsgKey::StartupSvcManual),
+        ServiceStartType::Disabled => t_pub(MsgKey::StartupSvcDisabled),
     }
 }
 

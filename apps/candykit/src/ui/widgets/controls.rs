@@ -380,7 +380,7 @@ pub fn sheet_canvas_theme(ui: &Ui<'_>, p: &CandyPalette) -> cpui::Theme {
 /// maintain clear separation between the recessed track (`#E2E8F1` light /
 /// `#1B1F28` dark, legible on both `L0` and `L1` surfaces) and the elevated
 /// active thumb (`#FFFFFF` light / `#30384A` dark) without muddy shadow.
-pub fn segmented_theme(ui: &Ui<'_>, p: &CandyPalette) -> cpui::Theme {
+fn segmented_theme(ui: &Ui<'_>, p: &CandyPalette) -> cpui::Theme {
     let mut t = ui.theme();
     if crate::theme::contrast::active() {
         return t;
@@ -395,6 +395,59 @@ pub fn segmented_theme(ui: &Ui<'_>, p: &CandyPalette) -> cpui::Theme {
         t.shadow = Color::hex(0x0B0F19).alpha(0.08);
     }
     t
+}
+
+/// Single non-generic `cpui::Segmented<usize>` wrapper so all segmented
+/// controls across pages share one monomorphization of `Segmented::children`,
+/// `SegmentedUi::item`, and `SegmentedItem::show` plus the shared theme scope.
+#[inline(never)]
+pub fn segmented_index(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    selected: &mut usize,
+    labels: &[&str],
+) -> bool {
+    let seg_th = segmented_theme(ui, p);
+    let mut changed = false;
+    ui.with_theme_body(seg_th, |ui| {
+        changed = ui.segmented(selected).small().children(|g| {
+            for (i, label) in labels.iter().enumerate() {
+                g.item(i, *label);
+            }
+        });
+    });
+    changed
+}
+
+/// Thin typed adapter over [`segmented_index`] mapping any `Copy + PartialEq`
+/// value to its positional index so `cpui::Segmented` is only monomorphized once.
+#[inline]
+pub fn segmented_choice<V: Copy + PartialEq>(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    value: &mut V,
+    options: &[(V, &str)],
+) -> bool {
+    let mut idx = options
+        .iter()
+        .position(|(v, _)| *v == *value)
+        .unwrap_or(usize::MAX);
+    debug_assert!(
+        options.len() <= 8,
+        "segmented_choice supports up to 8 items"
+    );
+    let mut labels = [""; 8];
+    let len = options.len().min(labels.len());
+    for (dst, (_, lbl)) in labels[..len].iter_mut().zip(options[..len].iter()) {
+        *dst = *lbl;
+    }
+    if segmented_index(ui, p, &mut idx, &labels[..len])
+        && let Some((next, _)) = options.get(idx)
+    {
+        *value = *next;
+        return true;
+    }
+    false
 }
 
 /// Restores the base interactive `surface` (`#1D212A` dark / `L3` light so

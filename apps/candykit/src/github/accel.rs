@@ -11,6 +11,7 @@
 //!   404 does not penalize healthy nodes; optional fallback to direct.
 //! - Remote JSON subscription fetcher (HTTPS only, 512KB cap, rejects HTML).
 
+use candykit_core::i18n::MsgKey;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -518,7 +519,7 @@ pub fn accelerated_download(
         Ok(None)
     } else {
         Err(last_err
-            .unwrap_or_else(|| NetError::Network(crate::t_pub("monitor_err_all_nodes_failed"))))
+            .unwrap_or_else(|| NetError::Network(crate::t_pub(MsgKey::MonitorErrAllNodesFailed))))
     }
 }
 
@@ -530,7 +531,7 @@ pub fn fetch_remote_subscription(raw_url: &str) -> Result<Vec<AccelNode>, String
             .get(..8)
             .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
     {
-        return Err(crate::t_pub("monitor_sub_err_https"));
+        return Err(crate::t_pub(MsgKey::MonitorSubErrHttps));
     }
     let resp = http_get_with_headers(
         trimmed,
@@ -546,9 +547,10 @@ pub fn fetch_remote_subscription(raw_url: &str) -> Result<Vec<AccelNode>, String
         .header("content-type")
         .is_some_and(|ct| ct.to_ascii_lowercase().contains("text/html"))
     {
-        return Err(crate::t_pub("monitor_sub_err_html"));
+        return Err(crate::t_pub(MsgKey::MonitorSubErrHtml));
     }
-    let text = std::str::from_utf8(&resp.body).map_err(|_| crate::t_pub("monitor_sub_err_utf8"))?;
+    let text =
+        std::str::from_utf8(&resp.body).map_err(|_| crate::t_pub(MsgKey::MonitorSubErrUtf8))?;
     let urls = parse_accel_json_urls(text)
         .unwrap_or_default()
         .into_iter()
@@ -561,7 +563,7 @@ pub fn fetch_remote_subscription(raw_url: &str) -> Result<Vec<AccelNode>, String
         }
     }
     if dedup.is_empty() {
-        return Err(crate::t_pub("monitor_sub_err_no_nodes"));
+        return Err(crate::t_pub(MsgKey::MonitorSubErrNoNodes));
     }
     Ok(dedup
         .into_iter()

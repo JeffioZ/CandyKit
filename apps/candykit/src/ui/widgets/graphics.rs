@@ -1,4 +1,5 @@
 use super::*;
+use candykit_core::i18n::MsgKey;
 
 pub fn draw_brand_logo(ui: &mut Ui<'_>, size: f32, dark_t: f32) {
     let t = dark_t.clamp(0.0, 1.0);
@@ -204,7 +205,7 @@ pub fn draw_solar_timeline(
         (now_min / 60).clamp(0, 23),
         (now_min % 60).clamp(0, 59)
     );
-    let now_text = crate::t_args("theme_solar_now", &[&now_hhmm]);
+    let now_text = crate::t_args(MsgKey::ThemeSolarNow, &[&now_hhmm]);
 
     let resp = ui.canvas(Sizing::FILL, 64.0).paint(move |painter| {
         let (w, _h) = painter.size();

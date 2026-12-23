@@ -4,6 +4,7 @@
 //! Elevated operations run via one-shot `CandyKit.exe --hosts-elevated <file>`
 //! using the same private `elevated/` payload directory as Context Menu Manager.
 
+use candykit_core::i18n::MsgKey;
 use std::ffi::{OsStr, OsString};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
@@ -272,7 +273,7 @@ fn run_elevated_payload(payload: &ElevatedPayload) -> Result<(), String> {
     let launched = unsafe { ShellExecuteExW(&mut sei).is_ok() };
     if !launched {
         let _ = std::fs::remove_file(&payload_path);
-        return Err(crate::t_pub("ctxm_uac_cancelled"));
+        return Err(crate::t_pub(MsgKey::CtxmUacCancelled));
     }
 
     let mut exit_code = 1u32;
@@ -289,7 +290,7 @@ fn run_elevated_payload(payload: &ElevatedPayload) -> Result<(), String> {
     if exit_code == 0 {
         Ok(())
     } else {
-        Err(crate::t_pub("ctxm_uac_failed"))
+        Err(crate::t_pub(MsgKey::CtxmUacFailed))
     }
 }
 

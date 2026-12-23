@@ -4,6 +4,8 @@
 //! Decoupled from Win32 registry I/O so future Windows 11 updates or upstream
 //! `PLFJY/ContextMenuMgr` catalog additions only require updating static tables.
 
+use crate::i18n::MsgKey;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SceneFilter {
     All,
@@ -34,19 +36,19 @@ impl SceneFilter {
         SceneFilter::ByExtension,
     ];
 
-    pub fn label_key(self) -> &'static str {
+    pub const fn label_key(self) -> MsgKey {
         match self {
-            SceneFilter::All => "ctxm_scene_all",
-            SceneFilter::File => "ctxm_scene_file",
-            SceneFilter::Dir => "ctxm_scene_dir",
-            SceneFilter::Background => "ctxm_scene_bg",
-            SceneFilter::Desktop => "ctxm_scene_desktop",
-            SceneFilter::AllObjects => "ctxm_scene_all_objects",
-            SceneFilter::Drive => "ctxm_scene_drive",
-            SceneFilter::ThisPcRecycle => "ctxm_scene_thispc",
-            SceneFilter::ShellNew => "ctxm_scene_new",
-            SceneFilter::SendTo => "ctxm_scene_sendto",
-            SceneFilter::ByExtension => "ctxm_scene_by_ext",
+            SceneFilter::All => MsgKey::CtxmSceneAll,
+            SceneFilter::File => MsgKey::CtxmSceneFile,
+            SceneFilter::Dir => MsgKey::CtxmSceneDir,
+            SceneFilter::Background => MsgKey::CtxmSceneBg,
+            SceneFilter::Desktop => MsgKey::CtxmSceneDesktop,
+            SceneFilter::AllObjects => MsgKey::CtxmSceneAllObjects,
+            SceneFilter::Drive => MsgKey::CtxmSceneDrive,
+            SceneFilter::ThisPcRecycle => MsgKey::CtxmSceneThispc,
+            SceneFilter::ShellNew => MsgKey::CtxmSceneNew,
+            SceneFilter::SendTo => MsgKey::CtxmSceneSendto,
+            SceneFilter::ByExtension => MsgKey::CtxmSceneByExt,
         }
     }
 }
@@ -61,13 +63,13 @@ pub enum EntryKind {
 }
 
 impl EntryKind {
-    pub fn label_key(self) -> &'static str {
+    pub const fn label_key(self) -> MsgKey {
         match self {
-            EntryKind::Modern => "ctxm_kind_modern",
-            EntryKind::Classic => "ctxm_kind_classic",
-            EntryKind::ShellEx => "ctxm_kind_shellex",
-            EntryKind::ShellNew => "ctxm_kind_shellnew",
-            EntryKind::SendTo => "ctxm_kind_sendto",
+            EntryKind::Modern => MsgKey::CtxmKindModern,
+            EntryKind::Classic => MsgKey::CtxmKindClassic,
+            EntryKind::ShellEx => MsgKey::CtxmKindShellex,
+            EntryKind::ShellNew => MsgKey::CtxmKindShellnew,
+            EntryKind::SendTo => MsgKey::CtxmKindSendto,
         }
     }
 }

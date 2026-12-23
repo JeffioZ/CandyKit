@@ -14,6 +14,7 @@ use candykit_core::hosts::{
     DohProviderId, HostsHistoryEntry, HostsPreset, HostsSourceKind, compose_system_hosts,
     doh_provider_spec, merge_presets, render_doh_content,
 };
+use candykit_core::i18n::MsgKey;
 use candykit_core::schema::HostsSection;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -67,7 +68,7 @@ pub fn apply_presets(
             .collect();
         let label = custom_label.unwrap_or_else(|| {
             if names.is_empty() {
-                crate::t_pub("hosts_hist_base_only")
+                crate::t_pub(MsgKey::HostsHistBaseOnly)
             } else {
                 names.join(" + ")
             }
@@ -130,7 +131,7 @@ pub fn restore_system_baseline(
         let entry = HostsHistoryEntry {
             id: format!("h-{}", store::now_ms()),
             created_at_ms: store::now_ms(),
-            label: crate::t_pub("hosts_hist_restore_baseline"),
+            label: crate::t_pub(MsgKey::HostsHistRestoreBaseline),
             mapping_count,
             content: baseline,
         };

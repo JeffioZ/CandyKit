@@ -14,6 +14,7 @@ use candykit_core::hosts::{
     HostsGroupKind, HostsHistoryEntry, HostsPreset, HostsPresetMeta, HostsSourceKind,
     HostsTrashEntry, MAX_TRASH_ITEMS, SYSTEM_PRESET_ID, strip_managed_block,
 };
+use candykit_core::i18n::MsgKey;
 
 #[derive(Debug, Clone, Default)]
 pub struct HostsStore {
@@ -89,7 +90,7 @@ pub fn load_store(custom_hosts_path: &str) -> HostsStore {
             0,
             HostsPresetMeta {
                 id: SYSTEM_PRESET_ID.into(),
-                title: crate::t_pub("hosts_system_backup"),
+                title: crate::t_pub(MsgKey::HostsSystemBackup),
                 source: HostsSourceKind::SystemBase,
                 group: HostsGroupKind::Base,
                 enabled: true,
@@ -101,7 +102,7 @@ pub fn load_store(custom_hosts_path: &str) -> HostsStore {
     let mut presets = Vec::with_capacity(metas.len());
     for mut meta in metas {
         let content = if meta.id == SYSTEM_PRESET_ID {
-            meta.title = crate::t_pub("hosts_system_backup");
+            meta.title = crate::t_pub(MsgKey::HostsSystemBackup);
             meta.source = HostsSourceKind::SystemBase;
             meta.group = HostsGroupKind::Base;
             backup_content.clone()

@@ -1,5 +1,6 @@
 use super::registry::*;
 use super::*;
+use candykit_core::i18n::MsgKey;
 
 // ---- Public Scanner --------------------------------------------------------
 
@@ -239,7 +240,7 @@ pub(super) fn scan_shellex_for_root(
                 if dll.to_ascii_lowercase().contains("\\windows\\system32") {
                     "Microsoft Windows".into()
                 } else {
-                    crate::t_pub("ctxm_pub_com_ext")
+                    crate::t_pub(MsgKey::CtxmPubComExt)
                 }
             });
         let is_builtin = known.map(|k| k.is_builtin).unwrap_or_else(|| {

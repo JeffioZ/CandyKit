@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use candykit_core::i18n::MsgKey;
 use candykit_core::repo_monitor::{
     self as core_mon, AccelNode, AccelNodeSource, MonitorGroup, MonitorStatus, RepoMonitorStore,
     RepoSnapshot, TargetKind, TrackedRepo, VersionSource,
@@ -38,7 +39,7 @@ use crate::ui::tokens::{CandyPalette, FS_BODY, FS_CTRL, FS_META, FS_MODAL, FS_SU
 use crate::ui::widgets::{
     AppIconStyle, ContainerDynExt, DialogDynExt, EmptyDynExt, SheetDynExt, TagTone, UiDynExt,
     ghost_accent_btn, ghost_icon_btn, l1_card, outline_icon_btn, pill_tag, render_app_icon,
-    row_divider, section_label, section_label_first, segmented_theme, sheet_canvas_theme,
+    row_divider, section_label, section_label_first, segmented_choice, sheet_canvas_theme,
     sheet_card, sheet_inner_theme,
 };
 use crate::{t_args, t_pub};
@@ -161,7 +162,7 @@ pub(crate) fn start_asset_download(
 pub(crate) fn on_download_finished(state: &mut UiState, res: AssetDownloadResult) {
     state.monitor.active_download = None;
     if res.cancelled {
-        state.toast(ToastKind::Info, t_pub("monitor_dl_cancelled"));
+        state.toast(ToastKind::Info, t_pub(MsgKey::MonitorDlCancelled));
         return;
     }
     match res.result {
@@ -172,11 +173,11 @@ pub(crate) fn on_download_finished(state: &mut UiState, res: AssetDownloadResult
                 .insert((res.repo_id, res.asset_name.clone()), (path, mirror));
             state.toast(
                 ToastKind::Success,
-                t_args("monitor_dl_done", &[&res.asset_name]),
+                t_args(MsgKey::MonitorDlDone, &[&res.asset_name]),
             );
         }
         Err(err) => {
-            state.toast(ToastKind::Error, t_args("monitor_dl_failed", &[&err]));
+            state.toast(ToastKind::Error, t_args(MsgKey::MonitorDlFailed, &[&err]));
         }
     }
 }
@@ -200,13 +201,16 @@ pub(crate) fn on_token_verified(
                 state.monitor.token_username = username.clone();
                 state.monitor.token_input.clear();
                 if let Some(u) = username {
-                    state.toast(ToastKind::Success, t_args("monitor_net_token_valid", &[&u]));
+                    state.toast(
+                        ToastKind::Success,
+                        t_args(MsgKey::MonitorNetTokenValid, &[&u]),
+                    );
                 } else {
-                    state.toast(ToastKind::Success, t_pub("monitor_net_token_valid_anon"));
+                    state.toast(ToastKind::Success, t_pub(MsgKey::MonitorNetTokenValidAnon));
                 }
             }
             TokenValidation::Invalid => {
-                state.toast(ToastKind::Error, t_pub("monitor_net_token_invalid"));
+                state.toast(ToastKind::Error, t_pub(MsgKey::MonitorNetTokenInvalid));
             }
             TokenValidation::Network(err) => {
                 state.toast(ToastKind::Warning, err);
@@ -249,12 +253,12 @@ pub(crate) fn on_sub_fetched(state: &mut UiState, result: Result<Vec<AccelNode>,
             } else {
                 state.toast(
                     ToastKind::Success,
-                    t_args("monitor_net_sub_ok", &[&count.to_string()]),
+                    t_args(MsgKey::MonitorNetSubOk, &[&count.to_string()]),
                 );
             }
         }
         Err(err) => {
-            state.toast(ToastKind::Error, t_args("monitor_net_sub_err", &[&err]));
+            state.toast(ToastKind::Error, t_args(MsgKey::MonitorNetSubErr, &[&err]));
         }
     }
 }
@@ -418,7 +422,7 @@ pub(crate) fn on_check_all_finished(
             state.toast(
                 ToastKind::Warning,
                 t_args(
-                    "monitor_toast_check_done_err",
+                    MsgKey::MonitorToastCheckDoneErr,
                     &[
                         &total.to_string(),
                         &updatable.to_string(),
@@ -430,7 +434,7 @@ pub(crate) fn on_check_all_finished(
             state.toast(
                 ToastKind::Success,
                 t_args(
-                    "monitor_toast_check_done",
+                    MsgKey::MonitorToastCheckDone,
                     &[&total.to_string(), &updatable.to_string()],
                 ),
             );
@@ -458,12 +462,12 @@ pub(crate) fn on_check_one_finished(state: &mut UiState, outcome: CheckRepoOutco
     if let Some(err) = err_opt {
         state.toast(
             ToastKind::Warning,
-            t_args("monitor_toast_check_one_err", &[&name, &err]),
+            t_args(MsgKey::MonitorToastCheckOneErr, &[&name, &err]),
         );
     } else {
         state.toast(
             ToastKind::Success,
-            t_args("monitor_toast_check_one_ok", &[&name]),
+            t_args(MsgKey::MonitorToastCheckOneOk, &[&name]),
         );
     }
 }
@@ -586,7 +590,7 @@ pub fn render_topbar_pill(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
     if updatable == 0 {
         return;
     }
-    let label = t_args("monitor_topbar_updatable", &[&updatable.to_string()]);
+    let label = t_args(MsgKey::MonitorTopbarUpdatable, &[&updatable.to_string()]);
     let _ = crate::ui::topbar_pill(ui, p, &label, false, true);
 }
 
@@ -594,7 +598,7 @@ fn render_toolbar_actions(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
     let busy = state.monitor.checking || state.monitor.checking_single_id.is_some();
 
     if ui
-        .button(t_pub("monitor_btn_network"))
+        .button(t_pub(MsgKey::MonitorBtnNetwork))
         .outline()
         .small()
         .icon(IconName::Settings)
@@ -604,7 +608,7 @@ fn render_toolbar_actions(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
     }
 
     if ui
-        .button(t_pub("monitor_btn_add"))
+        .button(t_pub(MsgKey::MonitorBtnAdd))
         .primary()
         .small()
         .icon(IconName::Plus)
@@ -627,13 +631,13 @@ fn render_toolbar_actions(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
             .body_with_response(|ui| {
                 ui.spinner().size(14.0);
             });
-        ui.tooltip_with(&spin_resp, t_pub("monitor_checking"));
+        ui.tooltip_with(&spin_resp, t_pub(MsgKey::MonitorChecking));
     } else {
         let check_disabled = busy || state.monitor.store.repos.is_empty();
         if outline_icon_btn(
             ui,
             IconName::Refresh,
-            &t_pub("monitor_btn_check_all"),
+            &t_pub(MsgKey::MonitorBtnCheckAll),
             check_disabled,
         ) && !check_disabled
         {
@@ -671,25 +675,22 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             .gap(8.0)
             .body(|ui| {
                 if !empty {
-                    let all_lbl = format!("{} ({total_cnt})", t_pub("monitor_filter_all"));
-                    let upd_lbl =
-                        format!("{} ({updatable_cnt})", t_pub("monitor_filter_updatable"));
-                    let lat_lbl = format!("{} ({latest_cnt})", t_pub("monitor_filter_latest"));
-                    let err_lbl = format!("{} ({error_cnt})", t_pub("monitor_filter_error"));
+                    let all_lbl = format!("{} ({total_cnt})", t_pub(MsgKey::MonitorFilterAll));
+                    let upd_lbl = format!(
+                        "{} ({updatable_cnt})",
+                        t_pub(MsgKey::MonitorFilterUpdatable)
+                    );
+                    let lat_lbl = format!("{} ({latest_cnt})", t_pub(MsgKey::MonitorFilterLatest));
+                    let err_lbl = format!("{} ({error_cnt})", t_pub(MsgKey::MonitorFilterError));
                     let show_err = error_cnt > 0 || state.monitor.filter == MonitorFilter::Error;
-                    let seg_th = segmented_theme(ui, p);
-                    ui.with_theme_body(seg_th, |ui| {
-                        ui.segmented(&mut state.monitor.filter)
-                            .small()
-                            .children(|g| {
-                                g.item(MonitorFilter::All, &all_lbl);
-                                g.item(MonitorFilter::Updatable, &upd_lbl);
-                                g.item(MonitorFilter::Latest, &lat_lbl);
-                                if show_err {
-                                    g.item(MonitorFilter::Error, &err_lbl);
-                                }
-                            });
-                    });
+                    let opts_4 = [
+                        (MonitorFilter::All, all_lbl.as_str()),
+                        (MonitorFilter::Updatable, upd_lbl.as_str()),
+                        (MonitorFilter::Latest, lat_lbl.as_str()),
+                        (MonitorFilter::Error, err_lbl.as_str()),
+                    ];
+                    let opts = if show_err { &opts_4[..] } else { &opts_4[..3] };
+                    let _ = segmented_choice(ui, p, &mut state.monitor.filter, opts);
                 } else {
                     ui.spacer();
                 }
@@ -701,7 +702,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
         if !empty {
             ui.text_input(&mut state.monitor.query)
-                .placeholder(t_pub("monitor_search_ph"))
+                .placeholder(t_pub(MsgKey::MonitorSearchPh))
                 .small()
                 .w_fill();
         }
@@ -780,10 +781,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         state.monitor.frozen_order = None;
         l1_card(ui, p, |ui| {
             let mut clear = false;
-            ui.empty(t_pub("monitor_no_match"))
+            ui.empty(t_pub(MsgKey::MonitorNoMatch))
                 .icon(IconName::Search)
                 .body(|ui| {
-                    if ui.button(t_pub("btn_clear_filters")).small().clicked() {
+                    if ui.button(t_pub(MsgKey::BtnClearFilters)).small().clicked() {
                         clear = true;
                     }
                 });
@@ -890,10 +891,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     for (sec_idx, (group_opt, list)) in sections.into_iter().enumerate() {
         if let Some(group) = group_opt {
             let label = match group {
-                MonitorGroup::Pinned => t_pub("monitor_group_pinned"),
-                MonitorGroup::Updates => t_pub("monitor_group_updates"),
-                MonitorGroup::Attention => t_pub("monitor_group_attention"),
-                MonitorGroup::Others => t_pub("monitor_group_others"),
+                MonitorGroup::Pinned => t_pub(MsgKey::MonitorGroupPinned),
+                MonitorGroup::Updates => t_pub(MsgKey::MonitorGroupUpdates),
+                MonitorGroup::Attention => t_pub(MsgKey::MonitorGroupAttention),
+                MonitorGroup::Others => t_pub(MsgKey::MonitorGroupOthers),
             };
             if sec_idx == 0 {
                 section_label_first(ui, p, &label);
@@ -986,7 +987,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                         pill_tag(
                                             ui,
                                             p,
-                                            &t_pub("monitor_tag_pinned"),
+                                            &t_pub(MsgKey::MonitorTagPinned),
                                             TagTone::Neutral,
                                         );
                                     }
@@ -994,7 +995,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                         pill_tag(
                                             ui,
                                             p,
-                                            &t_pub("monitor_tag_prerelease"),
+                                            &t_pub(MsgKey::MonitorTagPrerelease),
                                             TagTone::Warning,
                                         );
                                     }
@@ -1050,7 +1051,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             ui,
                             p,
                             IconName::Refresh,
-                            &t_pub("monitor_btn_check_one"),
+                            &t_pub(MsgKey::MonitorBtnCheckOne),
                             false,
                             false,
                         ) {
@@ -1060,7 +1061,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             ui,
                             p,
                             IconName::Trash,
-                            &t_pub("monitor_btn_delete"),
+                            &t_pub(MsgKey::MonitorBtnDelete),
                             true,
                             is_row_busy,
                         ) && !is_row_busy
@@ -1106,7 +1107,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             state.toast(ToastKind::Error, err);
         } else {
             state.toast_undo(
-                t_args("monitor_toast_deleted", &[&title]),
+                t_args(MsgKey::MonitorToastDeleted, &[&title]),
                 UndoPayload::RestoreTrackedRepo {
                     index: idx,
                     repo: Box::new(removed),
@@ -1141,18 +1142,18 @@ fn render_empty_state(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         ui.icon(IconName::Download).size(20.0).text_color(p.text3);
                     });
 
-                ui.text(t_pub("monitor_empty_title"))
+                ui.text(t_pub(MsgKey::MonitorEmptyTitle))
                     .text_size(FS_BODY)
                     .font_semibold()
                     .text_color(p.text1);
 
-                ui.text(t_pub("monitor_empty_desc"))
+                ui.text(t_pub(MsgKey::MonitorEmptyDesc))
                     .text_size(FS_CTRL)
                     .text_color(p.text2);
 
                 ui.row().items_center().gap(8.0).pt(6.0).body(|ui| {
                     if ui
-                        .button(t_pub("monitor_empty_scan_local"))
+                        .button(t_pub(MsgKey::MonitorEmptyScanLocal))
                         .small()
                         .icon(IconName::Search)
                         .clicked()
@@ -1160,7 +1161,7 @@ fn render_empty_state(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         scan_local = true;
                     }
                     if ui
-                        .button(t_pub("monitor_empty_pick_exe"))
+                        .button(t_pub(MsgKey::MonitorEmptyPickExe))
                         .small()
                         .icon(IconName::FolderOpen)
                         .clicked()
@@ -1177,9 +1178,9 @@ fn render_empty_state(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     if pick_exe {
         crate::ui::prepare_file_dialog(ui, state);
         let dlg = FileDialog::open_file()
-            .title(t_pub("monitor_browse_exe_title"))
-            .filter(t_pub("monitor_filter_exe"), &["exe"])
-            .filter(t_pub("monitor_filter_all_files"), &["*"]);
+            .title(t_pub(MsgKey::MonitorBrowseExeTitle))
+            .filter(t_pub(MsgKey::MonitorFilterExe), &["exe"])
+            .filter(t_pub(MsgKey::MonitorFilterAllFiles), &["*"]);
         ui.show_file_dialog("monitor_empty_pick_exe", dlg);
     }
 }
@@ -1204,27 +1205,27 @@ pub(super) fn ensure_exe_icon(state: &mut UiState, path: &str) {
 
 pub(super) fn status_badge(status: MonitorStatus) -> (String, TagTone) {
     match status {
-        MonitorStatus::UpdateAvailable => (t_pub("monitor_status_update"), TagTone::Primary),
-        MonitorStatus::NewCommits => (t_pub("monitor_status_commits"), TagTone::Primary),
-        MonitorStatus::UpToDate => (t_pub("monitor_status_latest"), TagTone::Success),
-        MonitorStatus::WatchOnly => (t_pub("monitor_status_watch"), TagTone::Neutral),
-        MonitorStatus::Uncomparable => (t_pub("monitor_status_uncomparable"), TagTone::Warning),
-        MonitorStatus::CheckFailed => (t_pub("monitor_status_failed"), TagTone::Error),
-        MonitorStatus::Unchecked => (t_pub("monitor_status_unchecked"), TagTone::Neutral),
+        MonitorStatus::UpdateAvailable => (t_pub(MsgKey::MonitorStatusUpdate), TagTone::Primary),
+        MonitorStatus::NewCommits => (t_pub(MsgKey::MonitorStatusCommits), TagTone::Primary),
+        MonitorStatus::UpToDate => (t_pub(MsgKey::MonitorStatusLatest), TagTone::Success),
+        MonitorStatus::WatchOnly => (t_pub(MsgKey::MonitorStatusWatch), TagTone::Neutral),
+        MonitorStatus::Uncomparable => (t_pub(MsgKey::MonitorStatusUncomparable), TagTone::Warning),
+        MonitorStatus::CheckFailed => (t_pub(MsgKey::MonitorStatusFailed), TagTone::Error),
+        MonitorStatus::Unchecked => (t_pub(MsgKey::MonitorStatusUnchecked), TagTone::Neutral),
     }
 }
 
 pub(super) fn version_source_label(src: VersionSource) -> Option<String> {
     match src {
         VersionSource::None => None,
-        VersionSource::PeVersion => Some(t_pub("monitor_src_exe")),
-        VersionSource::PluginJson => Some(t_pub("monitor_src_plugin")),
-        VersionSource::PackageJson => Some(t_pub("monitor_src_package")),
-        VersionSource::GitHead => Some(t_pub("monitor_src_git")),
+        VersionSource::PeVersion => Some(t_pub(MsgKey::MonitorSrcExe)),
+        VersionSource::PluginJson => Some(t_pub(MsgKey::MonitorSrcPlugin)),
+        VersionSource::PackageJson => Some(t_pub(MsgKey::MonitorSrcPackage)),
+        VersionSource::GitHead => Some(t_pub(MsgKey::MonitorSrcGit)),
         VersionSource::ManifestJson | VersionSource::CargoToml | VersionSource::PyprojectToml => {
-            Some(t_pub("monitor_src_manifest"))
+            Some(t_pub(MsgKey::MonitorSrcManifest))
         }
-        VersionSource::Manual => Some(t_pub("monitor_src_manual")),
+        VersionSource::Manual => Some(t_pub(MsgKey::MonitorSrcManual)),
     }
 }
 
@@ -1253,9 +1254,9 @@ pub(super) fn format_version_summary(
         }
     });
 
-    let lbl_local = t_pub("monitor_ver_local");
-    let lbl_latest = t_pub("monitor_ver_latest");
-    let lbl_unknown = t_pub("monitor_ver_unknown");
+    let lbl_local = t_pub(MsgKey::MonitorVerLocal);
+    let lbl_latest = t_pub(MsgKey::MonitorVerLatest);
+    let lbl_unknown = t_pub(MsgKey::MonitorVerUnknown);
 
     if repo.target_kind == TargetKind::WatchOnly {
         return match remote_str {

@@ -1,4 +1,5 @@
 use super::*;
+use candykit_core::i18n::MsgKey;
 
 // ---- Desired-key computation ---------------------------------------------
 
@@ -56,7 +57,7 @@ pub(super) fn desired_entries() -> Result<BTreeMap<String, ValueMap>, String> {
     if crate::runtime::CTX_SYNC_BLOCKED.load(std::sync::atomic::Ordering::SeqCst)
         || crate::runtime::config_load_failed()
     {
-        return Err(crate::t_pub("ctx_config_blocked"));
+        return Err(crate::t_pub(MsgKey::CtxConfigBlocked));
     }
     let (enabled, copy, submenu, grouped, enh) = crate::runtime::config_app()
         .as_ref()
@@ -80,20 +81,21 @@ pub(super) fn desired_entries() -> Result<BTreeMap<String, ValueMap>, String> {
                 },
             )
         })
-        .ok_or_else(|| crate::t_pub("ctx_config_blocked"))?;
+        .ok_or_else(|| crate::t_pub(MsgKey::CtxConfigBlocked))?;
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_default();
     // A valid explicit off state must still remove registrations even if
     // unused rules are malformed. Never infer off from startup defaults.
     let rules = if enabled {
-        let app = crate::runtime::config_app().ok_or_else(|| crate::t_pub("ctx_config_blocked"))?;
+        let app =
+            crate::runtime::config_app().ok_or_else(|| crate::t_pub(MsgKey::CtxConfigBlocked))?;
         core_ctx::prepare_rules(app.ctx.rules).0
     } else {
         Vec::new()
     };
     if exe.is_empty() {
-        return Err(crate::t_pub("ctx_config_blocked"));
+        return Err(crate::t_pub(MsgKey::CtxConfigBlocked));
     }
     let mut desired = if grouped {
         build_grouped_entries(enabled, copy, &exe, &rules)
@@ -224,7 +226,7 @@ pub(super) fn append_enhancements(
                 root,
                 order: 1,
                 action: "copy_content",
-                title: crate::t("ctx_enh_copy_content_title"),
+                title: crate::t(MsgKey::CtxEnhCopyContentTitle),
                 applies_to: aqs,
                 uac_shield: false,
             },
@@ -244,7 +246,7 @@ pub(super) fn append_enhancements(
                 root,
                 order: 2,
                 action: "file_hash",
-                title: crate::t("ctx_enh_file_hash_title"),
+                title: crate::t(MsgKey::CtxEnhFileHashTitle),
                 applies_to: aqs,
                 uac_shield: false,
             },
@@ -259,7 +261,7 @@ pub(super) fn append_enhancements(
                 root: "AllFilesystemObjects",
                 order: 3,
                 action: "perm_delete",
-                title: crate::t("ctx_enh_perm_delete_title"),
+                title: crate::t(MsgKey::CtxEnhPermDeleteTitle),
                 applies_to: None,
                 uac_shield: false,
             },
@@ -288,7 +290,7 @@ pub(super) fn append_enhancements(
                     root,
                     order: 4,
                     action: "open_terminal",
-                    title: crate::t("ctx_enh_open_terminal_title"),
+                    title: crate::t(MsgKey::CtxEnhOpenTerminalTitle),
                     applies_to: aqs,
                     uac_shield: false,
                 },
@@ -318,7 +320,7 @@ pub(super) fn append_enhancements(
                     root,
                     order: 5,
                     action: "open_admin_terminal",
-                    title: crate::t("ctx_enh_open_admin_terminal_title"),
+                    title: crate::t(MsgKey::CtxEnhOpenAdminTerminalTitle),
                     applies_to: aqs,
                     uac_shield: true,
                 },
@@ -334,7 +336,7 @@ pub(super) fn append_enhancements(
                 root: "AllFilesystemObjects",
                 order: 6,
                 action: "take_ownership",
-                title: crate::t("ctx_enh_take_ownership_title"),
+                title: crate::t(MsgKey::CtxEnhTakeOwnershipTitle),
                 applies_to: None,
                 uac_shield: true,
             },
@@ -349,7 +351,7 @@ pub(super) fn append_enhancements(
                 root: "Directory\\Background",
                 order: 7,
                 action: "toggle_hidden",
-                title: crate::t("ctx_enh_toggle_hidden_title"),
+                title: crate::t(MsgKey::CtxEnhToggleHiddenTitle),
                 applies_to: None,
                 uac_shield: false,
             },
@@ -365,7 +367,7 @@ pub(super) fn append_enhancements(
                 root,
                 order: 8,
                 action: "reg_dll",
-                title: crate::t("ctx_enh_reg_dll_verb"),
+                title: crate::t(MsgKey::CtxEnhRegDllVerb),
                 applies_to: dll_ocx,
                 uac_shield: true,
             },
@@ -378,7 +380,7 @@ pub(super) fn append_enhancements(
                 root,
                 order: 9,
                 action: "unreg_dll",
-                title: crate::t("ctx_enh_unreg_dll_verb"),
+                title: crate::t(MsgKey::CtxEnhUnregDllVerb),
                 applies_to: dll_ocx,
                 uac_shield: true,
             },
@@ -393,7 +395,7 @@ pub(super) fn append_enhancements(
                 root: "AllFilesystemObjects",
                 order: 10,
                 action: "unblock_file",
-                title: crate::t("ctx_enh_unblock_title"),
+                title: crate::t(MsgKey::CtxEnhUnblockTitle),
                 applies_to: None,
                 uac_shield: false,
             },
@@ -422,7 +424,7 @@ pub(super) fn append_enhancements(
                     root,
                     order: 11,
                     action: "copy_tree",
-                    title: crate::t("ctx_enh_copy_tree_title"),
+                    title: crate::t(MsgKey::CtxEnhCopyTreeTitle),
                     applies_to: aqs,
                     uac_shield: false,
                 },
@@ -608,7 +610,7 @@ pub(super) fn build_entries(
             };
             let container = format!("{CLASSES}\\{root}\\{COPY_MENU_KEY}");
             let mut values = ValueMap::new();
-            text_value(&mut values, None, crate::t("ctx_menu_copy_title"));
+            text_value(&mut values, None, crate::t(MsgKey::CtxMenuCopyTitle));
             text_value(&mut values, Some("Icon"), &app_icon);
             text_value(&mut values, Some("MultiSelectModel"), "Player");
             text_value(
@@ -619,13 +621,13 @@ pub(super) fn build_entries(
             desired.insert(format!("{CLASSES}\\{root}\\shell\\{COPY_VERB}"), values);
             desired.insert(container.clone(), ValueMap::new());
             desired.insert(format!("{container}\\shell"), ValueMap::new());
-            for (index, (format, key)) in COPY_SUB_FORMATS.iter().enumerate() {
+            for (index, (format, reg_key, label_key)) in COPY_SUB_FORMATS.iter().enumerate() {
                 if *format == core_ctx::COPY_FORMAT_TARGET && root != "AllFilesystemObjects" {
                     continue;
                 }
-                let child = format!("{container}\\shell\\{index:03}_{key}");
+                let child = format!("{container}\\shell\\{index:03}_{reg_key}");
                 let mut values = ValueMap::new();
-                text_value(&mut values, None, crate::t(key));
+                text_value(&mut values, None, crate::t(*label_key));
                 text_value(&mut values, Some("Icon"), &app_icon);
                 text_value(&mut values, Some("MultiSelectModel"), "Player");
                 if *format == core_ctx::COPY_FORMAT_TARGET {
@@ -685,7 +687,7 @@ pub(super) fn build_entries(
         let menu = if submenu {
             let container = format!("{CLASSES}\\{root}\\{RULES_MENU_KEY}");
             let mut values = ValueMap::new();
-            text_value(&mut values, None, crate::t("ctx_rules_menu_title"));
+            text_value(&mut values, None, crate::t(MsgKey::CtxRulesMenuTitle));
             text_value(&mut values, Some("Icon"), &app_icon);
             let model = applicable
                 .iter()

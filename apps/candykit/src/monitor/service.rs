@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use candykit_core::i18n::MsgKey;
 use candykit_core::repo_monitor::{
     CommitVersionOrder, RepoMonitorStore, RepoSnapshot, TargetKind, TrackedRepo,
     load_monitor_store, pick_latest_release, save_monitor_store,
@@ -153,11 +154,11 @@ pub struct CheckRepoOutcome {
 
 fn localize_gh_error(err: &api::GitHubError) -> String {
     match err {
-        api::GitHubError::RateLimited => crate::t_pub("monitor_err_rate_limit"),
-        api::GitHubError::NotFound => crate::t_pub("monitor_err_not_found"),
-        api::GitHubError::Network(detail) => crate::t_args("monitor_err_network", &[detail]),
-        api::GitHubError::Parse(detail) => crate::t_args("monitor_err_parse", &[detail]),
-        api::GitHubError::Http(code) => crate::t_args("monitor_err_http", &[&code.to_string()]),
+        api::GitHubError::RateLimited => crate::t_pub(MsgKey::MonitorErrRateLimit),
+        api::GitHubError::NotFound => crate::t_pub(MsgKey::MonitorErrNotFound),
+        api::GitHubError::Network(detail) => crate::t_args(MsgKey::MonitorErrNetwork, &[detail]),
+        api::GitHubError::Parse(detail) => crate::t_args(MsgKey::MonitorErrParse, &[detail]),
+        api::GitHubError::Http(code) => crate::t_args(MsgKey::MonitorErrHttp, &[&code.to_string()]),
     }
 }
 
@@ -424,9 +425,9 @@ pub fn download_asset_to_dir(
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(PathBuf, Option<String>), String> {
     let safe_name = sanitize_asset_filename(asset_name)
-        .ok_or_else(|| crate::t_pub("monitor_err_invalid_filename"))?;
+        .ok_or_else(|| crate::t_pub(MsgKey::MonitorErrInvalidFilename))?;
     std::fs::create_dir_all(target_dir)
-        .map_err(|e| crate::t_args("monitor_err_create_dir", &[&e.to_string()]))?;
+        .map_err(|e| crate::t_args(MsgKey::MonitorErrCreateDir, &[&e.to_string()]))?;
     let dest = target_dir.join(&safe_name);
     let part = target_dir.join(format!("{safe_name}.part"));
     let _ = std::fs::remove_file(&part);
@@ -445,10 +446,13 @@ pub fn download_asset_to_dir(
         if dest.exists() {
             let _ = std::fs::remove_file(&dest);
             std::fs::rename(&part, &dest)
-                .map_err(|e| crate::t_args("monitor_err_save_file", &[&e.to_string()]))?;
+                .map_err(|e| crate::t_args(MsgKey::MonitorErrSaveFile, &[&e.to_string()]))?;
         } else {
             let _ = std::fs::remove_file(&part);
-            return Err(crate::t_args("monitor_err_save_file", &[&err.to_string()]));
+            return Err(crate::t_args(
+                MsgKey::MonitorErrSaveFile,
+                &[&err.to_string()],
+            ));
         }
     }
     Ok((dest, mirror))

@@ -1,4 +1,5 @@
 use super::*;
+use candykit_core::i18n::MsgKey;
 
 // ---- Apply (replace + restart) ---------------------------------------------
 
@@ -7,10 +8,10 @@ use super::*;
 /// caller then exits the process; the script replaces the EXE and restarts.
 pub(super) fn apply_ready_update(expected_version: &str) -> Result<(), String> {
     let Some((version, sha256, _)) = ready_state() else {
-        return Err(crate::t_pub("update_err_no_ready"));
+        return Err(crate::t_pub(MsgKey::UpdateErrNoReady));
     };
     if version != expected_version || !is_newer_semver(&version) {
-        return Err(crate::t_pub("update_err_version_mismatch"));
+        return Err(crate::t_pub(MsgKey::UpdateErrVersionMismatch));
     }
     let dir = update_dir();
     let staged = dir.join(STAGED_NAME);
@@ -44,7 +45,7 @@ pub(super) fn apply_ready_update(expected_version: &str) -> Result<(), String> {
             crate::log_line(&format!(
                 "self-update: install folder not writable: {error}"
             ));
-            return Err(crate::t_pub("update_err_not_writable"));
+            return Err(crate::t_pub(MsgKey::UpdateErrNotWritable));
         }
     }
 
@@ -59,7 +60,7 @@ pub(super) fn apply_ready_update(expected_version: &str) -> Result<(), String> {
         crate::log_line(&format!(
             "self-update: writing the replace script failed: {error}"
         ));
-        crate::t_pub("update_err_script")
+        crate::t_pub(MsgKey::UpdateErrScript)
     })?;
 
     // Resolve PowerShell from System32 explicitly: CreateProcess search order
@@ -87,11 +88,11 @@ pub(super) fn apply_ready_update(expected_version: &str) -> Result<(), String> {
         crate::log_line(&format!(
             "self-update: writing the apply marker failed: {error}"
         ));
-        return Err(crate::t_pub("update_err_script"));
+        return Err(crate::t_pub(MsgKey::UpdateErrScript));
     }
     if command.spawn().is_err() {
         let _ = std::fs::remove_file(dir.join(PENDING_APPLY_MARKER));
-        return Err(crate::t_pub("update_err_spawn"));
+        return Err(crate::t_pub(MsgKey::UpdateErrSpawn));
     }
     crate::log_line(&format!(
         "self-update: applying {version}, exiting so the replace script can restart the app ({exe:?})"
@@ -227,7 +228,7 @@ pub(crate) fn cleanup_on_startup() {
             // The relaunched app comes up silently (rolled back or intact), so
             // the trail is surfaced once here — without it a failed round leaves
             // no user-visible trace beyond the panel still offering the update.
-            crate::warn_dialog("", &crate::t_args("update_rollback_notice", &[&error]));
+            crate::warn_dialog("", &crate::t_args(MsgKey::UpdateRollbackNotice, &[&error]));
         }
     }
     let part = part_path();

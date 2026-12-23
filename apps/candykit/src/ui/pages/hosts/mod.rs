@@ -18,6 +18,7 @@ use candykit_core::hosts::{
     self as core_hosts, DomainResolveStatus, HostsGroupKind, HostsPreset, HostsSourceKind,
     HostsTrashEntry, HostsWriteMode, MAX_TRASH_ITEMS, SYSTEM_PRESET_ID, doh_provider_spec,
 };
+use candykit_core::i18n::MsgKey;
 use cpui::{IconName, Sizing, Ui};
 
 use crate::hosts as svc;
@@ -25,7 +26,7 @@ use crate::ui::state::{HostsPresetDrawer, ToastKind, UiState, UndoPayload};
 use crate::ui::tokens::{CandyPalette, FS_BODY, FS_CARD, FS_CTRL, FS_META, FS_SUB, R_CTRL, R_ROW};
 use crate::ui::widgets::{
     ContainerDynExt, TagTone, UiDynExt, l1_card_fill, outline_icon_btn, pill_tag, row_divider,
-    segmented_theme,
+    segmented_choice,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -281,15 +282,15 @@ pub fn on_apply_finished(state: &mut UiState, res: HostsApplyTaskResult) {
             poll_external_hosts_change(state, &custom_path, true);
             if outcome.unchanged {
                 if !res.silent {
-                    state.toast(ToastKind::Info, t_pub("hosts_toast_unchanged"));
+                    state.toast(ToastKind::Info, t_pub(MsgKey::HostsToastUnchanged));
                 }
             } else if let Some(cmd_err) = outcome.post_cmd_error {
                 state.toast(
                     ToastKind::Warning,
-                    format!("{} ({cmd_err})", t_pub("hosts_toast_applied")),
+                    format!("{} ({cmd_err})", t_pub(MsgKey::HostsToastApplied)),
                 );
             } else {
-                state.toast(ToastKind::Success, t_pub("hosts_toast_applied"));
+                state.toast(ToastKind::Success, t_pub(MsgKey::HostsToastApplied));
             }
         }
         Err(err) => {
@@ -405,10 +406,10 @@ pub fn on_refresh_finished(state: &mut UiState, res: HostsRefreshTaskResult) {
     if err_count > 0 {
         state.toast(
             ToastKind::Warning,
-            last_err.unwrap_or_else(|| t_pub("hosts_doh_failed")),
+            last_err.unwrap_or_else(|| t_pub(MsgKey::HostsDohFailed)),
         );
     } else {
-        state.toast(ToastKind::Success, t_pub("hosts_toast_refreshed"));
+        state.toast(ToastKind::Success, t_pub(MsgKey::HostsToastRefreshed));
     }
     if state.hosts.can_write_directly
         && core_hosts::count_draft_changes(&state.hosts.committed, &state.hosts.draft) > 0
@@ -447,9 +448,9 @@ pub fn on_acl_finished(state: &mut UiState, res: HostsAclTaskResult) {
     match res.result {
         Ok(()) => {
             let key = if res.granted {
-                "hosts_toast_granted"
+                MsgKey::HostsToastGranted
             } else {
-                "hosts_toast_revoked"
+                MsgKey::HostsToastRevoked
             };
             state.toast(ToastKind::Success, t_pub(key));
         }
@@ -484,7 +485,7 @@ pub fn move_preset_to_trash(state: &mut UiState, id: &str) {
         state.hosts.selected_id = None;
     }
     state.toast_undo(
-        t_args("hosts_toast_trashed", &[&title]),
+        t_args(MsgKey::HostsToastTrashed, &[&title]),
         UndoPayload::RestoreHostsPreset {
             trash_id,
             preset: removed,
@@ -509,7 +510,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             // Left: independent Settings / History / Trash buttons (no noisy counts)
             ui.row().items_center().gap(6.0).body(|ui| {
                 if ui
-                    .button(t_pub("hosts_btn_settings"))
+                    .button(t_pub(MsgKey::HostsBtnSettings))
                     .outline()
                     .small()
                     .icon(IconName::Settings)
@@ -520,7 +521,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     state.open_dialog_queue.push("hosts_settings_drawer");
                 }
                 if ui
-                    .button(t_pub("hosts_btn_history"))
+                    .button(t_pub(MsgKey::HostsBtnHistory))
                     .outline()
                     .small()
                     .icon(IconName::Clock)
@@ -531,7 +532,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     state.open_dialog_queue.push("hosts_history_drawer");
                 }
                 if ui
-                    .button(t_pub("hosts_btn_trash"))
+                    .button(t_pub(MsgKey::HostsBtnTrash))
                     .outline()
                     .small()
                     .icon(IconName::Trash)
@@ -546,7 +547,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             // Right: Primary "New Profile" + rightmost anchored Refresh icon button
             ui.row().items_center().gap(6.0).body(|ui| {
                 if ui
-                    .button(t_pub("hosts_btn_add"))
+                    .button(t_pub(MsgKey::HostsBtnAdd))
                     .primary()
                     .small()
                     .icon(IconName::Plus)
@@ -570,13 +571,13 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         .body_with_response(|ui| {
                             ui.spinner().size(14.0);
                         });
-                    ui.tooltip_with(&spin_resp, t_pub("hosts_btn_refresh_all"));
+                    ui.tooltip_with(&spin_resp, t_pub(MsgKey::HostsBtnRefreshAll));
                 } else {
                     let disabled = state.hosts.op_busy;
                     if outline_icon_btn(
                         ui,
                         IconName::Refresh,
-                        &t_pub("hosts_btn_refresh_all"),
+                        &t_pub(MsgKey::HostsBtnRefreshAll),
                         disabled,
                     ) && !disabled
                     {
@@ -629,7 +630,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             .map(|preset| {
                 if preset.meta.source == HostsSourceKind::SystemBase {
                     let mut live = preset.clone();
-                    live.meta.title = t_pub("hosts_live_system_title");
+                    live.meta.title = t_pub(MsgKey::HostsLiveSystemTitle);
                     live.content = ext.clone();
                     live
                 } else {
@@ -678,19 +679,22 @@ fn render_left_list(
         .filter(|item| item.meta.source != HostsSourceKind::SystemBase && item.meta.enabled)
         .count();
     let meta_text = if pending_cnt > 0 {
-        t_args("hosts_pending_meta", &[&merged.total_mappings.to_string()])
+        t_args(
+            MsgKey::HostsPendingMeta,
+            &[&merged.total_mappings.to_string()],
+        )
     } else if enabled_custom_count == 0 {
         if merged.total_mappings == 0 {
-            t_pub("hosts_current_none_meta")
+            t_pub(MsgKey::HostsCurrentNoneMeta)
         } else {
             t_args(
-                "hosts_current_base_only_meta",
+                MsgKey::HostsCurrentBaseOnlyMeta,
                 &[&merged.total_mappings.to_string()],
             )
         }
     } else {
         t_args(
-            "hosts_current_meta",
+            MsgKey::HostsCurrentMeta,
             &[
                 &enabled_custom_count.to_string(),
                 &merged.total_mappings.to_string(),
@@ -724,7 +728,7 @@ fn render_left_list(
                         p.primary
                     });
                 ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
-                    ui.text(t_pub("hosts_current_nav"))
+                    ui.text(t_pub(MsgKey::HostsCurrentNav))
                         .text_size(FS_BODY)
                         .font_semibold()
                         .text_color(if is_merged_sel {
@@ -767,8 +771,8 @@ fn render_left_list(
     ui.scroll().w_fill().h(Sizing::FILL).body(|ui| {
         ui.column().w_fill().p(3.0).gap(2.0).body(|ui| {
             let groups = [
-                (HostsGroupKind::Env, "hosts_group_env"),
-                (HostsGroupKind::Addon, "hosts_group_addon"),
+                (HostsGroupKind::Env, MsgKey::HostsGroupEnv),
+                (HostsGroupKind::Addon, MsgKey::HostsGroupAddon),
             ];
             let mut rendered_groups = 0usize;
             for (kind, label_key) in groups {
@@ -810,7 +814,7 @@ fn render_left_list(
                         HostsSourceKind::DohDomains => {
                             format!("{} · DoH", item.meta.domains.len())
                         }
-                        _ => t_args("hosts_row_entries", &[&mapping_cnt.to_string()]),
+                        _ => t_args(MsgKey::HostsRowEntries, &[&mapping_cnt.to_string()]),
                     };
                     let mut enabled = item.meta.enabled;
 
@@ -889,7 +893,7 @@ fn render_left_list(
                     .py(28.0)
                     .items_center()
                     .body(|ui| {
-                        ui.text(t_pub("hosts_list_empty"))
+                        ui.text(t_pub(MsgKey::HostsListEmpty))
                             .text_size(FS_META)
                             .text_color(p.text3);
                     });
@@ -915,12 +919,12 @@ fn render_merged_pane(
     merged: &core_hosts::MergeResult,
 ) {
     let title = t_pub(if pending_cnt > 0 {
-        "hosts_pending_title"
+        MsgKey::HostsPendingTitle
     } else {
-        "hosts_current_title"
+        MsgKey::HostsCurrentTitle
     });
     let active_tag = t_args(
-        "hosts_badge_active_cnt",
+        MsgKey::HostsBadgeActiveCnt,
         &[&merged.total_mappings.to_string()],
     );
 
@@ -941,17 +945,17 @@ fn render_merged_pane(
                 pill_tag(ui, p, &active_tag, TagTone::Neutral);
                 if merged.duplicate_count > 0 {
                     let dup_key = if cfg.remove_duplicate {
-                        "hosts_badge_dup_commented"
+                        MsgKey::HostsBadgeDupCommented
                     } else {
-                        "hosts_badge_dup_override"
+                        MsgKey::HostsBadgeDupOverride
                     };
                     let dup_lbl = t_args(dup_key, &[&merged.duplicate_count.to_string()]);
                     pill_tag(ui, p, &dup_lbl, TagTone::Warning);
                 }
             });
-            if ui.button(t_pub("hosts_copy_all")).small().clicked() {
+            if ui.button(t_pub(MsgKey::HostsCopyAll)).small().clicked() {
                 crate::startup::copy_text_to_clipboard(&merged.managed_text);
-                state.toast(ToastKind::Info, t_pub("hosts_copied"));
+                state.toast(ToastKind::Info, t_pub(MsgKey::HostsCopied));
             }
         });
 
@@ -959,13 +963,13 @@ fn render_merged_pane(
 
     // Compact status subbar: write mode + precedence on left, permission state on right
     let mode_short = t_pub(match cfg.write_mode {
-        HostsWriteMode::Append => "hosts_settings_append",
-        HostsWriteMode::Overwrite => "hosts_settings_overwrite",
+        HostsWriteMode::Append => MsgKey::HostsSettingsAppend,
+        HostsWriteMode::Overwrite => MsgKey::HostsSettingsOverwrite,
     });
     let perm_short = t_pub(if state.hosts.can_write_directly {
-        "hosts_footer_perm_direct"
+        MsgKey::HostsFooterPermDirect
     } else {
-        "hosts_footer_perm_uac"
+        MsgKey::HostsFooterPermUac
     });
     ui.row()
         .w_fill()
@@ -975,10 +979,13 @@ fn render_merged_pane(
         .justify_between()
         .gap(8.0)
         .body(|ui| {
-            ui.text(format!("{mode_short} · {}", t_pub("hosts_precedence_hint")))
-                .text_size(FS_META)
-                .text_color(p.text2)
-                .truncate();
+            ui.text(format!(
+                "{mode_short} · {}",
+                t_pub(MsgKey::HostsPrecedenceHint)
+            ))
+            .text_size(FS_META)
+            .text_color(p.text2)
+            .truncate();
             ui.text(&perm_short)
                 .text_size(FS_META)
                 .text_color(p.text3)
@@ -1006,18 +1013,26 @@ fn render_merged_pane(
                 .items_center()
                 .gap(6.0)
                 .body(|ui| {
-                    ui.text(t_pub("hosts_empty_title"))
+                    ui.text(t_pub(MsgKey::HostsEmptyTitle))
                         .text_size(FS_BODY)
                         .font_semibold()
                         .text_color(p.text1);
-                    ui.text(t_pub("hosts_empty_desc"))
+                    ui.text(t_pub(MsgKey::HostsEmptyDesc))
                         .text_size(FS_SUB)
                         .text_color(p.text3);
                     ui.row().pt(4.0).gap(8.0).body(|ui| {
-                        if ui.button(t_pub("hosts_empty_add_local")).small().clicked() {
+                        if ui
+                            .button(t_pub(MsgKey::HostsEmptyAddLocal))
+                            .small()
+                            .clicked()
+                        {
                             open_new_kind = Some(HostsSourceKind::Local);
                         }
-                        if ui.button(t_pub("hosts_empty_add_remote")).small().clicked() {
+                        if ui
+                            .button(t_pub(MsgKey::HostsEmptyAddRemote))
+                            .small()
+                            .clicked()
+                        {
                             open_new_kind = Some(HostsSourceKind::RemoteUrl);
                         }
                     });
@@ -1070,8 +1085,8 @@ fn render_preset_pane(
     let can_down = peer_pos + 1 < peers.len();
 
     let group_badge = t_pub(match preset_meta.group {
-        HostsGroupKind::Env => "hosts_badge_env",
-        HostsGroupKind::Addon | HostsGroupKind::Base => "hosts_badge_addon",
+        HostsGroupKind::Env => MsgKey::HostsBadgeEnv,
+        HostsGroupKind::Addon | HostsGroupKind::Base => MsgKey::HostsBadgeAddon,
     });
 
     let local_validation = (preset_meta.source == HostsSourceKind::Local)
@@ -1101,9 +1116,12 @@ fn render_preset_pane(
                 pill_tag(ui, p, &group_badge, TagTone::Neutral);
                 if let Some(ref val) = local_validation {
                     let stat_lbl = if !val.errors.is_empty() {
-                        t_args("hosts_local_err_cnt", &[&val.errors.len().to_string()])
+                        t_args(MsgKey::HostsLocalErrCnt, &[&val.errors.len().to_string()])
                     } else {
-                        t_args("hosts_local_valid_cnt", &[&val.mapping_count.to_string()])
+                        t_args(
+                            MsgKey::HostsLocalValidCnt,
+                            &[&val.mapping_count.to_string()],
+                        )
                     };
                     ui.text(&stat_lbl)
                         .text_size(FS_META)
@@ -1120,7 +1138,7 @@ fn render_preset_pane(
                 match preset_meta.source {
                     HostsSourceKind::RemoteUrl => {
                         if ui
-                            .button(t_pub("hosts_btn_sync_one"))
+                            .button(t_pub(MsgKey::HostsBtnSyncOne))
                             .small()
                             .disabled(state.hosts.refreshing)
                             .clicked()
@@ -1130,7 +1148,7 @@ fn render_preset_pane(
                     }
                     HostsSourceKind::DohDomains => {
                         if ui
-                            .button(t_pub("hosts_btn_resolve_doh"))
+                            .button(t_pub(MsgKey::HostsBtnResolveDoh))
                             .small()
                             .disabled(state.hosts.refreshing)
                             .clicked()
@@ -1139,7 +1157,7 @@ fn render_preset_pane(
                         }
                     }
                     HostsSourceKind::Local => {
-                        if ui.button(t_pub("hosts_btn_ext_edit")).small().clicked() {
+                        if ui.button(t_pub(MsgKey::HostsBtnExtEdit)).small().clicked() {
                             do_ext_edit = true;
                         }
                     }
@@ -1153,7 +1171,7 @@ fn render_preset_pane(
                         .small()
                         .icon(IconName::ChevronUp)
                         .icon_only()
-                        .tooltip(t_pub("hosts_btn_move_up"))
+                        .tooltip(t_pub(MsgKey::HostsBtnMoveUp))
                         .disabled(!can_up)
                         .clicked()
                         && can_up
@@ -1167,7 +1185,7 @@ fn render_preset_pane(
                         .small()
                         .icon(IconName::ChevronDown)
                         .icon_only()
-                        .tooltip(t_pub("hosts_btn_move_down"))
+                        .tooltip(t_pub(MsgKey::HostsBtnMoveDown))
                         .disabled(!can_down)
                         .clicked()
                         && can_down
@@ -1181,7 +1199,7 @@ fn render_preset_pane(
                         .small()
                         .icon(IconName::Edit)
                         .icon_only()
-                        .tooltip(t_pub("hosts_btn_edit_info"))
+                        .tooltip(t_pub(MsgKey::HostsBtnEditInfo))
                         .clicked()
                     {
                         do_edit = true;
@@ -1193,7 +1211,7 @@ fn render_preset_pane(
                         .small()
                         .icon(IconName::Trash)
                         .icon_only()
-                        .tooltip(t_pub("hosts_btn_delete"))
+                        .tooltip(t_pub(MsgKey::HostsBtnDelete))
                         .clicked()
                     {
                         do_delete = true;
@@ -1249,7 +1267,7 @@ fn render_preset_pane(
                     .items_center()
                     .body(|ui| {
                         ui.text(t_args(
-                            "hosts_local_err_footer",
+                            MsgKey::HostsLocalErrFooter,
                             &[&first_err.line_no.to_string()],
                         ))
                         .text_size(FS_META)
@@ -1290,7 +1308,12 @@ fn render_preset_pane(
                             .text_size(FS_META)
                             .text_color(p.warning)
                             .truncate();
-                        if ui.button(t_pub("hosts_retry")).outline().small().clicked() {
+                        if ui
+                            .button(t_pub(MsgKey::HostsRetry))
+                            .outline()
+                            .small()
+                            .clicked()
+                        {
                             do_sync = true;
                         }
                     });
@@ -1311,15 +1334,15 @@ fn render_preset_pane(
                 .justify_between()
                 .gap(8.0)
                 .body(|ui| {
-                    let seg_th = segmented_theme(ui, p);
-                    ui.with_theme_body(seg_th, |ui| {
-                        ui.segmented(&mut state.hosts.doh_view_text)
-                            .small()
-                            .children(|g| {
-                                g.item(false, t_pub("hosts_doh_tab_status"));
-                                g.item(true, t_pub("hosts_doh_tab_text"));
-                            });
-                    });
+                    let _ = segmented_choice(
+                        ui,
+                        p,
+                        &mut state.hosts.doh_view_text,
+                        &[
+                            (false, crate::t_str(MsgKey::HostsDohTabStatus)),
+                            (true, crate::t_str(MsgKey::HostsDohTabText)),
+                        ],
+                    );
                     ui.text(prov_lbl)
                         .text_size(FS_META)
                         .text_color(p.text3)
@@ -1335,13 +1358,13 @@ fn render_preset_pane(
                         for item in &state.hosts.draft[idx].meta.domains {
                             let (tone, st_lbl) = match item.status {
                                 DomainResolveStatus::Resolved => {
-                                    (TagTone::Success, t_pub("hosts_doh_resolved"))
+                                    (TagTone::Success, t_pub(MsgKey::HostsDohResolved))
                                 }
                                 DomainResolveStatus::Stale => {
-                                    (TagTone::Warning, t_pub("hosts_doh_stale"))
+                                    (TagTone::Warning, t_pub(MsgKey::HostsDohStale))
                                 }
                                 DomainResolveStatus::Failed => {
-                                    (TagTone::Error, t_pub("hosts_doh_failed"))
+                                    (TagTone::Error, t_pub(MsgKey::HostsDohFailed))
                                 }
                             };
                             ui.row()

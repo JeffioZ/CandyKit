@@ -2,6 +2,7 @@
 //! card (with GitHub Repository and Open-Source Licenses sheet matching
 //! CandyTick's family design), and quiet centered brand colophon.
 
+use candykit_core::i18n::MsgKey;
 use cpui::{IconName, Side, Sizing, Ui};
 
 use crate::selfupdate::Phase;
@@ -22,7 +23,7 @@ struct OpenSourceDep {
     name: &'static str,
     version: &'static str,
     license: &'static str,
-    desc_key: &'static str,
+    desc_key: MsgKey,
     url: &'static str,
 }
 
@@ -32,70 +33,70 @@ const CORE_DEPS: &[OpenSourceDep] = &[
         name: "accesskit",
         version: "0.25.2",
         license: "MIT / Apache-2.0",
-        desc_key: "lic_desc_accesskit",
+        desc_key: MsgKey::LicDescAccesskit,
         url: "https://github.com/AccessKit/accesskit",
     },
     OpenSourceDep {
         name: "cpui",
         version: "0.4.3",
         license: "Apache-2.0",
-        desc_key: "lic_desc_cpui",
+        desc_key: MsgKey::LicDescCpui,
         url: "https://github.com/DEEIX-AI/cpui",
     },
     OpenSourceDep {
         name: "harfrust",
         version: "0.16.2",
         license: "MIT / Apache-2.0",
-        desc_key: "lic_desc_harfrust",
+        desc_key: MsgKey::LicDescHarfrust,
         url: "https://github.com/harfbuzz/harfrust",
     },
     OpenSourceDep {
         name: "serde",
         version: "1.0",
         license: "MIT / Apache-2.0",
-        desc_key: "lic_desc_serde",
+        desc_key: MsgKey::LicDescSerde,
         url: "https://github.com/serde-rs/serde",
     },
     OpenSourceDep {
         name: "serde_json",
         version: "1.0",
         license: "MIT / Apache-2.0",
-        desc_key: "lic_desc_serde_json",
+        desc_key: MsgKey::LicDescSerdeJson,
         url: "https://github.com/serde-rs/json",
     },
     OpenSourceDep {
         name: "skrifa",
         version: "0.50.0",
         license: "MIT / Apache-2.0",
-        desc_key: "lic_desc_skrifa",
+        desc_key: MsgKey::LicDescSkrifa,
         url: "https://github.com/googlefonts/fontations",
     },
     OpenSourceDep {
         name: "softbuffer",
         version: "0.4.8",
         license: "MIT / Apache-2.0",
-        desc_key: "lic_desc_softbuffer",
+        desc_key: MsgKey::LicDescSoftbuffer,
         url: "https://github.com/rust-windowing/softbuffer",
     },
     OpenSourceDep {
         name: "toml",
         version: "1.2",
         license: "MIT / Apache-2.0",
-        desc_key: "lic_desc_toml",
+        desc_key: MsgKey::LicDescToml,
         url: "https://github.com/toml-rs/toml",
     },
     OpenSourceDep {
         name: "windows-rs",
         version: "0.62.2",
         license: "MIT / Apache-2.0",
-        desc_key: "lic_desc_windows",
+        desc_key: MsgKey::LicDescWindows,
         url: "https://github.com/microsoft/windows-rs",
     },
     OpenSourceDep {
         name: "winit",
         version: "0.30.13",
         license: "Apache-2.0",
-        desc_key: "lic_desc_winit",
+        desc_key: MsgKey::LicDescWinit,
         url: "https://github.com/rust-windowing/winit",
     },
 ];
@@ -104,17 +105,17 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let cfg = cfg_map(Clone::clone);
 
     // ---- Section 1: General (pure text-first alignment, no stray icons) ----
-    section_label_first(ui, p, &t_pub("settings_app_general_group"));
+    section_label_first(ui, p, &t_pub(MsgKey::SettingsAppGeneralGroup));
     l1_card(ui, p, |ui| {
         // Interface language
         const LANG_KEYS: [&str; 6] = ["auto", "zh-CN", "zh-TW", "ja", "ko", "en"];
         let lang_labels = [
-            t_pub("menu_lang_auto"),
-            t_pub("menu_lang_zh"),
-            t_pub("menu_lang_zh_tw"),
-            t_pub("menu_lang_ja"),
-            t_pub("menu_lang_ko"),
-            t_pub("menu_lang_en"),
+            t_pub(MsgKey::MenuLangAuto),
+            t_pub(MsgKey::MenuLangZh),
+            t_pub(MsgKey::MenuLangZhTw),
+            t_pub(MsgKey::MenuLangJa),
+            t_pub(MsgKey::MenuLangKo),
+            t_pub(MsgKey::MenuLangEn),
         ];
         let lang_refs = [
             lang_labels[0].as_str(),
@@ -128,7 +129,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             .iter()
             .position(|k| *k == cfg.app.language.as_str())
             .unwrap_or(0);
-        setting_row(ui, p, &t_pub("settings_language"), None, false, |ui| {
+        setting_row(ui, p, &t_pub(MsgKey::SettingsLanguage), None, false, |ui| {
             if let Some(next) = select_index(
                 ui,
                 lang_idx,
@@ -155,11 +156,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if setting_switch_row(
             ui,
             p,
-            &t_pub("menu_hotkeys"),
-            Some(&t_pub("settings_hotkeys_sub")),
+            &t_pub(MsgKey::MenuHotkeys),
+            Some(&t_pub(MsgKey::SettingsHotkeysSub)),
             false,
             &mut hotkeys,
-            Some(&t_pub("tip_hotkeys")),
+            Some(&t_pub(MsgKey::TipHotkeys)),
         ) {
             if let Err(err) = crate::edit_config(|c| c.app.hotkeys_enabled = hotkeys) {
                 state.toast(ToastKind::Error, err);
@@ -170,14 +171,14 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     if !failed.is_empty() {
                         state.toast(
                             ToastKind::Warning,
-                            format!("{} {}", t_pub("msg_hotkey_conflict"), failed.join(", ")),
+                            format!("{} {}", t_pub(MsgKey::MsgHotkeyConflict), failed.join(", ")),
                         );
                     }
                 }
             }
         }
         if hotkeys {
-            let tip = t_pub("tip_hotkeys");
+            let tip = t_pub(MsgKey::TipHotkeys);
             let pairs: Vec<(&str, &str)> = tip
                 .lines()
                 .filter_map(|line| {
@@ -240,8 +241,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if setting_switch_row(
             ui,
             p,
-            &t_pub("menu_autostart"),
-            Some(&t_pub("settings_autostart_sub")),
+            &t_pub(MsgKey::MenuAutostart),
+            Some(&t_pub(MsgKey::SettingsAutostartSub)),
             false,
             &mut autostart,
             None,
@@ -260,9 +261,9 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 state.toast(
                     ToastKind::Error,
                     t_pub(if autostart {
-                        "cli_autostart_enable_failed"
+                        MsgKey::CliAutostartEnableFailed
                     } else {
-                        "cli_autostart_disable_failed"
+                        MsgKey::CliAutostartDisableFailed
                     }),
                 );
             }
@@ -274,11 +275,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if setting_switch_row(
             ui,
             p,
-            &t_pub("menu_logging"),
-            Some(&t_pub("settings_logging_sub")),
+            &t_pub(MsgKey::MenuLogging),
+            Some(&t_pub(MsgKey::SettingsLoggingSub)),
             false,
             &mut logging,
-            Some(&t_pub("tip_logging")),
+            Some(&t_pub(MsgKey::TipLogging)),
         ) && let Err(err) = crate::edit_config(|c| c.app.logging = logging)
         {
             state.toast(ToastKind::Error, err);
@@ -289,12 +290,12 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         setting_row(
             ui,
             p,
-            &t_pub("section_data_dir"),
-            Some(&t_pub("data_dir_sub")),
+            &t_pub(MsgKey::SectionDataDir),
+            Some(&t_pub(MsgKey::DataDirSub)),
             false,
             |ui| {
                 if ui
-                    .button(t_pub("settings_open_dir_short"))
+                    .button(t_pub(MsgKey::SettingsOpenDirShort))
                     .small()
                     .clicked()
                     && let Some(dir) = crate::runtime::config_path()
@@ -310,11 +311,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         setting_row(
             ui,
             p,
-            &t_pub("settings_reset_title"),
-            Some(&t_pub("settings_reset_sub")),
+            &t_pub(MsgKey::SettingsResetTitle),
+            Some(&t_pub(MsgKey::SettingsResetSub)),
             false,
             |ui| {
-                if ui.button(t_pub("settings_reset_btn")).small().clicked() {
+                if ui.button(t_pub(MsgKey::SettingsResetBtn)).small().clicked() {
                     state.open_confirm(ConfirmModal::ResetSettings);
                 }
             },
@@ -325,11 +326,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         setting_row(
             ui,
             p,
-            &t_pub("settings_exit_title"),
-            Some(&t_pub("settings_exit_sub")),
+            &t_pub(MsgKey::SettingsExitTitle),
+            Some(&t_pub(MsgKey::SettingsExitSub)),
             false,
             |ui| {
-                if ui.button(t_pub("settings_exit_btn")).small().clicked() {
+                if ui.button(t_pub(MsgKey::SettingsExitBtn)).small().clicked() {
                     crate::ui::request_quit();
                 }
             },
@@ -337,28 +338,28 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     });
 
     // ---- Section 2: About & Updates (unified Candy-family card) ------------
-    section_label(ui, p, &t_pub("settings_about_updates_group"));
+    section_label(ui, p, &t_pub(MsgKey::SettingsAboutUpdatesGroup));
     l1_card(ui, p, |ui| {
         let phase = crate::selfupdate::phase();
         let ver_arch = crate::version_with_arch();
         let upd_sub = match &phase {
-            Phase::Available(v) | Phase::Ready(v) => t_args("panel_update_caption", &[v]),
+            Phase::Available(v) | Phase::Ready(v) => t_args(MsgKey::PanelUpdateCaption, &[v]),
             Phase::Idle | Phase::Checking | Phase::Downloading { .. } => {
-                t_args("settings_version_current", &[&ver_arch])
+                t_args(MsgKey::SettingsVersionCurrent, &[&ver_arch])
             }
         };
         let btn_busy = matches!(phase, Phase::Checking | Phase::Downloading { .. });
         let btn_lbl = match &phase {
-            Phase::Checking => t_pub("update_checking"),
+            Phase::Checking => t_pub(MsgKey::UpdateChecking),
             Phase::Downloading { percent, .. } => {
-                t_args("panel_update_downloading", &[&percent.to_string()])
+                t_args(MsgKey::PanelUpdateDownloading, &[&percent.to_string()])
             }
-            _ => t_pub("menu_check_updates"),
+            _ => t_pub(MsgKey::MenuCheckUpdates),
         };
         setting_row(
             ui,
             p,
-            &t_pub("settings_version_updates"),
+            &t_pub(MsgKey::SettingsVersionUpdates),
             Some(&upd_sub),
             false,
             |ui| {
@@ -373,8 +374,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if setting_switch_row(
             ui,
             p,
-            &t_pub("settings_update_auto_stable"),
-            Some(&t_pub("settings_update_auto_sub")),
+            &t_pub(MsgKey::SettingsUpdateAutoStable),
+            Some(&t_pub(MsgKey::SettingsUpdateAutoSub)),
             false,
             &mut auto_upd,
             None,
@@ -387,8 +388,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if settings_nav_row(
             ui,
             p,
-            &t_pub("settings_docs_link"),
-            &t_pub("settings_docs_sub"),
+            &t_pub(MsgKey::SettingsDocsLink),
+            &t_pub(MsgKey::SettingsDocsSub),
             None,
             IconName::ArrowUpRight,
         ) {
@@ -399,7 +400,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if settings_nav_row(
             ui,
             p,
-            &t_pub("settings_github_repo"),
+            &t_pub(MsgKey::SettingsGithubRepo),
             "JeffioZ/CandyKit",
             None,
             IconName::ArrowUpRight,
@@ -411,8 +412,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if settings_nav_row(
             ui,
             p,
-            &t_pub("settings_licenses"),
-            &t_pub("settings_licenses_sub"),
+            &t_pub(MsgKey::SettingsLicenses),
+            &t_pub(MsgKey::SettingsLicensesSub),
             None,
             IconName::ChevronRight,
         ) {
@@ -456,7 +457,7 @@ pub fn render_licenses_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
             .body(|ui| {
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        if crate::ui::widgets::drawer_header(ui, p, &t_pub("licenses_title")) {
+                        if crate::ui::widgets::drawer_header(ui, p, &t_pub(MsgKey::LicensesTitle)) {
                             close_now = true;
                         }
 
@@ -490,7 +491,7 @@ pub fn render_licenses_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                                             .text_color(p.text1);
                                                         pill_tag(ui, p, "MIT", TagTone::Neutral);
                                                     });
-                                                    ui.text(t_pub("licenses_self_sub"))
+                                                    ui.text(t_pub(MsgKey::LicensesSelfSub))
                                                         .text_size(FS_SUB)
                                                         .text_color(p.text2);
                                                 });
@@ -507,7 +508,7 @@ pub fn render_licenses_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
 
                                 // Core runtime dependencies list (A-Z, 2-line clean layout)
                                 ui.column().w_fill().gap(6.0).body(|ui| {
-                                    ui.text(t_pub("licenses_core_group"))
+                                    ui.text(t_pub(MsgKey::LicensesCoreGroup))
                                         .text_size(FS_META)
                                         .font_semibold()
                                         .text_color(p.text3)

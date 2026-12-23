@@ -7,6 +7,7 @@
 //! `gap(2.0)`, instant crisp hover (`motion = 0.0`), and unified single-row
 //! mouse/keyboard focus (`↑ / ↓ / Enter / Esc`) so adjacent items never fuse.
 
+use candykit_core::i18n::MsgKey;
 use cpui::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use cpui::{IconName, Key, Options, Sizing, Ui, Window};
 use windows::Win32::Foundation::{HWND, RECT};
@@ -283,7 +284,7 @@ pub fn render(
         loop_ctx.row(
             ui,
             p,
-            MenuRow::new(&t_pub("menu_open_panel"), TrayAction::OpenPanel).bold(),
+            MenuRow::new(&t_pub(MsgKey::MenuOpenPanel), TrayAction::OpenPanel).bold(),
         );
 
         menu_sep(ui, dark);
@@ -292,14 +293,15 @@ pub fn render(
         loop_ctx.row(
             ui,
             p,
-            MenuRow::new(&t_pub("power_nosleep"), TrayAction::ToggleNoSleep).checked(nosleep_on),
+            MenuRow::new(&t_pub(MsgKey::PowerNosleep), TrayAction::ToggleNoSleep)
+                .checked(nosleep_on),
         );
 
         // 2. Fixed-height Timed Stay Awake block (60px: 4pt + 22h + 5gap + 24h + 5pb)
         let timed_title = t_pub(if timed_active {
-            "tray_timed_active"
+            MsgKey::TrayTimedActive
         } else {
-            "tray_timed_submenu"
+            MsgKey::TrayTimedSubmenu
         });
         ui.column()
             .w_fill()
@@ -407,9 +409,9 @@ pub fn render(
                         p.on_primary_container
                     };
                     for (mins, key) in [
-                        (30u64, "tray_chip_30m"),
-                        (60, "tray_chip_1h"),
-                        (120, "tray_chip_2h"),
+                        (30u64, MsgKey::TrayChip30m),
+                        (60, MsgKey::TrayChip1h),
+                        (120, MsgKey::TrayChip2h),
                     ] {
                         let pill_idx = loop_ctx.cursor;
                         let selected = timed_active && armed == Some(mins);
@@ -486,14 +488,14 @@ pub fn render(
         loop_ctx.row(
             ui,
             p,
-            MenuRow::new(&t_pub("power_idle"), TrayAction::ToggleIdle).checked(idle_on),
+            MenuRow::new(&t_pub(MsgKey::PowerIdle), TrayAction::ToggleIdle).checked(idle_on),
         );
 
         // Switch to Dark / Light (grouped with quick toggles)
         let theme_lbl = t_pub(if dark {
-            "tray_switch_light"
+            MsgKey::TraySwitchLight
         } else {
-            "tray_switch_dark"
+            MsgKey::TraySwitchDark
         });
         loop_ctx.row(ui, p, MenuRow::new(&theme_lbl, TrayAction::SwitchTheme));
 
@@ -501,7 +503,7 @@ pub fn render(
             loop_ctx.row(
                 ui,
                 p,
-                MenuRow::new(&t_pub("page_hosts"), TrayAction::EnterHosts).submenu(),
+                MenuRow::new(&t_pub(MsgKey::PageHosts), TrayAction::EnterHosts).submenu(),
             );
         }
 
@@ -511,14 +513,14 @@ pub fn render(
         loop_ctx.row(
             ui,
             p,
-            MenuRow::new(&t_pub("page_settings"), TrayAction::OpenSettings),
+            MenuRow::new(&t_pub(MsgKey::PageSettings), TrayAction::OpenSettings),
         );
 
         // Check for Updates
         loop_ctx.row(
             ui,
             p,
-            MenuRow::new(&t_pub("menu_check_updates"), TrayAction::CheckUpdates),
+            MenuRow::new(&t_pub(MsgKey::MenuCheckUpdates), TrayAction::CheckUpdates),
         );
 
         menu_sep(ui, dark);
@@ -527,7 +529,7 @@ pub fn render(
         loop_ctx.row(
             ui,
             p,
-            MenuRow::new(&t_pub("menu_exit"), TrayAction::Exit).danger(),
+            MenuRow::new(&t_pub(MsgKey::MenuExit), TrayAction::Exit).danger(),
         );
     });
 
@@ -875,7 +877,7 @@ fn render_hosts_subview(
                 ui.icon(IconName::ChevronLeft)
                     .size(12.0)
                     .text_color(p.text2);
-                ui.text(t_pub("hosts_tray_back"))
+                ui.text(t_pub(MsgKey::HostsTrayBack))
                     .text_size(FS_CTRL)
                     .font_semibold()
                     .text_color(p.text1)
@@ -933,7 +935,7 @@ fn render_hosts_subview(
 
         // Footer action: Apply (when pending under UAC) or Open Hosts Manager
         if !direct_write && pending_cnt > 0 {
-            let lbl = t_args("ctxm_apply_hklm", &[&pending_cnt.to_string()]);
+            let lbl = t_args(MsgKey::CtxmApplyHklm, &[&pending_cnt.to_string()]);
             let resp = ui
                 .row()
                 .w_fill()
@@ -968,7 +970,7 @@ fn render_hosts_subview(
                 .active(|s| s.bg(p.menu_active))
                 .body_with_response(|ui| {
                     ui.row().w(14.0).h(14.0).body(|_| {});
-                    ui.text(t_pub("hosts_tray_open"))
+                    ui.text(t_pub(MsgKey::HostsTrayOpen))
                         .text_size(FS_CTRL)
                         .text_color(p.text2)
                         .truncate();

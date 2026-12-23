@@ -110,7 +110,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
                         // Header
-                        if crate::ui::widgets::drawer_header(ui, p, &t_pub("monitor_net_title")) {
+                        if crate::ui::widgets::drawer_header(ui, p, &t_pub(MsgKey::MonitorNetTitle)) {
                             request_close = true;
                         }
 
@@ -123,15 +123,15 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                             .body(|ui| {
                                 ui.column().w_fill().gap(12.0).body(|ui| {
                                     // Global sharing hint
-                                    ui.alert(t_pub("monitor_net_global_hint"));
+                                    ui.alert(t_pub(MsgKey::MonitorNetGlobalHint));
 
                                     // Card 1: Personal Access Token (PAT)
-                                    sheet_card(ui, p, &t_pub("monitor_net_sec_token"), |ui| {
+                                    sheet_card(ui, p, &t_pub(MsgKey::MonitorNetSecToken), |ui| {
                                         if state.monitor.token_unreadable {
-                                            ui.alert(t_pub("monitor_net_token_unreadable"))
+                                            ui.alert(t_pub(MsgKey::MonitorNetTokenUnreadable))
                                                 .warning();
                                         } else if token_rejected {
-                                            ui.alert(t_pub("monitor_net_token_rejected")).warning();
+                                            ui.alert(t_pub(MsgKey::MonitorNetTokenRejected)).warning();
                                         }
 
                                         ui.row().w_fill().justify_between().items_center().body(
@@ -161,9 +161,9 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                     .map(|u| format!("@{u}"))
                                                     .unwrap_or_else(|| {
                                                         if state.monitor.token_has_saved {
-                                                            t_pub("monitor_net_token_saved")
+                                                            t_pub(MsgKey::MonitorNetTokenSaved)
                                                         } else {
-                                                            t_pub("monitor_net_token_anon")
+                                                            t_pub(MsgKey::MonitorNetTokenAnon)
                                                         }
                                                     });
                                                 ui.text(&user_hint)
@@ -177,13 +177,13 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                         ui.row().w_fill().items_center().gap(6.0).body(|ui| {
                                             ui.text_input(&mut state.monitor.token_input)
                                                 .password()
-                                                .placeholder(t_pub("monitor_net_token_ph"))
+                                                .placeholder(t_pub(MsgKey::MonitorNetTokenPh))
                                                 .small()
                                                 .w(Sizing::FILL);
                                             let can_verify = !state.monitor.token_verifying
                                                 && !state.monitor.token_input.trim().is_empty();
                                             if ui
-                                                .button(t_pub("monitor_net_token_verify"))
+                                                .button(t_pub(MsgKey::MonitorNetTokenVerify))
                                                 .small()
                                                 .disabled(!can_verify)
                                                 .clicked()
@@ -199,7 +199,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                             .items_center()
                                             .gap(8.0)
                                             .body(|ui| {
-                                                ui.text(t_pub("monitor_net_token_safe"))
+                                                ui.text(t_pub(MsgKey::MonitorNetTokenSafe))
                                                     .w(Sizing::FILL)
                                                     .text_size(FS_META)
                                                     .text_color(p.text3);
@@ -208,7 +208,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                     && ghost_accent_btn(
                                                         ui,
                                                         p,
-                                                        &t_pub("monitor_net_token_clear"),
+                                                        &t_pub(MsgKey::MonitorNetTokenClear),
                                                         None,
                                                     )
                                                 {
@@ -231,13 +231,13 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                         x * x * (3.0 - 2.0 * x)
                                     };
 
-                                    sheet_card(ui, p, &t_pub("monitor_net_sec_accel"), |ui| {
+                                    sheet_card(ui, p, &t_pub(MsgKey::MonitorNetSecAccel), |ui| {
                                         if accel_prefs.enabled
                                             && let Some((ref node, ms)) = fastest
                                         {
                                             ui.row().w_fill().justify_end().body(|ui| {
                                                 let tag = t_args(
-                                                    "monitor_net_fastest",
+                                                    MsgKey::MonitorNetFastest,
                                                     &[node.host(), &ms.to_string()],
                                                 );
                                                 pill_tag(ui, p, &tag, TagTone::Success);
@@ -252,11 +252,11 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                             .gap(10.0)
                                             .body(|ui| {
                                                 ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
-                                                    ui.text(t_pub("monitor_net_accel_enable"))
+                                                    ui.text(t_pub(MsgKey::MonitorNetAccelEnable))
                                                         .text_size(FS_CTRL)
                                                         .font_medium()
                                                         .text_color(p.text1);
-                                                    ui.text(t_pub("monitor_net_accel_enable_sub"))
+                                                    ui.text(t_pub(MsgKey::MonitorNetAccelEnableSub))
                                                         .text_size(FS_META)
                                                         .text_color(p.text3);
                                                 });
@@ -287,8 +287,8 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                             opts_wrap.body(|ui| {
                                                 // Routing mode select
                                                 let routing_opts = [
-                                                    t_pub("monitor_net_routing_auto"),
-                                                    t_pub("monitor_net_routing_fixed"),
+                                                    t_pub(MsgKey::MonitorNetRoutingAuto),
+                                                    t_pub(MsgKey::MonitorNetRoutingFixed),
                                                 ];
                                                 let routing_refs: Vec<&str> = routing_opts
                                                     .iter()
@@ -307,13 +307,13 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                         ui.column().w(Sizing::FILL).gap(1.0).body(
                                                             |ui| {
                                                                 ui.text(t_pub(
-                                                                    "monitor_net_routing",
+                                                                    MsgKey::MonitorNetRouting,
                                                                 ))
                                                                 .text_size(FS_CTRL)
                                                                 .font_medium()
                                                                 .text_color(p.text1);
                                                                 ui.text(t_pub(
-                                                                    "monitor_net_routing_sub",
+                                                                    MsgKey::MonitorNetRoutingSub,
                                                                 ))
                                                                 .text_size(FS_META)
                                                                 .text_color(p.text3);
@@ -367,13 +367,13 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                                 .gap(1.0)
                                                                 .body(|ui| {
                                                                     ui.text(t_pub(
-                                                                        "monitor_net_fixed_node",
+                                                                        MsgKey::MonitorNetFixedNode,
                                                                     ))
                                                                     .text_size(FS_CTRL)
                                                                     .font_medium()
                                                                     .text_color(p.text1);
                                                                     ui.text(t_pub(
-                                                                "monitor_net_fixed_node_sub",
+                                                                MsgKey::MonitorNetFixedNodeSub,
                                                             ))
                                                             .text_size(FS_META)
                                                             .text_color(p.text3);
@@ -406,13 +406,13 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                         ui.column().w(Sizing::FILL).gap(1.0).body(
                                                             |ui| {
                                                                 ui.text(t_pub(
-                                                                    "monitor_net_fallback",
+                                                                    MsgKey::MonitorNetFallback,
                                                                 ))
                                                                 .text_size(FS_CTRL)
                                                                 .font_medium()
                                                                 .text_color(p.text1);
                                                                 ui.text(t_pub(
-                                                                    "monitor_net_fallback_sub",
+                                                                    MsgKey::MonitorNetFallbackSub,
                                                                 ))
                                                                 .text_size(FS_META)
                                                                 .text_color(p.text3);
@@ -434,14 +434,14 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                     .body(|ui| {
                                                         let test_lbl = if rt.testing {
                                                             t_args(
-                                                                "monitor_net_speed_testing",
+                                                                MsgKey::MonitorNetSpeedTesting,
                                                                 &[
                                                                     &rt.test_done.to_string(),
                                                                     &rt.test_total.to_string(),
                                                                 ],
                                                             )
                                                         } else {
-                                                            t_pub("monitor_net_speed_test")
+                                                            t_pub(MsgKey::MonitorNetSpeedTest)
                                                         };
                                                         if ui
                                                             .button(&test_lbl)
@@ -456,7 +456,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                             && ghost_accent_btn(
                                                                 ui,
                                                                 p,
-                                                                &t_pub("monitor_net_restore_nodes"),
+                                                                &t_pub(MsgKey::MonitorNetRestoreNodes),
                                                                 None,
                                                             )
                                                         {
@@ -482,7 +482,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                             sheet_card(
                                                 ui,
                                                 p,
-                                                &t_pub("monitor_net_sec_nodes"),
+                                                &t_pub(MsgKey::MonitorNetSecNodes),
                                                 |ui| {
                                                     ui.row()
                                                         .w_fill()
@@ -490,7 +490,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                         .items_center()
                                                         .body(|ui| {
                                                             ui.text(t_args(
-                                                                "monitor_net_node_count",
+                                                                MsgKey::MonitorNetNodeCount,
                                                                 &[&ordered_nodes.len().to_string()],
                                                             ))
                                                             .text_size(FS_META)
@@ -511,19 +511,19 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                                 TagTone::Primary,
                                                             ),
                                                             AccelProbeStatus::Timeout => (
-                                                                t_pub("monitor_net_node_timeout"),
+                                                                t_pub(MsgKey::MonitorNetNodeTimeout),
                                                                 TagTone::Error,
                                                             ),
                                                             AccelProbeStatus::Blocked => (
-                                                                t_pub("monitor_net_node_blocked"),
+                                                                t_pub(MsgKey::MonitorNetNodeBlocked),
                                                                 TagTone::Error,
                                                             ),
                                                             AccelProbeStatus::Cooling => (
-                                                                t_pub("monitor_net_node_cooling"),
+                                                                t_pub(MsgKey::MonitorNetNodeCooling),
                                                                 TagTone::Warning,
                                                             ),
                                                             AccelProbeStatus::Untested => (
-                                                                t_pub("monitor_net_node_untested"),
+                                                                t_pub(MsgKey::MonitorNetNodeUntested),
                                                                 TagTone::Neutral,
                                                             ),
                                                         };
@@ -541,7 +541,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                                 .size(13.0)
                                                                 .text_color(p.primary);
                                                             ui.text(t_pub(
-                                                                "monitor_net_direct_row",
+                                                                MsgKey::MonitorNetDirectRow,
                                                             ))
                                                             .w(Sizing::FILL)
                                                             .text_size(FS_SUB)
@@ -570,19 +570,19 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                                 TagTone::Success,
                                                             ),
                                                             AccelProbeStatus::Timeout => (
-                                                                t_pub("monitor_net_node_timeout"),
+                                                                t_pub(MsgKey::MonitorNetNodeTimeout),
                                                                 TagTone::Error,
                                                             ),
                                                             AccelProbeStatus::Blocked => (
-                                                                t_pub("monitor_net_node_blocked"),
+                                                                t_pub(MsgKey::MonitorNetNodeBlocked),
                                                                 TagTone::Error,
                                                             ),
                                                             AccelProbeStatus::Cooling => (
-                                                                t_pub("monitor_net_node_cooling"),
+                                                                t_pub(MsgKey::MonitorNetNodeCooling),
                                                                 TagTone::Warning,
                                                             ),
                                                             AccelProbeStatus::Untested => (
-                                                                t_pub("monitor_net_node_untested"),
+                                                                t_pub(MsgKey::MonitorNetNodeUntested),
                                                                 TagTone::Neutral,
                                                             ),
                                                         };
@@ -625,7 +625,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                                         ui,
                                                                         p,
                                                                         IconName::Trash,
-                                                                        &t_pub("ctx_delete"),
+                                                                        &t_pub(MsgKey::CtxDelete),
                                                                         true,
                                                                         false,
                                                                     )
@@ -653,13 +653,13 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                                     .custom_node_input,
                                                             )
                                                             .placeholder(t_pub(
-                                                                "monitor_net_add_node_ph",
+                                                                MsgKey::MonitorNetAddNodePh,
                                                             ))
                                                             .small()
                                                             .w(Sizing::FILL);
                                                             if ui
                                                                 .button(t_pub(
-                                                                    "monitor_net_add_node_btn",
+                                                                    MsgKey::MonitorNetAddNodeBtn,
                                                                 ))
                                                                 .small()
                                                                 .clicked()
@@ -675,7 +675,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                                 &mut state.monitor.sub_url_input,
                                                             )
                                                             .placeholder(t_pub(
-                                                                "monitor_net_sub_ph",
+                                                                MsgKey::MonitorNetSubPh,
                                                             ))
                                                             .small()
                                                             .w(Sizing::FILL);
@@ -688,7 +688,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                                         .is_empty();
                                                             if ui
                                                                 .button(t_pub(
-                                                                    "monitor_net_sub_btn",
+                                                                    MsgKey::MonitorNetSubBtn,
                                                                 ))
                                                                 .small()
                                                                 .disabled(!can_fetch)
@@ -705,7 +705,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                     }
 
                                     // Card 4: Sync Frequency & Save Folder
-                                    sheet_card(ui, p, &t_pub("monitor_net_sec_sync"), |ui| {
+                                    sheet_card(ui, p, &t_pub(MsgKey::MonitorNetSecSync), |ui| {
                                         let mut on_open = mon_cfg.check_on_open;
                                         ui.row()
                                             .w_fill()
@@ -714,11 +714,11 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                             .gap(10.0)
                                             .body(|ui| {
                                                 ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
-                                                    ui.text(t_pub("monitor_net_check_on_open"))
+                                                    ui.text(t_pub(MsgKey::MonitorNetCheckOnOpen))
                                                         .text_size(FS_CTRL)
                                                         .font_medium()
                                                         .text_color(p.text1);
-                                                    ui.text(t_pub("monitor_net_check_on_open_sub"))
+                                                    ui.text(t_pub(MsgKey::MonitorNetCheckOnOpenSub))
                                                         .text_size(FS_META)
                                                         .text_color(p.text3);
                                                 });
@@ -730,12 +730,12 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                         }
 
                                         let freq_opts = [
-                                            t_pub("monitor_net_freq_manual"),
-                                            t_pub("monitor_net_freq_1h"),
-                                            t_pub("monitor_net_freq_3h"),
-                                            t_pub("monitor_net_freq_6h"),
-                                            t_pub("monitor_net_freq_12h"),
-                                            t_pub("monitor_net_freq_daily"),
+                                            t_pub(MsgKey::MonitorNetFreqManual),
+                                            t_pub(MsgKey::MonitorNetFreq1h),
+                                            t_pub(MsgKey::MonitorNetFreq3h),
+                                            t_pub(MsgKey::MonitorNetFreq6h),
+                                            t_pub(MsgKey::MonitorNetFreq12h),
+                                            t_pub(MsgKey::MonitorNetFreqDaily),
                                         ];
                                         let freq_refs: Vec<&str> =
                                             freq_opts.iter().map(String::as_str).collect();
@@ -754,11 +754,11 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                             .gap(10.0)
                                             .body(|ui| {
                                                 ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
-                                                    ui.text(t_pub("monitor_net_sync_freq"))
+                                                    ui.text(t_pub(MsgKey::MonitorNetSyncFreq))
                                                         .text_size(FS_CTRL)
                                                         .font_medium()
                                                         .text_color(p.text1);
-                                                    ui.text(t_pub("monitor_net_sync_freq_sub"))
+                                                    ui.text(t_pub(MsgKey::MonitorNetSyncFreqSub))
                                                         .text_size(FS_META)
                                                         .text_color(p.text3);
                                                 });
@@ -790,11 +790,11 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                             .gap(10.0)
                                             .body(|ui| {
                                                 ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
-                                                    ui.text(t_pub("monitor_net_notify"))
+                                                    ui.text(t_pub(MsgKey::MonitorNetNotify))
                                                         .text_size(FS_CTRL)
                                                         .font_medium()
                                                         .text_color(p.text1);
-                                                    ui.text(t_pub("monitor_net_notify_sub"))
+                                                    ui.text(t_pub(MsgKey::MonitorNetNotifySub))
                                                         .text_size(FS_META)
                                                         .text_color(p.text3);
                                                 });
@@ -802,12 +802,12 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                     if ghost_accent_btn(
                                                         ui,
                                                         p,
-                                                        &t_pub("monitor_net_notify_test"),
+                                                        &t_pub(MsgKey::MonitorNetNotifyTest),
                                                         None,
                                                     ) {
                                                         crate::tray::show_balloon(
-                                                            &t_pub("monitor_notify_title"),
-                                                            &t_pub("monitor_notify_test_body"),
+                                                            &t_pub(MsgKey::MonitorNotifyTitle),
+                                                            &t_pub(MsgKey::MonitorNotifyTestBody),
                                                         );
                                                     }
                                                     ui.switch(&mut notif, "");
@@ -831,7 +831,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                 .justify_between()
                                                 .items_center()
                                                 .body(|ui| {
-                                                    ui.text(t_pub("monitor_net_dl_dir"))
+                                                    ui.text(t_pub(MsgKey::MonitorNetDlDir))
                                                         .text_size(FS_SUB)
                                                         .font_medium()
                                                         .text_color(p.text2);
@@ -839,7 +839,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                         && ghost_accent_btn(
                                                             ui,
                                                             p,
-                                                            &t_pub("monitor_net_dl_dir_reset"),
+                                                            &t_pub(MsgKey::MonitorNetDlDirReset),
                                                             None,
                                                         )
                                                     {
@@ -862,7 +862,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                     ui.row().items_center().gap(6.0).body(|ui| {
                                                         if ui
                                                             .button(t_pub(
-                                                                "monitor_net_dl_dir_change",
+                                                                MsgKey::MonitorNetDlDirChange,
                                                             ))
                                                             .small()
                                                             .clicked()
@@ -871,7 +871,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                         }
                                                         if ui
                                                             .button(t_pub(
-                                                                "monitor_net_dl_dir_open",
+                                                                MsgKey::MonitorNetDlDirOpen,
                                                             ))
                                                             .small()
                                                             .clicked()
@@ -888,7 +888,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                     ui.with_theme_body(d_th, |ui| {
                                                         if ui
                                                             .button(t_pub(
-                                                                "monitor_net_dl_dir_clear",
+                                                                MsgKey::MonitorNetDlDirClear,
                                                             ))
                                                             .ghost()
                                                             .small()
@@ -910,11 +910,11 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                             .items_center()
                             .pt(10.0)
                             .body(|ui| {
-                                ui.text(t_pub("monitor_net_live_hint"))
+                                ui.text(t_pub(MsgKey::MonitorNetLiveHint))
                                     .text_size(FS_META)
                                     .text_color(p.text3);
                                 if ui
-                                    .button(t_pub("monitor_net_done"))
+                                    .button(t_pub(MsgKey::MonitorNetDone))
                                     .primary()
                                     .small()
                                     .clicked()
@@ -968,10 +968,10 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
             accel_changed = true;
             state.toast(
                 ToastKind::Success,
-                t_args("monitor_net_added_nodes", &[&added.to_string()]),
+                t_args(MsgKey::MonitorNetAddedNodes, &[&added.to_string()]),
             );
         } else {
-            state.toast(ToastKind::Warning, t_pub("monitor_net_no_valid_nodes"));
+            state.toast(ToastKind::Warning, t_pub(MsgKey::MonitorNetNoValidNodes));
         }
     }
 
@@ -1008,7 +1008,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                 state.monitor.token_unreadable = false;
                 state.monitor.token_username = None;
                 state.monitor.token_input.clear();
-                state.toast(ToastKind::Info, t_pub("monitor_net_token_cleared"));
+                state.toast(ToastKind::Info, t_pub(MsgKey::MonitorNetTokenCleared));
             }
             Err(err) => state.toast(ToastKind::Error, err),
         }
@@ -1036,7 +1036,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
 
     if pick_dl_dir_req {
         crate::ui::prepare_file_dialog(ui, state);
-        let dlg = FileDialog::open_folder().title(t_pub("monitor_net_dl_dir"));
+        let dlg = FileDialog::open_folder().title(t_pub(MsgKey::MonitorNetDlDir));
         ui.show_file_dialog("monitor_pick_dl_dir", dlg);
     }
 
@@ -1047,18 +1047,18 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
 
     if reset_dl_dir_req {
         match crate::edit_config(|c| c.github.accel.download_dir.clear()) {
-            Ok(()) => state.toast(ToastKind::Info, t_pub("monitor_net_dl_dir_reset_done")),
+            Ok(()) => state.toast(ToastKind::Info, t_pub(MsgKey::MonitorNetDlDirResetDone)),
             Err(err) => state.toast(ToastKind::Error, err),
         }
     }
 
     if let Some(dir) = clear_dl_dir_req {
         if state.monitor.active_download.is_some() {
-            state.toast(ToastKind::Warning, t_pub("monitor_net_dl_dir_busy"));
+            state.toast(ToastKind::Warning, t_pub(MsgKey::MonitorNetDlDirBusy));
         } else {
             let (count, bytes) = service::inspect_download_dir(&dir);
             if count == 0 {
-                state.toast(ToastKind::Info, t_pub("monitor_net_dl_dir_empty"));
+                state.toast(ToastKind::Info, t_pub(MsgKey::MonitorNetDlDirEmpty));
             } else {
                 state.monitor.pending_clear_dl_dir = Some((dir, count, bytes));
                 state.open_confirm(ConfirmModal::ClearMonitorDownloads);

@@ -12,6 +12,7 @@ mod download;
 
 pub(crate) use apply::cleanup_on_startup;
 use apply::*;
+use candykit_core::i18n::MsgKey;
 use discover::*;
 use download::*;
 use std::io::Read;
@@ -261,7 +262,7 @@ fn spawn_check(manual: bool) {
         MANUAL_REQUESTED.store(false, Ordering::SeqCst);
         let explicit_answer = PROMPT_AFTER_CHECK.swap(false, Ordering::SeqCst);
         if manual || explicit_answer {
-            report_error(crate::t_pub("update_err_start"));
+            report_error(crate::t_pub(MsgKey::UpdateErrStart));
         }
         crate::log_line(&format!(
             "self-update: failed to spawn the check thread: {error}"
@@ -306,7 +307,7 @@ fn begin_update_inner(version: String, explicit_channel: Option<&'static Channel
             });
             if panicked {
                 *lock(&PHASE) = fallback_phase();
-                report_error(crate::t_pub("update_err_interrupted"));
+                report_error(crate::t_pub(MsgKey::UpdateErrInterrupted));
             }
             // On success keep the gate until exit; a second UI click must
             // not start another script during the handover interval.
@@ -320,7 +321,7 @@ fn begin_update_inner(version: String, explicit_channel: Option<&'static Channel
         crate::log_line(&format!(
             "self-update: failed to spawn the apply thread: {error}"
         ));
-        report_error(crate::t_pub("update_err_start"));
+        report_error(crate::t_pub(MsgKey::UpdateErrStart));
     }
 }
 
@@ -372,7 +373,7 @@ fn run_check(manual: bool) {
     *lock(&PHASE) = Phase::Checking;
     notify_ui(true);
     let mut result: Result<(Option<String>, &'static Channel), String> =
-        Err(crate::t_pub("update_err_interrupted"));
+        Err(crate::t_pub(MsgKey::UpdateErrInterrupted));
     // Keep BUSY owned while recovering, so a panic cannot strand Checking
     // or reset a newer round started by another click.
     // Auto checks only consider stable releases; manual checks also see
@@ -418,7 +419,8 @@ fn run_check(manual: bool) {
                     });
                 }
             } else if manual || explicit_answer {
-                *lock(&FEEDBACK) = Some(crate::t_args("update_up_to_date", &[crate::APP_VERSION]));
+                *lock(&FEEDBACK) =
+                    Some(crate::t_args(MsgKey::UpdateUpToDate, &[crate::APP_VERSION]));
             }
         }
         Err(error) => {
@@ -463,7 +465,7 @@ fn acquire_busy_for_apply() -> bool {
 fn apply_flow(version: String, explicit_channel: Option<&'static Channel>) -> bool {
     if !acquire_busy_for_apply() {
         crate::log_line("self-update: the busy gate never freed; the confirmed update was dropped");
-        report_error(crate::t_pub("update_err_busy"));
+        report_error(crate::t_pub(MsgKey::UpdateErrBusy));
         return false;
     }
     let _reset = BusyGuard;
@@ -473,7 +475,7 @@ fn apply_flow(version: String, explicit_channel: Option<&'static Channel>) -> bo
     // confirms carry their own validated (version, channel) directly.
     let channel = if let Some(channel) = explicit_channel {
         if !is_newer_semver(&version) {
-            report_error(crate::t_pub("update_err_version_mismatch"));
+            report_error(crate::t_pub(MsgKey::UpdateErrVersionMismatch));
             return false;
         }
         channel
@@ -484,7 +486,7 @@ fn apply_flow(version: String, explicit_channel: Option<&'static Channel>) -> bo
                 crate::log_line(&format!(
                     "self-update: {version} is no longer offered; the confirmed apply was skipped"
                 ));
-                report_error(crate::t_pub("update_err_version_mismatch"));
+                report_error(crate::t_pub(MsgKey::UpdateErrVersionMismatch));
                 return false;
             }
         }
@@ -564,7 +566,7 @@ fn preview_apply(version: String) {
         *lock(&PHASE) = Phase::Ready(version);
         notify_ui(true);
     }
-    *lock(&FEEDBACK) = Some(crate::t_pub("update_preview_feedback"));
+    *lock(&FEEDBACK) = Some(crate::t_pub(MsgKey::UpdatePreviewFeedback));
     notify_ui(true);
 }
 /// A verified staged update remains usable without another download. A

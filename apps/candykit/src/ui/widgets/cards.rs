@@ -1,4 +1,5 @@
 use super::*;
+use candykit_core::i18n::MsgKey;
 
 pub fn section_label(ui: &mut Ui<'_>, p: &CandyPalette, text: &str) {
     ui.text(text)
@@ -290,7 +291,7 @@ fn drawer_header_inner(
                     ui,
                     p,
                     IconName::Close,
-                    &crate::t_pub("btn_close"),
+                    &crate::t_pub(MsgKey::BtnClose),
                     false,
                     false,
                 ) {

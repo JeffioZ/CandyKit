@@ -4,6 +4,7 @@
 //! `restart`, `lock`, `logoff`, `screen off`), `autostart`, and `version`
 //! run in-process.
 
+use candykit_core::i18n::MsgKey;
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
@@ -276,7 +277,7 @@ pub fn send(request: &str) -> Option<String> {
 /// Runs the CLI in the current process. Returns the process exit code.
 pub fn run_cli(args: &[String]) -> i32 {
     let Some(command) = args.first() else {
-        console_println(&crate::t_pub("cli_usage"));
+        console_println(&crate::t_pub(MsgKey::CliUsage));
         return 0;
     };
     let rest = &args[1..];
@@ -289,7 +290,7 @@ pub fn run_cli(args: &[String]) -> i32 {
         _ => rest.is_empty(),
     };
     if !arguments_valid {
-        console_error(&crate::t_pub("cli_usage"));
+        console_error(&crate::t_pub(MsgKey::CliUsage));
         return 1;
     }
     match command.as_str() {
@@ -323,7 +324,7 @@ pub fn run_cli(args: &[String]) -> i32 {
                 valid = false;
             }
             if !valid {
-                console_println(&crate::t_pub("cli_usage_nosleep"));
+                console_println(&crate::t_pub(MsgKey::CliUsageNosleep));
                 return 1;
             }
             match mode {
@@ -354,7 +355,7 @@ pub fn run_cli(args: &[String]) -> i32 {
                 "on" | "off" | "toggle" => pipe_or_error(&format!("monitor:{mode}")),
                 "status" => pipe_or_error("status"),
                 _ => {
-                    console_println(&crate::t_pub("cli_usage_monitor"));
+                    console_println(&crate::t_pub(MsgKey::CliUsageMonitor));
                     1
                 }
             }
@@ -367,33 +368,33 @@ pub fn run_cli(args: &[String]) -> i32 {
                         .map(|p| p.to_string_lossy().to_string())
                         .unwrap_or_default();
                     if crate::system::autostart_enable(&exe) {
-                        console_println(&crate::t_pub("msg_autostart_enabled"));
+                        console_println(&crate::t_pub(MsgKey::MsgAutostartEnabled));
                         0
                     } else {
-                        console_println(&crate::t_pub("cli_autostart_enable_failed"));
+                        console_println(&crate::t_pub(MsgKey::CliAutostartEnableFailed));
                         1
                     }
                 }
                 "disable" => {
                     if crate::system::autostart_disable() {
-                        console_println(&crate::t_pub("msg_autostart_disabled"));
+                        console_println(&crate::t_pub(MsgKey::MsgAutostartDisabled));
                         0
                     } else {
-                        console_println(&crate::t_pub("cli_autostart_disable_failed"));
+                        console_println(&crate::t_pub(MsgKey::CliAutostartDisableFailed));
                         1
                     }
                 }
                 "status" => {
                     let state = if crate::system::autostart_is_enabled() {
-                        crate::t_pub("cli_autostart_enabled")
+                        crate::t_pub(MsgKey::CliAutostartEnabled)
                     } else {
-                        crate::t_pub("cli_autostart_disabled")
+                        crate::t_pub(MsgKey::CliAutostartDisabled)
                     };
                     console_println(&state);
                     0
                 }
                 _ => {
-                    console_println(&crate::t_pub("cli_usage_autostart"));
+                    console_println(&crate::t_pub(MsgKey::CliUsageAutostart));
                     1
                 }
             }
@@ -406,12 +407,12 @@ pub fn run_cli(args: &[String]) -> i32 {
             0
         }
         "--help" | "-h" | "help" => {
-            console_println(&crate::t_pub("cli_usage"));
+            console_println(&crate::t_pub(MsgKey::CliUsage));
             0
         }
         _ => {
-            console_println(&crate::t_pub("cli_unknown"));
-            console_println(&crate::t_pub("cli_usage"));
+            console_println(&crate::t_pub(MsgKey::CliUnknown));
+            console_println(&crate::t_pub(MsgKey::CliUsage));
             1
         }
     }
@@ -473,7 +474,7 @@ fn run_hosts_cli(args: &[String]) -> i32 {
             {
                 Ok(_) => {
                     let _ = send("hosts:reload");
-                    console_println(&crate::t_pub("hosts_toast_applied"));
+                    console_println(&crate::t_pub(MsgKey::HostsToastApplied));
                     0
                 }
                 Err(err) => {
@@ -515,7 +516,7 @@ fn run_hosts_cli(args: &[String]) -> i32 {
                 return 1;
             }
             let _ = send("hosts:reload");
-            console_println(&crate::t_pub("hosts_toast_refreshed"));
+            console_println(&crate::t_pub(MsgKey::HostsToastRefreshed));
             0
         }
         _ => {
@@ -548,22 +549,22 @@ fn direct_action(action: &str) -> i32 {
         let available = suspend_available(action == "hibernate");
         if !available {
             let key = if action == "hibernate" {
-                "cli_error_hibernate_unavailable"
+                MsgKey::CliErrorHibernateUnavailable
             } else {
-                "cli_error_sleep_unavailable"
+                MsgKey::CliErrorSleepUnavailable
             };
             console_error(&crate::t_pub(key));
             return 1;
         }
     }
     let progress_key = match action {
-        "sleep" => Some("msg_sleeping"),
-        "hibernate" => Some("msg_hibernating"),
-        "shutdown" => Some("msg_shutting_down"),
-        "restart" => Some("msg_restarting"),
-        "lock" => Some("msg_locking"),
-        "screen_off" => Some("msg_screen_off"),
-        "logoff" => Some("msg_logging_off"),
+        "sleep" => Some(MsgKey::MsgSleeping),
+        "hibernate" => Some(MsgKey::MsgHibernating),
+        "shutdown" => Some(MsgKey::MsgShuttingDown),
+        "restart" => Some(MsgKey::MsgRestarting),
+        "lock" => Some(MsgKey::MsgLocking),
+        "screen_off" => Some(MsgKey::MsgScreenOff),
+        "logoff" => Some(MsgKey::MsgLoggingOff),
         _ => None,
     };
     if let Some(key) = progress_key {
@@ -597,7 +598,7 @@ fn pipe_or_error(request: &str) -> i32 {
         Some(reply) => {
             // Go protocol: "err:"-prefixed replies go to stderr with exit 1.
             if let Some(detail) = reply.strip_prefix("err:") {
-                console_error(&crate::t_args("cli_error_detail", &[detail.trim()]));
+                console_error(&crate::t_args(MsgKey::CliErrorDetail, &[detail.trim()]));
                 1
             } else {
                 console_println(&reply);
@@ -605,7 +606,7 @@ fn pipe_or_error(request: &str) -> i32 {
             }
         }
         None => {
-            console_error(&crate::t_pub("cli_error_tray_not_running"));
+            console_error(&crate::t_pub(MsgKey::CliErrorTrayNotRunning));
             1
         }
     }

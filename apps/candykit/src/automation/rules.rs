@@ -4,6 +4,7 @@
 //! Validation identifies rule fields; controls and focus belong to the UI.
 
 use candykit_core::automation as auto;
+use candykit_core::i18n::MsgKey;
 
 use crate::t_pub;
 
@@ -24,17 +25,17 @@ pub(crate) fn fill_template(template: &str, values: &[&str]) -> String {
 
 pub(crate) fn action_label(value: &str) -> String {
     let key = match value {
-        auto::ACTION_STAY_AWAKE => "automation_action_stay_awake",
-        auto::ACTION_PAUSE_STAY_AWAKE => "automation_action_pause_stay_awake",
-        auto::ACTION_ENABLE_IDLE => "automation_action_enable_idle",
-        auto::ACTION_PAUSE_IDLE => "automation_action_pause_idle",
-        auto::ACTION_LOCK => "menu_lock",
-        auto::ACTION_SLEEP => "menu_sleep",
-        auto::ACTION_HIBERNATE => "menu_hibernate",
-        auto::ACTION_SHUTDOWN => "menu_shutdown",
-        auto::ACTION_RESTART => "menu_restart",
-        auto::ACTION_SCREEN_OFF => "menu_action_screen_off",
-        auto::ACTION_LOGOFF => "menu_action_logoff",
+        auto::ACTION_STAY_AWAKE => MsgKey::AutomationActionStayAwake,
+        auto::ACTION_PAUSE_STAY_AWAKE => MsgKey::AutomationActionPauseStayAwake,
+        auto::ACTION_ENABLE_IDLE => MsgKey::AutomationActionEnableIdle,
+        auto::ACTION_PAUSE_IDLE => MsgKey::AutomationActionPauseIdle,
+        auto::ACTION_LOCK => MsgKey::MenuLock,
+        auto::ACTION_SLEEP => MsgKey::MenuSleep,
+        auto::ACTION_HIBERNATE => MsgKey::MenuHibernate,
+        auto::ACTION_SHUTDOWN => MsgKey::MenuShutdown,
+        auto::ACTION_RESTART => MsgKey::MenuRestart,
+        auto::ACTION_SCREEN_OFF => MsgKey::MenuActionScreenOff,
+        auto::ACTION_LOGOFF => MsgKey::MenuActionLogoff,
         _ => return value.to_string(),
     };
     t_pub(key)
@@ -42,17 +43,17 @@ pub(crate) fn action_label(value: &str) -> String {
 
 pub(crate) fn trigger_label(value: &str) -> String {
     let key = match value {
-        auto::TRIGGER_PROCESS_RUNNING => "trigger_process_running",
-        auto::TRIGGER_PROCESS_STARTED => "trigger_process_started",
-        auto::TRIGGER_PROCESS_EXITED => "trigger_process_exited",
-        auto::TRIGGER_TIME_WINDOW => "trigger_time_window",
-        auto::TRIGGER_ONCE => "trigger_once",
-        auto::TRIGGER_DAILY => "trigger_daily",
-        auto::TRIGGER_WEEKLY => "trigger_weekly",
-        auto::TRIGGER_SESSION_LOCKED => "trigger_session_locked",
-        auto::TRIGGER_SESSION_UNLOCKED => "trigger_session_unlocked",
-        auto::TRIGGER_ON_RESUME => "trigger_on_resume",
-        auto::TRIGGER_BATTERY_BELOW => "trigger_battery_below",
+        auto::TRIGGER_PROCESS_RUNNING => MsgKey::TriggerProcessRunning,
+        auto::TRIGGER_PROCESS_STARTED => MsgKey::TriggerProcessStarted,
+        auto::TRIGGER_PROCESS_EXITED => MsgKey::TriggerProcessExited,
+        auto::TRIGGER_TIME_WINDOW => MsgKey::TriggerTimeWindow,
+        auto::TRIGGER_ONCE => MsgKey::TriggerOnce,
+        auto::TRIGGER_DAILY => MsgKey::TriggerDaily,
+        auto::TRIGGER_WEEKLY => MsgKey::TriggerWeekly,
+        auto::TRIGGER_SESSION_LOCKED => MsgKey::TriggerSessionLocked,
+        auto::TRIGGER_SESSION_UNLOCKED => MsgKey::TriggerSessionUnlocked,
+        auto::TRIGGER_ON_RESUME => MsgKey::TriggerOnResume,
+        auto::TRIGGER_BATTERY_BELOW => MsgKey::TriggerBatteryBelow,
         _ => return value.to_string(),
     };
     t_pub(key)
@@ -60,9 +61,9 @@ pub(crate) fn trigger_label(value: &str) -> String {
 
 pub(crate) fn logic_label(value: &str) -> String {
     let key = match value {
-        auto::LOGIC_ANY => "automation_process_any",
-        auto::LOGIC_ALL => "automation_process_all",
-        auto::LOGIC_NONE => "automation_process_none",
+        auto::LOGIC_ANY => MsgKey::AutomationProcessAny,
+        auto::LOGIC_ALL => MsgKey::AutomationProcessAll,
+        auto::LOGIC_NONE => MsgKey::AutomationProcessNone,
         _ => return value.to_string(),
     };
     t_pub(key)
@@ -70,9 +71,9 @@ pub(crate) fn logic_label(value: &str) -> String {
 
 pub(crate) fn blocked_label(value: &str) -> String {
     t_pub(if value == auto::BLOCKED_WAIT {
-        "automation_blocked_wait"
+        MsgKey::AutomationBlockedWait
     } else {
-        "automation_blocked_skip"
+        MsgKey::AutomationBlockedSkip
     })
 }
 
@@ -126,19 +127,19 @@ pub(crate) fn rule_summary(rule: &auto::Rule) -> String {
     let count = rule.processes.len().to_string();
     match rule.trigger.as_str() {
         auto::TRIGGER_PROCESS_RUNNING => fill_template(
-            &t_pub("automation_summary_process_running"),
+            &t_pub(MsgKey::AutomationSummaryProcessRunning),
             &[&action, &count],
         ),
         auto::TRIGGER_PROCESS_STARTED => fill_template(
-            &t_pub("automation_summary_process_started"),
+            &t_pub(MsgKey::AutomationSummaryProcessStarted),
             &[&action, &count],
         ),
         auto::TRIGGER_PROCESS_EXITED => fill_template(
-            &t_pub("automation_summary_process_exited"),
+            &t_pub(MsgKey::AutomationSummaryProcessExited),
             &[&action, &count],
         ),
         auto::TRIGGER_TIME_WINDOW => fill_template(
-            &t_pub("automation_summary_time_window"),
+            &t_pub(MsgKey::AutomationSummaryTimeWindow),
             &[
                 &action,
                 &rule.time,
@@ -147,27 +148,28 @@ pub(crate) fn rule_summary(rule: &auto::Rule) -> String {
             ],
         ),
         auto::TRIGGER_ONCE => fill_template(
-            &t_pub("automation_summary_once"),
+            &t_pub(MsgKey::AutomationSummaryOnce),
             &[&action, &rule.date, &rule.time],
         ),
-        auto::TRIGGER_DAILY => {
-            fill_template(&t_pub("automation_summary_daily"), &[&action, &rule.time])
-        }
+        auto::TRIGGER_DAILY => fill_template(
+            &t_pub(MsgKey::AutomationSummaryDaily),
+            &[&action, &rule.time],
+        ),
         auto::TRIGGER_WEEKLY => fill_template(
-            &t_pub("automation_summary_weekly"),
+            &t_pub(MsgKey::AutomationSummaryWeekly),
             &[&action, &day_summary(&rule.days), &rule.time],
         ),
         auto::TRIGGER_SESSION_LOCKED => {
-            fill_template(&t_pub("automation_summary_session"), &[&action])
+            fill_template(&t_pub(MsgKey::AutomationSummarySession), &[&action])
         }
         auto::TRIGGER_SESSION_UNLOCKED => {
-            fill_template(&t_pub("automation_summary_session_unlocked"), &[&action])
+            fill_template(&t_pub(MsgKey::AutomationSummarySessionUnlocked), &[&action])
         }
         auto::TRIGGER_ON_RESUME => {
-            fill_template(&t_pub("automation_summary_on_resume"), &[&action])
+            fill_template(&t_pub(MsgKey::AutomationSummaryOnResume), &[&action])
         }
         auto::TRIGGER_BATTERY_BELOW => fill_template(
-            &t_pub("automation_summary_battery"),
+            &t_pub(MsgKey::AutomationSummaryBattery),
             &[&action, &rule.battery_level.to_string()],
         ),
         _ => action,
@@ -180,22 +182,33 @@ pub(crate) fn day_summary(days: &[String]) -> String {
     let contains = |key: &str| days.iter().any(|d| d.trim().eq_ignore_ascii_case(key));
 
     if week.iter().all(|d| contains(d)) {
-        return t_pub("automation_days_everyday");
+        return t_pub(MsgKey::AutomationDaysEveryday);
     }
     let workdays = !contains("sat") && !contains("sun") && week[..5].iter().all(|d| contains(d));
     if workdays {
-        return t_pub("automation_days_workdays");
+        return t_pub(MsgKey::AutomationDaysWorkdays);
     }
 
     let mut labels = Vec::new();
-    for day in week {
+    for (day, key) in [
+        ("mon", MsgKey::AutomationDayMon),
+        ("tue", MsgKey::AutomationDayTue),
+        ("wed", MsgKey::AutomationDayWed),
+        ("thu", MsgKey::AutomationDayThu),
+        ("fri", MsgKey::AutomationDayFri),
+        ("sat", MsgKey::AutomationDaySat),
+        ("sun", MsgKey::AutomationDaySun),
+    ] {
         if !contains(day) {
             continue;
         }
-        let day_label = t_pub(&format!("automation_day_{day}"));
-        labels.push(crate::t_args("automation_day_summary_item", &[&day_label]));
+        let day_label = t_pub(key);
+        labels.push(crate::t_args(
+            MsgKey::AutomationDaySummaryItem,
+            &[&day_label],
+        ));
     }
-    labels.join(&t_pub("automation_days_separator"))
+    labels.join(&t_pub(MsgKey::AutomationDaysSeparator))
 }
 
 pub(crate) fn save_rules_to_config(
@@ -210,19 +223,19 @@ pub(crate) fn template_rule(index: usize) -> auto::Rule {
     let mut rule = default_rule();
     match index {
         0 => {
-            rule.name = t_pub("automation_template_process_awake");
+            rule.name = t_pub(MsgKey::AutomationTemplateProcessAwake);
             rule.action = auto::ACTION_STAY_AWAKE.into();
             rule.trigger = auto::TRIGGER_PROCESS_RUNNING.into();
         }
         1 => {
-            rule.name = t_pub("automation_template_night_shutdown");
+            rule.name = t_pub(MsgKey::AutomationTemplateNightShutdown);
             rule.action = auto::ACTION_SHUTDOWN.into();
             rule.trigger = auto::TRIGGER_DAILY.into();
             rule.time = "23:30".into();
             rule.warning_seconds = 60;
         }
         2 => {
-            rule.name = t_pub("automation_template_work_awake");
+            rule.name = t_pub(MsgKey::AutomationTemplateWorkAwake);
             rule.action = auto::ACTION_STAY_AWAKE.into();
             rule.trigger = auto::TRIGGER_TIME_WINDOW.into();
             rule.time = "09:00".into();
@@ -233,7 +246,7 @@ pub(crate) fn template_rule(index: usize) -> auto::Rule {
                 .collect();
         }
         3 => {
-            rule.name = t_pub("automation_template_low_battery");
+            rule.name = t_pub(MsgKey::AutomationTemplateLowBattery);
             rule.action = auto::ACTION_HIBERNATE.into();
             rule.trigger = auto::TRIGGER_BATTERY_BELOW.into();
             rule.battery_level = 20;
@@ -354,12 +367,12 @@ pub(crate) fn validate_draft(
     draft: &auto::Rule,
     previous: Option<&auto::Rule>,
 ) -> Option<(ValidationField, String)> {
-    let t = |key: &str| t_pub(key);
+    let t = |key: MsgKey| t_pub(key);
     let trigger = draft.trigger.as_str();
     if trigger == auto::TRIGGER_BATTERY_BELOW && !(1..=95).contains(&draft.battery_level) {
         return Some((
             ValidationField::BatteryLevel,
-            t("automation_error_battery_level"),
+            t(MsgKey::AutomationErrorBatteryLevel),
         ));
     }
     let needs_process = matches!(
@@ -369,18 +382,18 @@ pub(crate) fn validate_draft(
     if needs_process && draft.processes.is_empty() {
         return Some((
             ValidationField::Processes,
-            t("automation_error_process_required"),
+            t(MsgKey::AutomationErrorProcessRequired),
         ));
     }
     if trigger == auto::TRIGGER_ONCE && !parse_date(&draft.date) {
-        return Some((ValidationField::Date, t("automation_error_date")));
+        return Some((ValidationField::Date, t(MsgKey::AutomationErrorDate)));
     }
     if matches!(
         trigger,
         auto::TRIGGER_ONCE | auto::TRIGGER_DAILY | auto::TRIGGER_WEEKLY | auto::TRIGGER_TIME_WINDOW
     ) && !parse_time(&draft.time)
     {
-        return Some((ValidationField::Time, t("automation_error_time")));
+        return Some((ValidationField::Time, t(MsgKey::AutomationErrorTime)));
     }
     // Historical one-shot tasks remain editable. Require a future time only
     // when creating, re-enabling or changing an enabled one-shot schedule.
@@ -402,22 +415,22 @@ pub(crate) fn validate_draft(
             } else {
                 ValidationField::Time
             };
-            return Some((field, t("automation_error_future_time")));
+            return Some((field, t(MsgKey::AutomationErrorFutureTime)));
         }
     }
     if trigger == auto::TRIGGER_TIME_WINDOW && !parse_time(&draft.end_time) {
-        return Some((ValidationField::EndTime, t("automation_error_end_time")));
+        return Some((ValidationField::EndTime, t(MsgKey::AutomationErrorEndTime)));
     }
     if matches!(trigger, auto::TRIGGER_WEEKLY | auto::TRIGGER_TIME_WINDOW) && draft.days.is_empty()
     {
-        return Some((ValidationField::Days, t("automation_error_days")));
+        return Some((ValidationField::Days, t(MsgKey::AutomationErrorDays)));
     }
     if draft.action == "enable_idle_monitor"
         && (draft.idle_minutes <= 0 || draft.idle_minutes > auto::MAX_IDLE_MINUTES)
     {
         return Some((
             ValidationField::IdleMinutes,
-            t("automation_error_idle_minutes"),
+            t(MsgKey::AutomationErrorIdleMinutes),
         ));
     }
     if auto::is_event_action(&draft.action)
@@ -425,7 +438,7 @@ pub(crate) fn validate_draft(
     {
         return Some((
             ValidationField::WarningSeconds,
-            t("automation_error_warning"),
+            t(MsgKey::AutomationErrorWarning),
         ));
     }
     if auto::is_event_action(&draft.action)
@@ -437,7 +450,7 @@ pub(crate) fn validate_draft(
     {
         return Some((
             ValidationField::MaxWaitMinutes,
-            t("automation_error_max_wait"),
+            t(MsgKey::AutomationErrorMaxWait),
         ));
     }
     None

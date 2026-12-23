@@ -41,7 +41,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     drawer.picker_error = None;
                 } else {
                     drawer.picker_error = Some(t_args(
-                        "process_picker_limit",
+                        MsgKey::ProcessPickerLimit,
                         &[&auto::MAX_PROCESSES_PER_RULE.to_string()],
                     ));
                 }
@@ -108,7 +108,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .body(|ui| {
                                 ui.row().w(Sizing::FILL).items_center().gap(6.0).body(|ui| {
                                     if drawer.picker_open {
-                                        let back_tip = t_pub("btn_back_edit");
+                                        let back_tip = t_pub(MsgKey::BtnBackEdit);
                                         if ghost_icon_btn(
                                             ui,
                                             p,
@@ -124,7 +124,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                 .tasks()
                                                 .cancel(SLOT_AUTO_PICKER);
                                         }
-                                        let title = t_pub("process_picker_heading");
+                                        let title = t_pub(MsgKey::ProcessPickerHeading);
                                         let mut t_el = ui
                                             .text(&title)
                                             .w(Sizing::FILL)
@@ -138,9 +138,9 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                         drop(t_el);
                                     } else {
                                         let title = if drawer.editing_id.is_some() {
-                                            t_pub("automation_edit_title")
+                                            t_pub(MsgKey::AutomationEditTitle)
                                         } else {
-                                            t_pub("automation_new_title")
+                                            t_pub(MsgKey::AutomationNewTitle)
                                         };
                                         let mut t_el = ui
                                             .text(&title)
@@ -161,7 +161,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                         ui,
                                         p,
                                         IconName::Close,
-                                        &t_pub("btn_close"),
+                                        &t_pub(MsgKey::BtnClose),
                                         false,
                                         false,
                                     )
@@ -213,8 +213,8 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     if want_browse_exe {
         crate::ui::prepare_file_dialog(ui, state);
         let dlg = FileDialog::open_file()
-            .title(t_pub("process_picker_browse_title"))
-            .filter(t_pub("process_picker_exe_filter"), &["exe"]);
+            .title(t_pub(MsgKey::ProcessPickerBrowseTitle))
+            .filter(t_pub(MsgKey::ProcessPickerExeFilter), &["exe"]);
         ui.show_file_dialog("browse_process_exe", dlg);
     }
 
@@ -302,9 +302,9 @@ fn render_auto_form(
         .gap(12.0)
         .body(|ui| {
             // ---- Card 1: Basic Settings ------------------------------------
-            sheet_card(ui, p, &t_pub("automation_basics"), |ui| {
+            sheet_card(ui, p, &t_pub(MsgKey::AutomationBasics), |ui| {
                 ui.column().w_fill().gap(4.0).body(|ui| {
-                    ui.text(t_pub("automation_name"))
+                    ui.text(t_pub(MsgKey::AutomationName))
                         .text_size(FS_SUB)
                         .font_medium()
                         .text_color(p.text2);
@@ -312,7 +312,7 @@ fn render_auto_form(
                         .small()
                         .w_fill()
                         .max_length(80)
-                        .placeholder(t_pub("automation_name_placeholder"));
+                        .placeholder(t_pub(MsgKey::AutomationNamePlaceholder));
                 });
 
                 let mut action_choices = Vec::new();
@@ -354,7 +354,7 @@ fn render_auto_form(
 
                 ui.grid_cols(2).w_fill().gap(8.0).body(|ui| {
                     ui.column().w_fill().gap(4.0).body(|ui| {
-                        ui.text(t_pub("automation_action"))
+                        ui.text(t_pub(MsgKey::AutomationAction))
                             .text_size(FS_SUB)
                             .font_medium()
                             .text_color(p.text2);
@@ -367,7 +367,7 @@ fn render_auto_form(
                             &action_choices,
                             Sizing::FILL,
                             false,
-                            Some(&t_pub("tip_automation_action")),
+                            Some(&t_pub(MsgKey::TipAutomationAction)),
                         ) {
                             drawer.draft.action = picked;
                             let valid = rules::trigger_keys_for(&drawer.draft.action);
@@ -378,7 +378,7 @@ fn render_auto_form(
                         }
                     });
                     ui.column().w_fill().gap(4.0).body(|ui| {
-                        ui.text(t_pub("automation_trigger"))
+                        ui.text(t_pub(MsgKey::AutomationTrigger))
                             .text_size(FS_SUB)
                             .font_medium()
                             .text_color(p.text2);
@@ -421,7 +421,7 @@ fn render_auto_form(
             if has_trigger_fields {
                 let d = &mut drawer.draft;
                 let err_slot = &mut drawer.error;
-                sheet_card(ui, p, &t_pub("automation_trigger_conditions"), |ui| {
+                sheet_card(ui, p, &t_pub(MsgKey::AutomationTriggerConditions), |ui| {
                     if is_once {
                         ui.row()
                             .w_fill()
@@ -429,7 +429,7 @@ fn render_auto_form(
                             .items_center()
                             .gap(6.0)
                             .body(|ui| {
-                                ui.text(t_pub("auto_date_time"))
+                                ui.text(t_pub(MsgKey::AutoDateTime))
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
@@ -454,7 +454,7 @@ fn render_auto_form(
                             .justify_between()
                             .items_center()
                             .body(|ui| {
-                                ui.text(t_pub("auto_exec_time_24"))
+                                ui.text(t_pub(MsgKey::AutoExecTime24))
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
@@ -470,7 +470,7 @@ fn render_auto_form(
                             .justify_between()
                             .items_center()
                             .body(|ui| {
-                                ui.text(t_pub("auto_active_window"))
+                                ui.text(t_pub(MsgKey::AutoActiveWindow))
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
@@ -489,7 +489,7 @@ fn render_auto_form(
                                 .justify_between()
                                 .items_center()
                                 .body(|ui| {
-                                    ui.text(t_pub("auto_weekdays"))
+                                    ui.text(t_pub(MsgKey::AutoWeekdays))
                                         .text_size(FS_SUB)
                                         .font_medium()
                                         .text_color(p.text2);
@@ -497,7 +497,7 @@ fn render_auto_form(
                                         if ghost_accent_btn(
                                             ui,
                                             p,
-                                            &t_pub("automation_days_workdays"),
+                                            &t_pub(MsgKey::AutomationDaysWorkdays),
                                             None,
                                         ) {
                                             d.days = vec![
@@ -511,7 +511,7 @@ fn render_auto_form(
                                         if ghost_accent_btn(
                                             ui,
                                             p,
-                                            &t_pub("automation_days_everyday"),
+                                            &t_pub(MsgKey::AutomationDaysEveryday),
                                             None,
                                         ) {
                                             d.days = WEEKDAYS
@@ -544,7 +544,7 @@ fn render_auto_form(
                             .justify_between()
                             .items_center()
                             .body(|ui| {
-                                ui.text(t_pub("automation_battery_level"))
+                                ui.text(t_pub(MsgKey::AutomationBatteryLevel))
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
@@ -572,7 +572,7 @@ fn render_auto_form(
                             .justify_between()
                             .items_center()
                             .body(|ui| {
-                                ui.text(t_pub("auto_match_logic"))
+                                ui.text(t_pub(MsgKey::AutoMatchLogic))
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
@@ -582,7 +582,7 @@ fn render_auto_form(
                                     &logic_refs,
                                     Sizing::Fixed(W_CTRL_SM),
                                     false,
-                                    Some(&t_pub("tip_process_logic")),
+                                    Some(&t_pub(MsgKey::TipProcessLogic)),
                                 ) {
                                     d.process_logic = logic_keys[next].into();
                                 }
@@ -594,7 +594,7 @@ fn render_auto_form(
                                 .items_center()
                                 .gap(8.0)
                                 .body(|ui| {
-                                    let empty_proc = t_pub("automation_no_processes");
+                                    let empty_proc = t_pub(MsgKey::AutomationNoProcesses);
                                     let mut ep_el = ui
                                         .text(&empty_proc)
                                         .text_size(FS_SUB)
@@ -606,7 +606,7 @@ fn render_auto_form(
                                     }
                                     drop(ep_el);
                                     if ui
-                                        .button(t_pub("automation_choose_processes"))
+                                        .button(t_pub(MsgKey::AutomationChooseProcesses))
                                         .small()
                                         .clicked()
                                     {
@@ -622,7 +622,7 @@ fn render_auto_form(
                                 .body(|ui| {
                                     render_selected_process_chips(ui, &mut d.processes, false);
                                     if ui
-                                        .button(t_pub("automation_choose_processes"))
+                                        .button(t_pub(MsgKey::AutomationChooseProcesses))
                                         .small()
                                         .clicked()
                                     {
@@ -637,14 +637,14 @@ fn render_auto_form(
             // ---- Card 3: Action Options ------------------------------------
             if has_options {
                 let d = &mut drawer.draft;
-                sheet_card(ui, p, &t_pub("automation_action_options"), |ui| {
+                sheet_card(ui, p, &t_pub(MsgKey::AutomationActionOptions), |ui| {
                     if d.action == auto::ACTION_STAY_AWAKE {
                         ui.row()
                             .w_fill()
                             .justify_between()
                             .items_center()
                             .body(|ui| {
-                                ui.text(t_pub("automation_keep_screen"))
+                                ui.text(t_pub(MsgKey::AutomationKeepScreen))
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
@@ -662,7 +662,7 @@ fn render_auto_form(
                             .justify_between()
                             .items_center()
                             .body(|ui| {
-                                ui.text(t_pub("automation_idle_minutes"))
+                                ui.text(t_pub(MsgKey::AutomationIdleMinutes))
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
@@ -685,7 +685,7 @@ fn render_auto_form(
                             .justify_between()
                             .items_center()
                             .body(|ui| {
-                                ui.text(t_pub("automation_warning_seconds"))
+                                ui.text(t_pub(MsgKey::AutomationWarningSeconds))
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
@@ -695,7 +695,7 @@ fn render_auto_form(
                                     &mut warn,
                                     auto::MIN_WARNING_SECONDS,
                                     3600,
-                                    Some(&t_pub("tip_warning_seconds")),
+                                    Some(&t_pub(MsgKey::TipWarningSeconds)),
                                 ) {
                                     d.warning_seconds = warn;
                                 }
@@ -710,7 +710,7 @@ fn render_auto_form(
                                     .items_center()
                                     .gap(8.0)
                                     .body(|ui| {
-                                        ui.text(t_pub("automation_optional_process"))
+                                        ui.text(t_pub(MsgKey::AutomationOptionalProcess))
                                             .text_size(FS_CTRL)
                                             .font_medium()
                                             .text_color(p.text1);
@@ -720,7 +720,7 @@ fn render_auto_form(
                                                     ui,
                                                     p,
                                                     IconName::Close,
-                                                    &t_pub("tip_clear_processes"),
+                                                    &t_pub(MsgKey::TipClearProcesses),
                                                     true,
                                                     false,
                                                 )
@@ -728,9 +728,9 @@ fn render_auto_form(
                                                 d.processes.clear();
                                             }
                                             if ui
-                                                .button(t_pub("automation_choose_processes"))
+                                                .button(t_pub(MsgKey::AutomationChooseProcesses))
                                                 .small()
-                                                .tooltip(t_pub("tip_choose_processes"))
+                                                .tooltip(t_pub(MsgKey::TipChooseProcesses))
                                                 .clicked()
                                             {
                                                 want_open_picker = true;
@@ -756,7 +756,7 @@ fn render_auto_form(
                                         .justify_between()
                                         .items_center()
                                         .body(|ui| {
-                                            ui.text(t_pub("auto_match_logic"))
+                                            ui.text(t_pub(MsgKey::AutoMatchLogic))
                                                 .text_size(FS_CTRL)
                                                 .font_medium()
                                                 .text_color(p.text1);
@@ -766,7 +766,7 @@ fn render_auto_form(
                                                 &logic_refs,
                                                 Sizing::Fixed(W_CTRL_SM),
                                                 false,
-                                                Some(&t_pub("tip_process_logic")),
+                                                Some(&t_pub(MsgKey::TipProcessLogic)),
                                             ) {
                                                 d.process_logic = logic_keys[next].into();
                                             }
@@ -796,7 +796,7 @@ fn render_auto_form(
                                 .justify_between()
                                 .items_center()
                                 .body(|ui| {
-                                    ui.text(t_pub("automation_blocked_policy"))
+                                    ui.text(t_pub(MsgKey::AutomationBlockedPolicy))
                                         .text_size(FS_CTRL)
                                         .font_medium()
                                         .text_color(p.text1);
@@ -806,7 +806,7 @@ fn render_auto_form(
                                         &blocked_refs,
                                         Sizing::Fixed(W_CTRL_SM),
                                         false,
-                                        Some(&t_pub("tip_blocked_policy")),
+                                        Some(&t_pub(MsgKey::TipBlockedPolicy)),
                                     ) {
                                         d.blocked_policy = blocked_keys[next].into();
                                     }
@@ -823,7 +823,7 @@ fn render_auto_form(
                                     .justify_between()
                                     .items_center()
                                     .body(|ui| {
-                                        ui.text(t_pub("automation_max_wait"))
+                                        ui.text(t_pub(MsgKey::AutomationMaxWait))
                                             .text_size(FS_CTRL)
                                             .font_medium()
                                             .text_color(p.text1);
@@ -847,7 +847,7 @@ fn render_auto_form(
             // ---- Live Preview Box ------------------------------------------
             let preview_text = format!(
                 "{}{}",
-                t_pub("auto_drawer_preview"),
+                t_pub(MsgKey::AutoDrawerPreview),
                 rules::rule_summary(&drawer.draft)
             );
             ui.row()
@@ -885,14 +885,19 @@ fn render_auto_form(
         .pt(10.0)
         .body(|ui| {
             if ui
-                .button(t_pub("common_cancel"))
+                .button(t_pub(MsgKey::CommonCancel))
                 .outline()
                 .small()
                 .clicked()
             {
                 *close_now = true;
             }
-            if ui.button(t_pub("common_save")).primary().small().clicked() {
+            if ui
+                .button(t_pub(MsgKey::CommonSave))
+                .primary()
+                .small()
+                .clicked()
+            {
                 *save_now = true;
             }
         });

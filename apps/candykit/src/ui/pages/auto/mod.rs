@@ -13,6 +13,7 @@ use process_picker::{
 };
 
 use candykit_core::automation as auto;
+use candykit_core::i18n::MsgKey;
 use cpui::{Align, FileDialog, IconName, Side, Sizing, Ui};
 
 use crate::automation::processes;
@@ -31,21 +32,21 @@ use crate::ui::widgets::{
 };
 use crate::{cfg_map, t_args, t_pub};
 
-const WEEKDAYS: [(&str, &str); 7] = [
-    ("mon", "automation_day_mon"),
-    ("tue", "automation_day_tue"),
-    ("wed", "automation_day_wed"),
-    ("thu", "automation_day_thu"),
-    ("fri", "automation_day_fri"),
-    ("sat", "automation_day_sat"),
-    ("sun", "automation_day_sun"),
+const WEEKDAYS: [(&str, MsgKey); 7] = [
+    ("mon", MsgKey::AutomationDayMon),
+    ("tue", MsgKey::AutomationDayTue),
+    ("wed", MsgKey::AutomationDayWed),
+    ("thu", MsgKey::AutomationDayThu),
+    ("fri", MsgKey::AutomationDayFri),
+    ("sat", MsgKey::AutomationDaySat),
+    ("sun", MsgKey::AutomationDaySun),
 ];
 
 pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let master_on = cfg_map(|c| c.automation.enabled);
     let next_text = match crate::automation::next_scheduled() {
-        Some(next) => t_args("automation_next_format", &[&next]),
-        None => t_pub("automation_no_upcoming"),
+        Some(next) => t_args(MsgKey::AutomationNextFormat, &[&next]),
+        None => t_pub(MsgKey::AutomationNoUpcoming),
     };
     let text_op = ui.animate_with(
         "auto_header_op",
@@ -68,7 +69,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             });
 
             let btn = ui
-                .button(t_pub("auto_new_task"))
+                .button(t_pub(MsgKey::AutoNewTask))
                 .primary()
                 .small()
                 .icon(IconName::Plus)
@@ -80,14 +81,17 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 .align(Align::End)
                 .body(|ui| {
                     // Group 1: Blank starting point
-                    if ui.menu_item(t_pub("automation_template_blank")).clicked() {
+                    if ui
+                        .menu_item(t_pub(MsgKey::AutomationTemplateBlank))
+                        .clicked()
+                    {
                         state.open_auto_drawer(None, rules::default_rule());
                     }
                     ui.menu_separator();
                     // Group 2: Stay Awake state rules
                     for (idx, key) in [
-                        (0usize, "automation_template_process_awake"),
-                        (2, "automation_template_work_awake"),
+                        (0usize, MsgKey::AutomationTemplateProcessAwake),
+                        (2, MsgKey::AutomationTemplateWorkAwake),
                     ] {
                         if ui.menu_item(t_pub(key)).clicked() {
                             state.open_auto_drawer(None, rules::template_rule(idx));
@@ -96,8 +100,8 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     ui.menu_separator();
                     // Group 3: Scheduled & battery power rules
                     for (idx, key) in [
-                        (1usize, "automation_template_night_shutdown"),
-                        (3, "automation_template_low_battery"),
+                        (1usize, MsgKey::AutomationTemplateNightShutdown),
+                        (3, MsgKey::AutomationTemplateLowBattery),
                     ] {
                         if ui.menu_item(t_pub(key)).clicked() {
                             state.open_auto_drawer(None, rules::template_rule(idx));
@@ -106,9 +110,9 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     ui.menu_separator();
                     // Group 4: Quick one-shot countdowns (lightest -> heaviest)
                     for (idx, key) in [
-                        (6usize, "automation_template_sleep_30"),
-                        (4, "automation_template_shutdown_30"),
-                        (5, "automation_template_shutdown_60"),
+                        (6usize, MsgKey::AutomationTemplateSleep30),
+                        (4, MsgKey::AutomationTemplateShutdown30),
+                        (5, MsgKey::AutomationTemplateShutdown60),
                     ] {
                         if ui.menu_item(t_pub(key)).clicked() {
                             state.open_auto_drawer(None, rules::template_rule(idx));
@@ -128,8 +132,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             if setting_switch_row(
                 ui,
                 p,
-                &t_pub("auto_enable_title"),
-                Some(&t_pub("auto_enable_sub")),
+                &t_pub(MsgKey::AutoEnableTitle),
+                Some(&t_pub(MsgKey::AutoEnableSub)),
                 false,
                 &mut on,
                 None,
@@ -149,7 +153,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         "auto",
         p,
         !master_on,
-        &t_pub("automation_manager_paused"),
+        &t_pub(MsgKey::AutomationManagerPaused),
         state.reduced_motion,
     );
 
@@ -178,22 +182,22 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     let chips = [
                         (
                             0usize,
-                            format!("{} {total_cnt}", t_pub("ctxm_filter_all")),
+                            format!("{} {total_cnt}", t_pub(MsgKey::CtxmFilterAll)),
                             true,
                         ),
                         (
                             1,
-                            format!("{} {enabled_cnt}", t_pub("startup_status_enabled")),
+                            format!("{} {enabled_cnt}", t_pub(MsgKey::StartupStatusEnabled)),
                             true,
                         ),
                         (
                             2,
-                            format!("{} {disabled_cnt}", t_pub("startup_status_disabled")),
+                            format!("{} {disabled_cnt}", t_pub(MsgKey::StartupStatusDisabled)),
                             disabled_cnt > 0 || state.auto_filter_idx == 2,
                         ),
                         (
                             3,
-                            format!("{} {invalid_cnt}", t_pub("automation_rule_invalid")),
+                            format!("{} {invalid_cnt}", t_pub(MsgKey::AutomationRuleInvalid)),
                             invalid_cnt > 0 || state.auto_filter_idx == 3,
                         ),
                     ];
@@ -224,20 +228,20 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     .items_center()
                     .gap(10.0)
                     .body(|ui| {
-                        ui.empty(t_pub("automation_empty_title"))
+                        ui.empty(t_pub(MsgKey::AutomationEmptyTitle))
                             .icon(IconName::Repeat)
-                            .description(t_pub("automation_empty_body"));
+                            .description(t_pub(MsgKey::AutomationEmptyBody));
                         if master_on {
                             ui.row().items_center().gap(8.0).body(|ui| {
                                 if ui
-                                    .button(t_pub("automation_template_process_awake"))
+                                    .button(t_pub(MsgKey::AutomationTemplateProcessAwake))
                                     .small()
                                     .clicked()
                                 {
                                     state.open_auto_drawer(None, rules::template_rule(0));
                                 }
                                 if ui
-                                    .button(t_pub("automation_template_night_shutdown"))
+                                    .button(t_pub(MsgKey::AutomationTemplateNightShutdown))
                                     .small()
                                     .clicked()
                                 {
@@ -263,10 +267,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
             if visible_indices.is_empty() {
                 let mut clear = false;
-                ui.empty(t_pub("auto_filter_empty"))
+                ui.empty(t_pub(MsgKey::AutoFilterEmpty))
                     .icon(IconName::Repeat)
                     .body(|ui| {
-                        if ui.button(t_pub("btn_clear_filters")).small().clicked() {
+                        if ui.button(t_pub(MsgKey::BtnClearFilters)).small().clicked() {
                             clear = true;
                         }
                     });
@@ -328,7 +332,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     pill_tag(
                                         ui,
                                         p,
-                                        &t_pub("automation_rule_invalid"),
+                                        &t_pub(MsgKey::AutomationRuleInvalid),
                                         TagTone::Warning,
                                     );
                                 }
@@ -352,7 +356,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 ui,
                                 p,
                                 IconName::Copy,
-                                &t_pub("automation_duplicate"),
+                                &t_pub(MsgKey::AutomationDuplicate),
                                 false,
                                 false,
                             ) {
@@ -362,7 +366,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 ui,
                                 p,
                                 IconName::Trash,
-                                &t_pub("tip_automation_delete"),
+                                &t_pub(MsgKey::TipAutomationDelete),
                                 true,
                                 false,
                             ) {
@@ -392,7 +396,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         .unwrap_or(0)
                 );
                 let base_name = crate::automation::display_name(&rule);
-                copy.name = t_args("automation_copy_name", &[&base_name]);
+                copy.name = t_args(MsgKey::AutomationCopyName, &[&base_name]);
                 let mut next = current_rules.clone();
                 next.insert(0, copy);
                 if let Err(err) = rules::save_rules_to_config(&current_rules, next) {
@@ -411,7 +415,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     crate::apply_stay_awake();
                     crate::refresh_status();
                     state.toast_undo(
-                        t_args("toast_auto_deleted", &[&removed_name]),
+                        t_args(MsgKey::ToastAutoDeleted, &[&removed_name]),
                         UndoPayload::RestoreAutoRule {
                             index: idx,
                             rule: removed,

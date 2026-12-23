@@ -1,4 +1,5 @@
 use super::*;
+use candykit_core::i18n::MsgKey;
 
 #[derive(Clone)]
 struct Countdown {
@@ -45,7 +46,7 @@ pub fn show_pending() {
 pub(crate) fn action_snapshot() -> Option<CountdownSnapshot> {
     let current = crate::runtime::lock(&CURRENT).clone()?;
     let action_key = current.pending.action.clone();
-    let action_label = crate::t_pub(&format!("menu_action_{action_key}"));
+    let action_label = crate::menu_action_label(&action_key);
     let name = current
         .pending
         .rule
@@ -60,13 +61,13 @@ pub(crate) fn action_snapshot() -> Option<CountdownSnapshot> {
     let progress = (rem_ms as f64 / total_ms).clamp(0.0, 1.0);
     Some(CountdownSnapshot {
         action: action_key,
-        title: crate::t_args("countdown_title", &[&action_label]),
-        subtitle: crate::t_args("countdown_action_sub", &[&name]),
+        title: crate::t_args(MsgKey::CountdownTitle, &[&action_label]),
+        subtitle: crate::t_args(MsgKey::CountdownActionSub, &[&name]),
         remaining_pill: crate::ui::countdown::format_remaining_pill(secs),
         progress,
-        cancel_label: crate::t_pub("automation_cancel_once"),
-        snooze_label: Some(crate::t_pub("btn_snooze_5m")),
-        execute_label: Some(crate::t_args("countdown_run_named", &[&action_label])),
+        cancel_label: crate::t_pub(MsgKey::AutomationCancelOnce),
+        snooze_label: Some(crate::t_pub(MsgKey::BtnSnooze5m)),
+        execute_label: Some(crate::t_args(MsgKey::CountdownRunNamed, &[&action_label])),
     })
 }
 

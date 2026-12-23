@@ -1,5 +1,6 @@
 use super::registry::*;
 use super::*;
+use candykit_core::i18n::MsgKey;
 
 // ---- Non-Destructive HKCU / SendTo Apply -----------------------------------
 
@@ -207,7 +208,7 @@ pub fn run_elevated_script(body: &str) -> Result<(), String> {
     let launched = unsafe { ShellExecuteExW(&mut sei).is_ok() };
     if !launched {
         let _ = std::fs::remove_file(&temp_path);
-        return Err(crate::t_pub("ctxm_uac_cancelled"));
+        return Err(crate::t_pub(MsgKey::CtxmUacCancelled));
     }
     let mut exit_code = 1u32;
     let proc_handle = sei.hProcess;
@@ -222,7 +223,7 @@ pub fn run_elevated_script(body: &str) -> Result<(), String> {
     if exit_code == 0 {
         Ok(())
     } else {
-        Err(crate::t_pub("ctxm_uac_failed"))
+        Err(crate::t_pub(MsgKey::CtxmUacFailed))
     }
 }
 
@@ -241,7 +242,7 @@ pub fn add_custom_shellnew(
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'+'));
     if !valid_ext {
-        return Err(crate::t_pub("ctxm_err_invalid_ext"));
+        return Err(crate::t_pub(MsgKey::CtxmErrInvalidExt));
     }
     let clean_name = name.trim().replace(['\t', '\r', '\n'], " ");
     let clean_tpl = template_path
@@ -486,18 +487,18 @@ pub fn is_valid_sendto_name(name: &str) -> bool {
 pub fn add_custom_sendto(name: &str, target_path: &str, args: &str) -> Result<String, String> {
     let clean_name = name.trim();
     if !is_valid_sendto_name(clean_name) {
-        return Err(crate::t_pub("ctxm_err_invalid_name"));
+        return Err(crate::t_pub(MsgKey::CtxmErrInvalidName));
     }
     let clean_target = crate::reg::expand_env_vars(target_path.trim().trim_matches('"'));
     if clean_target.is_empty() || !Path::new(&clean_target).exists() {
-        return Err(crate::t_pub("ctxm_err_target_missing"));
+        return Err(crate::t_pub(MsgKey::CtxmErrTargetMissing));
     }
     let dir = sendto_dir().ok_or_else(|| "APPDATA unavailable".to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let filename = format!("{clean_name}.lnk");
     let lnk_path = dir.join(&filename);
     if lnk_path.exists() {
-        return Err(crate::t_args("ctxm_err_exists", &[&filename]));
+        return Err(crate::t_args(MsgKey::CtxmErrExists, &[&filename]));
     }
     create_lnk_shortcut(&lnk_path, &clean_target, args.trim(), SENDTO_CUSTOM_MARKER)?;
     notify_assoc_changed();
@@ -511,7 +512,7 @@ pub fn delete_custom_sendto(filename: &str) -> Result<(), String> {
         || filename.contains('/')
         || filename.contains("..")
     {
-        return Err(crate::t_pub("ctxm_err_invalid_name"));
+        return Err(crate::t_pub(MsgKey::CtxmErrInvalidName));
     }
     let dir = sendto_dir().ok_or_else(|| "APPDATA unavailable".to_string())?;
     let active = dir.join(filename);
@@ -885,7 +886,7 @@ pub fn can_delete(entry: &ManagedEntry) -> bool {
 /// Permanently removes a non-builtin entry. Returns `Ok(needs_explorer_refresh)`.
 pub fn delete_entry(entry: &ManagedEntry) -> Result<bool, String> {
     if !can_delete(entry) {
-        return Err(crate::t_pub("ctxm_err_protected_entry"));
+        return Err(crate::t_pub(MsgKey::CtxmErrProtectedEntry));
     }
     if entry.kind == EntryKind::SendTo {
         let p = Path::new(&entry.reg_path);
@@ -896,7 +897,7 @@ pub fn delete_entry(entry: &ManagedEntry) -> Result<bool, String> {
         return Ok(false);
     }
     if entry.delete_keys.is_empty() {
-        return Err(crate::t_pub("ctxm_err_reg_unavailable"));
+        return Err(crate::t_pub(MsgKey::CtxmErrRegUnavailable));
     }
     let mut hklm_keys = Vec::new();
     for (is_hklm, subkey) in &entry.delete_keys {

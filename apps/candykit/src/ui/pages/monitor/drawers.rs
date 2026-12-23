@@ -85,9 +85,9 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
 
     let is_edit = draft.editing_id.is_some();
     let title = t_pub(if is_edit {
-        "monitor_drawer_edit_title"
+        MsgKey::MonitorDrawerEditTitle
     } else {
-        "monitor_drawer_add_title"
+        MsgKey::MonitorDrawerAddTitle
     });
 
     let mut request_close = false;
@@ -124,28 +124,28 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                             .body(|ui| {
                                 ui.column().w_fill().gap(12.0).body(|ui| {
                                     // Card 1: Local Target & Version Detection
-                                    sheet_card(ui, p, &t_pub("monitor_sec_local"), |ui| {
+                                    sheet_card(ui, p, &t_pub(MsgKey::MonitorSecLocal), |ui| {
                                         ui.row().w_fill().justify_between().items_center().body(
                                             |ui| {
-                                                let seg_th = segmented_theme(ui, p);
-                                                ui.with_theme_body(seg_th, |ui| {
-                                                    ui.segmented(&mut draft.target_kind)
-                                                        .small()
-                                                        .children(|g| {
-                                                            g.item(
-                                                                TargetKind::Exe,
-                                                                t_pub("monitor_mode_exe"),
-                                                            );
-                                                            g.item(
-                                                                TargetKind::Directory,
-                                                                t_pub("monitor_mode_dir"),
-                                                            );
-                                                            g.item(
-                                                                TargetKind::WatchOnly,
-                                                                t_pub("monitor_mode_watch"),
-                                                            );
-                                                        });
-                                                });
+                                                let _ = segmented_choice(
+                                                    ui,
+                                                    p,
+                                                    &mut draft.target_kind,
+                                                    &[
+                                                        (
+                                                            TargetKind::Exe,
+                                                            crate::t_str(MsgKey::MonitorModeExe),
+                                                        ),
+                                                        (
+                                                            TargetKind::Directory,
+                                                            crate::t_str(MsgKey::MonitorModeDir),
+                                                        ),
+                                                        (
+                                                            TargetKind::WatchOnly,
+                                                            crate::t_str(MsgKey::MonitorModeWatch),
+                                                        ),
+                                                    ],
+                                                );
                                             },
                                         );
 
@@ -159,9 +159,9 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                                         ui.text(t_pub(
                                                             if draft.target_kind == TargetKind::Exe
                                                             {
-                                                                "monitor_path_exe_label"
+                                                                MsgKey::MonitorPathExeLabel
                                                             } else {
-                                                                "monitor_path_dir_label"
+                                                                MsgKey::MonitorPathDirLabel
                                                             },
                                                         ))
                                                         .text_size(FS_SUB)
@@ -171,7 +171,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                                         if ghost_accent_btn(
                                                             ui,
                                                             p,
-                                                            &t_pub("monitor_scan_ai_link"),
+                                                            &t_pub(MsgKey::MonitorScanAiLink),
                                                             None,
                                                         ) {
                                                             open_ai_scan = true;
@@ -185,15 +185,15 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                                                 if draft.target_kind
                                                                     == TargetKind::Exe
                                                                 {
-                                                                    "monitor_path_exe_ph"
+                                                                    MsgKey::MonitorPathExePh
                                                                 } else {
-                                                                    "monitor_path_dir_ph"
+                                                                    MsgKey::MonitorPathDirPh
                                                                 },
                                                             ))
                                                             .small()
                                                             .w(Sizing::FILL);
                                                         if ui
-                                                            .button(t_pub("btn_browse"))
+                                                            .button(t_pub(MsgKey::BtnBrowse))
                                                             .small()
                                                             .clicked()
                                                         {
@@ -219,13 +219,13 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                                     .py(8.0)
                                                     .gap(6.0)
                                                     .body(|ui| {
-                                                        ui.text(t_pub("monitor_plugin_data_warn"))
+                                                        ui.text(t_pub(MsgKey::MonitorPluginDataWarn))
                                                             .text_size(FS_SUB)
                                                             .text_color(p.warning);
                                                         ui.row().body(|ui| {
                                                             if ui
                                                                 .button(t_pub(
-                                                                    "monitor_plugin_data_fix",
+                                                                    MsgKey::MonitorPluginDataFix,
                                                                 ))
                                                                 .small()
                                                                 .clicked()
@@ -255,7 +255,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                                             .items_center()
                                                             .body(|ui| {
                                                                 ui.text(t_pub(
-                                                                    "monitor_detect_title",
+                                                                    MsgKey::MonitorDetectTitle,
                                                                 ))
                                                                 .text_size(FS_SUB)
                                                                 .font_medium()
@@ -283,7 +283,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                                                         ui,
                                                                         p,
                                                                         &t_pub(
-                                                                            "monitor_detect_ver",
+                                                                            MsgKey::MonitorDetectVer,
                                                                         ),
                                                                         ver,
                                                                     );
@@ -311,14 +311,14 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                                                         ui,
                                                                         p,
                                                                         &t_pub(
-                                                                            "monitor_detect_branch",
+                                                                            MsgKey::MonitorDetectBranch,
                                                                         ),
                                                                         &val,
                                                                     );
                                                                 }
                                                             });
                                                         } else {
-                                                            ui.text(t_pub("monitor_detect_none"))
+                                                            ui.text(t_pub(MsgKey::MonitorDetectNone))
                                                                 .text_size(FS_SUB)
                                                                 .text_color(p.text3);
                                                         }
@@ -335,13 +335,13 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                                     ui.column().w(Sizing::FILL).gap(1.0).body(
                                                         |ui| {
                                                             ui.text(t_pub(
-                                                                "monitor_manual_ver_title",
+                                                                MsgKey::MonitorManualVerTitle,
                                                             ))
                                                             .text_size(FS_CTRL)
                                                             .font_medium()
                                                             .text_color(p.text1);
                                                             ui.text(t_pub(
-                                                                "monitor_manual_ver_sub",
+                                                                MsgKey::MonitorManualVerSub,
                                                             ))
                                                             .text_size(FS_META)
                                                             .text_color(p.text3);
@@ -352,7 +352,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
 
                                             if draft.manual_version_on {
                                                 ui.text_input(&mut draft.manual_version)
-                                                    .placeholder(t_pub("monitor_manual_ver_ph"))
+                                                    .placeholder(t_pub(MsgKey::MonitorManualVerPh))
                                                     .small()
                                                     .w_fill();
                                             }
@@ -360,24 +360,24 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                     });
 
                                     // Card 2: GitHub Repository
-                                    sheet_card(ui, p, &t_pub("monitor_sec_repo"), |ui| {
+                                    sheet_card(ui, p, &t_pub(MsgKey::MonitorSecRepo), |ui| {
                                         ui.column().w_fill().gap(5.0).body(|ui| {
                                             ui.row()
                                                 .w_fill()
                                                 .justify_between()
                                                 .items_center()
                                                 .body(|ui| {
-                                                    ui.text(t_pub("monitor_repo_label"))
+                                                    ui.text(t_pub(MsgKey::MonitorRepoLabel))
                                                         .text_size(FS_SUB)
                                                         .font_medium()
                                                         .text_color(p.text2);
-                                                    ui.text(t_pub("monitor_repo_hint"))
+                                                    ui.text(t_pub(MsgKey::MonitorRepoHint))
                                                         .text_size(FS_META)
                                                         .text_color(p.text3);
                                                 });
                                             let before_repo = draft.repo_input.clone();
                                             ui.text_input(&mut draft.repo_input)
-                                                .placeholder(t_pub("monitor_repo_ph"))
+                                                .placeholder(t_pub(MsgKey::MonitorRepoPh))
                                                 .small()
                                                 .w_fill();
                                             if draft.repo_input != before_repo {
@@ -392,14 +392,14 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                                     .pt(2.0)
                                                     .body(|ui| {
                                                         ui.spinner().size(12.0);
-                                                        ui.text(t_pub("monitor_suggesting"))
+                                                        ui.text(t_pub(MsgKey::MonitorSuggesting))
                                                             .text_size(FS_META)
                                                             .text_color(p.text3);
                                                     });
                                             } else if !draft.suggestions.is_empty() {
                                                 let mut picked_slug: Option<String> = None;
                                                 ui.column().w_fill().gap(4.0).pt(2.0).body(|ui| {
-                                                    ui.text(t_pub("monitor_suggest_label"))
+                                                    ui.text(t_pub(MsgKey::MonitorSuggestLabel))
                                                         .text_size(FS_META)
                                                         .text_color(p.text3);
                                                     for sug in &draft.suggestions {
@@ -487,12 +487,12 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                         });
 
                                         ui.column().w_fill().gap(5.0).body(|ui| {
-                                            ui.text(t_pub("monitor_name_label"))
+                                            ui.text(t_pub(MsgKey::MonitorNameLabel))
                                                 .text_size(FS_SUB)
                                                 .font_medium()
                                                 .text_color(p.text2);
                                             ui.text_input(&mut draft.note_name)
-                                                .placeholder(t_pub("monitor_name_ph"))
+                                                .placeholder(t_pub(MsgKey::MonitorNamePh))
                                                 .small()
                                                 .w_fill();
                                         });
@@ -504,11 +504,11 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                             .gap(10.0)
                                             .body(|ui| {
                                                 ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
-                                                    ui.text(t_pub("monitor_pre_title"))
+                                                    ui.text(t_pub(MsgKey::MonitorPreTitle))
                                                         .text_size(FS_CTRL)
                                                         .font_medium()
                                                         .text_color(p.text1);
-                                                    ui.text(t_pub("monitor_pre_sub"))
+                                                    ui.text(t_pub(MsgKey::MonitorPreSub))
                                                         .text_size(FS_META)
                                                         .text_color(p.text3);
                                                 });
@@ -528,13 +528,13 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                                     ui.column().w(Sizing::FILL).gap(1.0).body(
                                                         |ui| {
                                                             ui.text(t_pub(
-                                                                "monitor_git_commit_title",
+                                                                MsgKey::MonitorGitCommitTitle,
                                                             ))
                                                             .text_size(FS_CTRL)
                                                             .font_medium()
                                                             .text_color(p.text1);
                                                             ui.text(t_pub(
-                                                                "monitor_git_commit_sub",
+                                                                MsgKey::MonitorGitCommitSub,
                                                             ))
                                                             .text_size(FS_META)
                                                             .text_color(p.text3);
@@ -564,7 +564,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                             .pt(10.0)
                             .body(|ui| {
                                 if ui
-                                    .button(t_pub("common_cancel"))
+                                    .button(t_pub(MsgKey::CommonCancel))
                                     .outline()
                                     .small()
                                     .clicked()
@@ -572,7 +572,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                     request_close = true;
                                 }
                                 if ui
-                                    .button(t_pub("monitor_btn_save_check"))
+                                    .button(t_pub(MsgKey::MonitorBtnSaveCheck))
                                     .primary()
                                     .small()
                                     .clicked()
@@ -595,14 +595,14 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
     if browse_exe {
         crate::ui::prepare_file_dialog(ui, state);
         let dlg = FileDialog::open_file()
-            .title(t_pub("monitor_browse_exe_title"))
-            .filter(t_pub("monitor_filter_exe"), &["exe"])
-            .filter(t_pub("monitor_filter_all_files"), &["*"]);
+            .title(t_pub(MsgKey::MonitorBrowseExeTitle))
+            .filter(t_pub(MsgKey::MonitorFilterExe), &["exe"])
+            .filter(t_pub(MsgKey::MonitorFilterAllFiles), &["*"]);
         ui.show_file_dialog("monitor_browse_exe", dlg);
     }
     if browse_dir {
         crate::ui::prepare_file_dialog(ui, state);
-        let dlg = FileDialog::open_folder().title(t_pub("monitor_browse_dir_title"));
+        let dlg = FileDialog::open_folder().title(t_pub(MsgKey::MonitorBrowseDirTitle));
         ui.show_file_dialog("monitor_browse_dir", dlg);
     }
     if open_ai_scan {
@@ -617,7 +617,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
     if submit_req {
         let parsed_slug = core_mon::parse_github_repo_slug(&draft.repo_input);
         if draft.target_kind != TargetKind::WatchOnly && draft.local_path.trim().is_empty() {
-            draft.error = Some(t_pub("monitor_err_path_empty"));
+            draft.error = Some(t_pub(MsgKey::MonitorErrPathEmpty));
         } else if let Some((owner, repo_name)) = parsed_slug {
             let trimmed_path = if draft.target_kind == TargetKind::WatchOnly {
                 String::new()
@@ -633,7 +633,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
             });
 
             if dup {
-                draft.error = Some(t_pub("monitor_err_repo_dup"));
+                draft.error = Some(t_pub(MsgKey::MonitorErrRepoDup));
             } else {
                 let detected = if draft.target_kind == TargetKind::WatchOnly {
                     detector::DetectedLocalInfo::default()
@@ -739,7 +739,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                 }
             }
         } else {
-            draft.error = Some(t_pub("monitor_err_repo_invalid"));
+            draft.error = Some(t_pub(MsgKey::MonitorErrRepoInvalid));
         }
     }
 
@@ -840,11 +840,11 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
                         // Header
-                        if drawer_header_with(ui, p, &t_pub("monitor_detail_title"), |ui| {
+                        if drawer_header_with(ui, p, &t_pub(MsgKey::MonitorDetailTitle), |ui| {
                             let pin_tip = t_pub(if repo.pinned_at.is_some() {
-                                "monitor_btn_unpin"
+                                MsgKey::MonitorBtnUnpin
                             } else {
-                                "monitor_btn_pin"
+                                MsgKey::MonitorBtnPin
                             });
                             if crate::ui::widgets::pin_toggle_icon_btn(
                                 ui,
@@ -931,7 +931,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub("monitor_detail_local_ver"),
+                                                &t_pub(MsgKey::MonitorDetailLocalVer),
                                                 &local_v,
                                             );
 
@@ -956,7 +956,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub("monitor_detail_remote_ver"),
+                                                &t_pub(MsgKey::MonitorDetailRemoteVer),
                                                 &remote_v,
                                             );
 
@@ -970,7 +970,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 drawer_kv_row(
                                                     ui,
                                                     p,
-                                                    &t_pub("monitor_detail_published"),
+                                                    &t_pub(MsgKey::MonitorDetailPublished),
                                                     &format_date_short(date_str),
                                                 );
                                             }
@@ -979,7 +979,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                         if !repo.local_path.is_empty() {
                                             row_divider(ui, p);
                                             ui.column().w_fill().gap(6.0).body(|ui| {
-                                                ui.text(t_pub("monitor_detail_path"))
+                                                ui.text(t_pub(MsgKey::MonitorDetailPath))
                                                     .text_size(FS_SUB)
                                                     .font_medium()
                                                     .text_color(p.text2);
@@ -994,7 +994,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                     if ghost_accent_btn(
                                                         ui,
                                                         p,
-                                                        &t_pub("ctxm_open_file_loc"),
+                                                        &t_pub(MsgKey::CtxmOpenFileLoc),
                                                         None,
                                                     ) {
                                                         open_local_path =
@@ -1009,7 +1009,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                         {
                                             ui.alert(format!(
                                                 "{}: {err}",
-                                                t_pub("monitor_detail_error")
+                                                t_pub(MsgKey::MonitorDetailError)
                                             ))
                                             .danger();
                                         }
@@ -1022,7 +1022,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                         sheet_card(
                                             ui,
                                             p,
-                                            &t_pub("monitor_detail_assets"),
+                                            &t_pub(MsgKey::MonitorDetailAssets),
                                             |ui| {
                                                 if let Some((ref node, ms)) = fastest_mirror {
                                                     ui.row()
@@ -1030,14 +1030,14 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                         .justify_end()
                                                         .body(|ui| {
                                                             let tag = t_args(
-                                                                "monitor_net_fastest",
+                                                                MsgKey::MonitorNetFastest,
                                                                 &[node.host(), &ms.to_string()],
                                                             );
                                                             pill_tag(ui, p, &tag, TagTone::Success);
                                                         });
                                                 }
                                                 if rel.assets.is_empty() {
-                                                    ui.text(t_pub("monitor_detail_assets_empty"))
+                                                    ui.text(t_pub(MsgKey::MonitorDetailAssetsEmpty))
                                                         .text_size(FS_SUB)
                                                         .text_color(p.text3);
                                                 } else {
@@ -1092,8 +1092,8 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                                                 ) = done_entry
                                                                                 {
                                                                                     let via = match mirror {
-                                                                                        Some(h) => t_args("monitor_dl_via", &[h]),
-                                                                                        None => t_pub("monitor_dl_direct"),
+                                                                                        Some(h) => t_args(MsgKey::MonitorDlVia, &[h]),
+                                                                                        None => t_pub(MsgKey::MonitorDlDirect),
                                                                                     };
                                                                                     format!(
                                                                                         "{} · {via}",
@@ -1122,7 +1122,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                                         if is_this_downloading {
                                                                             if ui
                                                                                 .button(t_pub(
-                                                                                    "monitor_dl_cancel",
+                                                                                    MsgKey::MonitorDlCancel,
                                                                                 ))
                                                                                 .small()
                                                                                 .clicked()
@@ -1137,7 +1137,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                                         {
                                                                             if ui
                                                                                 .button(t_pub(
-                                                                                    "monitor_dl_open_dir",
+                                                                                    MsgKey::MonitorDlOpenDir,
                                                                                 ))
                                                                                 .small()
                                                                                 .clicked()
@@ -1155,7 +1155,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                                                     .is_some();
                                                                             if ui
                                                                                 .button(t_pub(
-                                                                                    "monitor_dl_btn",
+                                                                                    MsgKey::MonitorDlBtn,
                                                                                 ))
                                                                                 .small()
                                                                                 .disabled(any_dl)
@@ -1194,7 +1194,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                         );
 
                                         // Release notes card (Markdown rendered via native cpui::RichText)
-                                        sheet_card(ui, p, &t_pub("monitor_detail_notes"), |ui| {
+                                        sheet_card(ui, p, &t_pub(MsgKey::MonitorDetailNotes), |ui| {
                                             let body_clean = rel.body.trim();
                                             ui.column()
                                                 .w_fill()
@@ -1205,7 +1205,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 .py(8.0)
                                                 .body(|ui| {
                                                     if body_clean.is_empty() {
-                                                        ui.text(t_pub("monitor_detail_no_notes"))
+                                                        ui.text(t_pub(MsgKey::MonitorDetailNoNotes))
                                                             .text_size(FS_SUB)
                                                             .text_color(p.text3);
                                                     } else if let Some(clicked) =
@@ -1226,7 +1226,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                         sheet_card(
                                             ui,
                                             p,
-                                            &t_pub("monitor_detail_commits"),
+                                            &t_pub(MsgKey::MonitorDetailCommits),
                                             |ui| {
                                                 for c in commits.iter().take(8) {
                                                     ui.column()
@@ -1294,10 +1294,10 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             repo.owner, repo.repo, rel.tag_name
                                         )
                                     };
-                                    (t_pub("monitor_detail_open_release"), url)
+                                    (t_pub(MsgKey::MonitorDetailOpenRelease), url)
                                 } else {
                                     (
-                                        t_pub("monitor_detail_open_repo"),
+                                        t_pub(MsgKey::MonitorDetailOpenRepo),
                                         format!("https://github.com/{}/{}", repo.owner, repo.repo),
                                     )
                                 };
@@ -1312,7 +1312,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
 
                                 ui.row().items_center().gap(6.0).body(|ui| {
                                     if ui
-                                        .button(t_pub("monitor_detail_edit"))
+                                        .button(t_pub(MsgKey::MonitorDetailEdit))
                                         .outline()
                                         .small()
                                         .clicked()
@@ -1332,12 +1332,12 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             .gap(6.0)
                                             .body(|ui| {
                                                 ui.spinner().size(12.0);
-                                                ui.text(t_pub("monitor_checking"))
+                                                ui.text(t_pub(MsgKey::MonitorChecking))
                                                     .text_size(FS_CTRL)
                                                     .text_color(p.text2);
                                             });
                                     } else if ui
-                                        .button(t_pub("monitor_detail_recheck"))
+                                        .button(t_pub(MsgKey::MonitorDetailRecheck))
                                         .outline()
                                         .small()
                                         .w(RECHECK_BTN_W)
@@ -1432,11 +1432,18 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                 .items_center()
                 .gap(8.0)
                 .body(|ui| {
-                    ui.text(t_pub("monitor_ai_scan_title"))
+                    ui.text(t_pub(MsgKey::MonitorAiScanTitle))
                         .text_size(FS_MODAL)
                         .font_semibold()
                         .text_color(p.text1);
-                    if ghost_icon_btn(ui, p, IconName::Close, &t_pub("btn_close"), false, false) {
+                    if ghost_icon_btn(
+                        ui,
+                        p,
+                        IconName::Close,
+                        &t_pub(MsgKey::BtnClose),
+                        false,
+                        false,
+                    ) {
                         close_req = true;
                     }
                 });
@@ -1450,7 +1457,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                     .gap(10.0)
                     .body(|ui| {
                         ui.spinner().size(20.0);
-                        ui.text(t_pub("monitor_ai_scan_scanning"))
+                        ui.text(t_pub(MsgKey::MonitorAiScanScanning))
                             .text_size(FS_CTRL)
                             .text_color(p.text2);
                     });
@@ -1458,32 +1465,34 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                 // Segmented tabs: Installed Apps / AI Plugins & Skills
                 let apps_lbl = format!(
                     "{} ({})",
-                    t_pub("monitor_ai_scan_tab_apps"),
+                    t_pub(MsgKey::MonitorAiScanTabApps),
                     modal.apps.len()
                 );
                 let ai_lbl = format!(
                     "{} ({})",
-                    t_pub("monitor_ai_scan_tab_ai"),
+                    t_pub(MsgKey::MonitorAiScanTabAi),
                     modal.items.len()
                 );
-                let seg_th = segmented_theme(ui, p);
-                ui.with_theme_body(seg_th, |ui| {
-                    ui.segmented(&mut modal.tab).small().children(|g| {
-                        g.item(LocalScanTab::InstalledApps, &apps_lbl);
-                        g.item(LocalScanTab::AiAddons, &ai_lbl);
-                    });
-                });
+                let _ = segmented_choice(
+                    ui,
+                    p,
+                    &mut modal.tab,
+                    &[
+                        (LocalScanTab::InstalledApps, apps_lbl.as_str()),
+                        (LocalScanTab::AiAddons, ai_lbl.as_str()),
+                    ],
+                );
 
                 // Search bar + Select All / Clear
                 ui.row().w_fill().items_center().gap(6.0).body(|ui| {
                     ui.text_input(&mut modal.query)
-                        .placeholder(t_pub("monitor_ai_scan_search_ph"))
+                        .placeholder(t_pub(MsgKey::MonitorAiScanSearchPh))
                         .small()
                         .w(Sizing::FILL);
-                    if ghost_accent_btn(ui, p, &t_pub("monitor_ai_scan_select_all"), None) {
+                    if ghost_accent_btn(ui, p, &t_pub(MsgKey::MonitorAiScanSelectAll), None) {
                         select_all_req = true;
                     }
-                    if ghost_accent_btn(ui, p, &t_pub("monitor_ai_scan_clear_sel"), None) {
+                    if ghost_accent_btn(ui, p, &t_pub(MsgKey::MonitorAiScanClearSel), None) {
                         clear_sel_req = true;
                     }
                 });
@@ -1499,11 +1508,11 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                 .justify_center()
                                 .items_center()
                                 .body(|ui| {
-                                    ui.empty(t_pub("monitor_ai_scan_apps_empty"))
+                                    ui.empty(t_pub(MsgKey::MonitorAiScanAppsEmpty))
                                         .icon(IconName::Search);
                                 });
                         } else {
-                            ui.text(t_pub("monitor_ai_scan_apps_hint"))
+                            ui.text(t_pub(MsgKey::MonitorAiScanAppsHint))
                                 .text_size(FS_META)
                                 .text_color(p.text3);
                             let mut matched = 0usize;
@@ -1590,7 +1599,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                     }
                                                     drop(sl_el);
                                                 } else {
-                                                    ui.text(t_pub("monitor_ai_scan_no_repo"))
+                                                    ui.text(t_pub(MsgKey::MonitorAiScanNoRepo))
                                                         .text_size(FS_META)
                                                         .text_color(p.warning);
                                                 }
@@ -1600,12 +1609,12 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 pill_tag(
                                                     ui,
                                                     p,
-                                                    &t_pub("monitor_ai_scan_tracked"),
+                                                    &t_pub(MsgKey::MonitorAiScanTracked),
                                                     TagTone::Neutral,
                                                 );
                                             } else if item.candidate.github_slug.is_none()
                                                 && ui
-                                                    .button(t_pub("monitor_ai_scan_pick_one"))
+                                                    .button(t_pub(MsgKey::MonitorAiScanPickOne))
                                                     .small()
                                                     .clicked()
                                             {
@@ -1635,7 +1644,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                     }
                                     if matched == 0 {
                                         ui.column().w_fill().py(40.0).items_center().body(|ui| {
-                                            ui.empty(t_pub("monitor_no_match"))
+                                            ui.empty(t_pub(MsgKey::MonitorNoMatch))
                                                 .icon(IconName::Search);
                                         });
                                     }
@@ -1651,7 +1660,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                 .justify_center()
                                 .items_center()
                                 .body(|ui| {
-                                    ui.empty(t_pub("monitor_ai_scan_empty"))
+                                    ui.empty(t_pub(MsgKey::MonitorAiScanEmpty))
                                         .icon(IconName::Search);
                                 });
                         } else {
@@ -1750,7 +1759,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                     }
                                                     drop(sl_el);
                                                 } else {
-                                                    ui.text(t_pub("monitor_ai_scan_no_repo"))
+                                                    ui.text(t_pub(MsgKey::MonitorAiScanNoRepo))
                                                         .text_size(FS_META)
                                                         .text_color(p.warning);
                                                 }
@@ -1760,12 +1769,12 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 pill_tag(
                                                     ui,
                                                     p,
-                                                    &t_pub("monitor_ai_scan_tracked"),
+                                                    &t_pub(MsgKey::MonitorAiScanTracked),
                                                     TagTone::Neutral,
                                                 );
                                             } else if item.candidate.github_slug.is_none()
                                                 && ui
-                                                    .button(t_pub("monitor_ai_scan_pick_one"))
+                                                    .button(t_pub(MsgKey::MonitorAiScanPickOne))
                                                     .small()
                                                     .clicked()
                                             {
@@ -1788,7 +1797,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                     }
                                     if matched == 0 {
                                         ui.column().w_fill().py(40.0).items_center().body(|ui| {
-                                            ui.empty(t_pub("monitor_no_match"))
+                                            ui.empty(t_pub(MsgKey::MonitorNoMatch))
                                                 .icon(IconName::Search);
                                         });
                                     }
@@ -1817,12 +1826,12 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                 .items_center()
                 .gap(8.0)
                 .body(|ui| {
-                    if ui.button(t_pub("common_cancel")).small().clicked() {
+                    if ui.button(t_pub(MsgKey::CommonCancel)).small().clicked() {
                         close_req = true;
                     }
                     if ui
                         .button(t_args(
-                            "monitor_ai_scan_import_btn",
+                            MsgKey::MonitorAiScanImportBtn,
                             &[&selected_cnt.to_string()],
                         ))
                         .primary()
@@ -2012,7 +2021,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
             state.monitor.frozen_order = None;
             state.toast(
                 ToastKind::Success,
-                t_args("monitor_ai_scan_imported", &[&added.to_string()]),
+                t_args(MsgKey::MonitorAiScanImported, &[&added.to_string()]),
             );
             start_check_all(state);
         }

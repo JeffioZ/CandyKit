@@ -1,9 +1,9 @@
-//! CandyKit i18n: locale loading and string lookup.
+//! CandyKit i18n: compile-time-verified locale loading and O(1) lookup.
 //!
 //! Compiles `en.json`, `zh-CN.json`, `zh-TW.json`, `ja.json`, and `ko.json` into one
 //! DEFLATE-compressed blob (varint length index + UTF-8 text). Missing keys in
-//! non-English locales fall back to English at build time; unknown keys at
-//! runtime fall back to the key name.
+//! non-English locales fall back to English at build time; all message keys are
+//! verified at compile time via [`MsgKey`].
 
 use std::sync::OnceLock;
 
@@ -25,7 +25,7 @@ const LOCALES_DEFLATE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/locales
 include!(concat!(env!("OUT_DIR"), "/locales.rs"));
 
 struct LocaleTable {
-    entries: Vec<[u32; 7]>,
+    entries: Vec<[u32; 6]>,
     text: String,
 }
 
@@ -52,7 +52,7 @@ fn table() -> &'static LocaleTable {
         let mut entries = Vec::with_capacity(ENTRY_COUNT);
         let mut cursor = 0u32;
         for _ in 0..ENTRY_COUNT {
-            let mut row = [0u32; 7];
+            let mut row = [0u32; 6];
             row[0] = cursor;
             for slot in &mut row[1..] {
                 cursor += read_leb128(&raw, &mut pos);
@@ -148,7 +148,8 @@ impl Lang {
 pub fn get(lang: Lang, key: MsgKey) -> &'static str {
     let tbl = table();
     let entry = tbl.entries[key as usize];
-    let col = lang.as_code();
+    // Variant order (En=0, ZhCn=1, ZhTw=2, Ja=3, Ko=4) matches `crates/core/build.rs`.
+    let col = lang as usize;
     &tbl.text[entry[col] as usize..entry[col + 1] as usize]
 }
 
@@ -156,20 +157,6 @@ pub fn get(lang: Lang, key: MsgKey) -> &'static str {
 #[inline]
 pub fn format_key(lang: Lang, key: MsgKey, arguments: &[&str]) -> String {
     format(get(lang, key), arguments)
-}
-
-/// Lock-free, zero-allocation lookup against the compiled locale table.
-/// Missing keys return `key` itself.
-pub fn lookup(language: usize, key: &str) -> &str {
-    let tbl = table();
-    let col = Lang::from_code(language).as_code();
-    tbl.entries
-        .binary_search_by(|entry| tbl.text[entry[0] as usize..entry[1] as usize].cmp(key))
-        .map(|index| {
-            let entry = tbl.entries[index];
-            &tbl.text[entry[col] as usize..entry[col + 1] as usize]
-        })
-        .unwrap_or(key)
 }
 
 #[cfg(test)]
@@ -326,12 +313,10 @@ mod tests {
         assert_eq!(en_non_strings, 0, "en.json must be a flat string map");
         assert_eq!(ENTRY_COUNT, en.len());
 
-        let fallback = Lang::from_str_lossy("unknown").as_code();
-        let compiled_en = Lang::from_str_lossy("en").as_code();
-        assert_eq!(
-            lookup(compiled_en, "missing-locale-key"),
-            "missing-locale-key"
-        );
+        let fallback = Lang::from_str_lossy("unknown");
+        let compiled_en = Lang::from_str_lossy("en");
+        assert_eq!(Lang::from_code(0), Lang::En);
+        assert!(from_key_str("missing-locale-key").is_none());
 
         let extras = [("zh-CN", ZH_CN), ("zh-TW", ZH_TW), ("ja", JA), ("ko", KO)];
 
@@ -344,12 +329,14 @@ mod tests {
                 "{code}.json should cover all {} keys in en.json",
                 en.len()
             );
-            let compiled = Lang::from_str_lossy(code).as_code();
+            let compiled = Lang::from_str_lossy(code);
             for (key, en_val) in &en {
+                let msg_key =
+                    from_key_str(key).unwrap_or_else(|| panic!("missing MsgKey for {key}"));
                 let val = map.get(key).unwrap_or(en_val);
-                assert_eq!(lookup(fallback, key), en_val.as_str(), "{key}");
-                assert_eq!(lookup(compiled_en, key), en_val.as_str(), "{key}");
-                assert_eq!(lookup(compiled, key), val.as_str(), "{code}:{key}");
+                assert_eq!(get(fallback, msg_key), en_val.as_str(), "{key}");
+                assert_eq!(get(compiled_en, msg_key), en_val.as_str(), "{key}");
+                assert_eq!(get(compiled, msg_key), val.as_str(), "{code}:{key}");
 
                 let (en_seq, en_max_pos) = count_slots(en_val);
                 let en_arity = en_max_pos.map_or(en_seq, |m| en_seq.max(m + 1));
@@ -361,5 +348,70 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn all_msg_keys_are_referenced_in_workspace() {
+        use std::collections::HashSet;
+        use std::path::{Path, PathBuf};
+
+        fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    collect_rs(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+
+        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let Some(ws_root) = manifest_dir.parent().and_then(Path::parent) else {
+            return;
+        };
+        let apps_dir = ws_root.join("apps");
+        if !apps_dir.is_dir() {
+            return;
+        }
+
+        let mut rs_files = Vec::new();
+        collect_rs(&apps_dir, &mut rs_files);
+        collect_rs(&ws_root.join("crates"), &mut rs_files);
+
+        let mut referenced = HashSet::with_capacity(ALL_VARIANTS.len());
+        for path in rs_files {
+            if path.ends_with(Path::new("crates").join("core").join("src").join("i18n.rs")) {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).expect("read workspace rust file");
+            let mut rest = text.as_str();
+            while let Some(pos) = rest.find("MsgKey::") {
+                rest = &rest[pos + "MsgKey::".len()..];
+                let len = rest
+                    .bytes()
+                    .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                    .count();
+                if len > 0 {
+                    referenced.insert(rest[..len].to_string());
+                    rest = &rest[len..];
+                }
+            }
+        }
+
+        let dead: Vec<&str> = ALL_VARIANTS
+            .iter()
+            .filter(|(_, variant)| !referenced.contains(*variant))
+            .map(|(key, _)| *key)
+            .collect();
+        assert!(
+            dead.is_empty(),
+            "unreferenced locale keys in locales/en.json ({}): {:?}",
+            dead.len(),
+            dead
+        );
     }
 }

@@ -1,4 +1,5 @@
 use super::*;
+use candykit_core::i18n::MsgKey;
 
 // ---- Release metadata ------------------------------------------------------
 
@@ -43,7 +44,7 @@ pub(super) fn fetch_sums_meta(version: &str, channel: &Channel) -> Result<Releas
     let (asset_name, sha256) = candidate_assets(channel)
         .iter()
         .find_map(|&name| parse_sha256sums(&text, name).map(|digest| (name, digest)))
-        .ok_or_else(|| crate::t_pub("update_err_digest_mismatch"))?;
+        .ok_or_else(|| crate::t_pub(MsgKey::UpdateErrDigestMismatch))?;
     Ok(ReleaseMeta {
         url: format!("{base}/{asset_name}"),
         sha256,
@@ -116,7 +117,7 @@ pub(super) fn describe_api_rejection(status: u16, rejection: &ApiRejection) -> S
         ApiRejection::Status(_) => 0,
     };
     if minutes > 0 {
-        return crate::t_args("update_err_rate_limit", &[&minutes.to_string()]);
+        return crate::t_args(MsgKey::UpdateErrRateLimit, &[&minutes.to_string()]);
     }
     // A reset that already passed reads as a plain rejection with the
     // original status code.
@@ -127,7 +128,7 @@ pub(super) fn describe_api_rejection(status: u16, rejection: &ApiRejection) -> S
 }
 
 pub(super) fn t_http_error(status: u16) -> String {
-    crate::t_args("update_err_http", &[&status.to_string()])
+    crate::t_args(MsgKey::UpdateErrHttp, &[&status.to_string()])
 }
 
 pub(super) fn fetch_api_meta(version: &str, channel: &Channel) -> Result<ReleaseMeta, String> {
@@ -136,7 +137,7 @@ pub(super) fn fetch_api_meta(version: &str, channel: &Channel) -> Result<Release
         channel.repo
     );
     let response = crate::github::api::api_get_raw(&url, None)
-        .map_err(|e| format!("{}: {e}", crate::t_pub("update_err_network")))?;
+        .map_err(|e| format!("{}: {e}", crate::t_pub(MsgKey::UpdateErrNetwork)))?;
     if response.status != 200 {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -154,8 +155,9 @@ pub(super) fn fetch_api_meta(version: &str, channel: &Channel) -> Result<Release
     }
     // Share the string reader with IPC/state/IP lookup instead of linking
     // another monomorphized JSON parser. Invalid UTF-8 is still rejected.
-    let text = std::str::from_utf8(&response.body).map_err(|_| crate::t_pub("update_err_read"))?;
-    let json: Json = serde_json::from_str(text).map_err(|_| crate::t_pub("update_err_read"))?;
+    let text =
+        std::str::from_utf8(&response.body).map_err(|_| crate::t_pub(MsgKey::UpdateErrRead))?;
+    let json: Json = serde_json::from_str(text).map_err(|_| crate::t_pub(MsgKey::UpdateErrRead))?;
     let (asset_url, sha256) = parse_api_asset(&json, version, channel)?;
     Ok(ReleaseMeta {
         url: asset_url,
@@ -185,7 +187,7 @@ pub(super) fn parse_api_asset(
         || json.get("draft").and_then(Json::as_bool).unwrap_or(true)
         || (api_prerelease && !prerelease_allowed)
     {
-        return Err(crate::t_pub("update_err_version_mismatch"));
+        return Err(crate::t_pub(MsgKey::UpdateErrVersionMismatch));
     }
     let assets = json
         .get("assets")
@@ -201,18 +203,18 @@ pub(super) fn parse_api_asset(
             })
             .collect();
         if matching.len() > 1 {
-            return Err(crate::t_pub("update_err_asset_missing"));
+            return Err(crate::t_pub(MsgKey::UpdateErrAssetMissing));
         }
         if matching.len() == 1 {
             matched = Some((expected_name, matching[0]));
             break;
         }
     }
-    let (asset_name, asset) = matched.ok_or_else(|| crate::t_pub("update_err_asset_missing"))?;
+    let (asset_name, asset) = matched.ok_or_else(|| crate::t_pub(MsgKey::UpdateErrAssetMissing))?;
     let asset_url = asset
         .get("browser_download_url")
         .and_then(Json::as_str)
-        .ok_or_else(|| crate::t_pub("update_err_unexpected_url"))?;
+        .ok_or_else(|| crate::t_pub(MsgKey::UpdateErrUnexpectedUrl))?;
     // Stripping the scheme+host also removes the leading path slash, so the
     // expected tail starts at the repository segment.
     let expected_path = format!(
@@ -228,14 +230,14 @@ pub(super) fn parse_api_asset(
             host_path == expected_path && query_fragment.is_empty()
         });
     if !valid_url {
-        return Err(crate::t_pub("update_err_unexpected_url"));
+        return Err(crate::t_pub(MsgKey::UpdateErrUnexpectedUrl));
     }
     let sha256 = asset
         .get("digest")
         .and_then(Json::as_str)
         .and_then(|digest| digest.strip_prefix("sha256:"))
         .filter(|digest| digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        .ok_or_else(|| crate::t_pub("update_err_digest_invalid"))?;
+        .ok_or_else(|| crate::t_pub(MsgKey::UpdateErrDigestInvalid))?;
     Ok((asset_url.to_string(), sha256.to_ascii_lowercase()))
 }
 
@@ -406,7 +408,7 @@ pub(super) fn discover(
     let text = http_get_text(&url, 256 * 1024)?;
     let tags = parse_releases_atom(&text);
     let Some(latest) = latest_tag(&tags, include_prerelease) else {
-        return Err(crate::t_pub("update_err_no_stable"));
+        return Err(crate::t_pub(MsgKey::UpdateErrNoStable));
     };
     let update_available =
         compare_versions(&latest, crate::APP_VERSION) == std::cmp::Ordering::Greater;

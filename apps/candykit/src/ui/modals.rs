@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ui::widgets::{DialogDynExt, l3_semantic_pill};
+use candykit_core::i18n::MsgKey;
 use cpui::IconName;
 
 pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
@@ -10,28 +11,28 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
     };
     let (title, body, cancel_lbl, ok_lbl, danger) = match kind {
         ConfirmModal::RestoreDefaultAppearance => (
-            t_pub("settings_restore_default_confirm_title"),
-            t_pub("settings_restore_default_confirm"),
-            t_pub("common_cancel"),
-            t_pub("btn_restore_default"),
+            t_pub(MsgKey::SettingsRestoreDefaultConfirmTitle),
+            t_pub(MsgKey::SettingsRestoreDefaultConfirm),
+            t_pub(MsgKey::CommonCancel),
+            t_pub(MsgKey::BtnRestoreDefault),
             true,
         ),
         ConfirmModal::ResetSettings => (
-            t_pub("settings_reset_confirm_title"),
-            t_pub("settings_reset_confirm_body"),
-            t_pub("common_cancel"),
-            t_pub("settings_reset_btn"),
+            t_pub(MsgKey::SettingsResetConfirmTitle),
+            t_pub(MsgKey::SettingsResetConfirmBody),
+            t_pub(MsgKey::CommonCancel),
+            t_pub(MsgKey::SettingsResetBtn),
             true,
         ),
         ConfirmModal::Win11ClassicToggle(enable) => (
-            t_pub("ctx_win11_switch"),
+            t_pub(MsgKey::CtxWin11Switch),
             t_pub(if enable {
-                "ctx_win11_confirm_on"
+                MsgKey::CtxWin11ConfirmOn
             } else {
-                "ctx_win11_confirm_off"
+                MsgKey::CtxWin11ConfirmOff
             }),
-            t_pub("common_cancel"),
-            t_pub("btn_continue_restart"),
+            t_pub(MsgKey::CommonCancel),
+            t_pub(MsgKey::BtnContinueRestart),
             false,
         ),
         ConfirmModal::DiscardAutoDrawer
@@ -41,10 +42,10 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
         | ConfirmModal::DiscardAddSendToDrawer
         | ConfirmModal::DiscardAddStartupDrawer
         | ConfirmModal::DiscardMonitorAddDrawer => (
-            t_pub("drawer_discard_title"),
-            t_pub("drawer_discard_body"),
-            t_pub("btn_keep_editing"),
-            t_pub("btn_discard"),
+            t_pub(MsgKey::DrawerDiscardTitle),
+            t_pub(MsgKey::DrawerDiscardBody),
+            t_pub(MsgKey::BtnKeepEditing),
+            t_pub(MsgKey::BtnDiscard),
             true,
         ),
         ConfirmModal::ApplyPendingHklm => {
@@ -52,38 +53,38 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
             let total = state.ctx_mgr.pending_hklm.len() + state.startup.pending_ops.len();
             (
                 t_pub(if has_startup {
-                    "system_uac_title"
+                    MsgKey::SystemUacTitle
                 } else {
-                    "ctxm_uac_title"
+                    MsgKey::CtxmUacTitle
                 }),
                 t_args(
                     if has_startup {
-                        "system_uac_desc"
+                        MsgKey::SystemUacDesc
                     } else {
-                        "ctxm_uac_desc"
+                        MsgKey::CtxmUacDesc
                     },
                     &[&total.to_string()],
                 ),
-                t_pub("common_cancel"),
-                t_pub("ctxm_uac_confirm"),
+                t_pub(MsgKey::CommonCancel),
+                t_pub(MsgKey::CtxmUacConfirm),
                 false,
             )
         }
         ConfirmModal::ApplyPendingStartup => (
-            t_pub("system_uac_title"),
+            t_pub(MsgKey::SystemUacTitle),
             t_args(
-                "startup_uac_desc",
+                MsgKey::StartupUacDesc,
                 &[&state.startup.pending_ops.len().to_string()],
             ),
-            t_pub("common_cancel"),
-            t_pub("ctxm_uac_confirm"),
+            t_pub(MsgKey::CommonCancel),
+            t_pub(MsgKey::CtxmUacConfirm),
             false,
         ),
         ConfirmModal::RestoreAllManaged => (
-            t_pub("ctxm_restore_confirm_title"),
-            t_pub("ctxm_restore_confirm_body"),
-            t_pub("common_cancel"),
-            t_pub("ctxm_restore_confirm_btn"),
+            t_pub(MsgKey::CtxmRestoreConfirmTitle),
+            t_pub(MsgKey::CtxmRestoreConfirmBody),
+            t_pub(MsgKey::CommonCancel),
+            t_pub(MsgKey::CtxmRestoreConfirmBtn),
             true,
         ),
         ConfirmModal::DeleteManagedEntry => {
@@ -95,10 +96,10 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                 .map(|e| e.title.clone())
                 .unwrap_or_default();
             (
-                t_pub("ctxm_delete_title"),
-                t_args("ctxm_delete_desc", &[&name]),
-                t_pub("common_cancel"),
-                t_pub("ctxm_delete_confirm"),
+                t_pub(MsgKey::CtxmDeleteTitle),
+                t_args(MsgKey::CtxmDeleteDesc, &[&name]),
+                t_pub(MsgKey::CommonCancel),
+                t_pub(MsgKey::CtxmDeleteConfirm),
                 true,
             )
         }
@@ -110,10 +111,10 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                 .map(|(_, e, _)| e.clone())
                 .unwrap_or_default();
             (
-                t_args("ctx_new_del_title", &[&ext]),
-                t_pub("ctx_new_del_desc"),
-                t_pub("common_cancel"),
-                t_pub("ctx_new_del_confirm"),
+                t_args(MsgKey::CtxNewDelTitle, &[&ext]),
+                t_pub(MsgKey::CtxNewDelDesc),
+                t_pub(MsgKey::CommonCancel),
+                t_pub(MsgKey::CtxNewDelConfirm),
                 true,
             )
         }
@@ -125,10 +126,10 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                 .map(|(_, t)| t.clone())
                 .unwrap_or_default();
             (
-                t_args("ctx_sendto_del_title", &[&title]),
-                t_pub("ctx_sendto_del_desc"),
-                t_pub("common_cancel"),
-                t_pub("ctx_sendto_del_confirm"),
+                t_args(MsgKey::CtxSendtoDelTitle, &[&title]),
+                t_pub(MsgKey::CtxSendtoDelDesc),
+                t_pub(MsgKey::CommonCancel),
+                t_pub(MsgKey::CtxSendtoDelConfirm),
                 true,
             )
         }
@@ -141,10 +142,10 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                 .map(|a| a.name.clone())
                 .unwrap_or_default();
             (
-                t_args("startup_del_app_title", &[&name]),
-                t_pub("startup_del_app_desc"),
-                t_pub("common_cancel"),
-                t_pub("startup_del_app_btn"),
+                t_args(MsgKey::StartupDelAppTitle, &[&name]),
+                t_pub(MsgKey::StartupDelAppDesc),
+                t_pub(MsgKey::CommonCancel),
+                t_pub(MsgKey::StartupDelAppBtn),
                 true,
             )
         }
@@ -158,8 +159,8 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
             (
                 t,
                 d,
-                t_pub("common_cancel"),
-                t_pub("startup_stage_confirm_btn"),
+                t_pub(MsgKey::CommonCancel),
+                t_pub(MsgKey::StartupStageConfirmBtn),
                 true,
             )
         }
@@ -184,18 +185,18 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                 })
                 .unwrap_or_default();
             let mut desc = t_args(
-                "monitor_net_dl_clear_desc",
+                MsgKey::MonitorNetDlClearDesc,
                 &[&count_str, &size_str, &dir_str],
             );
             if is_shared_custom {
                 desc.push_str("\n\n");
-                desc.push_str(&t_pub("monitor_net_dl_clear_custom_warn"));
+                desc.push_str(&t_pub(MsgKey::MonitorNetDlClearCustomWarn));
             }
             (
-                t_pub("monitor_net_dl_clear_title"),
+                t_pub(MsgKey::MonitorNetDlClearTitle),
                 desc,
-                t_pub("common_cancel"),
-                t_pub("monitor_net_dl_clear_confirm"),
+                t_pub(MsgKey::CommonCancel),
+                t_pub(MsgKey::MonitorNetDlClearConfirm),
                 true,
             )
         }
@@ -215,7 +216,7 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
         match kind {
             ConfirmModal::RestoreDefaultAppearance => {
                 if crate::theme::engine::restore_appearance(true, 2) {
-                    state.toast(ToastKind::Info, t_pub("settings_restore_started"));
+                    state.toast(ToastKind::Info, t_pub(MsgKey::SettingsRestoreStarted));
                 }
             }
             ConfirmModal::ResetSettings => match crate::runtime::reset_settings() {
@@ -250,9 +251,12 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                     crate::theme::apply_to_all();
 
                     if autostart_failed {
-                        state.toast(ToastKind::Warning, t_pub("settings_reset_autostart_warn"));
+                        state.toast(
+                            ToastKind::Warning,
+                            t_pub(MsgKey::SettingsResetAutostartWarn),
+                        );
                     } else {
-                        state.toast(ToastKind::Success, t_pub("settings_reset_done"));
+                        state.toast(ToastKind::Success, t_pub(MsgKey::SettingsResetDone));
                     }
                 }
                 Err(err) => {
@@ -425,7 +429,7 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                                 pages::startup_page::start_async_scan(state, false);
                                 state.toast(
                                     ToastKind::Success,
-                                    t_args("startup_del_app_done", &[&item.name]),
+                                    t_args(MsgKey::StartupDelAppDone, &[&item.name]),
                                 );
                             }
                             Err(err) => {
@@ -451,8 +455,10 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                         match crate::ctx::manager::delete_custom_shellnew(&parent_rel, false) {
                             Ok(()) => {
                                 pages::ctx_page::start_async_scan(state, false);
-                                state
-                                    .toast(ToastKind::Success, t_args("ctx_new_del_done", &[&ext]));
+                                state.toast(
+                                    ToastKind::Success,
+                                    t_args(MsgKey::CtxNewDelDone, &[&ext]),
+                                );
                             }
                             Err(err) => {
                                 state.toast(ToastKind::Error, err);
@@ -478,7 +484,7 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                             pages::ctx_page::start_async_scan(state, false);
                             state.toast(
                                 ToastKind::Success,
-                                t_args("ctx_sendto_del_done", &[&title]),
+                                t_args(MsgKey::CtxSendtoDelDone, &[&title]),
                             );
                         }
                         Err(err) => {
@@ -500,17 +506,17 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                         state.toast(
                             ToastKind::Warning,
                             t_args(
-                                "monitor_net_dl_clear_partial",
+                                MsgKey::MonitorNetDlClearPartial,
                                 &[&deleted.to_string(), &failed.to_string()],
                             ),
                         );
                     } else if deleted > 0 {
                         state.toast(
                             ToastKind::Success,
-                            t_args("monitor_net_dl_clear_done", &[&deleted.to_string()]),
+                            t_args(MsgKey::MonitorNetDlClearDone, &[&deleted.to_string()]),
                         );
                     } else {
-                        state.toast(ToastKind::Info, t_pub("monitor_net_dl_dir_empty"));
+                        state.toast(ToastKind::Info, t_pub(MsgKey::MonitorNetDlDirEmpty));
                     }
                 }
             }
@@ -583,9 +589,9 @@ pub(crate) fn on_ctx_mgr_op_finished(state: &mut UiState, res: state::CtxMgrOpRe
                         ToastKind::Success,
                         t_args(
                             if startup_cnt > 0 {
-                                "startup_uac_done"
+                                MsgKey::StartupUacDone
                             } else {
-                                "ctxm_uac_done"
+                                MsgKey::CtxmUacDone
                             },
                             &[&count.to_string()],
                         ),
@@ -619,7 +625,10 @@ pub(crate) fn on_ctx_mgr_op_finished(state: &mut UiState, res: state::CtxMgrOpRe
                 if need_refresh {
                     state.ctx_mgr.needs_explorer_refresh = true;
                 }
-                state.toast(ToastKind::Success, t_args("ctxm_delete_done", &[&title]));
+                state.toast(
+                    ToastKind::Success,
+                    t_args(MsgKey::CtxmDeleteDone, &[&title]),
+                );
             }
             Err(err) => {
                 state.toast(ToastKind::Warning, err);
@@ -634,7 +643,7 @@ pub(crate) fn on_ctx_mgr_op_finished(state: &mut UiState, res: state::CtxMgrOpRe
                     .retain(|id, _| !id.starts_with("shellnew:"));
                 state.ctx_mgr.needs_explorer_refresh = true;
                 pages::ctx_page::start_async_scan(state, false);
-                state.toast(ToastKind::Success, t_pub("ctx_new_restore_done"));
+                state.toast(ToastKind::Success, t_pub(MsgKey::CtxNewRestoreDone));
             }
             Err(err) => {
                 state.toast(ToastKind::Warning, err);
@@ -643,7 +652,7 @@ pub(crate) fn on_ctx_mgr_op_finished(state: &mut UiState, res: state::CtxMgrOpRe
         state::CtxMgrOpResult::DeletedCustomNewMenu { ext, result } => match result {
             Ok(()) => {
                 pages::ctx_page::start_async_scan(state, false);
-                state.toast(ToastKind::Success, t_args("ctx_new_del_done", &[&ext]));
+                state.toast(ToastKind::Success, t_args(MsgKey::CtxNewDelDone, &[&ext]));
             }
             Err(err) => {
                 state.toast(ToastKind::Warning, err);
@@ -684,14 +693,14 @@ pub(super) fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                 .items_center()
                 .gap(8.0)
                 .body(|ui| {
-                    ui.text(t_pub("update_dialog_title"))
+                    ui.text(t_pub(MsgKey::UpdateDialogTitle))
                         .text_size(FS_MODAL)
                         .font_semibold()
                         .text_color(p.text1);
                     let badge_text = if modal.prerelease {
-                        t_args("update_badge_prerelease", &[&modal.version])
+                        t_args(MsgKey::UpdateBadgePrerelease, &[&modal.version])
                     } else {
-                        t_args("update_badge_stable", &[&modal.version])
+                        t_args(MsgKey::UpdateBadgeStable, &[&modal.version])
                     };
                     let (tone_fg, tone_bg) = if modal.prerelease {
                         (p.warning, p.warning_bg)
@@ -727,9 +736,9 @@ pub(super) fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
 
             let sub = t_args(
                 if modal.prerelease {
-                    "update_confirm_prerelease_body"
+                    MsgKey::UpdateConfirmPrereleaseBody
                 } else {
-                    "update_confirm_body"
+                    MsgKey::UpdateConfirmBody
                 },
                 &[crate::APP_VERSION, &modal.version],
             );
@@ -749,9 +758,9 @@ pub(super) fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                 .gap(10.0)
                 .body(|ui| {
                     let hint = t_pub(if modal.prerelease {
-                        "update_notes_hint_pre"
+                        MsgKey::UpdateNotesHintPre
                     } else {
-                        "update_notes_hint_stable"
+                        MsgKey::UpdateNotesHintStable
                     });
                     ui.text(&hint).text_size(FS_CTRL).text_color(p.text2);
                     if let Some(pct) = downloading_pct {
@@ -771,7 +780,7 @@ pub(super) fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                     if ghost_accent_btn(
                         ui,
                         p,
-                        &t_pub("update_view_notes"),
+                        &t_pub(MsgKey::UpdateViewNotes),
                         Some(IconName::ArrowUpRight),
                     ) {
                         let url = format!(
@@ -784,20 +793,20 @@ pub(super) fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
 
                     ui.row().items_center().gap(8.0).body(|ui| {
                         let later_lbl = if downloading_pct.is_some() {
-                            t_pub("update_background")
+                            t_pub(MsgKey::UpdateBackground)
                         } else {
-                            t_pub("update_later")
+                            t_pub(MsgKey::UpdateLater)
                         };
                         let later_resp = ui.button(later_lbl).small().response();
                         if later_resp.clicked() {
                             dismiss = true;
                         }
                         let ok_lbl = if let Some(pct) = downloading_pct {
-                            t_args("panel_update_downloading", &[&pct.to_string()])
+                            t_args(MsgKey::PanelUpdateDownloading, &[&pct.to_string()])
                         } else if modal.prerelease {
-                            t_pub("update_now_prerelease")
+                            t_pub(MsgKey::UpdateNowPrerelease)
                         } else {
-                            t_pub("update_now")
+                            t_pub(MsgKey::UpdateNow)
                         };
                         let ok_resp = ui
                             .button(&ok_lbl)
@@ -826,7 +835,10 @@ pub(super) fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
             crate::selfupdate::begin_update(ver.clone());
         }
         state.show_stable_update_pill = false;
-        state.toast(ToastKind::Info, t_args("toast_downloading_update", &[&ver]));
+        state.toast(
+            ToastKind::Info,
+            t_args(MsgKey::ToastDownloadingUpdate, &[&ver]),
+        );
     } else if !modal.closing && dismiss {
         if !modal.prerelease && downloading_pct.is_none() {
             state.show_stable_update_pill = true;
@@ -853,7 +865,7 @@ pub(super) fn flush_toasts(ui: &mut Ui<'_>, state: &mut UiState) {
         if let Some(undo) = item.undo {
             state.last_undo = Some((undo, Instant::now()));
             toast = toast
-                .action(t_pub("btn_undo"), AppAction::Undo)
+                .action(t_pub(MsgKey::BtnUndo), AppAction::Undo)
                 .duration(Duration::from_millis(4500));
         } else {
             toast = toast.duration(Duration::from_millis(2600));

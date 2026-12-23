@@ -91,16 +91,16 @@ pub(super) fn render_inline_process_picker(
                 .max_length(128)
                 .icon(IconName::Search)
                 .clearable()
-                .placeholder(t_pub("process_picker_search_hint"));
-            let refresh_tip = t_pub("tip_process_refresh");
+                .placeholder(t_pub(MsgKey::ProcessPickerSearchHint));
+            let refresh_tip = t_pub(MsgKey::TipProcessRefresh);
             if outline_icon_btn(ui, IconName::Refresh, &refresh_tip, false) {
                 spawn_process_refresh(drawer);
             }
             if ui
-                .button(t_pub("process_picker_browse"))
+                .button(t_pub(MsgKey::ProcessPickerBrowse))
                 .outline()
                 .small()
-                .tooltip(t_pub("tip_process_browse"))
+                .tooltip(t_pub(MsgKey::TipProcessBrowse))
                 .clicked()
             {
                 *want_browse_exe = true;
@@ -125,14 +125,14 @@ pub(super) fn render_inline_process_picker(
         .body(|ui| {
             l1_card(ui, p, |ui| {
                 if drawer.picker_loading && drawer.picker_items.is_empty() {
-                    loading_state(ui, p, &t_pub("process_picker_loading"));
+                    loading_state(ui, p, &t_pub(MsgKey::ProcessPickerLoading));
                     return;
                 }
                 if drawer.picker_cached_indices.is_empty() {
                     ui.column().w_fill().py(20.0).body(|ui| {
-                        ui.empty(t_pub("process_picker_no_results_title"))
+                        ui.empty(t_pub(MsgKey::ProcessPickerNoResultsTitle))
                             .icon(IconName::Search)
-                            .description(t_pub("process_picker_no_results_sub"));
+                            .description(t_pub(MsgKey::ProcessPickerNoResultsSub));
                     });
                     return;
                 }
@@ -187,7 +187,7 @@ pub(super) fn render_inline_process_picker(
                                                         ui,
                                                         p,
                                                         &t_args(
-                                                            "auto_proc_instances",
+                                                            MsgKey::AutoProcInstances,
                                                             &[&item.count.to_string()],
                                                         ),
                                                         TagTone::Neutral,
@@ -237,17 +237,21 @@ pub(super) fn render_inline_process_picker(
         .pt(10.0)
         .body(|ui| {
             ui.row().items_center().gap(6.0).body(|ui| {
-                ui.text(t_args("process_picker_selected", &[&sel_count.to_string()]))
-                    .text_size(FS_SUB)
-                    .tabular_nums(true)
-                    .text_color(p.text2);
-                if sel_count > 0 && ghost_accent_btn(ui, p, &t_pub("btn_clear_selection"), None) {
+                ui.text(t_args(
+                    MsgKey::ProcessPickerSelected,
+                    &[&sel_count.to_string()],
+                ))
+                .text_size(FS_SUB)
+                .tabular_nums(true)
+                .text_color(p.text2);
+                if sel_count > 0 && ghost_accent_btn(ui, p, &t_pub(MsgKey::BtnClearSelection), None)
+                {
                     drawer.draft.processes.clear();
                 }
             });
             ui.row().items_center().gap(8.0).body(|ui| {
                 if ui
-                    .button(t_pub("common_cancel"))
+                    .button(t_pub(MsgKey::CommonCancel))
                     .outline()
                     .small()
                     .clicked()
@@ -260,9 +264,9 @@ pub(super) fn render_inline_process_picker(
                         .cancel(SLOT_AUTO_PICKER);
                 }
                 let confirm_lbl = if sel_count > 0 {
-                    t_args("process_picker_confirm_count", &[&sel_count.to_string()])
+                    t_args(MsgKey::ProcessPickerConfirmCount, &[&sel_count.to_string()])
                 } else {
-                    t_pub("process_picker_confirm")
+                    t_pub(MsgKey::ProcessPickerConfirm)
                 };
                 if ui.button(confirm_lbl).primary().small().clicked() {
                     drawer.picker_open = false;
@@ -281,7 +285,7 @@ fn toggle_draft_proc(drawer: &mut AutoDrawer, target: &auto::ProcessTarget, enab
         if !drawer.draft.processes.iter().any(|t| t.key() == key) {
             if drawer.draft.processes.len() >= auto::MAX_PROCESSES_PER_RULE {
                 drawer.picker_error = Some(t_args(
-                    "process_picker_limit",
+                    MsgKey::ProcessPickerLimit,
                     &[&auto::MAX_PROCESSES_PER_RULE.to_string()],
                 ));
                 return;

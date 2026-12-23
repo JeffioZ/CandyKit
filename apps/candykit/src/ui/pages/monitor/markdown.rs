@@ -11,6 +11,7 @@
 //!   and auto-linked `https://...` URLs (with GitHub PR/issue/compare shortening)
 //! - Strips HTML comments (`<!-- ... -->`) and common raw HTML tags cleanly.
 
+use candykit_core::i18n::MsgKey;
 use cpui::{RichTextUi, Sizing, Ui};
 
 use crate::ui::tokens::{CandyPalette, FS_CTRL, FS_META, FS_SUB, R_CTRL};
@@ -174,7 +175,7 @@ pub fn render_markdown_notes(ui: &mut Ui<'_>, p: &CandyPalette, raw: &str) -> Op
         }
 
         if truncated {
-            ui.text(crate::t_pub("monitor_md_truncated"))
+            ui.text(crate::t_pub(MsgKey::MonitorMdTruncated))
                 .text_size(FS_META)
                 .text_color(p.text3);
         }

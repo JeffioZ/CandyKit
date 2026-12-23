@@ -30,7 +30,7 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
     if let Some([path]) = ui.file_dialog_result("hosts_export_json") {
         match export_presets_json(&state.hosts.draft) {
             Ok(json) => match std::fs::write(path, json.as_bytes()) {
-                Ok(()) => state.toast(ToastKind::Success, t_pub("hosts_settings_export")),
+                Ok(()) => state.toast(ToastKind::Success, t_pub(MsgKey::HostsSettingsExport)),
                 Err(err) => state.toast(ToastKind::Error, err.to_string()),
             },
             Err(err) => state.toast(ToastKind::Error, err),
@@ -51,7 +51,7 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                 }
                 state.toast(
                     ToastKind::Success,
-                    t_args("hosts_toast_imported", &[&added.to_string()]),
+                    t_args(MsgKey::HostsToastImported, &[&added.to_string()]),
                 );
                 apply_immediately_if_direct(state);
             }
@@ -76,7 +76,7 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
             .body(|ui| {
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        if drawer_header(ui, p, &t_pub("hosts_settings_title")) {
+                        if drawer_header(ui, p, &t_pub(MsgKey::HostsSettingsTitle)) {
                             request_close = true;
                         }
 
@@ -91,34 +91,38 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                     .gap(10.0)
                                     .body(|ui| {
                                         // Card 1: Write & Merge
-                                        sheet_card(ui, p, &t_pub("hosts_settings_write_group"), |ui| {
+                                        sheet_card(ui, p, &t_pub(MsgKey::HostsSettingsWriteGroup), |ui| {
                                             let mode_desc = t_pub(match cfg.write_mode {
-                                                HostsWriteMode::Append => "hosts_settings_append_desc",
-                                                HostsWriteMode::Overwrite => "hosts_settings_overwrite_desc",
+                                                HostsWriteMode::Append => MsgKey::HostsSettingsAppendDesc,
+                                                HostsWriteMode::Overwrite => MsgKey::HostsSettingsOverwriteDesc,
                                             });
                                             setting_row(
                                                 ui,
                                                 p,
-                                                &t_pub("hosts_settings_write_mode"),
+                                                &t_pub(MsgKey::HostsSettingsWriteMode),
                                                 Some(&mode_desc),
                                                 false,
                                                 |ui| {
-                                                    let seg_th = segmented_theme(ui, p);
                                                     let prev = cfg.write_mode;
-                                                    ui.with_theme_body(seg_th, |ui| {
-                                                        ui.segmented(&mut cfg.write_mode)
-                                                            .small()
-                                                            .children(|g| {
-                                                                g.item(
-                                                                    HostsWriteMode::Append,
-                                                                    t_pub("hosts_settings_append"),
-                                                                );
-                                                                g.item(
-                                                                    HostsWriteMode::Overwrite,
-                                                                    t_pub("hosts_settings_overwrite"),
-                                                                );
-                                                            });
-                                                    });
+                                                    let _ = segmented_choice(
+                                                        ui,
+                                                        p,
+                                                        &mut cfg.write_mode,
+                                                        &[
+                                                            (
+                                                                HostsWriteMode::Append,
+                                                                crate::t_str(
+                                                                    MsgKey::HostsSettingsAppend,
+                                                                ),
+                                                            ),
+                                                            (
+                                                                HostsWriteMode::Overwrite,
+                                                                crate::t_str(
+                                                                    MsgKey::HostsSettingsOverwrite,
+                                                                ),
+                                                            ),
+                                                        ],
+                                                    );
                                                     if cfg.write_mode != prev {
                                                         cfg_changed = true;
                                                     }
@@ -128,8 +132,8 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                             if setting_switch_row(
                                                 ui,
                                                 p,
-                                                &t_pub("hosts_settings_dedup"),
-                                                Some(&t_pub("hosts_settings_dedup_desc")),
+                                                &t_pub(MsgKey::HostsSettingsDedup),
+                                                Some(&t_pub(MsgKey::HostsSettingsDedupDesc)),
                                                 false,
                                                 &mut cfg.remove_duplicate,
                                                 None,
@@ -139,12 +143,12 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                         });
 
                                         // Card 2: Remote & DoH
-                                        sheet_card(ui, p, &t_pub("hosts_settings_remote_group"), |ui| {
+                                        sheet_card(ui, p, &t_pub(MsgKey::HostsSettingsRemoteGroup), |ui| {
                                             if setting_switch_row(
                                                 ui,
                                                 p,
-                                                &t_pub("hosts_settings_refresh_start"),
-                                                Some(&t_pub("hosts_settings_refresh_start_desc")),
+                                                &t_pub(MsgKey::HostsSettingsRefreshStart),
+                                                Some(&t_pub(MsgKey::HostsSettingsRefreshStartDesc)),
                                                 false,
                                                 &mut cfg.refresh_on_startup,
                                                 None,
@@ -160,7 +164,7 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                                 DohProviderId::Google,
                                                 DohProviderId::Custom,
                                             ];
-                                            let custom_lbl = t_pub("hosts_settings_doh_custom");
+                                            let custom_lbl = t_pub(MsgKey::HostsSettingsDohCustom);
                                             let labels: Vec<&str> = vec![
                                                 BUILTIN_DOH_PROVIDERS[0].label,
                                                 BUILTIN_DOH_PROVIDERS[1].label,
@@ -175,8 +179,8 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                             setting_row(
                                                 ui,
                                                 p,
-                                                &t_pub("hosts_settings_doh_provider"),
-                                                Some(&t_pub("hosts_settings_doh_desc")),
+                                                &t_pub(MsgKey::HostsSettingsDohProvider),
+                                                Some(&t_pub(MsgKey::HostsSettingsDohDesc)),
                                                 false,
                                                 |ui| {
                                                     if let Some(next) = select_index(
@@ -209,21 +213,21 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                         });
 
                                         // Card 3: Permissions & Data
-                                        sheet_card(ui, p, &t_pub("hosts_settings_perm_group"), |ui| {
+                                        sheet_card(ui, p, &t_pub(MsgKey::HostsSettingsPermGroup), |ui| {
                                             let perm_desc = t_pub(if state.hosts.can_write_directly {
-                                                "hosts_settings_perm_direct_desc"
+                                                MsgKey::HostsSettingsPermDirectDesc
                                             } else {
-                                                "hosts_settings_perm_uac_desc"
+                                                MsgKey::HostsSettingsPermUacDesc
                                             });
                                             let perm_btn = t_pub(if state.hosts.can_write_directly {
-                                                "hosts_settings_revoke_btn"
+                                                MsgKey::HostsSettingsRevokeBtn
                                             } else {
-                                                "hosts_settings_grant_btn"
+                                                MsgKey::HostsSettingsGrantBtn
                                             });
                                             setting_row(
                                                 ui,
                                                 p,
-                                                &t_pub("hosts_settings_perm_label"),
+                                                &t_pub(MsgKey::HostsSettingsPermLabel),
                                                 Some(&perm_desc),
                                                 false,
                                                 |ui| {
@@ -242,14 +246,14 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                             row_divider(ui, p);
                                             ui.row().w_fill().pt(6.0).gap(6.0).body(|ui| {
                                                 if ui
-                                                    .button(t_pub("hosts_settings_open_dir"))
+                                                    .button(t_pub(MsgKey::HostsSettingsOpenDir))
                                                     .small()
                                                     .clicked()
                                                 {
                                                     svc::open_system_hosts_dir(&cfg.custom_hosts_path);
                                                 }
                                                 if ui
-                                                    .button(t_pub("hosts_settings_export"))
+                                                    .button(t_pub(MsgKey::HostsSettingsExport))
                                                     .small()
                                                     .clicked()
                                                 {
@@ -262,7 +266,7 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                                     );
                                                 }
                                                 if ui
-                                                    .button(t_pub("hosts_settings_import"))
+                                                    .button(t_pub(MsgKey::HostsSettingsImport))
                                                     .small()
                                                     .clicked()
                                                 {
@@ -277,8 +281,8 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                         });
 
                                         // Card 4: Optional Post-Apply Command
-                                        sheet_card(ui, p, &t_pub("hosts_settings_adv_group"), |ui| {
-                                            ui.text(t_pub("hosts_settings_adv_hint"))
+                                        sheet_card(ui, p, &t_pub(MsgKey::HostsSettingsAdvGroup), |ui| {
+                                            ui.text(t_pub(MsgKey::HostsSettingsAdvHint))
                                                 .text_size(FS_META)
                                                 .text_color(p.text3);
                                             if ui
@@ -286,7 +290,7 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                                 .mono()
                                                 .small()
                                                 .w_fill()
-                                                .placeholder(t_pub("hosts_settings_post_cmd_ph"))
+                                                .placeholder(t_pub(MsgKey::HostsSettingsPostCmdPh))
                                                 .changed()
                                             {
                                                 cfg_changed = true;
@@ -301,7 +305,7 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                             .pt(10.0)
                             .justify_end()
                             .body(|ui| {
-                                if ui.button(t_pub("btn_close")).primary().small().clicked() {
+                                if ui.button(t_pub(MsgKey::BtnClose)).primary().small().clicked() {
                                     request_close = true;
                                 }
                             });
@@ -372,7 +376,7 @@ pub fn render_history_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
             .body(|ui| {
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        if drawer_header(ui, p, &t_pub("hosts_history_title")) {
+                        if drawer_header(ui, p, &t_pub(MsgKey::HostsHistoryTitle)) {
                             request_close = true;
                         }
 
@@ -393,20 +397,20 @@ pub fn render_history_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                             ui.column().w_fill().gap(2.0).body(|ui| {
                                                 ui.row().w_fill().items_center().gap(6.0).body(
                                                     |ui| {
-                                                        ui.text(t_pub("hosts_system_backup"))
+                                                        ui.text(t_pub(MsgKey::HostsSystemBackup))
                                                             .text_size(FS_CTRL)
                                                             .font_semibold()
                                                             .text_color(p.text1);
                                                         pill_tag(
                                                             ui,
                                                             p,
-                                                            &t_pub("hosts_history_permanent"),
+                                                            &t_pub(MsgKey::HostsHistoryPermanent),
                                                             TagTone::Primary,
                                                         );
                                                     },
                                                 );
                                                 ui.text(t_args(
-                                                    "hosts_history_baseline_sub",
+                                                    MsgKey::HostsHistoryBaselineSub,
                                                     &[&base_cnt.to_string()],
                                                 ))
                                                 .text_size(FS_META)
@@ -427,7 +431,7 @@ pub fn render_history_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                 });
                                             ui.row().w_fill().justify_end().gap(6.0).body(|ui| {
                                                 let mut clear_btn = ui
-                                                    .button(t_pub("hosts_history_clear_custom"))
+                                                    .button(t_pub(MsgKey::HostsHistoryClearCustom))
                                                     .outline()
                                                     .small();
                                                 if !has_enabled_custom || op_busy {
@@ -437,7 +441,9 @@ pub fn render_history_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                     clear_custom_req = true;
                                                 }
                                                 let mut restore_btn = ui
-                                                    .button(t_pub("hosts_history_restore_baseline"))
+                                                    .button(t_pub(
+                                                        MsgKey::HostsHistoryRestoreBaseline,
+                                                    ))
                                                     .small();
                                                 if op_busy {
                                                     restore_btn = restore_btn.disabled(true);
@@ -451,7 +457,7 @@ pub fn render_history_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
 
                                     if state.hosts.history.is_empty() {
                                         ui.column().w_fill().py(14.0).items_center().body(|ui| {
-                                            ui.text(t_pub("hosts_history_empty"))
+                                            ui.text(t_pub(MsgKey::HostsHistoryEmpty))
                                                 .text_size(FS_CTRL)
                                                 .text_color(p.text3);
                                         });
@@ -483,7 +489,7 @@ pub fn render_history_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                                         h.created_at_ms
                                                                     ),
                                                                     t_args(
-                                                                        "hosts_badge_active_cnt",
+                                                                        MsgKey::HostsBadgeActiveCnt,
                                                                         &[&h.mapping_count
                                                                             .to_string()]
                                                                     )
@@ -494,7 +500,9 @@ pub fn render_history_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                             },
                                                         );
                                                         if ui
-                                                            .button(t_pub("hosts_history_restore"))
+                                                            .button(t_pub(
+                                                                MsgKey::HostsHistoryRestore,
+                                                            ))
                                                             .small()
                                                             .clicked()
                                                         {
@@ -529,11 +537,16 @@ pub fn render_history_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                             .justify_between()
                             .items_center()
                             .body(|ui| {
-                                ui.text(t_args("hosts_history_hint", &[&limit.to_string()]))
+                                ui.text(t_args(MsgKey::HostsHistoryHint, &[&limit.to_string()]))
                                     .text_size(FS_META)
                                     .text_color(p.text3)
                                     .truncate();
-                                if ui.button(t_pub("btn_close")).outline().small().clicked() {
+                                if ui
+                                    .button(t_pub(MsgKey::BtnClose))
+                                    .outline()
+                                    .small()
+                                    .clicked()
+                                {
                                     request_close = true;
                                 }
                             });
@@ -552,7 +565,7 @@ pub fn render_history_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
         if state.hosts.can_write_directly {
             apply_immediately_if_direct(state);
         } else {
-            state.toast(ToastKind::Info, t_pub("hosts_toast_cleared_custom"));
+            state.toast(ToastKind::Info, t_pub(MsgKey::HostsToastClearedCustom));
         }
         request_close = true;
     } else if restore_baseline_req {
@@ -570,7 +583,7 @@ pub fn render_history_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
         state.hosts.draft.push(HostsPreset {
             meta: core_hosts::HostsPresetMeta {
                 id: id.clone(),
-                title: format!("{label} ({})", t_pub("hosts_history_restore")),
+                title: format!("{label} ({})", t_pub(MsgKey::HostsHistoryRestore)),
                 source: HostsSourceKind::Local,
                 group: HostsGroupKind::Addon,
                 enabled: true,
@@ -622,7 +635,7 @@ pub fn render_trash_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiStat
             .body(|ui| {
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        if drawer_header(ui, p, &t_pub("hosts_trash_title")) {
+                        if drawer_header(ui, p, &t_pub(MsgKey::HostsTrashTitle)) {
                             request_close = true;
                         }
 
@@ -635,7 +648,7 @@ pub fn render_trash_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiStat
                                 ui.column().w_fill().gap(10.0).body(|ui| {
                                     if state.hosts.trash.is_empty() {
                                         ui.column().w_fill().py(48.0).items_center().body(|ui| {
-                                            ui.text(t_pub("hosts_trash_empty"))
+                                            ui.text(t_pub(MsgKey::HostsTrashEmpty))
                                                 .text_size(FS_CTRL)
                                                 .text_color(p.text3);
                                         });
@@ -674,7 +687,7 @@ pub fn render_trash_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiStat
                                                             |ui| {
                                                                 if ui
                                                                     .button(t_pub(
-                                                                        "hosts_trash_restore",
+                                                                        MsgKey::HostsTrashRestore,
                                                                     ))
                                                                     .small()
                                                                     .clicked()
@@ -724,21 +737,26 @@ pub fn render_trash_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiStat
                             .items_center()
                             .gap(8.0)
                             .body(|ui| {
-                                ui.text(t_pub("hosts_trash_hint"))
+                                ui.text(t_pub(MsgKey::HostsTrashHint))
                                     .text_size(FS_META)
                                     .text_color(p.text3)
                                     .truncate();
                                 ui.row().items_center().gap(6.0).body(|ui| {
                                     if !state.hosts.trash.is_empty()
                                         && ui
-                                            .button(t_pub("hosts_trash_empty_btn"))
+                                            .button(t_pub(MsgKey::HostsTrashEmptyBtn))
                                             .ghost()
                                             .small()
                                             .clicked()
                                     {
                                         open_empty_confirm = true;
                                     }
-                                    if ui.button(t_pub("btn_close")).outline().small().clicked() {
+                                    if ui
+                                        .button(t_pub(MsgKey::BtnClose))
+                                        .outline()
+                                        .small()
+                                        .clicked()
+                                    {
                                         request_close = true;
                                     }
                                 });
@@ -758,7 +776,7 @@ pub fn render_trash_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiStat
         state.hosts.selected_id = Some(id);
         state.toast(
             ToastKind::Success,
-            t_args("hosts_toast_restored", &[&title]),
+            t_args(MsgKey::HostsToastRestored, &[&title]),
         );
         apply_immediately_if_direct(state);
         request_close = true;
@@ -796,14 +814,14 @@ pub fn render_preset_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
 
     let is_edit = d.editing_id.is_some();
     let title_str = t_pub(if is_edit {
-        "hosts_drawer_edit_title"
+        MsgKey::HostsDrawerEditTitle
     } else {
-        "hosts_drawer_add_title"
+        MsgKey::HostsDrawerAddTitle
     });
     let save_str = t_pub(if is_edit {
-        "hosts_drawer_save_edit"
+        MsgKey::HostsDrawerSaveEdit
     } else {
-        "hosts_drawer_save_add"
+        MsgKey::HostsDrawerSaveAdd
     });
 
     let mut request_close = false;
@@ -836,47 +854,49 @@ pub fn render_preset_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                         ui.column().w_fill().gap(10.0).body(|ui| {
                                             // Name
                                             ui.column().w_fill().gap(4.0).body(|ui| {
-                                                ui.text(t_pub("hosts_drawer_name"))
+                                                ui.text(t_pub(MsgKey::HostsDrawerName))
                                                     .text_size(FS_SUB)
                                                     .text_color(p.text2);
                                                 ui.text_input(&mut d.title)
                                                     .small()
                                                     .w_fill()
-                                                    .placeholder(t_pub("hosts_drawer_name_ph"));
+                                                    .placeholder(t_pub(MsgKey::HostsDrawerNamePh));
                                             });
 
                                             // Source type (creation only)
                                             if !is_edit {
                                                 ui.column().w_fill().gap(4.0).body(|ui| {
-                                                    ui.text(t_pub("hosts_drawer_source"))
+                                                    ui.text(t_pub(MsgKey::HostsDrawerSource))
                                                         .text_size(FS_SUB)
                                                         .text_color(p.text2);
-                                                    let seg_th = segmented_theme(ui, p);
-                                                    ui.with_theme_body(seg_th, |ui| {
-                                                        ui.segmented(&mut d.source)
-                                                            .small()
-                                                            .children(|g| {
-                                                                g.item(
-                                                                    HostsSourceKind::Local,
-                                                                    t_pub("hosts_src_local"),
-                                                                );
-                                                                g.item(
-                                                                    HostsSourceKind::RemoteUrl,
-                                                                    t_pub("hosts_src_remote"),
-                                                                );
-                                                                g.item(
-                                                                    HostsSourceKind::DohDomains,
-                                                                    t_pub("hosts_src_doh"),
-                                                                );
-                                                            });
-                                                    });
+                                                    let _ = segmented_choice(
+                                                        ui,
+                                                        p,
+                                                        &mut d.source,
+                                                        &[
+                                                            (
+                                                                HostsSourceKind::Local,
+                                                                crate::t_str(MsgKey::HostsSrcLocal),
+                                                            ),
+                                                            (
+                                                                HostsSourceKind::RemoteUrl,
+                                                                crate::t_str(
+                                                                    MsgKey::HostsSrcRemote,
+                                                                ),
+                                                            ),
+                                                            (
+                                                                HostsSourceKind::DohDomains,
+                                                                crate::t_str(MsgKey::HostsSrcDoh),
+                                                            ),
+                                                        ],
+                                                    );
                                                 });
                                             }
 
                                             // Remote URL fields
                                             if d.source == HostsSourceKind::RemoteUrl {
                                                 ui.column().w_fill().gap(4.0).body(|ui| {
-                                                    ui.text(t_pub("hosts_drawer_url"))
+                                                    ui.text(t_pub(MsgKey::HostsDrawerUrl))
                                                         .text_size(FS_SUB)
                                                         .text_color(p.text2);
                                                     ui.text_input(&mut d.url)
@@ -893,10 +913,10 @@ pub fn render_preset_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                     HostsRefreshInterval::Hours6,
                                                     HostsRefreshInterval::Hours24,
                                                 ];
-                                                let l0 = t_pub("hosts_interval_manual");
-                                                let l1 = t_pub("hosts_interval_1h");
-                                                let l2 = t_pub("hosts_interval_6h");
-                                                let l3 = t_pub("hosts_interval_24h");
+                                                let l0 = t_pub(MsgKey::HostsIntervalManual);
+                                                let l1 = t_pub(MsgKey::HostsInterval1h);
+                                                let l2 = t_pub(MsgKey::HostsInterval6h);
+                                                let l3 = t_pub(MsgKey::HostsInterval24h);
                                                 let refs = [
                                                     l0.as_str(),
                                                     l1.as_str(),
@@ -910,7 +930,7 @@ pub fn render_preset_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 setting_row(
                                                     ui,
                                                     p,
-                                                    &t_pub("hosts_drawer_interval"),
+                                                    &t_pub(MsgKey::HostsDrawerInterval),
                                                     None,
                                                     false,
                                                     |ui| {
@@ -931,7 +951,7 @@ pub fn render_preset_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             // DoH domains list
                                             if d.source == HostsSourceKind::DohDomains {
                                                 ui.column().w_fill().gap(4.0).body(|ui| {
-                                                    ui.text(t_pub("hosts_drawer_domains"))
+                                                    ui.text(t_pub(MsgKey::HostsDrawerDomains))
                                                         .text_size(FS_SUB)
                                                         .text_color(p.text2);
                                                     ui.textarea(&mut d.domains_text)
@@ -939,7 +959,7 @@ pub fn render_preset_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                         .multiline(4)
                                                         .w_fill()
                                                         .placeholder("github.com");
-                                                    ui.text(t_pub("hosts_drawer_domains_hint"))
+                                                    ui.text(t_pub(MsgKey::HostsDrawerDomainsHint))
                                                         .text_size(FS_META)
                                                         .text_color(p.text3);
                                                 });
@@ -947,29 +967,31 @@ pub fn render_preset_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
 
                                             // Group selection
                                             ui.column().w_fill().gap(4.0).body(|ui| {
-                                                ui.text(t_pub("hosts_drawer_group"))
+                                                ui.text(t_pub(MsgKey::HostsDrawerGroup))
                                                     .text_size(FS_SUB)
                                                     .text_color(p.text2);
-                                                let seg_th = segmented_theme(ui, p);
-                                                ui.with_theme_body(seg_th, |ui| {
-                                                    ui.segmented(&mut d.group).small().children(
-                                                        |g| {
-                                                            g.item(
-                                                                HostsGroupKind::Addon,
-                                                                t_pub("hosts_group_addon"),
-                                                            );
-                                                            g.item(
-                                                                HostsGroupKind::Env,
-                                                                t_pub("hosts_group_env"),
-                                                            );
-                                                        },
-                                                    );
-                                                });
+                                                let _ = segmented_choice(
+                                                    ui,
+                                                    p,
+                                                    &mut d.group,
+                                                    &[
+                                                        (
+                                                            HostsGroupKind::Addon,
+                                                            crate::t_str(MsgKey::HostsGroupAddon),
+                                                        ),
+                                                        (
+                                                            HostsGroupKind::Env,
+                                                            crate::t_str(MsgKey::HostsGroupEnv),
+                                                        ),
+                                                    ],
+                                                );
                                                 let group_desc = t_pub(match d.group {
-                                                    HostsGroupKind::Env => "hosts_group_env_desc",
+                                                    HostsGroupKind::Env => {
+                                                        MsgKey::HostsGroupEnvDesc
+                                                    }
                                                     HostsGroupKind::Addon
                                                     | HostsGroupKind::Base => {
-                                                        "hosts_group_addon_desc"
+                                                        MsgKey::HostsGroupAddonDesc
                                                     }
                                                 });
                                                 ui.text(&group_desc)
@@ -992,7 +1014,7 @@ pub fn render_preset_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                             .gap(8.0)
                             .body(|ui| {
                                 if ui
-                                    .button(t_pub("common_cancel"))
+                                    .button(t_pub(MsgKey::CommonCancel))
                                     .outline()
                                     .small()
                                     .clicked()
@@ -1026,11 +1048,11 @@ pub fn render_preset_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                 .all(|dom| core_hosts::is_valid_domain(dom));
 
         if trimmed_title.is_empty() {
-            d.error = Some(t_pub("hosts_err_name_required"));
+            d.error = Some(t_pub(MsgKey::HostsErrNameRequired));
         } else if d.source == HostsSourceKind::RemoteUrl && !valid_url {
-            d.error = Some(t_pub("hosts_err_url_invalid"));
+            d.error = Some(t_pub(MsgKey::HostsErrUrlInvalid));
         } else if d.source == HostsSourceKind::DohDomains && !valid_domains {
-            d.error = Some(t_pub("hosts_err_domains_invalid"));
+            d.error = Some(t_pub(MsgKey::HostsErrDomainsInvalid));
         } else {
             d.error = None;
             if let Some(ref edit_id) = d.editing_id {
@@ -1168,11 +1190,11 @@ pub fn render_apply_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
 
     ui.dialog("hosts_apply_modal").body(|ui| {
         ui.column().w_fill().gap(12.0).body(|ui| {
-            ui.text(t_pub("hosts_uac_title"))
+            ui.text(t_pub(MsgKey::HostsUacTitle))
                 .text_size(FS_MODAL)
                 .font_semibold()
                 .text_color(p.text1);
-            ui.text(t_args("hosts_uac_desc", &[&pending_cnt.to_string()]))
+            ui.text(t_args(MsgKey::HostsUacDesc, &[&pending_cnt.to_string()]))
                 .text_size(FS_CTRL)
                 .text_color(p.text2);
             ui.column()
@@ -1192,15 +1214,15 @@ pub fn render_apply_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
             ui.column().w_fill().gap(3.0).body(|ui| {
                 ui.checkbox(
                     &mut state.hosts.apply_grant_check,
-                    t_pub("hosts_uac_grant_check"),
+                    t_pub(MsgKey::HostsUacGrantCheck),
                 );
-                ui.text(t_pub("hosts_uac_grant_hint"))
+                ui.text(t_pub(MsgKey::HostsUacGrantHint))
                     .text_size(FS_META)
                     .text_color(p.text3);
             });
             ui.row().w_fill().pt(2.0).justify_end().gap(8.0).body(|ui| {
                 if ui
-                    .button(t_pub("common_cancel"))
+                    .button(t_pub(MsgKey::CommonCancel))
                     .outline()
                     .small()
                     .clicked()
@@ -1208,7 +1230,7 @@ pub fn render_apply_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
                     cancel = true;
                 }
                 if ui
-                    .button(t_pub("ctxm_uac_confirm"))
+                    .button(t_pub(MsgKey::CtxmUacConfirm))
                     .primary()
                     .small()
                     .clicked()
@@ -1248,16 +1270,16 @@ pub fn render_empty_trash_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
 
     ui.dialog("hosts_empty_trash_modal").body(|ui| {
         ui.column().w_fill().gap(12.0).body(|ui| {
-            ui.text(t_pub("hosts_trash_empty_btn"))
+            ui.text(t_pub(MsgKey::HostsTrashEmptyBtn))
                 .text_size(FS_MODAL)
                 .font_semibold()
                 .text_color(p.text1);
-            ui.text(t_pub("hosts_trash_confirm_desc"))
+            ui.text(t_pub(MsgKey::HostsTrashConfirmDesc))
                 .text_size(FS_CTRL)
                 .text_color(p.text2);
             ui.row().w_fill().pt(2.0).justify_end().gap(8.0).body(|ui| {
                 if ui
-                    .button(t_pub("common_cancel"))
+                    .button(t_pub(MsgKey::CommonCancel))
                     .outline()
                     .small()
                     .clicked()
@@ -1265,7 +1287,7 @@ pub fn render_empty_trash_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                     cancel = true;
                 }
                 if ui
-                    .button(t_pub("hosts_trash_empty_btn"))
+                    .button(t_pub(MsgKey::HostsTrashEmptyBtn))
                     .danger()
                     .small()
                     .clicked()
@@ -1285,7 +1307,7 @@ pub fn render_empty_trash_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
         state.hosts.trash.clear();
         state.hosts.committed_trash.clear();
         let _ = svc::store::save_trash(&state.hosts.committed_trash);
-        state.toast(ToastKind::Info, t_pub("hosts_toast_trash_emptied"));
+        state.toast(ToastKind::Info, t_pub(MsgKey::HostsToastTrashEmptied));
     }
 }
 

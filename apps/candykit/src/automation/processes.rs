@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use candykit_core::automation as auto;
+use candykit_core::i18n::MsgKey;
 
 use crate::wide;
 
@@ -117,7 +118,7 @@ pub(crate) fn validate_exe_path(path: &Path) -> Result<auto::ProcessTarget, Stri
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
     if ext != "exe" {
-        return Err(crate::t_pub("process_picker_invalid_exe"));
+        return Err(crate::t_pub(MsgKey::ProcessPickerInvalidExe));
     }
     let path_str = path.to_string_lossy().trim().to_string();
     let wide_path = wide(&path_str);
@@ -130,7 +131,7 @@ pub(crate) fn validate_exe_path(path: &Path) -> Result<auto::ProcessTarget, Stri
         .is_ok()
     };
     if !valid {
-        return Err(crate::t_pub("process_picker_invalid_exe"));
+        return Err(crate::t_pub(MsgKey::ProcessPickerInvalidExe));
     }
     let executable = path
         .file_name()

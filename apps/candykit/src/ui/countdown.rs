@@ -8,6 +8,7 @@
 //! 30fps smooth continuous progress track, divider, and named footer actions),
 //! with `WS_EX_NOACTIVATE` and full memory release on close.
 
+use candykit_core::i18n::MsgKey;
 use std::time::Duration;
 
 use cpui::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -64,15 +65,15 @@ fn action_visual(action: &str) -> (IconName, bool) {
 /// `< 60s` -> `10 秒后` / `in 10s`; `>= 60s` -> `5 分 10 秒后` / `in 5m 10s`.
 pub(crate) fn format_remaining_pill(secs: u32) -> String {
     if secs < 60 {
-        crate::t_args("countdown_remaining", &[&secs.to_string()])
+        crate::t_args(MsgKey::CountdownRemaining, &[&secs.to_string()])
     } else {
         let m = secs / 60;
         let s = secs % 60;
         if s == 0 {
-            crate::t_args("countdown_remaining_min", &[&m.to_string()])
+            crate::t_args(MsgKey::CountdownRemainingMin, &[&m.to_string()])
         } else {
             crate::t_args(
-                "countdown_remaining_min_sec",
+                MsgKey::CountdownRemainingMinSec,
                 &[&m.to_string(), &s.to_string()],
             )
         }
@@ -254,7 +255,7 @@ pub fn render(
                                     ui,
                                     p,
                                     IconName::Close,
-                                    &crate::t_pub("common_cancel"),
+                                    &crate::t_pub(MsgKey::CommonCancel),
                                     true,
                                     false,
                                 ) {

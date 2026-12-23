@@ -1,4 +1,5 @@
 use super::*;
+use candykit_core::i18n::MsgKey;
 
 // ---- Windows 11 classic-menu rollback ------------------------------------
 
@@ -32,7 +33,7 @@ fn classic_stamp() -> Result<Option<String>, String> {
         return Ok(None);
     }
     if status != ERROR_SUCCESS {
-        return Err(crate::t_pub("ctx_registry_failed"));
+        return Err(crate::t_pub(MsgKey::CtxRegistryFailed));
     }
     let mut children = 0;
     let mut values = 0;
@@ -57,7 +58,7 @@ fn classic_stamp() -> Result<Option<String>, String> {
         let _ = RegCloseKey(key);
     }
     if queried != ERROR_SUCCESS {
-        return Err(crate::t_pub("ctx_registry_failed"));
+        return Err(crate::t_pub(MsgKey::CtxRegistryFailed));
     }
     if children != 0 || values != 1 || read_sz(WIN11_CLASSIC_KEY, None).as_deref() != Some("") {
         return Ok(Some("foreign".into()));
@@ -104,12 +105,12 @@ fn delete_classic_key() -> bool {
 pub fn set_classic(on: bool) -> Result<(), String> {
     if on {
         if classic_state() != ClassicState::Off {
-            return Err(crate::t_pub("ctx_win11_other_tool"));
+            return Err(crate::t_pub(MsgKey::CtxWin11OtherTool));
         }
         // Retire stale ownership before creating a new target. If this fails,
         // leave Windows untouched rather than inheriting an old marker.
         if !delete_tree(WIN11_CLASSIC_MARKER) {
-            return Err(crate::t_pub("ctx_registry_failed"));
+            return Err(crate::t_pub(MsgKey::CtxRegistryFailed));
         }
         // Disposition closes the read-then-create race with another tool.
         let mut key = HKEY::default();
@@ -129,18 +130,18 @@ pub fn set_classic(on: bool) -> Result<(), String> {
             )
         };
         if status != ERROR_SUCCESS {
-            return Err(crate::t_pub("ctx_registry_failed"));
+            return Err(crate::t_pub(MsgKey::CtxRegistryFailed));
         }
         unsafe {
             let _ = RegCloseKey(key);
         }
         if disposition != windows::Win32::System::Registry::REG_CREATED_NEW_KEY {
-            return Err(crate::t_pub("ctx_win11_other_tool"));
+            return Err(crate::t_pub(MsgKey::CtxWin11OtherTool));
         }
         if !write_sz(WIN11_CLASSIC_KEY, None, "") {
-            return Err(crate::t_pub("ctx_registry_failed"));
+            return Err(crate::t_pub(MsgKey::CtxRegistryFailed));
         }
-        let stamp = classic_stamp()?.ok_or_else(|| crate::t_pub("ctx_registry_failed"))?;
+        let stamp = classic_stamp()?.ok_or_else(|| crate::t_pub(MsgKey::CtxRegistryFailed))?;
         if stamp == "foreign"
             || !write_sz(WIN11_CLASSIC_MARKER, Some("Value"), &format!("v2:{stamp}"))
         {
@@ -150,9 +151,9 @@ pub fn set_classic(on: bool) -> Result<(), String> {
                 && classic_stamp().ok().flatten().as_deref() == Some(&stamp)
                 && delete_classic_key()
             {
-                return Err(crate::t_pub("ctx_registry_failed"));
+                return Err(crate::t_pub(MsgKey::CtxRegistryFailed));
             }
-            return Err(crate::t_pub("ctx_classic_partial"));
+            return Err(crate::t_pub(MsgKey::CtxClassicPartial));
         }
         Ok(())
     } else {
@@ -161,7 +162,7 @@ pub fn set_classic(on: bool) -> Result<(), String> {
         // exact InprocServer32 override (non-recursively); do not remove its
         // parent CLSID or unrelated menu registrations.
         if !delete_classic_key() {
-            return Err(crate::t_pub("ctx_registry_failed"));
+            return Err(crate::t_pub(MsgKey::CtxRegistryFailed));
         }
         // Target removal succeeded. An inert timestamp marker must not prevent
         // the caller from restarting Explorer to apply that successful change.
@@ -179,7 +180,7 @@ pub fn restart_explorer() -> Result<(), String> {
     use std::time::{Duration, Instant};
     use windows::Win32::UI::WindowsAndMessaging::{GetShellWindow, GetWindowThreadProcessId};
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let failure = || crate::t_pub("ctx_restart_failed");
+    let failure = || crate::t_pub(MsgKey::CtxRestartFailed);
     let shell_pid = || unsafe {
         let shell = GetShellWindow();
         let mut pid = 0;

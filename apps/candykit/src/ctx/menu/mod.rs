@@ -68,13 +68,37 @@ const GROUP_VERB: &str = "CandyKit";
 const GROUP_MENU_KEY: &str = "CandyKitMenu";
 /// Nilesoft Shell ordering: full path | parent | name family, with
 /// separator lines between the groups (ECF works inside cascades).
-const COPY_SUB_FORMATS: [(&str, &str); 6] = [
-    (core_ctx::COPY_FORMAT_FULL, "ctx_copy_full"),
-    (core_ctx::COPY_FORMAT_TARGET, "ctx_copy_target"),
-    (core_ctx::COPY_FORMAT_DIR, "ctx_copy_dir"),
-    (core_ctx::COPY_FORMAT_NAME, "ctx_copy_name"),
-    (core_ctx::COPY_FORMAT_STEM, "ctx_copy_stem"),
-    (core_ctx::COPY_FORMAT_EXT, "ctx_copy_ext"),
+const COPY_SUB_FORMATS: [(&str, &str, candykit_core::i18n::MsgKey); 6] = [
+    (
+        core_ctx::COPY_FORMAT_FULL,
+        "ctx_copy_full",
+        candykit_core::i18n::MsgKey::CtxCopyFull,
+    ),
+    (
+        core_ctx::COPY_FORMAT_TARGET,
+        "ctx_copy_target",
+        candykit_core::i18n::MsgKey::CtxCopyTarget,
+    ),
+    (
+        core_ctx::COPY_FORMAT_DIR,
+        "ctx_copy_dir",
+        candykit_core::i18n::MsgKey::CtxCopyDir,
+    ),
+    (
+        core_ctx::COPY_FORMAT_NAME,
+        "ctx_copy_name",
+        candykit_core::i18n::MsgKey::CtxCopyName,
+    ),
+    (
+        core_ctx::COPY_FORMAT_STEM,
+        "ctx_copy_stem",
+        candykit_core::i18n::MsgKey::CtxCopyStem,
+    ),
+    (
+        core_ctx::COPY_FORMAT_EXT,
+        "ctx_copy_ext",
+        candykit_core::i18n::MsgKey::CtxCopyExt,
+    ),
 ];
 /// Separator positions inside the cascade (indices into COPY_SUB_FORMATS):
 /// after "full" and after "dir".

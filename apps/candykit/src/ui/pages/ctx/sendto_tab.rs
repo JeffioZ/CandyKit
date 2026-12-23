@@ -13,11 +13,11 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
         .mb(8.0)
         .body(|ui| {
             ui.text_input(&mut state.ctx_mgr.sendto_query)
-                .placeholder(t_pub("ctx_sendto_search_ph"))
+                .placeholder(t_pub(MsgKey::CtxSendtoSearchPh))
                 .small()
                 .w(Sizing::FILL);
             let mut restore_btn = ui
-                .button(t_pub("ctx_new_restore_default_btn"))
+                .button(t_pub(MsgKey::CtxNewRestoreDefaultBtn))
                 .outline()
                 .small();
             if state.ctx_mgr.op_busy || state.ctx_mgr.scanning {
@@ -67,32 +67,32 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                 for (flt, label, show) in [
                     (
                         NewMenuFilter::All,
-                        format!("{} {}", t_pub("ctxm_filter_all"), all_sendto.len()),
+                        format!("{} {}", t_pub(MsgKey::CtxmFilterAll), all_sendto.len()),
                         true,
                     ),
                     (
                         NewMenuFilter::System,
-                        format!("{} {sys_cnt}", t_pub("ctx_new_filter_system")),
+                        format!("{} {sys_cnt}", t_pub(MsgKey::CtxNewFilterSystem)),
                         true,
                     ),
                     (
                         NewMenuFilter::ThirdParty,
-                        format!("{} {third_cnt}", t_pub("ctx_new_filter_third")),
+                        format!("{} {third_cnt}", t_pub(MsgKey::CtxNewFilterThird)),
                         true,
                     ),
                     (
                         NewMenuFilter::Custom,
-                        format!("{} {custom_cnt}", t_pub("ctx_new_filter_custom")),
+                        format!("{} {custom_cnt}", t_pub(MsgKey::CtxNewFilterCustom)),
                         custom_cnt > 0 || state.ctx_mgr.sendto_filter == NewMenuFilter::Custom,
                     ),
                     (
                         NewMenuFilter::Disabled,
-                        format!("{} {dis_cnt}", t_pub("ctxm_filter_disabled")),
+                        format!("{} {dis_cnt}", t_pub(MsgKey::CtxmFilterDisabled)),
                         dis_cnt > 0 || state.ctx_mgr.sendto_filter == NewMenuFilter::Disabled,
                     ),
                     (
                         NewMenuFilter::Broken,
-                        format!("{} {broken_cnt}", t_pub("ctxm_filter_broken")),
+                        format!("{} {broken_cnt}", t_pub(MsgKey::CtxmFilterBroken)),
                         broken_cnt > 0 || state.ctx_mgr.sendto_filter == NewMenuFilter::Broken,
                     ),
                 ] {
@@ -112,7 +112,7 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                     }
                 }
             });
-            ui.text(t_pub("ctx_sendto_instant_note"))
+            ui.text(t_pub(MsgKey::CtxSendtoInstantNote))
                 .text_size(FS_META)
                 .text_color(p.text3)
                 .truncate();
@@ -120,7 +120,7 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
 
     if state.ctx_mgr.scanning && !state.ctx_mgr.loaded {
         l1_card(ui, p, |ui| {
-            loading_state(ui, p, &t_pub("ctxm_scanning"));
+            loading_state(ui, p, &t_pub(MsgKey::CtxmScanning));
         });
         return;
     }
@@ -160,10 +160,10 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
             let has_flt = !state.ctx_mgr.sendto_query.is_empty()
                 || state.ctx_mgr.sendto_filter != NewMenuFilter::All;
             let mut clear = false;
-            ui.empty(t_pub("ctx_sendto_empty"))
+            ui.empty(t_pub(MsgKey::CtxSendtoEmpty))
                 .icon(IconName::Send)
                 .body(|ui| {
-                    if has_flt && ui.button(t_pub("btn_clear_filters")).small().clicked() {
+                    if has_flt && ui.button(t_pub(MsgKey::BtnClearFilters)).small().clicked() {
                         clear = true;
                     }
                 });
@@ -233,18 +233,18 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                         }
                                         drop(t_el);
                                         let (src_lbl, src_tone) = if item.is_builtin {
-                                            (t_pub("ctx_new_filter_system"), TagTone::Neutral)
+                                            (t_pub(MsgKey::CtxNewFilterSystem), TagTone::Neutral)
                                         } else if is_custom {
-                                            (t_pub("ctx_new_filter_custom"), TagTone::Success)
+                                            (t_pub(MsgKey::CtxNewFilterCustom), TagTone::Success)
                                         } else {
-                                            (t_pub("ctx_new_filter_third"), TagTone::Neutral)
+                                            (t_pub(MsgKey::CtxNewFilterThird), TagTone::Neutral)
                                         };
                                         pill_tag(ui, p, &src_lbl, src_tone);
                                         if item.broken {
                                             pill_tag(
                                                 ui,
                                                 p,
-                                                &t_pub("ctxm_broken_badge"),
+                                                &t_pub(MsgKey::CtxmBrokenBadge),
                                                 TagTone::Warning,
                                             );
                                         }
@@ -275,7 +275,7 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                     ui,
                                     p,
                                     IconName::Trash,
-                                    &t_pub("ctx_sendto_del_custom_tip"),
+                                    &t_pub(MsgKey::CtxSendtoDelCustomTip),
                                     true,
                                     state.ctx_mgr.op_busy,
                                 )
@@ -374,7 +374,7 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                 };
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        if drawer_header(ui, p, &t_pub("ctx_sendto_add_title")) {
+                        if drawer_header(ui, p, &t_pub(MsgKey::CtxSendtoAddTitle)) {
                             request_close = true;
                         }
 
@@ -386,29 +386,29 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                             .gap(12.0)
                             .body(|ui| {
                                 // Quick presets card
-                                sheet_card(ui, p, &t_pub("ctx_sendto_presets_label"), |ui| {
+                                sheet_card(ui, p, &t_pub(MsgKey::CtxSendtoPresetsLabel), |ui| {
                                     let presets = [
                                         (
                                             "notepad",
-                                            "ctxm_sendto_preset_notepad",
+                                            MsgKey::CtxmSendtoPresetNotepad,
                                             "%SystemRoot%\\System32\\notepad.exe",
                                             false,
                                         ),
                                         (
                                             "desktop",
-                                            "ctxm_sendto_preset_desktop",
+                                            MsgKey::CtxmSendtoPresetDesktop,
                                             "%USERPROFILE%\\Desktop",
                                             true,
                                         ),
                                         (
                                             "downloads",
-                                            "ctxm_sendto_preset_downloads",
+                                            MsgKey::CtxmSendtoPresetDownloads,
                                             "%USERPROFILE%\\Downloads",
                                             true,
                                         ),
                                         (
                                             "documents",
-                                            "ctxm_sendto_preset_documents",
+                                            MsgKey::CtxmSendtoPresetDocuments,
                                             "%USERPROFILE%\\Documents",
                                             true,
                                         ),
@@ -442,13 +442,13 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                 // Form card
                                 sheet_card(ui, p, "", |ui| {
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub("ctx_sendto_field_type"))
+                                        ui.text(t_pub(MsgKey::CtxSendtoFieldType))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
                                         let labels = [
-                                            t_pub("ctx_sendto_type_app"),
-                                            t_pub("ctx_sendto_type_folder"),
+                                            t_pub(MsgKey::CtxSendtoTypeApp),
+                                            t_pub(MsgKey::CtxSendtoTypeFolder),
                                         ];
                                         let refs = [labels[0].as_str(), labels[1].as_str()];
                                         let idx = usize::from(drawer.is_folder);
@@ -463,15 +463,15 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                         }
                                     });
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub("ctx_sendto_field_target"))
+                                        ui.text(t_pub(MsgKey::CtxSendtoFieldTarget))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
                                         ui.row().w_fill().gap(6.0).body(|ui| {
                                             let ph = if drawer.is_folder {
-                                                t_pub("ctx_sendto_field_target_folder_ph")
+                                                t_pub(MsgKey::CtxSendtoFieldTargetFolderPh)
                                             } else {
-                                                t_pub("ctx_sendto_field_target_app_ph")
+                                                t_pub(MsgKey::CtxSendtoFieldTargetAppPh)
                                             };
                                             if ui
                                                 .text_input(&mut drawer.target_path)
@@ -482,19 +482,20 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                             {
                                                 drawer.error = None;
                                             }
-                                            if ui.button(t_pub("btn_browse")).small().clicked() {
+                                            if ui.button(t_pub(MsgKey::BtnBrowse)).small().clicked()
+                                            {
                                                 browse_req = Some(drawer.is_folder);
                                             }
                                         });
                                     });
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub("ctx_sendto_field_name"))
+                                        ui.text(t_pub(MsgKey::CtxSendtoFieldName))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
                                         if ui
                                             .text_input(&mut drawer.name)
-                                            .placeholder(t_pub("ctx_sendto_field_name_ph"))
+                                            .placeholder(t_pub(MsgKey::CtxSendtoFieldNamePh))
                                             .small()
                                             .w_fill()
                                             .changed()
@@ -504,13 +505,13 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                     });
                                     if !drawer.is_folder {
                                         ui.column().w_fill().gap(4.0).body(|ui| {
-                                            ui.text(t_pub("ctx_sendto_field_args"))
+                                            ui.text(t_pub(MsgKey::CtxSendtoFieldArgs))
                                                 .text_size(FS_SUB)
                                                 .font_medium()
                                                 .text_color(p.text2);
                                             if ui
                                                 .text_input(&mut drawer.args)
-                                                .placeholder(t_pub("ctx_sendto_field_args_ph"))
+                                                .placeholder(t_pub(MsgKey::CtxSendtoFieldArgsPh))
                                                 .small()
                                                 .w_fill()
                                                 .changed()
@@ -535,15 +536,17 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                             .pt(10.0)
                             .body(|ui| {
                                 if ui
-                                    .button(t_pub("common_cancel"))
+                                    .button(t_pub(MsgKey::CommonCancel))
                                     .outline()
                                     .small()
                                     .clicked()
                                 {
                                     request_close = true;
                                 }
-                                let mut save_btn =
-                                    ui.button(t_pub("ctx_sendto_add_submit")).primary().small();
+                                let mut save_btn = ui
+                                    .button(t_pub(MsgKey::CtxSendtoAddSubmit))
+                                    .primary()
+                                    .small();
                                 if state.ctx_mgr.op_busy {
                                     save_btn = save_btn.disabled(true);
                                 }
@@ -559,12 +562,12 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
     if let Some(is_folder) = browse_req {
         crate::ui::prepare_file_dialog(ui, state);
         let dlg = if is_folder {
-            FileDialog::open_folder().title(t_pub("ctx_sendto_field_target"))
+            FileDialog::open_folder().title(t_pub(MsgKey::CtxSendtoFieldTarget))
         } else {
             FileDialog::open_file()
-                .title(t_pub("ctx_sendto_field_target"))
+                .title(t_pub(MsgKey::CtxSendtoFieldTarget))
                 .filter(
-                    t_pub("ctx_filter_programs"),
+                    t_pub(MsgKey::CtxFilterPrograms),
                     &["exe", "bat", "cmd", "ps1", "lnk"],
                 )
         };
@@ -582,27 +585,30 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
         let target_p = std::path::Path::new(&target);
         let expected_file = format!("{name}.lnk");
         if target.is_empty() {
-            d.error = Some(t_pub("ctx_sendto_err_target_empty"));
+            d.error = Some(t_pub(MsgKey::CtxSendtoErrTargetEmpty));
         } else if !target_p.exists() {
-            d.error = Some(t_pub("ctx_sendto_err_target_missing"));
+            d.error = Some(t_pub(MsgKey::CtxSendtoErrTargetMissing));
         } else if name.is_empty() {
-            d.error = Some(t_pub("ctx_sendto_err_name_empty"));
+            d.error = Some(t_pub(MsgKey::CtxSendtoErrNameEmpty));
         } else if !crate::ctx::manager::is_valid_sendto_name(&name) {
-            d.error = Some(t_pub("ctx_sendto_err_name_invalid"));
+            d.error = Some(t_pub(MsgKey::CtxSendtoErrNameInvalid));
         } else if state
             .ctx_mgr
             .items
             .iter()
             .any(|i| i.kind == EntryKind::SendTo && i.raw_key.eq_ignore_ascii_case(&expected_file))
         {
-            d.error = Some(t_args("ctx_sendto_err_dup", &[&name]));
+            d.error = Some(t_args(MsgKey::CtxSendtoErrDup, &[&name]));
         } else {
             match crate::ctx::manager::add_custom_sendto(&name, &target, &args) {
                 Ok(_) => {
                     d.closing = true;
                     ui.close_dialog("add_sendto_drawer");
                     start_async_scan(state, false);
-                    state.toast(ToastKind::Success, t_args("ctx_sendto_add_done", &[&name]));
+                    state.toast(
+                        ToastKind::Success,
+                        t_args(MsgKey::CtxSendtoAddDone, &[&name]),
+                    );
                 }
                 Err(err) => {
                     d.error = Some(err);
@@ -692,7 +698,7 @@ pub fn render_restore_sendto_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mu
         || !enabled_third.is_empty()
         || will_disable_custom;
 
-    let sep = t_pub("automation_days_separator");
+    let sep = t_pub(MsgKey::AutomationDaysSeparator);
     let mut baseline_names: Vec<String> = crate::ctx::manager::DEFAULT_SENDTO_ITEMS
         .iter()
         .map(|s| {
@@ -715,22 +721,22 @@ pub fn render_restore_sendto_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mu
     let baseline_list = baseline_names.join(&sep);
     let custom_lbl = (!enabled_custom.is_empty()).then(|| {
         t_args(
-            "ctx_sendto_restore_keep_custom",
+            MsgKey::CtxSendtoRestoreKeepCustom,
             &[&enabled_custom.join(&sep)],
         )
     });
     let spec = RestoreDefaultsDialogSpec {
         dialog_id: "restore_sendto_modal",
-        title: t_pub("ctx_sendto_restore_title"),
-        desc: t_pub("ctx_sendto_restore_desc"),
-        baseline_note: t_args("ctx_sendto_restore_baseline", &[&baseline_list]),
+        title: t_pub(MsgKey::CtxSendtoRestoreTitle),
+        desc: t_pub(MsgKey::CtxSendtoRestoreDesc),
+        baseline_note: t_args(MsgKey::CtxSendtoRestoreBaseline, &[&baseline_list]),
         missing_defaults: &missing_or_disabled_defaults,
-        defaults_ok_text: t_pub("ctx_sendto_restore_defaults_ok"),
+        defaults_ok_text: t_pub(MsgKey::CtxSendtoRestoreDefaultsOk),
         default_pills_per_row: 2,
         enabled_third: &enabled_third,
-        already_default_text: t_pub("ctx_sendto_restore_already_default"),
+        already_default_text: t_pub(MsgKey::CtxSendtoRestoreAlreadyDefault),
         custom_checkbox_label: custom_lbl,
-        confirm_btn_label: t_pub("ctx_sendto_restore_confirm_btn"),
+        confirm_btn_label: t_pub(MsgKey::CtxSendtoRestoreConfirmBtn),
         has_changes,
         op_busy: state.ctx_mgr.op_busy,
     };
@@ -757,7 +763,7 @@ pub fn render_restore_sendto_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mu
                     .modified_originals
                     .retain(|id, _| !id.starts_with("sendto:"));
                 start_async_scan(state, false);
-                state.toast(ToastKind::Success, t_pub("ctx_sendto_restore_done"));
+                state.toast(ToastKind::Success, t_pub(MsgKey::CtxSendtoRestoreDone));
             }
             Err(err) => {
                 state.toast(ToastKind::Error, err);

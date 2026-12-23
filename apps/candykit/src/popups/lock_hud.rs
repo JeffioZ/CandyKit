@@ -1,5 +1,6 @@
 use super::key_hud::{active_key_hud_card_height_on, hide_key_hud};
 use super::*;
+use candykit_core::i18n::MsgKey;
 
 pub(super) const LN_TIMER: usize = 2;
 pub(super) const SHADOW_INSET: i32 = 22;
@@ -847,8 +848,8 @@ pub fn show(vk: i32, on: bool) {
         return;
     }
     let name = lock_key_name(vk);
-    let badge_on = crate::t_pub("lock_keys_on");
-    let badge_off = crate::t_pub("lock_keys_off");
+    let badge_on = crate::t_pub(MsgKey::LockKeysOn);
+    let badge_off = crate::t_pub(MsgKey::LockKeysOff);
     let (hud_anchor, hud_monitor, hud_anim) =
         crate::cfg_map(|c| (c.hud.anchor, c.hud.monitor, c.hud.animation));
     let Some((monitor, info)) = resolve_hud_monitor(hud_monitor.as_str()) else {

@@ -145,7 +145,7 @@ pub(crate) fn build_tray_tooltip(
     idle_running: bool,
     power: &EffectivePowerState,
 ) -> Vec<(u8, String)> {
-    let line = |key: &str, value: String| t_args("status_line", &[&t(key), &value]);
+    let line = |key: MsgKey, value: String| t_args(MsgKey::StatusLine, &[&t(key), &value]);
     let mut lines = vec![(
         0u8,
         if APP_VERSION.is_empty() || APP_VERSION == "dev" {
@@ -162,16 +162,16 @@ pub(crate) fn build_tray_tooltip(
             && !task_awake
             && let Some((remaining, _)) = timed
         {
-            t_args("status_short_timed", &[&format_remaining(remaining)])
+            t_args(MsgKey::StatusShortTimed, &[&format_remaining(remaining)])
         } else {
-            t("home_awake_on")
+            t(MsgKey::HomeAwakeOn)
         }
     } else if power.requested && !power.awake {
-        t("status_paused")
+        t(MsgKey::StatusPaused)
     } else {
-        t("home_awake_off")
+        t(MsgKey::HomeAwakeOff)
     };
-    lines.push((0, line("tooltip_nosleep", stay_awake)));
+    lines.push((0, line(MsgKey::TooltipNosleep, stay_awake)));
 
     if effective_nosleep
         && (manual_on || task_awake)
@@ -179,26 +179,26 @@ pub(crate) fn build_tray_tooltip(
     {
         lines.push((
             4,
-            line("tooltip_nosleep_timed", format_remaining(remaining)),
+            line(MsgKey::TooltipNosleepTimed, format_remaining(remaining)),
         ));
     }
 
     if idle_running {
-        let action_label = t(&format!("menu_action_{}", cfg_map(|c| c.idle.action)));
+        let action_label = crate::menu_action_label(cfg_map(|c| c.idle.action).as_str());
         lines.push((
             1,
             line(
-                "tooltip_idle",
+                MsgKey::TooltipIdle,
                 t_args(
-                    "tray_idle_format",
+                    MsgKey::TrayIdleFormat,
                     &[&power.idle_minutes.to_string(), &action_label],
                 ),
             ),
         ));
     } else if power.idle_requested && (effective_nosleep || power.idle_paused) {
-        lines.push((1, line("tooltip_idle", t("status_paused"))));
+        lines.push((1, line(MsgKey::TooltipIdle, t(MsgKey::StatusPaused))));
     } else {
-        lines.push((1, line("tooltip_idle", t("home_awake_off"))));
+        lines.push((1, line(MsgKey::TooltipIdle, t(MsgKey::HomeAwakeOff))));
     }
 
     let enabled_count = runtime::lock(&automation::RULES)
@@ -209,8 +209,8 @@ pub(crate) fn build_tray_tooltip(
         lines.push((
             2,
             line(
-                "tooltip_automation",
-                t_args("status_automation_count", &[&enabled_count.to_string()]),
+                MsgKey::TooltipAutomation,
+                t_args(MsgKey::StatusAutomationCount, &[&enabled_count.to_string()]),
             ),
         ));
     }
@@ -221,12 +221,18 @@ pub(crate) fn build_tray_tooltip(
             lines.push((
                 2,
                 line(
-                    "tooltip_monitor",
-                    t_args("monitor_topbar_updatable", &[&mon_updatable.to_string()]),
+                    MsgKey::TooltipMonitor,
+                    t_args(
+                        MsgKey::MonitorTopbarUpdatable,
+                        &[&mon_updatable.to_string()],
+                    ),
                 ),
             ));
         } else {
-            lines.push((3, line("tooltip_monitor", t("monitor_status_latest"))));
+            lines.push((
+                3,
+                line(MsgKey::TooltipMonitor, t(MsgKey::MonitorStatusLatest)),
+            ));
         }
     }
     lines
@@ -238,14 +244,17 @@ pub(crate) fn format_remaining(duration: Duration) -> String {
         let hours = secs / 3600;
         let minutes = (secs % 3600) / 60;
         if minutes == 0 {
-            t_args("duration_h", &[&hours.to_string()])
+            t_args(MsgKey::DurationH, &[&hours.to_string()])
         } else {
-            t_args("duration_hm", &[&hours.to_string(), &minutes.to_string()])
+            t_args(
+                MsgKey::DurationHm,
+                &[&hours.to_string(), &minutes.to_string()],
+            )
         }
     } else if secs >= 60 {
-        t_args("duration_m", &[&(secs / 60).to_string()])
+        t_args(MsgKey::DurationM, &[&(secs / 60).to_string()])
     } else {
-        t_args("duration_s", &[&secs.to_string()])
+        t_args(MsgKey::DurationS, &[&secs.to_string()])
     }
 }
 
@@ -511,8 +520,8 @@ pub fn execute_system_action(action: &str) {
         ui::push_toast(
             ui::state::ToastKind::Error,
             t_args(
-                "msg_action_failed",
-                &[&t(&format!("menu_action_{action}")), &error],
+                MsgKey::MsgActionFailed,
+                &[&crate::menu_action_label(action), &error],
             ),
         );
     }
@@ -548,9 +557,9 @@ pub(crate) fn try_system_action(action: &str) -> Result<(), String> {
             "sleep" | "hibernate" => {
                 if !ipc::suspend_available(action == "hibernate") {
                     return Err(t_pub(if action == "hibernate" {
-                        "cli_error_hibernate_unavailable"
+                        MsgKey::CliErrorHibernateUnavailable
                     } else {
-                        "cli_error_sleep_unavailable"
+                        MsgKey::CliErrorSleepUnavailable
                     }));
                 }
                 if SetSuspendState(action == "hibernate", false, false) {

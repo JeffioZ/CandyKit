@@ -70,7 +70,7 @@ pub(super) fn render_restore_defaults_dialog(
                                                 ui.icon(IconName::Check)
                                                     .size(14.0)
                                                     .text_color(p.success);
-                                                ui.text(t_pub("ctx_restore_section_add"))
+                                                ui.text(t_pub(MsgKey::CtxRestoreSectionAdd))
                                                     .text_size(FS_CTRL)
                                                     .font_semibold()
                                                     .text_color(p.text1);
@@ -79,7 +79,7 @@ pub(super) fn render_restore_defaults_dialog(
                                                 ui,
                                                 p,
                                                 &t_args(
-                                                    "ctx_restore_count_badge",
+                                                    MsgKey::CtxRestoreCountBadge,
                                                     &[&spec.missing_defaults.len().to_string()],
                                                 ),
                                                 TagTone::Success,
@@ -129,7 +129,7 @@ pub(super) fn render_restore_defaults_dialog(
                                                 ui.icon(IconName::Info)
                                                     .size(14.0)
                                                     .text_color(p.warning);
-                                                ui.text(t_pub("ctx_restore_section_disable"))
+                                                ui.text(t_pub(MsgKey::CtxRestoreSectionDisable))
                                                     .text_size(FS_CTRL)
                                                     .font_semibold()
                                                     .text_color(p.text1);
@@ -138,7 +138,7 @@ pub(super) fn render_restore_defaults_dialog(
                                                 ui,
                                                 p,
                                                 &t_args(
-                                                    "ctx_restore_count_badge",
+                                                    MsgKey::CtxRestoreCountBadge,
                                                     &[&spec.enabled_third.len().to_string()],
                                                 ),
                                                 TagTone::Warning,
@@ -158,7 +158,7 @@ pub(super) fn render_restore_defaults_dialog(
                                         if spec.enabled_third.len() > preview_limit {
                                             let rem = spec.enabled_third.len() - preview_limit;
                                             ui.text(t_args(
-                                                "ctx_restore_more_items",
+                                                MsgKey::CtxRestoreMoreItems,
                                                 &[&rem.to_string()],
                                             ))
                                             .text_size(FS_META)
@@ -205,7 +205,7 @@ pub(super) fn render_restore_defaults_dialog(
                 .items_center()
                 .gap(8.0)
                 .body(|ui| {
-                    let cancel_resp = ui.button(t_pub("common_cancel")).small().response();
+                    let cancel_resp = ui.button(t_pub(MsgKey::CommonCancel)).small().response();
                     if cancel_resp.clicked() {
                         close_req = true;
                     }
