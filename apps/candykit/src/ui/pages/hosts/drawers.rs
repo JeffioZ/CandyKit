@@ -10,8 +10,8 @@ use cpui::Side;
 
 use crate::ui::tokens::{FS_MODAL, R_MENU, W_CTRL_LG, W_CTRL_SM};
 use crate::ui::widgets::{
-    SheetDynExt, drawer_error_dock, drawer_header, select_index, setting_row, setting_switch_row,
-    sheet_canvas_theme, sheet_card, sheet_inner_theme,
+    DialogDynExt, SheetDynExt, drawer_error_dock, drawer_header, select_index, setting_row,
+    setting_switch_row, sheet_canvas_theme, sheet_card, sheet_inner_theme,
 };
 
 // ============================================================================
@@ -1166,7 +1166,7 @@ pub fn render_apply_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
     let mut confirm = false;
     let mut cancel = false;
 
-    ui.dialog("hosts_apply_modal").children(|ui| {
+    ui.dialog("hosts_apply_modal").body(|ui| {
         ui.column().w_fill().gap(12.0).body(|ui| {
             ui.text(t_pub("hosts_uac_title"))
                 .text_size(FS_MODAL)
@@ -1246,7 +1246,7 @@ pub fn render_empty_trash_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
     let mut confirm = false;
     let mut cancel = false;
 
-    ui.dialog("hosts_empty_trash_modal").children(|ui| {
+    ui.dialog("hosts_empty_trash_modal").body(|ui| {
         ui.column().w_fill().gap(12.0).body(|ui| {
             ui.text(t_pub("hosts_trash_empty_btn"))
                 .text_size(FS_MODAL)

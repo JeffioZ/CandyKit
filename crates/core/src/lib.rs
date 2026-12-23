@@ -9,7 +9,6 @@ pub mod error;
 pub mod hosts;
 pub mod i18n;
 pub mod key_hud;
-mod lz4;
 pub mod repo_monitor;
 pub mod schema;
 pub mod version_compare;

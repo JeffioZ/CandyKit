@@ -42,44 +42,6 @@ pub const DURATION_MS_MAX: i32 = 4000;
 /// CandyKit never hijacks VS Code / browser shortcuts on fresh install).
 pub const HOTKEY_PRESETS: [&str; 4] = ["", "Ctrl+Alt+K", "Win+Shift+K", "Alt+Shift+K"];
 
-pub fn valid_filter(s: &str) -> bool {
-    matches!(s, FILTER_HOTKEY | FILTER_ALL)
-}
-
-pub fn valid_style(s: &str) -> bool {
-    matches!(
-        s,
-        STYLE_CAPSULE | STYLE_ELEVATED | STYLE_FLAT | STYLE_MECHANICAL
-    )
-}
-
-pub fn valid_anim(s: &str) -> bool {
-    matches!(s, ANIM_SLIDE | ANIM_POP | ANIM_FADE)
-}
-
-pub fn valid_size(s: &str) -> bool {
-    matches!(s, SIZE_SM | SIZE_MD | SIZE_LG)
-}
-
-pub fn valid_anchor(s: &str) -> bool {
-    matches!(
-        s,
-        ANCHOR_TL
-            | ANCHOR_TC
-            | ANCHOR_TR
-            | ANCHOR_ML
-            | ANCHOR_MC
-            | ANCHOR_MR
-            | ANCHOR_BL
-            | ANCHOR_BC
-            | ANCHOR_BR
-    )
-}
-
-pub fn valid_monitor(s: &str) -> bool {
-    matches!(s, MONITOR_ACTIVE | MONITOR_CURSOR | MONITOR_PRIMARY)
-}
-
 /// Returns `(row, col)` in `0..=2` for a 9-grid anchor token.
 pub fn anchor_grid(anchor: &str) -> (u8, u8) {
     match anchor {

@@ -43,13 +43,13 @@ use crate::ui::tokens::{
     W_CTRL_SM,
 };
 use crate::ui::widgets::{
-    AppIconStyle, ContainerDynExt, MONO_PATH_COLS_CARD, SheetDynExt, TagTone, UiDynExt,
-    chip_button, drawer_error_dock, drawer_header, drawer_kv_group, drawer_kv_row,
-    ghost_accent_btn, ghost_icon_btn, l1_card, l1_virtual_list, loading_state, outline_icon_btn,
-    pill_tag, render_app_icon, render_mono_path_box, row_divider, section_label,
-    section_label_first, segmented_theme, select_index, setting_row, setting_switch_row,
-    sheet_canvas_theme, sheet_card, sheet_inner_theme, sheet_list_card, text_display_cols,
-    vertical_row_divider,
+    AppIconStyle, ContainerDynExt, DialogDynExt, DropdownMenuDynExt, EmptyDynExt,
+    MONO_PATH_COLS_CARD, SheetDynExt, TagTone, UiDynExt, chip_button, drawer_error_dock,
+    drawer_header, drawer_kv_group, drawer_kv_row, ghost_accent_btn, ghost_icon_btn, l1_card,
+    l1_virtual_list, loading_state, outline_icon_btn, pill_tag, render_app_icon,
+    render_mono_path_box, row_divider, section_label, section_label_first, segmented_theme,
+    select_index, setting_row, setting_switch_row, sheet_canvas_theme, sheet_card,
+    sheet_inner_theme, sheet_list_card, text_display_cols, vertical_row_divider,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -209,7 +209,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             ui.dropdown_menu(&btn)
                                 .side(Side::Bottom)
                                 .align(Align::End)
-                                .children(|ui| {
+                                .body(|ui| {
                                     if ui.menu_item(t_pub("ctx_preset_open_with")).clicked() {
                                         state.open_ctx_drawer(None, crate::ctx::preset_rule(0));
                                     }

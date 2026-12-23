@@ -74,6 +74,7 @@ fn l1_card_inner(
 /// The outer `h_fill()` wrapper always spans the exact remaining height (after
 /// sticky toolbars, animated UAC bar, refresh banners, and search inputs), so
 /// `resp.rect().h` provides a live measurement without hardcoded pixel offsets.
+#[inline]
 pub fn l1_virtual_list(
     ui: &mut Ui<'_>,
     p: &CandyPalette,
@@ -81,6 +82,18 @@ pub fn l1_virtual_list(
     count: usize,
     row_h: f32,
     mut render_row: impl FnMut(&mut Ui<'_>, usize),
+) {
+    l1_virtual_list_inner(ui, p, id, count, row_h, &mut render_row);
+}
+
+#[inline(never)]
+fn l1_virtual_list_inner(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    id: &str,
+    count: usize,
+    row_h: f32,
+    render_row: &mut dyn FnMut(&mut Ui<'_>, usize),
 ) {
     let mut avail_h = 0.0f32;
     ui.local_mut(

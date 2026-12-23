@@ -35,7 +35,7 @@ pub(super) fn render_restore_defaults_dialog(
         p.l0
     };
 
-    ui.dialog(spec.dialog_id).children(|ui| {
+    ui.dialog(spec.dialog_id).body(|ui| {
         ui.column().w_fill().gap(14.0).body(|ui| {
             // Header: title + concise description
             ui.column().w_fill().gap(4.0).body(|ui| {

@@ -151,7 +151,7 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
             let mut clear = false;
             ui.empty(t_pub("startup_tasks_empty"))
                 .icon(IconName::Clock)
-                .children(|ui| {
+                .body(|ui| {
                     if has_flt && ui.button(t_pub("btn_clear_filters")).small().clicked() {
                         clear = true;
                     }

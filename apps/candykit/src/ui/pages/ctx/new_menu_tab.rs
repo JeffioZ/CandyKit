@@ -162,7 +162,7 @@ pub(super) fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
             let mut clear = false;
             ui.empty(t_pub("ctx_new_empty"))
                 .icon(IconName::FilePlus)
-                .children(|ui| {
+                .body(|ui| {
                     if has_flt && ui.button(t_pub("btn_clear_filters")).small().clicked() {
                         clear = true;
                     }

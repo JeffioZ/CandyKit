@@ -512,13 +512,6 @@ impl AppConfig {
             .get(module_id)
             .and_then(|val| val.clone().try_into().ok())
     }
-
-    /// Writes a strongly-typed extension config block for a future module or plugin.
-    pub fn set_extension<T: Serialize>(&mut self, module_id: impl Into<String>, value: &T) {
-        if let Ok(toml_val) = toml::Value::try_from(value) {
-            self.extensions.insert(module_id.into(), toml_val);
-        }
-    }
 }
 
 #[cfg(test)]

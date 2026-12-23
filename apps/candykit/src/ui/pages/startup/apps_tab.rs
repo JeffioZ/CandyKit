@@ -138,7 +138,7 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
             let mut clear = false;
             ui.empty(t_pub("startup_apps_empty"))
                 .icon(IconName::Rocket)
-                .children(|ui| {
+                .body(|ui| {
                     if has_flt && ui.button(t_pub("btn_clear_filters")).small().clicked() {
                         clear = true;
                     }

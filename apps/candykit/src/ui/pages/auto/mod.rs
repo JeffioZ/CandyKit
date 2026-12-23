@@ -22,11 +22,12 @@ use crate::ui::tokens::{
     CandyPalette, FS_BODY, FS_CTRL, FS_MODAL, FS_SUB, R_ROW, R_SHEET_CARD, W_CTRL_SM, decel,
 };
 use crate::ui::widgets::{
-    AppIconStyle, ContainerDynExt, MenuChoice, SheetDynExt, TagTone, UiDynExt,
-    animated_paused_banner, chip_button, day_chip, format_cpui_date, ghost_accent_btn,
-    ghost_icon_btn, int_input, l1_card, loading_state, menu_select, outline_icon_btn,
-    parse_cpui_date, pill_tag, render_app_icon, row_divider, select_index, setting_switch_row,
-    sheet_canvas_theme, sheet_card, sheet_inner_theme, time_hhmm_input, vertical_row_divider,
+    AppIconStyle, ContainerDynExt, DropdownMenuDynExt, EmptyDynExt, MenuChoice, SheetDynExt,
+    TagTone, UiDynExt, animated_paused_banner, chip_button, day_chip, format_cpui_date,
+    ghost_accent_btn, ghost_icon_btn, int_input, l1_card, loading_state, menu_select,
+    outline_icon_btn, parse_cpui_date, pill_tag, render_app_icon, row_divider, select_index,
+    setting_switch_row, sheet_canvas_theme, sheet_card, sheet_inner_theme, time_hhmm_input,
+    vertical_row_divider,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -77,7 +78,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             ui.dropdown_menu(&btn)
                 .side(Side::Bottom)
                 .align(Align::End)
-                .children(|ui| {
+                .body(|ui| {
                     // Group 1: Blank starting point
                     if ui.menu_item(t_pub("automation_template_blank")).clicked() {
                         state.open_auto_drawer(None, rules::default_rule());
@@ -264,7 +265,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 let mut clear = false;
                 ui.empty(t_pub("auto_filter_empty"))
                     .icon(IconName::Repeat)
-                    .children(|ui| {
+                    .body(|ui| {
                         if ui.button(t_pub("btn_clear_filters")).small().clicked() {
                             clear = true;
                         }

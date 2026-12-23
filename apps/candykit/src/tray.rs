@@ -13,6 +13,9 @@ use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
     MonitorFromPoint, MonitorFromWindow,
 };
+use windows::Win32::System::LibraryLoader::{
+    FindResourceW, GetModuleHandleW, LoadResource, LockResource, SizeofResource,
+};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey,
     RegCreateKeyExW, RegSetValueExW,
@@ -27,8 +30,8 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, FindWindowW, GetCursorPos, GetSystemMetrics, HICON, IMAGE_ICON, LR_DEFAULTCOLOR,
-    LoadImageW, RegisterWindowMessageW, SM_CXSCREEN, SM_CXSMICON, SM_CYSCREEN, WM_CONTEXTMENU,
-    WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP,
+    LoadImageW, RT_GROUP_ICON, RT_ICON, RegisterWindowMessageW, SM_CXSCREEN, SM_CXSMICON,
+    SM_CYSCREEN, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -79,7 +82,57 @@ pub fn add(host: HWND) -> bool {
     true
 }
 
-const NOTIFY_ICON_PNG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/notify-icon.png"));
+/// Reads the 256×256 PNG frame directly from our own PE `.rsrc` (`RT_GROUP_ICON #1`)
+/// so we do not duplicate the 31 KiB PNG in `.rdata`.
+fn load_notify_icon_png() -> Option<&'static [u8]> {
+    unsafe {
+        let hmod = GetModuleHandleW(None).ok()?;
+        let grp_res = FindResourceW(
+            Some(hmod),
+            PCWSTR(std::ptr::without_provenance(1)),
+            RT_GROUP_ICON,
+        );
+        if grp_res.is_invalid() {
+            return None;
+        }
+        let grp_size = SizeofResource(Some(hmod), grp_res) as usize;
+        if grp_size < 6 {
+            return None;
+        }
+        let grp_data = LoadResource(Some(hmod), grp_res).ok()?;
+        let grp_ptr = LockResource(grp_data) as *const u8;
+        if grp_ptr.is_null() {
+            return None;
+        }
+        let grp = std::slice::from_raw_parts(grp_ptr, grp_size);
+        let count = u16::from_le_bytes([grp[4], grp[5]]) as usize;
+        for i in 0..count {
+            let e = 6 + i * 14;
+            if e + 14 > grp.len() {
+                break;
+            }
+            if grp[e] == 0 && grp[e + 1] == 0 {
+                let icon_id = u16::from_le_bytes([grp[e + 12], grp[e + 13]]);
+                let icon_res =
+                    FindResourceW(Some(hmod), PCWSTR(icon_id as usize as *const u16), RT_ICON);
+                if icon_res.is_invalid() {
+                    continue;
+                }
+                let icon_size = SizeofResource(Some(hmod), icon_res) as usize;
+                let icon_data = LoadResource(Some(hmod), icon_res).ok()?;
+                let icon_ptr = LockResource(icon_data) as *const u8;
+                if icon_ptr.is_null() || icon_size < 8 {
+                    continue;
+                }
+                let bytes = std::slice::from_raw_parts(icon_ptr, icon_size);
+                if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                    return Some(bytes);
+                }
+            }
+        }
+        None
+    }
+}
 
 fn write_reg_sz(hkey: HKEY, name: &str, value: &str) {
     let val_name = wide(name);
@@ -106,15 +159,17 @@ fn ensure_aumid_display_name() {
     static DONE: std::sync::Once = std::sync::Once::new();
     DONE.call_once(|| {
         let icon_path = crate::paths::resolve().root().join("notify-icon.png");
-        let icon_ready = if std::fs::metadata(&icon_path)
-            .is_ok_and(|m| m.len() == NOTIFY_ICON_PNG.len() as u64)
-        {
-            true
-        } else {
-            if let Some(parent) = icon_path.parent() {
-                let _ = std::fs::create_dir_all(parent);
+        let icon_ready = if let Some(png) = load_notify_icon_png() {
+            if std::fs::metadata(&icon_path).is_ok_and(|m| m.len() == png.len() as u64) {
+                true
+            } else {
+                if let Some(parent) = icon_path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                std::fs::write(&icon_path, png).is_ok()
             }
-            std::fs::write(&icon_path, NOTIFY_ICON_PNG).is_ok()
+        } else {
+            false
         };
 
         unsafe {

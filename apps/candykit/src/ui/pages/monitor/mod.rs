@@ -36,10 +36,10 @@ use crate::ui::state::{
 };
 use crate::ui::tokens::{CandyPalette, FS_BODY, FS_CTRL, FS_META, FS_MODAL, FS_SUB, R_CTRL, R_ROW};
 use crate::ui::widgets::{
-    AppIconStyle, ContainerDynExt, SheetDynExt, TagTone, UiDynExt, ghost_accent_btn,
-    ghost_icon_btn, l1_card, outline_icon_btn, pill_tag, render_app_icon, row_divider,
-    section_label, section_label_first, segmented_theme, sheet_canvas_theme, sheet_card,
-    sheet_inner_theme,
+    AppIconStyle, ContainerDynExt, DialogDynExt, EmptyDynExt, SheetDynExt, TagTone, UiDynExt,
+    ghost_accent_btn, ghost_icon_btn, l1_card, outline_icon_btn, pill_tag, render_app_icon,
+    row_divider, section_label, section_label_first, segmented_theme, sheet_canvas_theme,
+    sheet_card, sheet_inner_theme,
 };
 use crate::{t_args, t_pub};
 
@@ -782,7 +782,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             let mut clear = false;
             ui.empty(t_pub("monitor_no_match"))
                 .icon(IconName::Search)
-                .children(|ui| {
+                .body(|ui| {
                     if ui.button(t_pub("btn_clear_filters")).small().clicked() {
                         clear = true;
                     }

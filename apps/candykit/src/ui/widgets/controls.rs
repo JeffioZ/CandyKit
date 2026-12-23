@@ -330,7 +330,7 @@ pub fn menu_select<V: PartialEq + Clone>(
         ui.dropdown_menu(&trigger)
             .side(Side::Bottom)
             .align(Align::End)
-            .children(|ui| {
+            .body(|ui| {
                 for choice in choices {
                     match choice {
                         MenuChoice::Sep => ui.menu_separator(),

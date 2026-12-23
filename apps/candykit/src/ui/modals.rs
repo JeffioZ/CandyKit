@@ -1,7 +1,7 @@
 //! Confirm modals, update modal, toast host, and undo dispatch.
 
 use super::*;
-use crate::ui::widgets::l3_semantic_pill;
+use crate::ui::widgets::{DialogDynExt, l3_semantic_pill};
 use cpui::IconName;
 
 pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
@@ -675,7 +675,7 @@ pub(super) fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
         _ => None,
     };
 
-    ui.dialog("update_modal").children(|ui| {
+    ui.dialog("update_modal").body(|ui| {
         drawn = true;
         ui.column().w_fill().gap(14.0).body(|ui| {
             ui.row()

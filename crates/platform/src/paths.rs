@@ -76,10 +76,6 @@ impl StoragePaths {
         self.root.join("app.log")
     }
 
-    pub fn panic_file(&self) -> PathBuf {
-        self.root.join("panic.txt")
-    }
-
     /// Isolated directory for a module's heavy data (caches, history, backups).
     pub fn module_data_dir(&self, module_id: &str) -> PathBuf {
         self.root.join("data").join(module_id)

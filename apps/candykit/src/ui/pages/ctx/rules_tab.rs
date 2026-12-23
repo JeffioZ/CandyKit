@@ -114,7 +114,7 @@ pub(super) fn render_rules_list(
             let mut clear = false;
             ui.empty(t_pub("ctx_rules_filter_empty"))
                 .icon(IconName::Menu)
-                .children(|ui| {
+                .body(|ui| {
                     if ui.button(t_pub("btn_clear_filters")).small().clicked() {
                         clear = true;
                     }

@@ -1189,55 +1189,6 @@ fn is_valid_gh_segment(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-/// Extracts deduplicated GitHub `(owner, repo)` pairs from plain text lines or
-/// Obtainium JSON exports.
-pub fn parse_bulk_github_urls(text: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    let mut seen = HashSet::new();
-
-    // Try JSON (Obtainium export `{ "apps": [ { "url": "..." } ] }` or string array)
-    if let Ok(val) = serde_json::from_str::<serde_json::Value>(text.trim()) {
-        let mut stack = vec![&val];
-        while let Some(v) = stack.pop() {
-            match v {
-                serde_json::Value::String(s) => {
-                    if let Some((o, r)) = parse_github_repo_slug(s) {
-                        let key = format!("{}/{}", o.to_ascii_lowercase(), r.to_ascii_lowercase());
-                        if seen.insert(key) {
-                            out.push((o, r));
-                        }
-                    }
-                }
-                serde_json::Value::Array(arr) => {
-                    for item in arr {
-                        stack.push(item);
-                    }
-                }
-                serde_json::Value::Object(map) => {
-                    for (_, item) in map {
-                        stack.push(item);
-                    }
-                }
-                _ => {}
-            }
-        }
-        if !out.is_empty() {
-            return out;
-        }
-    }
-
-    for token in text.split(|c: char| c.is_whitespace() || c == ',' || c == ';') {
-        let cleaned = token.trim_matches(|c: char| matches!(c, '"' | '\'' | '<' | '>' | '(' | ')'));
-        if let Some((o, r)) = parse_github_repo_slug(cleaned) {
-            let key = format!("{}/{}", o.to_ascii_lowercase(), r.to_ascii_lowercase());
-            if seen.insert(key) {
-                out.push((o, r));
-            }
-        }
-    }
-    out
-}
-
 // ============================================================================
 // Lightweight ISO-8601 UTC timestamp parser (zero external crate deps)
 // ============================================================================

@@ -1,8 +1,9 @@
 //! CandyKit i18n: locale loading and string lookup.
 //!
 //! Compiles `en.json`, `zh-CN.json`, `zh-TW.json`, `ja.json`, and `ko.json` into one
-//! LZ4-compressed table. Missing keys in non-English locales fall back to
-//! English at build time; unknown keys at runtime fall back to the key name.
+//! DEFLATE-compressed blob (varint length index + UTF-8 text). Missing keys in
+//! non-English locales fall back to English at build time; unknown keys at
+//! runtime fall back to the key name.
 
 use std::sync::OnceLock;
 
@@ -20,12 +21,49 @@ const JA: &str = include_str!("../locales/ja.json");
 #[cfg(test)]
 const KO: &str = include_str!("../locales/ko.json");
 
-const LOCALES_LZ4: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/locales.lz4"));
+const LOCALES_DEFLATE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/locales.deflate"));
 include!(concat!(env!("OUT_DIR"), "/locales.rs"));
 
-fn text() -> &'static str {
-    static TEXT: OnceLock<String> = OnceLock::new();
-    TEXT.get_or_init(|| crate::lz4::decompress_utf8(LOCALES_LZ4, LOCALES_LEN))
+struct LocaleTable {
+    entries: Vec<[u32; 7]>,
+    text: String,
+}
+
+fn read_leb128(buf: &[u8], pos: &mut usize) -> u32 {
+    let mut val = 0u32;
+    let mut shift = 0u32;
+    loop {
+        let b = buf[*pos];
+        *pos += 1;
+        val |= u32::from(b & 0x7f) << shift;
+        if (b & 0x80) == 0 {
+            return val;
+        }
+        shift += 7;
+    }
+}
+
+fn table() -> &'static LocaleTable {
+    static TABLE: OnceLock<LocaleTable> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut raw = miniz_oxide::inflate::decompress_to_vec(LOCALES_DEFLATE)
+            .expect("embedded locales DEFLATE payload is corrupt");
+        let mut pos = 0usize;
+        let mut entries = Vec::with_capacity(ENTRY_COUNT);
+        let mut cursor = 0u32;
+        for _ in 0..ENTRY_COUNT {
+            let mut row = [0u32; 7];
+            row[0] = cursor;
+            for slot in &mut row[1..] {
+                cursor += read_leb128(&raw, &mut pos);
+                *slot = cursor;
+            }
+            entries.push(row);
+        }
+        let text_bytes = raw.split_off(pos);
+        let text = String::from_utf8(text_bytes).expect("embedded locales UTF-8 is invalid");
+        LocaleTable { entries, text }
+    })
 }
 
 pub const LANG_EN: usize = 1;
@@ -108,10 +146,10 @@ impl Lang {
 /// O(1), lock-free, zero-allocation lookup for a compile-time-verified message key.
 #[inline]
 pub fn get(lang: Lang, key: MsgKey) -> &'static str {
-    let text = text();
-    let entry = ENTRIES[key as usize];
+    let tbl = table();
+    let entry = tbl.entries[key as usize];
     let col = lang.as_code();
-    &text[entry[col] as usize..entry[col + 1] as usize]
+    &tbl.text[entry[col] as usize..entry[col + 1] as usize]
 }
 
 /// Formats a compile-time-verified message key with `%s` / `%d` or `{0}` / `{1}` arguments.
@@ -123,33 +161,15 @@ pub fn format_key(lang: Lang, key: MsgKey, arguments: &[&str]) -> String {
 /// Lock-free, zero-allocation lookup against the compiled locale table.
 /// Missing keys return `key` itself.
 pub fn lookup(language: usize, key: &str) -> &str {
-    let text = text();
+    let tbl = table();
     let col = Lang::from_code(language).as_code();
-    ENTRIES
-        .binary_search_by(|entry| text[entry[0] as usize..entry[1] as usize].cmp(key))
+    tbl.entries
+        .binary_search_by(|entry| tbl.text[entry[0] as usize..entry[1] as usize].cmp(key))
         .map(|index| {
-            let entry = ENTRIES[index];
-            &text[entry[col] as usize..entry[col + 1] as usize]
+            let entry = tbl.entries[index];
+            &tbl.text[entry[col] as usize..entry[col + 1] as usize]
         })
         .unwrap_or(key)
-}
-
-pub struct I18n {
-    language: usize,
-}
-
-impl I18n {
-    /// `lang` must already be resolved to `"en"`, `"zh-CN"`, `"zh-TW"`, `"ja"`, or `"ko"`.
-    pub fn load(lang: &str) -> I18n {
-        I18n {
-            language: Lang::from_str_lossy(lang).as_code(),
-        }
-    }
-
-    /// Looks up a key; missing keys return the key itself.
-    pub fn t<'a>(&'a self, key: &'a str) -> &'a str {
-        lookup(self.language, key)
-    }
 }
 
 #[cfg(test)]
@@ -304,11 +324,14 @@ mod tests {
     fn locale_keys_and_placeholders_are_valid() {
         let (en, en_non_strings) = parse_flat(EN).unwrap();
         assert_eq!(en_non_strings, 0, "en.json must be a flat string map");
-        assert_eq!(ENTRIES.len(), en.len());
+        assert_eq!(ENTRY_COUNT, en.len());
 
-        let fallback = I18n::load("unknown");
-        let compiled_en = I18n::load("en");
-        assert_eq!(compiled_en.t("missing-locale-key"), "missing-locale-key");
+        let fallback = Lang::from_str_lossy("unknown").as_code();
+        let compiled_en = Lang::from_str_lossy("en").as_code();
+        assert_eq!(
+            lookup(compiled_en, "missing-locale-key"),
+            "missing-locale-key"
+        );
 
         let extras = [("zh-CN", ZH_CN), ("zh-TW", ZH_TW), ("ja", JA), ("ko", KO)];
 
@@ -321,12 +344,12 @@ mod tests {
                 "{code}.json should cover all {} keys in en.json",
                 en.len()
             );
-            let compiled = I18n::load(code);
+            let compiled = Lang::from_str_lossy(code).as_code();
             for (key, en_val) in &en {
                 let val = map.get(key).unwrap_or(en_val);
-                assert_eq!(fallback.t(key), en_val.as_str(), "{key}");
-                assert_eq!(compiled_en.t(key), en_val.as_str(), "{key}");
-                assert_eq!(compiled.t(key), val.as_str(), "{code}:{key}");
+                assert_eq!(lookup(fallback, key), en_val.as_str(), "{key}");
+                assert_eq!(lookup(compiled_en, key), en_val.as_str(), "{key}");
+                assert_eq!(lookup(compiled, key), val.as_str(), "{code}:{key}");
 
                 let (en_seq, en_max_pos) = count_slots(en_val);
                 let en_arity = en_max_pos.map_or(en_seq, |m| en_seq.max(m + 1));

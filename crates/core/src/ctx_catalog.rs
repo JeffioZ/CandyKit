@@ -448,9 +448,3 @@ pub fn lookup_alias(
     }
     None
 }
-
-/// Common extensions inspected for `ShellNew` ("New" submenu) entries.
-pub const SHELL_NEW_EXTENSIONS: [&str; 12] = [
-    ".txt", ".rtf", ".bmp", ".zip", ".rar", ".7z", ".docx", ".xlsx", ".pptx", ".md", ".json",
-    ".ps1",
-];

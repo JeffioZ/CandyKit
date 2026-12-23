@@ -162,7 +162,7 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
             let mut clear = false;
             ui.empty(t_pub("ctx_sendto_empty"))
                 .icon(IconName::Send)
-                .children(|ui| {
+                .body(|ui| {
                     if has_flt && ui.button(t_pub("btn_clear_filters")).small().clicked() {
                         clear = true;
                     }

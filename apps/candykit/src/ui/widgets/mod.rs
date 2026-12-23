@@ -1,5 +1,5 @@
 //! CandyKit v4 reusable UI component kit — split by concern:
-//! - `mod`: Dynamic-dispatch layout helpers (`ContainerDynExt`, `SheetDynExt`, `UiDynExt`, `TagTone`)
+//! - `mod`: Dynamic-dispatch layout helpers (`ContainerDynExt`, `SheetDynExt`, `DialogDynExt`, `EmptyDynExt`, `DropdownMenuDynExt`, `UiDynExt`, `TagTone`)
 //! - `graphics`: Brand emblem and solar timeline vector renderers
 //! - `cards`: L1/Sheet cards, setting rows, tags, chips, and banners
 //! - `controls`: Time/int/date/select inputs, icon buttons, app icons, and path boxes
@@ -15,9 +15,9 @@ pub use graphics::*;
 use std::hash::Hash;
 
 use cpui::{
-    Align, Color, ColorStop, Container, Date, FillRule, Font, FontWeight, GradientShape, IconName,
-    Key, LineCap, LineJoin, Path, Rect, Response, Sheet, Side, Sizing, StrokeStyle, Theme, Time,
-    Ui,
+    Align, Color, ColorStop, Container, Date, Dialog, DropdownMenu, Empty, FillRule, Font,
+    FontWeight, GradientShape, IconName, Key, LineCap, LineJoin, Path, Rect, Response, Sheet, Side,
+    Sizing, StrokeStyle, Theme, Time, Ui,
 };
 
 use super::tokens::{
@@ -42,6 +42,21 @@ fn place_container_response<'a>(
 #[inline(never)]
 fn place_sheet<'a>(sheet: Sheet<'_, 'a>, body: &mut dyn FnMut(&mut Ui<'a>)) -> bool {
     sheet.children(|ui| body(ui)).is_some()
+}
+
+#[inline(never)]
+fn place_dialog<'a>(dialog: Dialog<'_, 'a>, body: &mut dyn FnMut(&mut Ui<'a>)) -> bool {
+    dialog.children(|ui| body(ui)).is_some()
+}
+
+#[inline(never)]
+fn place_empty<'a>(empty: Empty<'_, 'a>, body: &mut dyn FnMut(&mut Ui<'a>)) {
+    empty.children(|ui| body(ui));
+}
+
+#[inline(never)]
+fn place_dropdown_menu<'a>(menu: DropdownMenu<'_, 'a>, body: &mut dyn FnMut(&mut Ui<'a>)) {
+    menu.children(|ui| body(ui));
 }
 
 #[inline(never)]
@@ -108,6 +123,57 @@ impl<'a> SheetDynExt<'a> for Sheet<'_, 'a> {
                 f(ui);
             }
         })
+    }
+}
+
+/// Type-erased `Dialog::children` helper so modal dialogs share one instantiation.
+pub trait DialogDynExt<'a>: Sized {
+    fn body(self, f: impl FnOnce(&mut Ui<'a>)) -> bool;
+}
+
+impl<'a> DialogDynExt<'a> for Dialog<'_, 'a> {
+    #[inline]
+    fn body(self, f: impl FnOnce(&mut Ui<'a>)) -> bool {
+        let mut slot = Some(f);
+        place_dialog(self, &mut |ui| {
+            if let Some(f) = slot.take() {
+                f(ui);
+            }
+        })
+    }
+}
+
+/// Type-erased `Empty::children` helper so empty states share one `Ui::nested` instantiation.
+pub trait EmptyDynExt<'a>: Sized {
+    fn body(self, f: impl FnOnce(&mut Ui<'a>));
+}
+
+impl<'a> EmptyDynExt<'a> for Empty<'_, 'a> {
+    #[inline]
+    fn body(self, f: impl FnOnce(&mut Ui<'a>)) {
+        let mut slot = Some(f);
+        place_empty(self, &mut |ui| {
+            if let Some(f) = slot.take() {
+                f(ui);
+            }
+        });
+    }
+}
+
+/// Type-erased `DropdownMenu::children` helper so popup menus share one instantiation.
+pub trait DropdownMenuDynExt<'a>: Sized {
+    fn body(self, f: impl FnOnce(&mut Ui<'a>));
+}
+
+impl<'a> DropdownMenuDynExt<'a> for DropdownMenu<'_, 'a> {
+    #[inline]
+    fn body(self, f: impl FnOnce(&mut Ui<'a>)) {
+        let mut slot = Some(f);
+        place_dropdown_menu(self, &mut |ui| {
+            if let Some(f) = slot.take() {
+                f(ui);
+            }
+        });
     }
 }
 

@@ -416,16 +416,6 @@ pub fn compare_installed(remote: &str, local: &str) -> Option<i32> {
     compare(stripped, local).filter(|&c| c == 0)
 }
 
-/// Returns true if the installed `local` version is already at or above `remote`.
-/// Incomparable versions are treated as up-to-date ("better incomparable than wrong").
-/// If `local` is `None`, returns `false`.
-pub fn installed_is_up_to_date(remote: &str, local: Option<&str>) -> bool {
-    let Some(local) = local else {
-        return false;
-    };
-    compare_installed(remote, local).is_none_or(|c| c <= 0)
-}
-
 /// When `compare(remote, local)` returns `None` solely due to different Git
 /// commit hashes on the same numeric baseline (e.g. `26.12.4c51e23` vs `26.12.7e5b766`
 /// or `git describe` with identical base and commit count), returns

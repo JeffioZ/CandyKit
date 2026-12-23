@@ -1423,7 +1423,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
     let mut clear_sel_req = false;
     let mut drawn = false;
 
-    ui.dialog("monitor_ai_scan_modal").children(|ui| {
+    ui.dialog("monitor_ai_scan_modal").body(|ui| {
         drawn = true;
         ui.column().w(430.0).gap(10.0).body(|ui| {
             ui.row()
