@@ -25,10 +25,15 @@ static UPDATABLE_COUNT: AtomicUsize = AtomicUsize::new(0);
 static STORE_REVISION: AtomicU64 = AtomicU64::new(0);
 
 fn sync_summary_cache(store: &RepoMonitorStore, bump_revision: bool) {
-    TOTAL_COUNT.store(store.repos.len(), Ordering::Relaxed);
-    UPDATABLE_COUNT.store(store.updatable_count(), Ordering::Relaxed);
+    let total = store.repos.len();
+    let updatable = store.updatable_count();
+    let prev_total = TOTAL_COUNT.swap(total, Ordering::Relaxed);
+    let prev_updatable = UPDATABLE_COUNT.swap(updatable, Ordering::Relaxed);
     if bump_revision {
         STORE_REVISION.fetch_add(1, Ordering::Release);
+        if total != prev_total || updatable != prev_updatable {
+            crate::request_update_refresh();
+        }
     }
 }
 
