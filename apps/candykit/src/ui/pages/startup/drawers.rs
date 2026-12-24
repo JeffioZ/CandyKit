@@ -1,7 +1,7 @@
 use super::*;
 
 fn code_box(ui: &mut Ui<'_>, p: &CandyPalette, text: &str) {
-    render_mono_path_box(ui, p, text, MONO_PATH_COLS_CARD, R_CTRL);
+    render_mono_path_box(ui, p, text, R_CTRL);
 }
 
 pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {

@@ -545,13 +545,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     MsgKey::CtxLivePreviewLine,
                                     &[&crate::ctx::preview_command(&drawer.draft)],
                                 );
-                                render_mono_path_box(
-                                    ui,
-                                    p,
-                                    &preview,
-                                    crate::ui::widgets::MONO_PATH_COLS_SHEET,
-                                    R_SHEET_CARD,
-                                );
+                                render_mono_path_box(ui, p, &preview, R_SHEET_CARD);
 
                                 // ---- Collapsible Advanced Options --------------
                                 ui.column().w_fill().gap(6.0).body(|ui| {

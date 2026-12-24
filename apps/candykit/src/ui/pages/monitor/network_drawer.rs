@@ -846,13 +846,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                         reset_dl_dir_req = true;
                                                     }
                                                 });
-                                            render_mono_path_box(
-                                                ui,
-                                                p,
-                                                &dl_dir_str,
-                                                crate::ui::widgets::MONO_PATH_COLS_CARD,
-                                                R_CTRL,
-                                            );
+                                            render_mono_path_box(ui, p, &dl_dir_str, R_CTRL);
                                             ui.row()
                                                 .w_fill()
                                                 .justify_between()

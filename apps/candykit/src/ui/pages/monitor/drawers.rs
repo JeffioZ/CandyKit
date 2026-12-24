@@ -989,7 +989,6 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                     ui,
                                                     p,
                                                     &repo.local_path,
-                                                    crate::ui::widgets::MONO_PATH_COLS_CARD,
                                                     R_CTRL,
                                                 );
                                                 ui.row().body(|ui| {

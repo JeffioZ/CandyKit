@@ -759,63 +759,17 @@ pub fn loading_state(ui: &mut Ui<'_>, p: &CandyPalette, label: &str) {
         });
 }
 
-/// Column budget for `render_mono_path_box` inside a `sheet_card` within a 404px
-/// drawer (measured inner capacity is ~45 ASCII cols at `FS_SUB = 11.5px`; 44 leaves
-/// 1 col margin across DPI scales so `cpui` never triggers a secondary soft-wrap).
-pub const MONO_PATH_COLS_CARD: usize = 44;
-
-/// Column budget for `render_mono_path_box` placed directly inside a 404px drawer
-/// without a `sheet_card` wrapper (~49 ASCII cols capacity -> 48 cols).
-pub const MONO_PATH_COLS_SHEET: usize = 48;
-
-fn char_mono_cols(ch: char) -> usize {
-    if ch.is_ascii() { 1 } else { 2 }
-}
-
-fn hard_wrap_mono(raw: &str, max_cols: usize) -> String {
-    let mut out = String::with_capacity(raw.len() + 8);
-    let mut line_cols = 0usize;
-    for ch in raw.chars() {
-        if ch == '\r' {
-            continue;
-        }
-        if ch == '\n' {
-            out.push('\n');
-            line_cols = 0;
-            continue;
-        }
-        let cw = char_mono_cols(ch);
-        if line_cols > 0 && line_cols + cw > max_cols {
-            out.push('\n');
-            line_cols = 0;
-        }
-        out.push(ch);
-        line_cols += cw;
-    }
-    out
-}
-
 /// Renders a multi-line monospace path/command box as a single selectable
-/// `ui.text(...)` node.
+/// `ui.text(...)` node using `cpui`'s native soft-wrapping.
 ///
-/// Hard-wraps to `max_cols` (strictly within the drawer's measured inner pixel
-/// capacity) so:
-/// - `cpui`'s UAX #14 wrapper never splits `"C:\..."` after `:` onto a lonely line
-///   or performs a secondary soft-wrap on `-` / spaces;
-/// - every wrapped line fills the box width evenly with symmetrical padding;
-/// - mouse drag-selection works seamlessly across lines inside a single text node.
+/// Never inserts synthetic `\n` characters into `text`, so drag-selecting or
+/// copying from the box always yields the exact original path/command without
+/// stray line breaks.
 ///
 /// NOTE: Do NOT add `.overflow_hidden()` on a height-less column in `cpui 0.4.x`:
 /// `overflow_hidden` stops the column from growing along its main axis and shrinks
 /// it down to its vertical padding.
-pub fn render_mono_path_box(
-    ui: &mut Ui<'_>,
-    p: &CandyPalette,
-    text: &str,
-    max_cols: usize,
-    radius: f32,
-) {
-    let wrapped = hard_wrap_mono(text, max_cols);
+pub fn render_mono_path_box(ui: &mut Ui<'_>, p: &CandyPalette, text: &str, radius: f32) {
     ui.column()
         .w_fill()
         .bg(p.l2)
@@ -824,7 +778,7 @@ pub fn render_mono_path_box(
         .px(10.0)
         .py(8.0)
         .body(|ui| {
-            ui.text(&wrapped)
+            ui.text(text)
                 .w_fill()
                 .mono()
                 .text_size(FS_SUB)

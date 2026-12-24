@@ -1036,13 +1036,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                 }
                                             },
                                         );
-                                        render_mono_path_box(
-                                            ui,
-                                            p,
-                                            &entry.reg_path,
-                                            MONO_PATH_COLS_CARD,
-                                            R_CTRL,
-                                        );
+                                        render_mono_path_box(ui, p, &entry.reg_path, R_CTRL);
                                     });
 
                                     if !entry.target_path.is_empty() {
@@ -1067,13 +1061,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                         open_file_loc = true;
                                                     }
                                                 });
-                                            render_mono_path_box(
-                                                ui,
-                                                p,
-                                                &entry.target_path,
-                                                MONO_PATH_COLS_CARD,
-                                                R_CTRL,
-                                            );
+                                            render_mono_path_box(ui, p, &entry.target_path, R_CTRL);
                                         });
                                     }
                                 });
