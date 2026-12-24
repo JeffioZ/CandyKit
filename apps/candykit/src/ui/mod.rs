@@ -319,7 +319,6 @@ impl CandyKitApp {
                 }
             }
             self.state.last_applied_pinned = None;
-            app.focus_window(Window::MAIN);
         } else {
             self.state.hwnd_configured = false;
             self.state.main_hwnd = None;
@@ -333,6 +332,7 @@ impl CandyKitApp {
             self.state.main_locale_synced = None;
             app.open_window(Window::MAIN, self.main_window_options());
         }
+        app.focus_window(Window::MAIN);
         crate::selfupdate::on_panel_shown();
         self.sync_passive_update_pill();
     }
