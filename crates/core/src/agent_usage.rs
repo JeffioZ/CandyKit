@@ -770,14 +770,13 @@ pub fn parse_copilot_usage_json(body: &str) -> Result<ParsedCopilotUsage, String
     {
         let ent = json_f64(prem, "entitlement").unwrap_or(0.0);
         let rem = json_f64(prem, "remaining").unwrap_or(0.0);
+        let fallback_pct = if ent > 0.0 {
+            (rem / ent) * 100.0
+        } else {
+            100.0
+        };
         let pct = json_f64(prem, "percent_remaining")
-            .unwrap_or_else(|| {
-                if ent > 0.0 {
-                    (rem / ent) * 100.0
-                } else {
-                    100.0
-                }
-            })
+            .unwrap_or(fallback_pct)
             .clamp(0.0, 100.0)
             .round() as u8;
         let detail = if ent > 0.0 {
