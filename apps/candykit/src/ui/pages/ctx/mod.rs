@@ -254,7 +254,12 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 }
 
                 // Options drawer icon button (fixed 28x28 square so flex never squashes it)
-                if outline_icon_btn(ui, IconName::Settings, &t_pub(MsgKey::CtxTabOptions), false) {
+                if outline_icon_btn(
+                    ui,
+                    IconName::Settings,
+                    &t_pub(MsgKey::FeatureSettings),
+                    false,
+                ) {
                     state.ctx_mgr.options_drawer_open = true;
                     state.open_dialog_queue.push("ctx_options_drawer");
                 }

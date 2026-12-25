@@ -49,6 +49,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
+mod agent_usage;
 mod app;
 mod appearance;
 mod automation;

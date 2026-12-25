@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 
 use candypack::CandyPack;
 
+use crate::agent_usage::{AgentProviderId, AgentSyncInterval};
 use crate::automation::{self, Rule};
 use crate::ctx_menu::CtxRule;
 use crate::hosts::{self, DohProviderId, HostsWriteMode};
@@ -50,6 +51,8 @@ pub struct AppConfig {
     pub monitor: MonitorSection,
     #[pack(default)]
     pub hosts: HostsSection,
+    #[pack(default)]
+    pub agent_usage: AgentUsageSection,
     /// Open extension table for future built-in modules and external plugins,
     /// keyed by `module_id`.
     #[pack(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -70,6 +73,7 @@ impl Default for AppConfig {
             github: GitHubSection::default(),
             monitor: MonitorSection::default(),
             hosts: HostsSection::default(),
+            agent_usage: AgentUsageSection::default(),
             extensions: BTreeMap::new(),
         }
     }
@@ -457,6 +461,34 @@ impl Default for HostsSection {
             history_limit: hosts::DEFAULT_HISTORY_LIMIT,
             post_apply_cmd: String::new(),
             custom_hosts_path: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, CandyPack)]
+#[pack(default)]
+pub struct AgentUsageSection {
+    pub enabled: bool,
+    #[pack(default = "default_true")]
+    pub refresh_on_open: bool,
+    pub hide_accounts: bool,
+    pub sync_interval: AgentSyncInterval,
+    #[pack(default, skip_serializing_if = "Vec::is_empty")]
+    pub enabled_providers: Vec<AgentProviderId>,
+    pub openrouter_label: String,
+    pub deepseek_label: String,
+}
+
+impl Default for AgentUsageSection {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            refresh_on_open: true,
+            hide_accounts: false,
+            sync_interval: AgentSyncInterval::Every15Min,
+            enabled_providers: Vec::new(),
+            openrouter_label: String::new(),
+            deepseek_label: String::new(),
         }
     }
 }

@@ -24,6 +24,7 @@ pub(crate) enum NavGroup {
     PowerAndAuto,
     Appearance,
     SystemTools,
+    DevTools,
     Footer,
 }
 
@@ -34,6 +35,7 @@ impl NavGroup {
             Self::PowerAndAuto => Some(MsgKey::NavGroupPowerAuto),
             Self::Appearance => Some(MsgKey::NavGroupAppearance),
             Self::SystemTools => Some(MsgKey::NavGroupSystem),
+            Self::DevTools => Some(MsgKey::NavGroupDev),
         }
     }
 }
@@ -302,8 +304,34 @@ fn hosts_on_task(
     }
 }
 
-/// Ordered table of all 10 built-in pages (matches left rail & `Ctrl+1..9`).
-pub(crate) static PAGES: [PageSpec; 10] = [
+fn agents_on_task(
+    state: &mut UiState,
+    slot: &str,
+    payload: Box<dyn Any + Send>,
+) -> Option<Box<dyn Any + Send>> {
+    match slot {
+        pages::agents::SLOT_AGENTS_REFRESH => {
+            if let Ok(store) = payload.downcast::<candykit_core::agent_usage::AgentUsageStore>() {
+                pages::agents::on_refresh_finished(state, *store);
+            }
+            None
+        }
+        pages::agents::SLOT_AGENTS_VERIFY_KEY => {
+            if let Ok(res) = payload.downcast::<(
+                candykit_core::agent_usage::AgentProviderId,
+                Result<candykit_core::agent_usage::ProviderSnapshot, String>,
+            )>() {
+                let (id, outcome) = *res;
+                pages::agents::on_key_verified(state, id, outcome);
+            }
+            None
+        }
+        _ => Some(payload),
+    }
+}
+
+/// Ordered table of all 11 built-in pages (matches left rail, `Ctrl+1..0`, and `Ctrl+,` for Settings).
+pub(crate) static PAGES: [PageSpec; 11] = [
     PageSpec {
         page: Page::Home,
         group: NavGroup::Overview,
@@ -403,8 +431,22 @@ pub(crate) static PAGES: [PageSpec; 10] = [
         on_task: Some(ctx_on_task),
     },
     PageSpec {
+        page: Page::Agents,
+        group: NavGroup::DevTools,
+        nav_label: MsgKey::PageAgents,
+        title: MsgKey::PageAgents,
+        icon: IconName::Sparkle,
+        header: Some(pages::agents::render_header),
+        topbar_pill: Some(pages::agents::render_topbar_pill),
+        render: pages::agents::render,
+        overlays: Some(pages::agents::render_overlays),
+        overlay_open: pages::agents::overlay_open,
+        owns_scroll: no_own_scroll,
+        on_task: Some(agents_on_task),
+    },
+    PageSpec {
         page: Page::Monitor,
-        group: NavGroup::SystemTools,
+        group: NavGroup::DevTools,
         nav_label: MsgKey::PageMonitor,
         title: MsgKey::PageMonitor,
         icon: IconName::Download,
@@ -418,7 +460,7 @@ pub(crate) static PAGES: [PageSpec; 10] = [
     },
     PageSpec {
         page: Page::Hosts,
-        group: NavGroup::SystemTools,
+        group: NavGroup::DevTools,
         nav_label: MsgKey::PageHosts,
         title: MsgKey::PageHosts,
         icon: IconName::Globe,

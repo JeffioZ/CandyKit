@@ -602,13 +602,12 @@ pub fn render_topbar_pill(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
 fn render_toolbar_actions(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let busy = state.monitor.checking || state.monitor.checking_single_id.is_some();
 
-    if ui
-        .button(t_pub(MsgKey::MonitorBtnNetwork))
-        .outline()
-        .small()
-        .icon(IconName::Settings)
-        .clicked()
-    {
+    if outline_icon_btn(
+        ui,
+        IconName::Settings,
+        &t_pub(MsgKey::FeatureSettings),
+        false,
+    ) {
         network_drawer::open_network_drawer(state);
     }
 

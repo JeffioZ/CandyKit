@@ -337,6 +337,7 @@ pub fn parse_v3_toml(raw: &str) -> Result<AppConfig, String> {
         github: def.github,
         monitor: def.monitor,
         hosts: def.hosts,
+        agent_usage: def.agent_usage,
         extensions: Default::default(),
     };
 

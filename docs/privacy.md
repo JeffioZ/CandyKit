@@ -6,9 +6,9 @@ CandyKit 完全运行在本机，不含遥测、崩溃上报或分析请求，�
 
 ## Network use / 联网行为
 
-Five features can touch the network. Each contacts the listed service directly over HTTPS (except user-entered remote Hosts URLs if you explicitly enter an HTTP address), and two of them are off until you turn them on:
+Six features can touch the network. Each contacts the listed service directly over HTTPS (except user-entered remote Hosts URLs if you explicitly enter an HTTP address), and three of them are off until you turn them on:
 
-以下五项功能可能联网，默认均通过 HTTPS 直接访问所列服务（仅 Hosts 远程订阅在你主动填写 HTTP 地址时例外），其中两项默认关闭：
+以下六项功能可能联网，默认均通过 HTTPS 直接访问所列服务（仅 Hosts 远程订阅在你主动填写 HTTP 地址时例外），其中三项默认关闭：
 
 - **Update check** (on by default, `[app] update_check`): fetches this project's GitHub Releases feed when the window opens, plus manual checks from the tray menu and Settings. After you confirm an update, the new EXE is downloaded and must match the SHA-256 in `SHA256SUMS.txt` before it replaces the running copy. Turn the automatic check off in Settings if you prefer to update manually.
 
@@ -31,6 +31,10 @@ Five features can touch the network. Each contacts the listed service directly o
 - **Hosts Manager** (only after you add remote URL or DoH domain profiles): fetches the remote hosts URLs you configure, or queries the public DoH resolver you choose (Ali DoH, DNSPod, Cloudflare, Google, or a custom template) for IPv4 `A` records of the domains you list — either manually or on the per-profile schedule you set. CandyKit never intercepts, proxies, or inspects your other network traffic.
 
 - **Hosts 管理**（仅在添加远程 URL 订阅或 DoH 域名方案后联网）：按手动触发或你为方案设置的刷新周期，拉取你填写的远程 hosts 地址，或向你选择的公共 DoH 服务（Ali DoH、DNSPod、Cloudflare、Google 或自定义模板）查询所列域名的 IPv4 `A` 记录。CandyKit 不会拦截、代理或检查其他网络流量。
+
+- **AI Quota** (off by default, `[agent_usage] enabled`): when enabled, queries official provider endpoints directly over HTTPS for the sources you select — Claude (`api.anthropic.com`), Codex (`chatgpt.com`), GitHub Copilot (`api.github.com`), OpenRouter (`openrouter.ai`), DeepSeek (`api.deepseek.com`), or invokes the official local `agy usage --json` CLI for Antigravity. Local CLI credential and JSONL session files are strictly read-only and never modified; browser cookies are never read. Optional API keys for OpenRouter and DeepSeek are encrypted with Windows DPAPI in the per-user data folder and never written to `config.toml` or logs.
+
+- **AI 额度**（默认关闭，`[agent_usage] enabled`）：启用后按你勾选的来源直连官方 HTTPS 接口查询配额或余额——Claude（`api.anthropic.com`）、Codex（`chatgpt.com`）、Copilot（`api.github.com`）、OpenRouter（`openrouter.ai`）、DeepSeek（`api.deepseek.com`），或调用本机官方 `agy usage --json` 查询 Antigravity。外部 CLI 凭据与本地会话日志均只读不写，不读取浏览器 Cookie；可选填写的 OpenRouter / DeepSeek API Key 经 Windows DPAPI 加密保存在数据目录，不写入 `config.toml` 或日志。
 
 These services see what any HTTPS request from your PC reveals — your IP address and standard request headers — plus the URL being requested (for mirrors, that includes which GitHub file you download). CandyKit sends nothing else: no identifiers, no diagnostics, no content from your files.
 

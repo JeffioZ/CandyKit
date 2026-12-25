@@ -110,7 +110,7 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
                         // Header
-                        if crate::ui::widgets::drawer_header(ui, p, &t_pub(MsgKey::MonitorNetTitle)) {
+                        if crate::ui::widgets::drawer_header(ui, p, &t_pub(MsgKey::FeatureSettings)) {
                             request_close = true;
                         }
 

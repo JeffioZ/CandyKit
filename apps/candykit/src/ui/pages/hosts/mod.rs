@@ -509,13 +509,12 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         .body(|ui| {
             // Left: independent Settings / History / Trash buttons (no noisy counts)
             ui.row().items_center().gap(6.0).body(|ui| {
-                if ui
-                    .button(t_pub(MsgKey::HostsBtnSettings))
-                    .outline()
-                    .small()
-                    .icon(IconName::Settings)
-                    .clicked()
-                {
+                if outline_icon_btn(
+                    ui,
+                    IconName::Settings,
+                    &t_pub(MsgKey::FeatureSettings),
+                    false,
+                ) {
                     state.hosts.settings_drawer_open = true;
                     state.hosts.settings_drawer_closing = false;
                     state.open_dialog_queue.push("hosts_settings_drawer");

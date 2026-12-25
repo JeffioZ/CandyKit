@@ -12,6 +12,7 @@ pub(crate) fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let startup_pending = state.startup.pending_ops.len();
     let hosts_pending = state.hosts.pending_count();
     let monitor_updatable = state.monitor.updatable_count();
+    let agents_low = crate::ui::pages::agents::low_badge_count(state);
     let mut nav_page = state.page;
 
     // Map native cpui::sidebar_item geometry & selection surface to CandyKit tokens.
@@ -87,6 +88,7 @@ pub(crate) fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             let badge = match spec.page {
                                 Page::Startup => startup_pending,
                                 Page::Ctx => ctx_pending,
+                                Page::Agents => agents_low,
                                 Page::Monitor => monitor_updatable,
                                 Page::Hosts => hosts_pending,
                                 _ => 0,

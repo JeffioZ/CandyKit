@@ -1,3 +1,4 @@
+pub mod agents;
 pub mod auto;
 pub use auto as auto_page;
 pub mod ctx;

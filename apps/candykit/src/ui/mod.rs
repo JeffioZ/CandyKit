@@ -53,8 +53,8 @@ cpui::actions! {
     }
 }
 
-const WINDOW_W: u32 = 860;
-const WINDOW_H: u32 = 540;
+const WINDOW_W: u32 = 900;
+const WINDOW_H: u32 = 580;
 
 /// Keeps `WINDOW_H` untouched on standard displays, and clamps safely into the
 /// primary monitor's logical work area (matching `cpui::Options::centered()`)
@@ -288,6 +288,7 @@ impl CandyKitApp {
         self.state.reduced_motion = !crate::popups::client_area_animations();
         self.state.lang = crate::current_lang();
         pages::monitor::refresh_local_versions_now(&mut self.state);
+        pages::agents::maybe_refresh_on_open(&mut self.state);
         let main_exists = app.windows().contains(&Window::MAIN);
         let hidden_theme_stale = main_exists
             && !app.is_window_visible(Window::MAIN)
@@ -451,8 +452,10 @@ impl App for CandyKitApp {
                     }
                     pages::hosts::ensure_loaded(&mut self.state);
                     let has_hosts = self.state.hosts.has_custom_presets();
+                    let has_agents = pages::agents::is_active_for_surfaces(&mut self.state);
+                    let extra_rows = usize::from(has_hosts) + usize::from(has_agents);
                     let placement =
-                        tray_menu::compute_placement(cursor_px, work_area_px, dpi, has_hosts);
+                        tray_menu::compute_placement(cursor_px, work_area_px, dpi, extra_rows);
                     self.state.dark = crate::theme::is_dark();
                     self.state.reduced_motion = !crate::popups::client_area_animations();
                     self.state.lang = crate::current_lang();
@@ -465,13 +468,14 @@ impl App for CandyKitApp {
                         active_idx: None,
                         keyboard_nav: false,
                         hosts_view: false,
+                        agents_view: false,
                     });
                     TRAY_MENU_OPEN.store(true, Ordering::SeqCst);
                     let opts = tray_menu::window_options(
                         placement,
                         self.state.dark,
                         self.state.lang,
-                        has_hosts,
+                        extra_rows,
                     );
                     app.open_window(tray_win, opts);
                 }
@@ -738,9 +742,16 @@ impl App for CandyKitApp {
             execute_undo(&mut self.state, payload);
         }
 
-        // Main-window keyboard shortcuts (derived from `PAGES` order; Ctrl+1..9, Ctrl+0 for 10th).
+        // Main-window keyboard shortcuts (derived from `PAGES` order; Ctrl+1..9, Ctrl+0 for 10th, Ctrl+, for Settings).
         if !any_overlay_open(&self.state) {
             for (idx, spec) in PAGES.iter().enumerate() {
+                if spec.page == Page::Settings {
+                    if ui.shortcut_pressed(Shortcut::command(',')) {
+                        self.state.navigate_to(Page::Settings);
+                        break;
+                    }
+                    continue;
+                }
                 let ch = if idx < 9 {
                     (b'1' + idx as u8) as char
                 } else if idx == 9 {

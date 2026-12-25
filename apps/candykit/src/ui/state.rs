@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
+use candykit_core::agent_usage as core_agents;
 use candykit_core::automation as auto;
 use candykit_core::ctx_menu as core_ctx;
 use candykit_core::hosts as core_hosts;
@@ -21,6 +22,7 @@ pub enum Page {
     Hud,
     Startup,
     Ctx,
+    Agents,
     Monitor,
     Hosts,
     Settings,
@@ -795,6 +797,7 @@ pub struct TrayMenuState {
     pub keyboard_nav: bool,
     /// When true, renders the in-place Hosts Manager preset toggle list.
     pub hosts_view: bool,
+    pub agents_view: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -944,6 +947,24 @@ pub enum UiCmd {
     Quit,
 }
 
+#[derive(Default)]
+pub struct AgentUsageUiState {
+    pub loaded: bool,
+    pub refreshing: bool,
+    pub last_manual_refresh: Option<Instant>,
+    pub store: core_agents::AgentUsageStore,
+    pub detected: crate::agent_usage::LocalDetection,
+    pub detail_id: Option<core_agents::AgentProviderId>,
+    pub detail_key: Option<String>,
+    pub settings_drawer_open: bool,
+    pub openrouter_input: String,
+    pub deepseek_input: String,
+    pub openrouter_saved: bool,
+    pub deepseek_saved: bool,
+    pub verifying_key: Option<core_agents::AgentProviderId>,
+    pub key_error: Option<String>,
+}
+
 pub struct UiState {
     pub page: Page,
     pub theme_tab: ThemeSubTab,
@@ -970,6 +991,8 @@ pub struct UiState {
     pub monitor: MonitorUiState,
     /// System Hosts Manager page state.
     pub hosts: HostsUiState,
+    /// AI Agent Quota page state.
+    pub agents: AgentUsageUiState,
     /// Open-source licenses right-side sheet.
     pub licenses_open: bool,
     /// HUD page live preview key (VK_CAPITAL / VK_NUMLOCK / VK_SCROLL) and on/off state.
@@ -1072,6 +1095,7 @@ impl UiState {
                 ..Default::default()
             },
             hosts: HostsUiState::default(),
+            agents: AgentUsageUiState::default(),
             licenses_open: false,
             hud_preview_vk: crate::popups::VK_CAPITAL,
             hud_preview_on: true,

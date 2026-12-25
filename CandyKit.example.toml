@@ -141,3 +141,10 @@ doh_custom_url = ""              # 自定义 DoH URL 模板（须包含 {domain}
 history_limit = 20               # 历史快照保留份数（1..50）
 post_apply_cmd = ""              # 可选：写入后执行的自定义命令（已内置自动刷新 DNS）
 custom_hosts_path = ""           # 可选：覆盖默认系统 hosts 路径（留空使用系统默认）
+
+[agent_usage]
+enabled = false                  # 启用 AI 额度监测（关闭时零联网、首页与托盘不占位）
+refresh_on_open = true           # 打开主窗或托盘子视图时静默刷新（5 分钟冷却）
+hide_accounts = false            # 遮罩邮箱与用户名显示
+sync_interval = "every15_min"    # 后台定时刷新：every15_min / every30_min / manual_only
+enabled_providers = []           # 已启用来源：antigravity / claude_code / codex_cli / github_copilot / openrouter / deepseek

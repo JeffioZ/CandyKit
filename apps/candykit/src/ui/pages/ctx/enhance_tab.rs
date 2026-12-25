@@ -488,7 +488,7 @@ pub fn render_options_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
             .body(|ui| {
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        if drawer_header(ui, p, &t_pub(MsgKey::CtxTabOptions)) {
+                        if drawer_header(ui, p, &t_pub(MsgKey::FeatureSettings)) {
                             close_req = true;
                         }
                         ui.scroll()

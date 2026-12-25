@@ -242,6 +242,29 @@ pub fn drawer_header(ui: &mut Ui<'_>, p: &CandyPalette, title: &str) -> bool {
     drawer_header_with(ui, p, title, |_| {})
 }
 
+/// Standard `404px` drawer header with a leading icon/graphic placed before the
+/// title. Returns `true` when closed.
+#[inline]
+pub fn drawer_header_leading(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    title: &str,
+    leading: impl FnOnce(&mut Ui<'_>),
+) -> bool {
+    let mut lead_slot = Some(leading);
+    drawer_header_inner(
+        ui,
+        p,
+        title,
+        Some(&mut |ui| {
+            if let Some(f) = lead_slot.take() {
+                f(ui);
+            }
+        }),
+        &mut |_| {},
+    )
+}
+
 /// Standard `404px` drawer header with optional trailing controls placed before
 /// the close icon button (e.g. pin toggle). Returns `true` when closed.
 #[inline]
@@ -252,7 +275,7 @@ pub fn drawer_header_with(
     trailing: impl FnOnce(&mut Ui<'_>),
 ) -> bool {
     let mut slot = Some(trailing);
-    drawer_header_inner(ui, p, title, &mut |ui| {
+    drawer_header_inner(ui, p, title, None, &mut |ui| {
         if let Some(f) = slot.take() {
             f(ui);
         }
@@ -264,6 +287,7 @@ fn drawer_header_inner(
     ui: &mut Ui<'_>,
     p: &CandyPalette,
     title: &str,
+    leading: Option<&mut dyn FnMut(&mut Ui<'_>)>,
     trailing: &mut dyn FnMut(&mut Ui<'_>),
 ) -> bool {
     let mut closed = false;
@@ -274,17 +298,22 @@ fn drawer_header_inner(
         .gap(8.0)
         .pb(10.0)
         .body(|ui| {
-            let mut el = ui
-                .text(title)
-                .w(Sizing::FILL)
-                .text_size(FS_MODAL)
-                .font_semibold()
-                .text_color(p.text1)
-                .truncate();
-            if text_display_cols(title) >= 14 {
-                el = el.tooltip(title);
-            }
-            drop(el);
+            ui.row().w(Sizing::FILL).items_center().gap(7.0).body(|ui| {
+                if let Some(lead) = leading {
+                    lead(ui);
+                }
+                let mut el = ui
+                    .text(title)
+                    .w(Sizing::FILL)
+                    .text_size(FS_MODAL)
+                    .font_semibold()
+                    .text_color(p.text1)
+                    .truncate();
+                if text_display_cols(title) >= 14 {
+                    el = el.tooltip(title);
+                }
+                drop(el);
+            });
             ui.row().items_center().gap(4.0).body(|ui| {
                 trailing(ui);
                 if ghost_icon_btn(
@@ -394,11 +423,44 @@ pub fn setting_row(
     right: impl FnOnce(&mut Ui<'_>),
 ) {
     let mut slot = Some(right);
-    setting_row_inner(ui, p, title, subtitle, disabled, 10.0, &mut |ui| {
+    setting_row_inner(ui, p, title, subtitle, disabled, 10.0, None, &mut |ui| {
         if let Some(f) = slot.take() {
             f(ui);
         }
     });
+}
+
+/// Standard setting row with a leading icon/graphic placed before the title column.
+#[inline]
+pub fn setting_row_leading(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    title: &str,
+    subtitle: Option<&str>,
+    disabled: bool,
+    leading: impl FnOnce(&mut Ui<'_>),
+    right: impl FnOnce(&mut Ui<'_>),
+) {
+    let mut lead_slot = Some(leading);
+    let mut right_slot = Some(right);
+    setting_row_inner(
+        ui,
+        p,
+        title,
+        subtitle,
+        disabled,
+        10.0,
+        Some(&mut |ui| {
+            if let Some(f) = lead_slot.take() {
+                f(ui);
+            }
+        }),
+        &mut |ui| {
+            if let Some(f) = right_slot.take() {
+                f(ui);
+            }
+        },
+    );
 }
 
 /// Native `cpui::Switch`-backed setting row using `Switch::min_h(28.0)` for a
@@ -420,7 +482,7 @@ pub fn setting_switch_row(
         6.0
     };
     let mut changed = false;
-    setting_row_inner(ui, p, title, subtitle, disabled, py, &mut |ui| {
+    setting_row_inner(ui, p, title, subtitle, disabled, py, None, &mut |ui| {
         let mut sw = ui.switch(value, "").min_h(28.0);
         if let Some(t) = tip
             && !t.is_empty()
@@ -432,7 +494,52 @@ pub fn setting_switch_row(
     changed
 }
 
+/// Native `cpui::Switch`-backed setting row with a leading icon/graphic.
+#[allow(clippy::too_many_arguments)]
+pub fn setting_switch_row_leading(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    title: &str,
+    subtitle: Option<&str>,
+    disabled: bool,
+    value: &mut bool,
+    tip: Option<&str>,
+    leading: impl FnOnce(&mut Ui<'_>),
+) -> bool {
+    let py = if subtitle.is_some_and(|s| !s.is_empty()) {
+        10.0
+    } else {
+        6.0
+    };
+    let mut lead_slot = Some(leading);
+    let mut changed = false;
+    setting_row_inner(
+        ui,
+        p,
+        title,
+        subtitle,
+        disabled,
+        py,
+        Some(&mut |ui| {
+            if let Some(f) = lead_slot.take() {
+                f(ui);
+            }
+        }),
+        &mut |ui| {
+            let mut sw = ui.switch(value, "").min_h(28.0);
+            if let Some(t) = tip
+                && !t.is_empty()
+            {
+                sw = sw.tooltip(t);
+            }
+            changed = sw.changed();
+        },
+    );
+    changed
+}
+
 #[inline(never)]
+#[allow(clippy::too_many_arguments)]
 fn setting_row_inner(
     ui: &mut Ui<'_>,
     p: &CandyPalette,
@@ -440,6 +547,7 @@ fn setting_row_inner(
     subtitle: Option<&str>,
     disabled: bool,
     py: f32,
+    leading: Option<&mut dyn FnMut(&mut Ui<'_>)>,
     right: &mut dyn FnMut(&mut Ui<'_>),
 ) {
     let reduced = ui.theme().motion == 0.0;
@@ -456,23 +564,29 @@ fn setting_row_inner(
         .px(12.0)
         .py(py)
         .body(|ui| {
-            ui.column()
+            ui.row()
                 .w(Sizing::FILL)
-                .gap(2.0)
+                .items_center()
+                .gap(9.0)
                 .opacity(text_op)
                 .body(|ui| {
-                    ui.text(title)
-                        .text_size(FS_BODY)
-                        .font_medium()
-                        .text_color(p.text1);
-                    if let Some(sub) = subtitle
-                        && !sub.is_empty()
-                    {
-                        ui.text(sub)
-                            .text_size(FS_SUB)
-                            .text_color(p.text2)
-                            .truncate();
+                    if let Some(lead) = leading {
+                        lead(ui);
                     }
+                    ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
+                        ui.text(title)
+                            .text_size(FS_BODY)
+                            .font_medium()
+                            .text_color(p.text1);
+                        if let Some(sub) = subtitle
+                            && !sub.is_empty()
+                        {
+                            ui.text(sub)
+                                .text_size(FS_SUB)
+                                .text_color(p.text2)
+                                .truncate();
+                        }
+                    });
                 });
             let mut slot = ui.row().items_center();
             if disabled {

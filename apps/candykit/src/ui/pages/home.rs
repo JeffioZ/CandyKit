@@ -568,6 +568,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         }
     });
 
+    // ---- Optional AI Quota compact summary card (hidden when disabled) -----
+    if crate::ui::pages::agents::is_active_for_surfaces(state) {
+        render_home_agents_card(ui, p, state);
+    }
+
     // ---- Section 1: Quick toggles (3 uniform split-rows with switches) -----
     ui.text(t_pub(MsgKey::SectionQuickToggles))
         .text_size(FS_CTRL)
@@ -912,6 +917,164 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             state.navigate_to(Page::Hosts);
         }
     });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_home_agents_card(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
+    let providers = cfg_map(|c| c.agent_usage.enabled_providers.clone());
+    let urgent: Vec<candykit_core::agent_usage::ProviderSnapshot> = state
+        .agents
+        .store
+        .urgent_snapshots(&providers, 4)
+        .into_iter()
+        .cloned()
+        .collect();
+    if urgent.is_empty() {
+        return;
+    }
+    let low_cnt = state.agents.store.low_count(&providers);
+    let now = crate::agent_usage::logs::now_unix_secs();
+
+    let mut open_page = false;
+    let mut open_detail_req: Option<(candykit_core::agent_usage::AgentProviderId, String)> = None;
+
+    ui.column().w_fill().mt(10.0).body(|ui| {
+        l1_card(ui, p, |ui| {
+            // Compact single-row header (32px) with 3px concentric inset
+            ui.row().w_fill().p(3.0).body(|ui| {
+                let hdr_resp = ui
+                    .row()
+                    .w_fill()
+                    .h(30.0)
+                    .px(9.0)
+                    .rounded(R_ROW)
+                    .items_center()
+                    .justify_between()
+                    .gap(8.0)
+                    .hover(|s| s.bg(p.row_hover))
+                    .active(|s| s.bg(p.row_active))
+                    .body_with_response(|ui| {
+                        ui.row().items_center().gap(6.0).body(|ui| {
+                            ui.text(t_pub(MsgKey::PageAgents))
+                                .text_size(FS_CTRL)
+                                .font_semibold()
+                                .text_color(p.text1);
+                            if low_cnt > 0 {
+                                let low_lbl =
+                                    t_args(MsgKey::AgentsTopbarLow, &[&low_cnt.to_string()]);
+                                pill_tag(ui, p, &low_lbl, TagTone::Warning);
+                            }
+                        });
+                        ui.row().items_center().gap(3.0).body(|ui| {
+                            ui.text(t_pub(MsgKey::AgentsHomeViewAll))
+                                .text_size(FS_SUB)
+                                .font_medium()
+                                .text_color(p.primary_variant);
+                            ui.icon(IconName::ChevronRight)
+                                .size(12.0)
+                                .text_color(p.primary_variant);
+                        });
+                    });
+                if hdr_resp.clicked() {
+                    open_page = true;
+                }
+            });
+
+            row_divider(ui, p);
+
+            // Adaptive 1..=4 column mini-meter strip (urgent first)
+            let cols = urgent.len().clamp(1, 4) as u32;
+            ui.grid_cols(cols)
+                .w_fill()
+                .gap(6.0)
+                .px(5.0)
+                .py(5.0)
+                .body(|ui| {
+                    for snap in &urgent {
+                        let win = snap.windows.first();
+                        let pct = win.map(|w| w.remain_pct).unwrap_or(0);
+                        let metric = win
+                            .map(|w| w.detail.clone())
+                            .unwrap_or_else(|| "—".to_string());
+                        let is_low = snap.status == candykit_core::agent_usage::ProviderStatus::Low;
+                        let reset = win
+                            .map(|w| {
+                                if let Some(ts) = w.reset_at_unix {
+                                    t_args(
+                                        MsgKey::AgentsResetIn,
+                                        &[&candykit_core::agent_usage::format_countdown(ts, now)],
+                                    )
+                                } else {
+                                    w.reset_hint.clone()
+                                }
+                            })
+                            .unwrap_or_default();
+                        let same_id_cnt = urgent.iter().filter(|x| x.id == snap.id).count();
+                        let title = if same_id_cnt >= 2 && !snap.account.is_empty() {
+                            let tag: String = snap.account.chars().take(6).collect();
+                            format!("{} · {tag}", snap.id.short_name())
+                        } else {
+                            snap.id.short_name().to_string()
+                        };
+
+                        let resp = ui
+                            .column()
+                            .w_fill()
+                            .rounded(R_ROW)
+                            .px(7.0)
+                            .py(6.0)
+                            .gap(4.0)
+                            .hover(|s| s.bg(p.row_hover))
+                            .active(|s| s.bg(p.row_active))
+                            .body_with_response(|ui| {
+                                ui.row()
+                                    .w_fill()
+                                    .justify_between()
+                                    .items_center()
+                                    .gap(4.0)
+                                    .body(|ui| {
+                                        ui.text(&title)
+                                            .text_size(FS_CTRL)
+                                            .font_medium()
+                                            .text_color(p.text1)
+                                            .truncate();
+                                        ui.text(&metric)
+                                            .text_size(FS_CTRL)
+                                            .font_semibold()
+                                            .tabular_nums(true)
+                                            .text_color(if is_low { p.warning } else { p.text1 });
+                                    });
+                                let frac = (f64::from(pct) / 100.0).clamp(0.0, 1.0);
+                                let mut bar_th = ui.theme();
+                                let track = p.text1.alpha(if p.dark { 0.14 } else { 0.10 });
+                                bar_th.accent = if is_low { p.warning } else { p.primary };
+                                bar_th.muted = track;
+                                bar_th.secondary = track;
+                                ui.with_theme(bar_th, |ui| {
+                                    ui.progress(frac).w_fill();
+                                });
+                                if !reset.is_empty() {
+                                    ui.text(&reset)
+                                        .text_size(FS_META)
+                                        .tabular_nums(true)
+                                        .text_color(p.text3)
+                                        .truncate();
+                                }
+                            });
+                        if resp.clicked() {
+                            open_detail_req = Some((snap.id, snap.store_key()));
+                        }
+                    }
+                });
+        });
+    });
+
+    if let Some((id, key)) = open_detail_req {
+        state.navigate_to(Page::Agents);
+        crate::ui::pages::agents::open_detail_key(state, id, key);
+    } else if open_page {
+        state.navigate_to(Page::Agents);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

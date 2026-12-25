@@ -43,8 +43,8 @@ fn menu_width() -> f32 {
     menu_width_for(crate::current_lang())
 }
 
-fn menu_height(has_hosts: bool) -> f32 {
-    let extra = if has_hosts { 30.0 } else { 0.0 };
+fn menu_height(extra_rows: usize) -> f32 {
+    let extra = (extra_rows as f32) * 30.0;
     if crate::system::is_windows_11() {
         MENU_H + extra
     } else {
@@ -63,12 +63,12 @@ pub fn compute_placement(
     cursor_px: (i32, i32),
     work_px: (i32, i32, i32, i32),
     dpi: u32,
-    has_hosts: bool,
+    extra_rows: usize,
 ) -> TrayMenuPlacement {
     let dpi = dpi.max(96);
     let scale = (dpi as f32) / 96.0;
     let w_px = (menu_width() * scale).round() as i32;
-    let h_px = (menu_height(has_hosts) * scale).round() as i32;
+    let h_px = (menu_height(extra_rows) * scale).round() as i32;
     let margin_px = (6.0 * scale).round() as i32;
     let offset_x_px = (16.0 * scale).round() as i32;
 
@@ -95,7 +95,7 @@ pub fn window_options(
     placement: TrayMenuPlacement,
     dark: bool,
     lang: candykit_core::i18n::Lang,
-    has_hosts: bool,
+    extra_rows: usize,
 ) -> Options {
     // Crisp zero-trail hover matching native OS context menus (prevents
     // adjacent rows from fusing during fast pointer sweeps).
@@ -111,7 +111,7 @@ pub fn window_options(
     }
 
     Options::new("CandyKit Tray Menu")
-        .size(menu_width_for(lang), menu_height(has_hosts))
+        .size(menu_width_for(lang), menu_height(extra_rows))
         .position(placement.win_x, placement.win_y)
         .decorations(false)
         .transparent(false)
@@ -138,6 +138,7 @@ enum TrayAction {
     ToggleIdle,
     SwitchTheme,
     EnterHosts,
+    EnterAgents,
     OpenSettings,
     CheckUpdates,
     Exit,
@@ -170,10 +171,12 @@ pub fn render(
     dark: bool,
 ) -> bool {
     let has_hosts = state.hosts.has_custom_presets();
+    let has_agents = crate::ui::pages::agents::is_active_for_surfaces(state);
+    let extra_rows = usize::from(has_hosts) + usize::from(has_agents);
     if menu.chrome_dark != Some(dark) {
         let first_frame = menu.chrome_dark.is_none();
         menu.chrome_dark = Some(dark);
-        apply_tray_window_chrome(ui, dark, first_frame, menu.placement, has_hosts);
+        apply_tray_window_chrome(ui, dark, first_frame, menu.placement, extra_rows);
     }
 
     let focused = ui.window_focused();
@@ -187,6 +190,12 @@ pub fn render(
             ui.request_repaint();
             return false;
         }
+        if menu.agents_view {
+            menu.agents_view = false;
+            menu.active_idx = None;
+            ui.request_repaint();
+            return false;
+        }
         return true;
     }
     if menu.had_focus && !focused {
@@ -195,6 +204,9 @@ pub fn render(
 
     if menu.hosts_view {
         return render_hosts_subview(ui, p, menu, state, dark);
+    }
+    if menu.agents_view {
+        return render_agents_subview(ui, p, menu, state, dark);
     }
 
     let (nosleep_on, idle_on) = cfg_map(|c| (c.power.stay_awake, c.idle.enabled));
@@ -218,6 +230,9 @@ pub fn render(
     ]);
     if has_hosts {
         actions.push(TrayAction::EnterHosts);
+    }
+    if has_agents {
+        actions.push(TrayAction::EnterAgents);
     }
     actions.extend([
         TrayAction::OpenSettings,
@@ -506,6 +521,13 @@ pub fn render(
                 MenuRow::new(&t_pub(MsgKey::PageHosts), TrayAction::EnterHosts).submenu(),
             );
         }
+        if has_agents {
+            loop_ctx.row(
+                ui,
+                p,
+                MenuRow::new(&t_pub(MsgKey::PageAgents), TrayAction::EnterAgents).submenu(),
+            );
+        }
 
         menu_sep(ui, dark);
 
@@ -585,6 +607,12 @@ pub fn render(
                 menu.active_idx = None;
                 ui.request_repaint();
             }
+            TrayAction::EnterAgents => {
+                menu.agents_view = true;
+                menu.active_idx = None;
+                crate::ui::pages::agents::maybe_refresh_on_open(state);
+                ui.request_repaint();
+            }
             TrayAction::OpenSettings => {
                 crate::show_settings();
                 close_now = true;
@@ -636,10 +664,10 @@ pub fn hide_window(ui: &Ui<'_>) {
 /// Applies exact physical-pixel position and size in a single atomic Win32
 /// `SetWindowPos` call (handles mixed-DPI multi-monitor setups; no-op when the
 /// initial `winit` placement already matches exact pixels).
-fn apply_menu_bounds(ui: &mut Ui<'_>, placement: TrayMenuPlacement, has_hosts: bool) {
+fn apply_menu_bounds(ui: &mut Ui<'_>, placement: TrayMenuPlacement, extra_rows: usize) {
     let scale = (placement.dpi.max(96) as f32) / 96.0;
     let w_px = (menu_width() * scale).round() as i32;
-    let h_logical = menu_height(has_hosts);
+    let h_logical = menu_height(extra_rows);
     let h_px = (h_logical * scale).round() as i32;
     if let Some(hwnd) = tray_hwnd(ui) {
         unsafe {
@@ -673,14 +701,14 @@ fn apply_tray_window_chrome(
     dark: bool,
     first_frame: bool,
     placement: TrayMenuPlacement,
-    has_hosts: bool,
+    extra_rows: usize,
 ) {
     let Some(hwnd) = tray_hwnd(ui) else {
         return;
     };
     crate::ui::apply_frameless_dwm_chrome(hwnd, dark, crate::theme::elevated_brush());
     if first_frame {
-        apply_menu_bounds(ui, placement, has_hosts);
+        apply_menu_bounds(ui, placement, extra_rows);
         unsafe {
             let _ = SetForegroundWindow(hwnd);
         }
@@ -1003,6 +1031,184 @@ fn render_hosts_subview(
     if open_hosts_page {
         crate::ui::open_page(Page::Hosts);
         menu.hosts_view = false;
+        return true;
+    }
+    false
+}
+
+/// Compact 2-line AI Quota subview inside the fixed-height tray window (max 4 items,
+/// ordered by lowest remaining percentage first).
+fn render_agents_subview(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    menu: &mut TrayMenuState,
+    state: &mut UiState,
+    dark: bool,
+) -> bool {
+    let providers = cfg_map(|c| c.agent_usage.enabled_providers.clone());
+    let urgent: Vec<candykit_core::agent_usage::ProviderSnapshot> = state
+        .agents
+        .store
+        .urgent_snapshots(&providers, 4)
+        .into_iter()
+        .cloned()
+        .collect();
+    let now = crate::agent_usage::logs::now_unix_secs();
+
+    let mut go_back = false;
+    let mut open_agents_page = false;
+    let mut open_detail_req: Option<(candykit_core::agent_usage::AgentProviderId, String)> = None;
+
+    let is_win11 = crate::system::is_windows_11();
+    let mut root = ui.column().fill().bg(p.l3).p(4.0).gap(2.0);
+    if !is_win11 {
+        let border = if dark {
+            cpui::Color::hex(L3_BORDER_DARK_RGB)
+        } else {
+            p.outline
+        };
+        root = root.border(1.0, border);
+    }
+
+    root.body(|ui| {
+        // Back header
+        let back_resp = ui
+            .row()
+            .w_fill()
+            .h(28.0)
+            .px(6.0)
+            .rounded(R_SM)
+            .items_center()
+            .gap(4.0)
+            .hover(|s| s.bg(p.menu_hover))
+            .active(|s| s.bg(p.menu_active))
+            .body_with_response(|ui| {
+                ui.icon(IconName::ChevronLeft)
+                    .size(12.0)
+                    .text_color(p.text3);
+                ui.text(t_pub(MsgKey::AgentsTrayBack))
+                    .text_size(FS_CTRL)
+                    .font_semibold()
+                    .text_color(p.text1)
+                    .truncate();
+            });
+        if back_resp.clicked() {
+            go_back = true;
+        }
+
+        menu_sep(ui, dark);
+
+        // Max 4 items, 2-line compact layout
+        ui.column().w_fill().h(Sizing::FILL).gap(3.0).body(|ui| {
+            for snap in &urgent {
+                let win = snap.windows.first();
+                let pct = win.map(|w| w.remain_pct).unwrap_or(0);
+                let metric = win
+                    .map(|w| w.detail.clone())
+                    .unwrap_or_else(|| "—".to_string());
+                let is_low = snap.status == candykit_core::agent_usage::ProviderStatus::Low;
+                let reset = win
+                    .and_then(|w| w.reset_at_unix)
+                    .map(|ts| candykit_core::agent_usage::format_countdown(ts, now))
+                    .unwrap_or_default();
+                let same_id_cnt = urgent.iter().filter(|x| x.id == snap.id).count();
+                let title = if same_id_cnt >= 2 && !snap.account.is_empty() {
+                    let tag: String = snap.account.chars().take(6).collect();
+                    format!("{} · {tag}", snap.id.short_name())
+                } else {
+                    snap.id.short_name().to_string()
+                };
+
+                let resp = ui
+                    .column()
+                    .w_fill()
+                    .px(8.0)
+                    .py(5.0)
+                    .rounded(R_SM)
+                    .gap(4.0)
+                    .hover(|s| s.bg(p.menu_hover))
+                    .active(|s| s.bg(p.menu_active))
+                    .body_with_response(|ui| {
+                        ui.row()
+                            .w_fill()
+                            .justify_between()
+                            .items_center()
+                            .gap(4.0)
+                            .body(|ui| {
+                                ui.text(&title)
+                                    .text_size(FS_SUB)
+                                    .font_medium()
+                                    .text_color(p.text1)
+                                    .truncate();
+                                ui.row().items_center().gap(4.0).body(|ui| {
+                                    if !reset.is_empty() {
+                                        ui.text(&reset)
+                                            .text_size(10.5)
+                                            .tabular_nums(true)
+                                            .text_color(p.text3);
+                                    }
+                                    ui.text(&metric)
+                                        .text_size(FS_SUB)
+                                        .font_semibold()
+                                        .tabular_nums(true)
+                                        .text_color(if is_low { p.warning } else { p.text1 });
+                                });
+                            });
+                        let frac = (f64::from(pct) / 100.0).clamp(0.0, 1.0);
+                        let mut bar_th = ui.theme();
+                        let track = p.text1.alpha(if p.dark { 0.14 } else { 0.10 });
+                        bar_th.accent = if is_low { p.warning } else { p.primary };
+                        bar_th.muted = track;
+                        bar_th.secondary = track;
+                        ui.with_theme_body(bar_th, |ui| {
+                            ui.progress(frac).w_fill();
+                        });
+                    });
+                if resp.clicked() {
+                    open_detail_req = Some((snap.id, snap.store_key()));
+                }
+            }
+        });
+
+        menu_sep(ui, dark);
+
+        let open_resp = ui
+            .row()
+            .w_fill()
+            .h(28.0)
+            .px(8.0)
+            .rounded(R_SM)
+            .items_center()
+            .gap(6.0)
+            .hover(|s| s.bg(p.menu_hover))
+            .active(|s| s.bg(p.menu_active))
+            .body_with_response(|ui| {
+                ui.text(t_pub(MsgKey::AgentsTrayOpen))
+                    .text_size(FS_CTRL)
+                    .font_medium()
+                    .text_color(p.primary_variant)
+                    .truncate();
+            });
+        if open_resp.clicked() {
+            open_agents_page = true;
+        }
+    });
+
+    if go_back {
+        menu.agents_view = false;
+        menu.active_idx = None;
+        ui.request_repaint();
+        return false;
+    }
+    if let Some((id, key)) = open_detail_req {
+        crate::ui::open_page(Page::Agents);
+        crate::ui::pages::agents::open_detail_key(state, id, key);
+        menu.agents_view = false;
+        return true;
+    }
+    if open_agents_page {
+        crate::ui::open_page(Page::Agents);
+        menu.agents_view = false;
         return true;
     }
     false
