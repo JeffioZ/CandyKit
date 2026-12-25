@@ -116,7 +116,7 @@
 
 ## 🤝 Credits
 
-CandyKit is built with [cpui](https://github.com/DEEIX-AI/cpui), [windows-rs](https://crates.io/crates/windows), and [serde](https://serde.rs) / [toml](https://github.com/toml-rs/toml) (full open-source license attributions are available in **Settings → Open-Source Licenses**). Stay Awake was inspired by [NoSleep](https://github.com/CHerSun/NoSleep). Windows 11 theme repair is an independent implementation informed by [Auto Dark Mode's DWM refresh strategy](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs). Hosts Manager is an independent implementation inspired by [SwitchHosts](https://github.com/oldj/SwitchHosts).
+CandyKit is built with [cpui](https://github.com/DEEIX-AI/cpui), [windows-rs](https://crates.io/crates/windows), and [candypack](https://github.com/JeffioZ/CandyPack) (full open-source license attributions are available in **Settings → Open-Source Licenses**). Stay Awake was inspired by [NoSleep](https://github.com/CHerSun/NoSleep). Windows 11 theme repair is an independent implementation informed by [Auto Dark Mode's DWM refresh strategy](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs). Hosts Manager is an independent implementation inspired by [SwitchHosts](https://github.com/oldj/SwitchHosts).
 
 ## 📄 License
 

@@ -116,7 +116,7 @@
 
 ## 🤝 クレジット
 
-CandyKit は [cpui](https://github.com/DEEIX-AI/cpui)、[windows-rs](https://crates.io/crates/windows)、[serde](https://serde.rs) / [toml](https://github.com/toml-rs/toml) などのオープンソースライブラリを使用しています（詳細はアプリ内の **設定 → オープンソースライセンス** をご覧ください）。スリープ防止は [NoSleep](https://github.com/CHerSun/NoSleep) から着想を得ており、Windows 11 のテーマ修復は [Auto Dark Mode の DWM リフレッシュ手法](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs)を参考にした独自実装です。また、Hosts 管理は [SwitchHosts](https://github.com/oldj/SwitchHosts) の設計を参考にした独自実装です。
+CandyKit は [cpui](https://github.com/DEEIX-AI/cpui)、[windows-rs](https://crates.io/crates/windows)、[candypack](https://github.com/JeffioZ/CandyPack) などのオープンソースライブラリを使用しています（詳細はアプリ内の **設定 → オープンソースライセンス** をご覧ください）。スリープ防止は [NoSleep](https://github.com/CHerSun/NoSleep) から着想を得ており、Windows 11 のテーマ修復は [Auto Dark Mode の DWM リフレッシュ手法](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs)を参考にした独自実装です。また、Hosts 管理は [SwitchHosts](https://github.com/oldj/SwitchHosts) の設計を参考にした独自実装です。
 
 ## 📄 ライセンス
 

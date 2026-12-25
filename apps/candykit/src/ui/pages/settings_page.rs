@@ -37,6 +37,13 @@ const CORE_DEPS: &[OpenSourceDep] = &[
         url: "https://github.com/AccessKit/accesskit",
     },
     OpenSourceDep {
+        name: "candypack",
+        version: "1.0.2",
+        license: "MIT",
+        desc_key: MsgKey::LicDescCandypack,
+        url: "https://github.com/JeffioZ/CandyPack",
+    },
+    OpenSourceDep {
         name: "cpui",
         version: "0.4.3",
         license: "Apache-2.0",
@@ -51,20 +58,6 @@ const CORE_DEPS: &[OpenSourceDep] = &[
         url: "https://github.com/harfbuzz/harfrust",
     },
     OpenSourceDep {
-        name: "serde",
-        version: "1.0",
-        license: "MIT / Apache-2.0",
-        desc_key: MsgKey::LicDescSerde,
-        url: "https://github.com/serde-rs/serde",
-    },
-    OpenSourceDep {
-        name: "serde_json",
-        version: "1.0",
-        license: "MIT / Apache-2.0",
-        desc_key: MsgKey::LicDescSerdeJson,
-        url: "https://github.com/serde-rs/json",
-    },
-    OpenSourceDep {
         name: "skrifa",
         version: "0.50.0",
         license: "MIT / Apache-2.0",
@@ -77,13 +70,6 @@ const CORE_DEPS: &[OpenSourceDep] = &[
         license: "MIT / Apache-2.0",
         desc_key: MsgKey::LicDescSoftbuffer,
         url: "https://github.com/rust-windowing/softbuffer",
-    },
-    OpenSourceDep {
-        name: "toml",
-        version: "1.2",
-        license: "MIT / Apache-2.0",
-        desc_key: MsgKey::LicDescToml,
-        url: "https://github.com/toml-rs/toml",
     },
     OpenSourceDep {
         name: "windows-rs",

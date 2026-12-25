@@ -116,7 +116,7 @@
 
 ## 🤝 크레딧
 
-CandyKit은 [cpui](https://github.com/DEEIX-AI/cpui), [windows-rs](https://crates.io/crates/windows), [serde](https://serde.rs) / [toml](https://github.com/toml-rs/toml) 등 오픈소스 라이브러리를 사용합니다(전체 라이선스 목록은 앱 내 **설정 → 오픈소스 라이선스**에서 확인할 수 있습니다). 절전 방지 기능은 [NoSleep](https://github.com/CHerSun/NoSleep)에서 영감을 받았고, Windows 11 테마 복구는 [Auto Dark Mode의 DWM 새로고침 전략](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs)을 참고해 독립적으로 구현했습니다. Hosts 관리 역시 [SwitchHosts](https://github.com/oldj/SwitchHosts)의 설계를 참고해 독립적으로 구현했습니다.
+CandyKit은 [cpui](https://github.com/DEEIX-AI/cpui), [windows-rs](https://crates.io/crates/windows), [candypack](https://github.com/JeffioZ/CandyPack) 등 오픈소스 라이브러리를 사용합니다(전체 라이선스 목록은 앱 내 **설정 → 오픈소스 라이선스**에서 확인할 수 있습니다). 절전 방지 기능은 [NoSleep](https://github.com/CHerSun/NoSleep)에서 영감을 받았고, Windows 11 테마 복구는 [Auto Dark Mode의 DWM 새로고침 전략](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs)을 참고해 독립적으로 구현했습니다. Hosts 관리 역시 [SwitchHosts](https://github.com/oldj/SwitchHosts)의 설계를 참고해 독립적으로 구현했습니다.
 
 ## 📄 라이선스
 

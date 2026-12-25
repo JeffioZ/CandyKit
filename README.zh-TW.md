@@ -116,7 +116,7 @@
 
 ## 🤝 致謝
 
-CandyKit 使用 [cpui](https://github.com/DEEIX-AI/cpui)、[windows-rs](https://crates.io/crates/windows) 與 [serde](https://serde.rs) / [toml](https://github.com/toml-rs/toml) 等開源函式庫（完整開源授權清單可在應用程式內 **設定 → 開源授權** 檢視）。保持喚醒功能受 [NoSleep](https://github.com/CHerSun/NoSleep) 啟發；Windows 11 主題修復為獨立實作，其重新整理思路參考了 [Auto Dark Mode 的 DWM 刷新策略](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs)；Hosts 管理為獨立實作，功能設計參考了 [SwitchHosts](https://github.com/oldj/SwitchHosts)。
+CandyKit 使用 [cpui](https://github.com/DEEIX-AI/cpui)、[windows-rs](https://crates.io/crates/windows) 與 [candypack](https://github.com/JeffioZ/CandyPack) 等開源函式庫（完整開源授權清單可在應用程式內 **設定 → 開源授權** 檢視）。保持喚醒功能受 [NoSleep](https://github.com/CHerSun/NoSleep) 啟發；Windows 11 主題修復為獨立實作，其重新整理思路參考了 [Auto Dark Mode 的 DWM 刷新策略](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs)；Hosts 管理為獨立實作，功能設計參考了 [SwitchHosts](https://github.com/oldj/SwitchHosts)。
 
 ## 📄 授權
 
