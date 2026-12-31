@@ -248,14 +248,12 @@ pub fn create() {
         WORKER_STARTED.store(false, Ordering::SeqCst);
         return;
     };
-    WAKE_EVENT.store(event.0 as isize, Ordering::Release);
     let ev_raw = event.0 as isize;
     if std::thread::Builder::new()
         .name("find-mouse-overlay".into())
         .spawn(move || overlay_thread_main(HANDLE(ev_raw as *mut _)))
         .is_err()
     {
-        WAKE_EVENT.store(0, Ordering::Release);
         let _ = unsafe { windows::Win32::Foundation::CloseHandle(event) };
         WORKER_STARTED.store(false, Ordering::SeqCst);
     }
@@ -316,11 +314,13 @@ fn wait_vsync() {
 
 fn overlay_thread_main(wake_event: HANDLE) {
     let Some(hwnd) = create_overlay_hwnd() else {
-        WAKE_EVENT.store(0, Ordering::Release);
+        // WAKE_EVENT was never published, so no concurrent wake_worker() can hold this handle.
         let _ = unsafe { windows::Win32::Foundation::CloseHandle(wake_event) };
         WORKER_STARTED.store(false, Ordering::SeqCst);
         return;
     };
+    // Publish WAKE_EVENT only once the overlay loop is guaranteed to live for the process.
+    WAKE_EVENT.store(wake_event.0 as isize, Ordering::Release);
     let mut rstate = RenderState::default();
     let handles = [wake_event];
 

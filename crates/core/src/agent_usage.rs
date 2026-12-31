@@ -878,3 +878,134 @@ pub fn estimate_model_cost_usd(
         + cache_create_tokens as f64 * cc_p)
         / 1_000_000.0
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jwt_decoder_extracts_email_and_openai_plan() {
+        // Payload: {"email":"alice@example.com","https://api.openai.com/auth":{"chatgpt_plan_type":"pro_lite"}}
+        let jwt = "eyJhbGciOiJub25lIn0.eyJlbWFpbCI6ImFsaWNlQGV4YW1wbGUuY29tIiwiaHR0cHM6Ly9hcGkub3BlbmFpLmNvbS9hdXRoIjp7ImNoYXRncHRfcGxhbl90eXBlIjoicHJvX2xpdGUifX0.sig";
+        let (email, plan) = decode_jwt_email_and_plan(jwt);
+        assert_eq!(email.as_deref(), Some("alice@example.com"));
+        assert_eq!(plan.as_deref(), Some("Pro Lite"));
+
+        assert_eq!(decode_jwt_email_and_plan("not-a-jwt"), (None, None));
+        assert_eq!(decode_jwt_email_and_plan("a.!!!invalid!!!.c"), (None, None));
+    }
+
+    #[test]
+    fn parse_claude_usage_handles_windows_and_clamping() {
+        let body = r#"{
+            "five_hour": {"utilization": 25.4, "resets_at": "2026-05-01T12:00:00Z"},
+            "seven_day": {"utilization": 120.0, "resets_at": "2026-05-07T00:00:00Z"}
+        }"#;
+        let wins = parse_claude_usage_json(body).expect("valid claude payload");
+        assert_eq!(wins.len(), 2);
+        assert_eq!(wins[0].label, "5h");
+        assert_eq!(wins[0].remain_pct, 75);
+        assert!(wins[0].reset_at_unix.is_some());
+        assert_eq!(wins[1].label, "7d");
+        assert_eq!(wins[1].remain_pct, 0);
+
+        assert!(parse_claude_usage_json("{}").is_err());
+    }
+
+    #[test]
+    fn parse_codex_usage_reads_primary_and_additional_weekly_windows() {
+        let body = r#"{
+            "plan_type": "plus",
+            "email": "dev@example.com",
+            "rate_limit": {
+                "primary_window": {"used_percent": 40, "limit_window_seconds": 18000, "reset_after_seconds": 3600}
+            },
+            "additional_rate_limits": [
+                {"rate_limit": {"secondary_window": {"used_percent": 15, "limit_window_seconds": 604800, "reset_at": 1777777777}}}
+            ]
+        }"#;
+        let (wins, plan, email) =
+            parse_codex_usage_json(body, 1_700_000_000).expect("valid codex payload");
+        assert_eq!(plan.as_deref(), Some("Plus"));
+        assert_eq!(email.as_deref(), Some("dev@example.com"));
+        assert_eq!(wins.len(), 2);
+        assert_eq!(wins[0].label, "5h");
+        assert_eq!(wins[0].remain_pct, 60);
+        assert_eq!(wins[0].reset_at_unix, Some(1_700_003_600));
+        assert_eq!(wins[1].label, "7d");
+        assert_eq!(wins[1].remain_pct, 85);
+        assert_eq!(wins[1].reset_at_unix, Some(1_777_777_777));
+    }
+
+    #[test]
+    fn parse_antigravity_usage_strips_noise_and_keeps_tightest_bucket() {
+        let body = r#"warning: noisy line
+        {"command":{"data":{
+            "email":"user@example.com",
+            "tier":"team_premium",
+            "groups":[
+                {"buckets":[
+                    {"id":"5h_flash","remaining_fraction":0.9,"reset_time":"1970-01-01T00:00:00Z"},
+                    {"id":"5h_pro","remaining_fraction":0.35,"reset_time":"2026-06-01T10:00:00Z"},
+                    {"id":"7d_weekly","remainingFraction":0.6,"resetTime":"2026-06-07T00:00:00Z"}
+                ]}
+            ]
+        }}}
+        trailing log"#;
+        let (wins, acct, plan) = parse_antigravity_usage_json(body).expect("valid agy payload");
+        assert_eq!(acct.as_deref(), Some("user@example.com"));
+        assert_eq!(plan.as_deref(), Some("Team Premium"));
+        assert_eq!(wins.len(), 2);
+        assert_eq!(wins[0].label, "5h");
+        assert_eq!(wins[0].remain_pct, 35);
+        assert!(wins[0].reset_at_unix.is_some());
+        assert_eq!(wins[1].label, "7d");
+        assert_eq!(wins[1].remain_pct, 60);
+    }
+
+    #[test]
+    fn parse_copilot_openrouter_and_deepseek_payloads() {
+        let copilot = r#"{
+            "copilot_plan": "pro_plus",
+            "quota_reset_date": "2026-06-01T00:00:00Z",
+            "quota_snapshots": {
+                "premium_interactions": {"entitlement": 1500, "remaining": 1200}
+            }
+        }"#;
+        let (cwins, cplan, used) = parse_copilot_usage_json(copilot).expect("valid copilot");
+        assert_eq!(cplan.as_deref(), Some("Pro+"));
+        assert_eq!(used, Some(300));
+        assert_eq!(cwins[0].remain_pct, 80);
+        assert_eq!(cwins[0].detail, "1200 / 1500");
+
+        let or_body = r#"{"data":{"label":"prod-key","usage":12.5,"usage_daily":1.25,"usage_weekly":5.0,"limit":50.0,"limit_remaining":37.5}}"#;
+        let (owins, olabel, osum) = parse_openrouter_key_json(or_body).expect("valid openrouter");
+        assert_eq!(olabel.as_deref(), Some("Key: prod-key"));
+        assert_eq!(owins[0].remain_pct, 75);
+        assert_eq!(owins[0].detail, "$37.50");
+        assert!((osum.expect("summary").today_cost_usd - 1.25).abs() < 1e-6);
+
+        let ds = r#"{"balance_infos":[{"currency":"USD","total_balance":"5.0"},{"currency":"CNY","total_balance":"42.50"}]}"#;
+        let dwins = parse_deepseek_balance_json(ds).expect("valid deepseek");
+        assert_eq!(dwins[0].remain_pct, 50);
+        assert_eq!(dwins[0].detail, "¥42.50");
+    }
+
+    #[test]
+    fn cost_and_formatting_helpers_handle_boundaries() {
+        let opus = estimate_model_cost_usd("claude-opus-4", 1_000_000, 0, 0, 0);
+        let haiku = estimate_model_cost_usd("claude-haiku-4", 1_000_000, 0, 0, 0);
+        assert!((opus - 15.0).abs() < 1e-6);
+        assert!((haiku - 0.8).abs() < 1e-6);
+
+        assert_eq!(format_tokens(850), "850");
+        assert_eq!(format_tokens(64_000), "64K");
+        assert_eq!(format_tokens(1_420_000), "1.42M");
+        assert_eq!(format_usd(-3.0), "$0.00");
+        assert_eq!(format_countdown(100, 100), "0m");
+        assert_eq!(format_countdown(130, 100), "<1m");
+        assert_eq!(format_countdown(100 + 3600, 100), "1h");
+        assert_eq!(format_countdown(100 + 5400, 100), "1h 30m");
+        assert_eq!(mask_account("Key: sk-123456"), "Key: sk***");
+    }
+}
