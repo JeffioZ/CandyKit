@@ -28,8 +28,7 @@ use windows::Win32::Security::WinTrust::{
     WinVerifyTrust,
 };
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, GetFileVersionInfoSizeW,
-    GetFileVersionInfoW, OPEN_EXISTING, VerQueryValueW,
+    CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, OPEN_EXISTING,
 };
 use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, KEY_SET_VALUE, KEY_WOW64_64KEY, REG_OPTION_NON_VOLATILE, REG_SZ,
@@ -557,75 +556,8 @@ pub fn extract_exe_path(raw_cmd: &str) -> String {
 }
 
 fn read_company_name(path: &str) -> Option<String> {
-    let wpath = wide(path);
-    let mut handle = 0u32;
-    let size = unsafe { GetFileVersionInfoSizeW(PCWSTR(wpath.as_ptr()), Some(&mut handle)) };
-    if size == 0 {
-        return None;
-    }
-    let mut buf = vec![0u32; (size as usize).div_ceil(4)];
-    if unsafe {
-        GetFileVersionInfoW(
-            PCWSTR(wpath.as_ptr()),
-            Some(0),
-            size,
-            buf.as_mut_ptr().cast(),
-        )
-    }
-    .is_err()
-    {
-        return None;
-    }
-    let mut trans_ptr: *mut std::ffi::c_void = std::ptr::null_mut();
-    let mut trans_len = 0u32;
-    let trans_q = wide("\\VarFileInfo\\Translation");
-    let (lang, cp) = if unsafe {
-        VerQueryValueW(
-            buf.as_ptr().cast(),
-            PCWSTR(trans_q.as_ptr()),
-            &mut trans_ptr,
-            &mut trans_len,
-        )
-        .as_bool()
-    } && trans_len >= 4
-        && !trans_ptr.is_null()
-    {
-        let pair = unsafe { std::ptr::read_unaligned(trans_ptr as *const [u16; 2]) };
-        (pair[0], pair[1])
-    } else {
-        (0x0409, 0x04B0)
-    };
-    let sub = wide(&format!(
-        "\\StringFileInfo\\{lang:04x}{cp:04x}\\CompanyName"
-    ));
-    let mut val_ptr: *mut std::ffi::c_void = std::ptr::null_mut();
-    let mut val_len = 0u32;
-    if unsafe {
-        VerQueryValueW(
-            buf.as_ptr().cast(),
-            PCWSTR(sub.as_ptr()),
-            &mut val_ptr,
-            &mut val_len,
-        )
-        .as_bool()
-    } && val_len > 0
-        && !val_ptr.is_null()
-    {
-        let mut units = Vec::with_capacity(val_len as usize);
-        let p = val_ptr as *const u16;
-        for i in 0..val_len as usize {
-            let ch = unsafe { std::ptr::read_unaligned(p.add(i)) };
-            if ch == 0 {
-                break;
-            }
-            units.push(ch);
-        }
-        let text = String::from_utf16_lossy(&units).trim().to_string();
-        if !text.is_empty() {
-            return Some(text);
-        }
-    }
-    None
+    candykit_platform::file_version::read_file_version(Path::new(path))
+        .and_then(|info| info.company_name)
 }
 
 fn check_catalog_with_alg(file: HANDLE, alg: Option<&str>) -> bool {

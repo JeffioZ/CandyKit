@@ -1,6 +1,5 @@
 //! Atomic load, v3→v4 migration, and crash-safe persistence for `AppConfig`.
 
-use std::io::Write;
 use std::path::Path;
 
 use super::{AppConfig, SCHEMA_VERSION, migrate_v3};
@@ -72,6 +71,8 @@ pub fn load_config(path: &Path) -> Result<LoadedConfig, CoreError> {
         "ctx",
         "github",
         "monitor",
+        "hosts",
+        "agent_usage",
     ]
     .iter()
     .any(|k| matches!(table.get(*k), Some(candypack::Value::Table(_))));
@@ -121,64 +122,14 @@ pub fn serialize_config(config: &AppConfig) -> Result<String, CoreError> {
     Ok(format!("{FILE_HEADER}{body}"))
 }
 
-/// Atomically writes `config` to `path` (`.bak` copy + `.tmp` → `sync_all` → `rename`),
+/// Atomically writes `config` to `path` (`.bak` copy + unique `.tmp` → `sync_all` → `rename`),
 /// returning the exact text written to disk.
 pub fn save_config(path: &Path, config: &AppConfig) -> Result<String, CoreError> {
     let content = serialize_config(config)?;
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent).map_err(|source| CoreError::Io {
-            path: parent.to_path_buf(),
-            source,
-        })?;
-    }
-
     if path.exists() {
         let backup = path.with_extension("toml.bak");
         let _ = std::fs::copy(path, &backup);
     }
-
-    let tmp_name = format!(
-        ".{}-{}.tmp",
-        path.file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("config.toml"),
-        std::process::id()
-    );
-    let tmp_path = path.with_file_name(tmp_name);
-
-    {
-        let mut file = std::fs::File::create(&tmp_path).map_err(|source| CoreError::Io {
-            path: tmp_path.clone(),
-            source,
-        })?;
-        file.write_all(content.as_bytes())
-            .map_err(|source| CoreError::Io {
-                path: tmp_path.clone(),
-                source,
-            })?;
-        file.sync_all().map_err(|source| CoreError::Io {
-            path: tmp_path.clone(),
-            source,
-        })?;
-    }
-
-    if let Err(err) = std::fs::rename(&tmp_path, path) {
-        if path.exists() {
-            let _ = std::fs::remove_file(path);
-            std::fs::rename(&tmp_path, path).map_err(|source| CoreError::Io {
-                path: path.to_path_buf(),
-                source,
-            })?;
-        } else {
-            let _ = std::fs::remove_file(&tmp_path);
-            return Err(CoreError::Io {
-                path: path.to_path_buf(),
-                source: err,
-            });
-        }
-    }
-
+    crate::util::atomic_write(path, content.as_bytes())?;
     Ok(content)
 }

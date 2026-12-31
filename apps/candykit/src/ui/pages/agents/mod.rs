@@ -106,7 +106,18 @@ pub(crate) fn start_refresh(state: &mut UiState, force_id: Option<AgentProviderI
 }
 
 pub(crate) fn on_refresh_finished(state: &mut UiState, store: AgentUsageStore) {
-    state.agents.store = store;
+    state.agents.store.last_sync_unix = state.agents.store.last_sync_unix.max(store.last_sync_unix);
+    for (key, snap) in store.snapshots {
+        let keep_existing = state
+            .agents
+            .store
+            .snapshots
+            .get(&key)
+            .is_some_and(|cur| cur.updated_at_unix > snap.updated_at_unix);
+        if !keep_existing {
+            state.agents.store.snapshots.insert(key, snap);
+        }
+    }
     state.agents.refreshing = false;
     state.agents.detected = crate::agent_usage::detect_local_sources();
 }

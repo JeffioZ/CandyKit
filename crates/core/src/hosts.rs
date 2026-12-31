@@ -4,7 +4,7 @@
 //! deterministic merging, IPv4/IPv6-separated deduplication, managed block
 //! composition, DoH provider metadata, and JSON import/export.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 use candypack::CandyPack;
@@ -343,22 +343,30 @@ pub fn validate_hosts_text(text: &str) -> ValidationSummary {
         let Some(ip) = parts.next() else {
             continue;
         };
-        let hosts: Vec<&str> = parts.collect();
-        if hosts.is_empty() || parse_ip_version(ip).is_none() {
+        if parse_ip_version(ip).is_none() {
             errors.push(LineValidationError {
                 line_no: idx + 1,
                 raw: raw.to_string(),
             });
             continue;
         }
-        if hosts.iter().any(|h| !is_valid_domain(h)) {
+        let mut count = 0usize;
+        let mut all_valid = true;
+        for h in parts {
+            count += 1;
+            if !is_valid_domain(h) {
+                all_valid = false;
+                break;
+            }
+        }
+        if count == 0 || !all_valid {
             errors.push(LineValidationError {
                 line_no: idx + 1,
                 raw: raw.to_string(),
             });
             continue;
         }
-        mapping_count += hosts.len();
+        mapping_count += count;
     }
 
     ValidationSummary {
@@ -369,16 +377,35 @@ pub fn validate_hosts_text(text: &str) -> ValidationSummary {
 
 /// Generates standard hosts text from DoH domain resolution results.
 pub fn render_doh_content(provider_label: &str, items: &[DomainResolveItem]) -> String {
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(items.len() + 1);
     out.push(format!("# {provider_label}"));
     for item in items {
-        if !item.ip.trim().is_empty() && !item.domain.trim().is_empty() {
-            out.push(format!("{:<15} {}", item.ip.trim(), item.domain.trim()));
-        } else if !item.domain.trim().is_empty() {
-            out.push(format!("# unresolved: {}", item.domain.trim()));
+        let ip = item.ip.trim();
+        let domain = item.domain.trim();
+        if !ip.is_empty() && !domain.is_empty() {
+            out.push(format!("{ip:<15} {domain}"));
+        } else if !domain.is_empty() {
+            out.push(format!("# unresolved: {domain}"));
         }
     }
     out.join("\n")
+}
+
+/// Appends a formatted `<ip padded to 15> <hosts>[ # <comment>]` line directly to `out`.
+#[inline]
+fn push_formatted_host_line(out: &mut String, ip: &str, hosts: &str, comment: &str) {
+    out.push_str(ip);
+    if ip.len() < 15 {
+        for _ in 0..(15 - ip.len()) {
+            out.push(' ');
+        }
+    }
+    out.push(' ');
+    out.push_str(hosts);
+    if !comment.is_empty() {
+        out.push_str(" # ");
+        out.push_str(comment);
+    }
 }
 
 /// Merges enabled presets in list order with IPv4/IPv6-separated deduplication.
@@ -389,31 +416,55 @@ pub fn render_doh_content(provider_label: &str, items: &[DomainResolveItem]) -> 
 /// - When `remove_duplicate` is true, duplicate records are commented out as
 ///   `# repeated: <ip> <domain>` instead of silently dropped.
 pub fn merge_presets(presets: &[HostsPreset], remove_duplicate: bool) -> MergeResult {
-    let mut seen: HashMap<(String, u8), DuplicateRef> = HashMap::new();
-    let mut lines = Vec::new();
-    let mut parsed_index = Vec::new();
-    let mut output_chunks: Vec<String> = Vec::new();
+    // Store `(preset_index, ip_slice)` per lowercase domain for IPv4 (slot 0) and IPv6 (slot 1),
+    // avoiding `preset_id`/`preset_title`/`ip` String clones on every unique host entry.
+    let est_bytes: usize = presets
+        .iter()
+        .filter(|p| p.meta.enabled)
+        .map(|p| p.content.len())
+        .sum();
+    let est_lines = est_bytes / 24;
+
+    let mut seen: HashMap<String, [Option<(usize, &str)>; 2]> =
+        HashMap::with_capacity(est_lines.min(131_072));
+    let mut lines = Vec::with_capacity(est_lines.min(131_072));
+    let mut parsed_index = Vec::with_capacity(est_lines.min(131_072));
+    let mut managed_text = String::with_capacity(est_bytes + 256);
     let mut active_preset_count = 0usize;
     let mut total_mappings = 0usize;
     let mut duplicate_count = 0usize;
 
-    for preset in presets.iter().filter(|p| p.meta.enabled) {
+    // Reusable scratch buffers to avoid per-line heap churn.
+    let mut lower_buf = String::with_capacity(64);
+    let mut kept_hosts: Vec<&str> = Vec::with_capacity(8);
+    let mut dup_hosts: Vec<&str> = Vec::with_capacity(8);
+
+    for (preset_idx, preset) in presets.iter().enumerate() {
+        if !preset.meta.enabled {
+            continue;
+        }
+        if active_preset_count > 0 {
+            managed_text.push_str("\n\n");
+        }
         active_preset_count += 1;
+
         lines.push(MergedLine::PresetHeader {
             preset_id: preset.meta.id.clone(),
             title: preset.meta.title.clone(),
             source: preset.meta.source,
         });
 
-        let mut section_lines = Vec::new();
-        section_lines.push(format!("# === {} ===", preset.meta.title));
+        managed_text.push_str("# === ");
+        managed_text.push_str(&preset.meta.title);
+        managed_text.push_str(" ===");
+
         let title_trimmed = preset.meta.title.trim();
         let mut skipped_leading_title = false;
 
         for (idx, raw) in preset.content.lines().enumerate() {
             let (before_comment, comment) = match raw.split_once('#') {
-                Some((a, b)) => (a.trim(), b.trim().to_string()),
-                None => (raw.trim(), String::new()),
+                Some((a, b)) => (a.trim(), b.trim()),
+                None => (raw.trim(), ""),
             };
             if before_comment.is_empty() {
                 if raw.trim_start().starts_with('#') {
@@ -423,7 +474,8 @@ pub fn merge_presets(presets: &[HostsPreset], remove_duplicate: bool) -> MergeRe
                         continue;
                     }
                     lines.push(MergedLine::Comment(raw.to_string()));
-                    section_lines.push(raw.to_string());
+                    managed_text.push('\n');
+                    managed_text.push_str(raw);
                 }
                 continue;
             }
@@ -433,110 +485,126 @@ pub fn merge_presets(presets: &[HostsPreset], remove_duplicate: bool) -> MergeRe
             let Some(ip) = parts.next() else {
                 continue;
             };
-            let hosts: Vec<String> = parts.map(|s| s.to_string()).collect();
             let Some(ipv) = parse_ip_version(ip) else {
                 // Keep invalid lines commented out in merged output so system hosts stays clean.
-                let skipped = format!("# invalid: {raw}");
-                lines.push(MergedLine::Comment(skipped.clone()));
-                section_lines.push(skipped);
+                let mut skipped = String::with_capacity(11 + raw.len());
+                skipped.push_str("# invalid: ");
+                skipped.push_str(raw);
+                managed_text.push('\n');
+                managed_text.push_str(&skipped);
+                lines.push(MergedLine::Comment(skipped));
                 continue;
             };
-            if hosts.is_empty() {
-                continue;
-            }
 
-            let mut kept_hosts = Vec::new();
-            let mut dup_hosts = Vec::new();
-            let mut first_dup: Option<DuplicateRef> = None;
+            kept_hosts.clear();
+            dup_hosts.clear();
+            let mut first_dup: Option<(usize, &str)> = None;
+            let slot = usize::from(ipv == 6);
 
-            for host in &hosts {
-                let key = (host.to_ascii_lowercase(), ipv);
-                if let Some(prev) = seen.get(&key) {
-                    duplicate_count += 1;
-                    dup_hosts.push(host.clone());
-                    if first_dup.is_none() {
-                        first_dup = Some(prev.clone());
+            for host in parts {
+                lower_buf.clear();
+                lower_buf.push_str(host);
+                lower_buf.make_ascii_lowercase();
+
+                if let Some(entry) = seen.get_mut(lower_buf.as_str()) {
+                    if let Some(prev) = entry[slot] {
+                        duplicate_count += 1;
+                        dup_hosts.push(host);
+                        if first_dup.is_none() {
+                            first_dup = Some(prev);
+                        }
+                    } else {
+                        entry[slot] = Some((preset_idx, ip));
+                        kept_hosts.push(host);
+                        total_mappings += 1;
                     }
                 } else {
-                    seen.insert(
-                        key,
-                        DuplicateRef {
-                            preset_id: preset.meta.id.clone(),
-                            preset_title: preset.meta.title.clone(),
-                            ip: ip.to_string(),
-                        },
-                    );
-                    kept_hosts.push(host.clone());
+                    let mut slots = [None, None];
+                    slots[slot] = Some((preset_idx, ip));
+                    seen.insert(lower_buf.clone(), slots);
+                    kept_hosts.push(host);
                     total_mappings += 1;
                 }
             }
 
+            if kept_hosts.is_empty() && dup_hosts.is_empty() {
+                continue;
+            }
+
             if !kept_hosts.is_empty() {
+                let host_str = kept_hosts.join(" ");
                 parsed_index.push(ParsedHostLine {
                     preset_id: preset.meta.id.clone(),
                     line_no: idx + 1,
                     ip: ip.to_string(),
                     ip_version: ipv,
-                    domains: kept_hosts.clone(),
-                    comment: comment.clone(),
+                    domains: kept_hosts.iter().map(|s| (*s).to_string()).collect(),
+                    comment: comment.to_string(),
                 });
-                let host_str = kept_hosts.join(" ");
-                let mut formatted = format!("{ip:<15} {host_str}");
-                if !comment.is_empty() {
-                    formatted.push_str(&format!(" # {comment}"));
-                }
+                managed_text.push('\n');
+                push_formatted_host_line(&mut managed_text, ip, &host_str, comment);
                 lines.push(MergedLine::Entry {
                     preset_id: preset.meta.id.clone(),
                     ip: ip.to_string(),
                     ip_version: ipv,
                     hosts: host_str,
-                    comment: comment.clone(),
+                    comment: comment.to_string(),
                     duplicate_of: None,
                     commented_as_duplicate: false,
                 });
-                section_lines.push(formatted);
             }
 
             if !dup_hosts.is_empty() {
                 let host_str = dup_hosts.join(" ");
+                let dup_ref = first_dup.map(|(p_idx, p_ip)| DuplicateRef {
+                    preset_id: presets[p_idx].meta.id.clone(),
+                    preset_title: presets[p_idx].meta.title.clone(),
+                    ip: p_ip.to_string(),
+                });
                 if remove_duplicate {
-                    let commented = format!("# repeated: {ip} {host_str}");
+                    managed_text.push_str("\n# repeated: ");
+                    managed_text.push_str(ip);
+                    managed_text.push(' ');
+                    managed_text.push_str(&host_str);
                     lines.push(MergedLine::Entry {
                         preset_id: preset.meta.id.clone(),
                         ip: ip.to_string(),
                         ip_version: ipv,
                         hosts: host_str,
                         comment: String::new(),
-                        duplicate_of: first_dup,
+                        duplicate_of: dup_ref,
                         commented_as_duplicate: true,
                     });
-                    section_lines.push(commented);
                 } else {
-                    let mut formatted = format!("{ip:<15} {host_str}");
-                    if !comment.is_empty() {
-                        formatted.push_str(&format!(" # {comment}"));
-                    }
+                    total_mappings += dup_hosts.len();
+                    parsed_index.push(ParsedHostLine {
+                        preset_id: preset.meta.id.clone(),
+                        line_no: idx + 1,
+                        ip: ip.to_string(),
+                        ip_version: ipv,
+                        domains: dup_hosts.iter().map(|s| (*s).to_string()).collect(),
+                        comment: comment.to_string(),
+                    });
+                    managed_text.push('\n');
+                    push_formatted_host_line(&mut managed_text, ip, &host_str, comment);
                     lines.push(MergedLine::Entry {
                         preset_id: preset.meta.id.clone(),
                         ip: ip.to_string(),
                         ip_version: ipv,
                         hosts: host_str,
-                        comment,
-                        duplicate_of: first_dup,
+                        comment: comment.to_string(),
+                        duplicate_of: dup_ref,
                         commented_as_duplicate: false,
                     });
-                    section_lines.push(formatted);
                 }
             }
         }
-
-        output_chunks.push(section_lines.join("\n"));
     }
 
     MergeResult {
         lines,
         parsed_index,
-        managed_text: output_chunks.join("\n\n"),
+        managed_text,
         active_preset_count,
         total_mappings,
         duplicate_count,
@@ -582,23 +650,35 @@ pub fn compose_system_hosts(
     }
 }
 
-/// Removes any existing `# --- CandyKit Hosts Start/End ---` block from text.
+/// Removes any complete `# --- CandyKit Hosts Start/End ---` block from text.
+///
+/// If an unclosed `BLOCK_START` appears without a matching `BLOCK_END`, the
+/// trailing lines are preserved intact so user entries are never wiped out.
 pub fn strip_managed_block(text: &str) -> String {
     let mut out = Vec::new();
+    let mut pending_block: Vec<&str> = Vec::new();
     let mut in_block = false;
     for line in text.lines() {
         let trimmed = line.trim();
-        if trimmed == BLOCK_START {
+        if !in_block && trimmed == BLOCK_START {
             in_block = true;
+            pending_block.clear();
+            pending_block.push(line);
             continue;
         }
         if in_block {
             if trimmed == BLOCK_END {
                 in_block = false;
+                pending_block.clear();
+            } else {
+                pending_block.push(line);
             }
             continue;
         }
         out.push(line);
+    }
+    if in_block {
+        out.extend(pending_block);
     }
     out.join("\n")
 }
@@ -624,30 +704,24 @@ pub fn toggle_preset_in_list(presets: &mut [HostsPreset], target_id: &str) -> bo
 
 /// Counts presets that differ between `committed` and `draft` (plus additions/deletions).
 pub fn count_draft_changes(committed: &[HostsPreset], draft: &[HostsPreset]) -> usize {
-    let map_c: HashMap<&str, &HostsPreset> =
-        committed.iter().map(|p| (p.meta.id.as_str(), p)).collect();
-    let map_d: HashMap<&str, &HostsPreset> =
-        draft.iter().map(|p| (p.meta.id.as_str(), p)).collect();
+    let mut map_c: HashMap<&str, &HostsPreset> = committed
+        .iter()
+        .map(|p| (p.meta.id.as_str(), p))
+        .collect();
 
-    let mut changed: HashSet<&str> = HashSet::new();
-    for (id, d) in &map_d {
-        match map_c.get(id) {
-            None => {
-                changed.insert(*id);
-            }
-            Some(c) if *c != *d => {
-                changed.insert(*id);
-            }
-            _ => {}
+    let mut changed = 0usize;
+    for d in draft {
+        match map_c.remove(d.meta.id.as_str()) {
+            None => changed += 1,
+            Some(c) if c != d => changed += 1,
+            Some(_) => {}
         }
     }
-    for id in map_c.keys() {
-        if !map_d.contains_key(id) {
-            changed.insert(*id);
-        }
-    }
+    // Remaining entries in `map_c` were deleted in `draft`.
+    changed += map_c.len();
+
     // Also detect order changes within the same set of IDs.
-    if changed.is_empty() && committed.len() == draft.len() {
+    if changed == 0 && committed.len() == draft.len() {
         let order_changed = committed
             .iter()
             .zip(draft.iter())
@@ -656,7 +730,7 @@ pub fn count_draft_changes(committed: &[HostsPreset], draft: &[HostsPreset]) -> 
             return 1;
         }
     }
-    changed.len()
+    changed
 }
 
 /// Moves `target_id` by `delta` (-1 up, +1 down) among peers in the same group.

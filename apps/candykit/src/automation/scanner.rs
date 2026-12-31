@@ -163,20 +163,29 @@ impl Snapshot {
 pub(super) fn query_process_path(pid: u32) -> Option<String> {
     unsafe {
         let handle: HANDLE = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buffer = vec![0u16; 32768];
-        let mut size = buffer.len() as u32;
-        let ok = windows::Win32::System::Threading::QueryFullProcessImageNameW(
+        let mut stack_buf = [0u16; 512];
+        let mut size = stack_buf.len() as u32;
+        let res = windows::Win32::System::Threading::QueryFullProcessImageNameW(
             handle,
             Default::default(),
-            windows::core::PWSTR(buffer.as_mut_ptr()),
+            windows::core::PWSTR(stack_buf.as_mut_ptr()),
             &mut size,
-        )
-        .is_ok();
-        let _ = CloseHandle(handle);
-        if ok {
-            Some(String::from_utf16_lossy(&buffer[..size as usize]))
+        );
+        let out = if res.is_ok() {
+            Some(String::from_utf16_lossy(&stack_buf[..size as usize]))
         } else {
-            None
-        }
+            let mut heap_buf = vec![0u16; 32768];
+            let mut heap_size = heap_buf.len() as u32;
+            let ok = windows::Win32::System::Threading::QueryFullProcessImageNameW(
+                handle,
+                Default::default(),
+                windows::core::PWSTR(heap_buf.as_mut_ptr()),
+                &mut heap_size,
+            )
+            .is_ok();
+            ok.then(|| String::from_utf16_lossy(&heap_buf[..heap_size as usize]))
+        };
+        let _ = CloseHandle(handle);
+        out
     }
 }

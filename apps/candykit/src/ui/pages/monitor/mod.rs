@@ -265,8 +265,24 @@ pub(crate) fn on_sub_fetched(state: &mut UiState, result: Result<Vec<AccelNode>,
 
 pub(crate) fn on_bg_sync_finished(state: &mut UiState, updated: Option<RepoMonitorStore>) {
     if let Some(store) = updated {
-        state.monitor.store = store;
-        state.monitor.loaded = true;
+        if !state.monitor.loaded {
+            state.monitor.store = store;
+            state.monitor.loaded = true;
+        } else {
+            // Merge background snapshots into the live UI store so concurrent
+            // add/edit/pin/delete actions are never silently reverted.
+            let mut merged_any = false;
+            for repo in &mut state.monitor.store.repos {
+                if let Some(mut snap) = store.snapshots.get(&repo.id).cloned() {
+                    snap.scrub_disallowed_prerelease(repo.include_prerelease);
+                    state.monitor.store.snapshots.insert(repo.id.clone(), snap);
+                    merged_any = true;
+                }
+            }
+            if merged_any {
+                let _ = service::save_store(&state.monitor.store);
+            }
+        }
         state.monitor.synced_revision = service::store_revision();
         state.monitor.frozen_order = None;
     }
@@ -365,13 +381,17 @@ pub(crate) fn start_check_one(state: &mut UiState, repo_id: String) {
 
 fn apply_outcome(state: &mut UiState, outcome: CheckRepoOutcome) {
     let mut invalidate_icon_path: Option<String> = None;
-    if let Some(repo) = state
-        .monitor
-        .store
-        .repos
-        .iter_mut()
-        .find(|r| r.id == outcome.repo_id)
-    {
+    let include_prerelease = {
+        let Some(repo) = state
+            .monitor
+            .store
+            .repos
+            .iter_mut()
+            .find(|r| r.id == outcome.repo_id)
+        else {
+            // Repo was deleted while the check was in flight; do not insert an orphaned snapshot.
+            return;
+        };
         if let Some(local) = outcome.refreshed_local
             && service::apply_detected_local(repo, local)
             && !repo.local_path.trim().is_empty()
@@ -387,17 +407,11 @@ fn apply_outcome(state: &mut UiState, outcome: CheckRepoOutcome) {
         if let Some(name) = outcome.resolved_repo {
             repo.repo = name;
         }
-    }
+        repo.include_prerelease
+    };
     if let Some(key) = invalidate_icon_path {
         state.monitor.exe_icons.remove(&key);
     }
-    let include_prerelease = state
-        .monitor
-        .store
-        .repos
-        .iter()
-        .find(|r| r.id == outcome.repo_id)
-        .is_none_or(|r| r.include_prerelease);
     let mut snap = outcome.snapshot;
     snap.scrub_disallowed_prerelease(include_prerelease);
     state.monitor.store.snapshots.insert(outcome.repo_id, snap);
@@ -801,8 +815,50 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     }
 
     // Group & sort using locale-aware natural comparison; freeze order during
-    // an active "Check All" run so rows never jump around as results arrive.
-    let collator = sort::NameCollator::for_lang(state.lang);
+    // an active "Check All" run so rows never jump around as results arrive,
+    // and cache the sorted grouping across frames when inputs haven't changed.
+    #[derive(Default)]
+    struct MonitorSortCache {
+        lang: Option<candykit_core::i18n::Lang>,
+        filter: MonitorFilter,
+        query: String,
+        indices: Vec<usize>,
+        store: RepoMonitorStore,
+        grouped: Vec<(MonitorGroup, Vec<usize>)>,
+    }
+    thread_local! {
+        static MONITOR_SORT_CACHE: std::cell::RefCell<MonitorSortCache> =
+            std::cell::RefCell::new(MonitorSortCache::default());
+    }
+
+    let compute_grouped = |state: &UiState, indices: &[usize]| -> Vec<(MonitorGroup, Vec<usize>)> {
+        MONITOR_SORT_CACHE.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            if cache.lang == Some(state.lang)
+                && cache.filter == filter
+                && cache.query == q_low
+                && cache.indices == indices
+                && cache.store == state.monitor.store
+            {
+                return cache.grouped.clone();
+            }
+            let collator = sort::NameCollator::for_lang(state.lang);
+            let grouped = core_mon::group_and_sort(
+                &state.monitor.store.repos,
+                &state.monitor.store.snapshots,
+                indices,
+                &|a, b| collator.compare(a, b),
+            );
+            cache.lang = Some(state.lang);
+            cache.filter = filter;
+            cache.query = q_low.clone();
+            cache.indices = indices.to_vec();
+            cache.store = state.monitor.store.clone();
+            cache.grouped = grouped.clone();
+            grouped
+        })
+    };
+
     let key = (filter, q_low.clone());
     if !state.monitor.checking || state.monitor.frozen_key != key {
         state.monitor.frozen_order = None;
@@ -824,22 +880,12 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 }
             }
             if out.is_empty() {
-                core_mon::group_and_sort(
-                    &state.monitor.store.repos,
-                    &state.monitor.store.snapshots,
-                    &indices,
-                    &|a, b| collator.compare(a, b),
-                )
+                compute_grouped(state, &indices)
             } else {
                 out
             }
         } else {
-            let computed = core_mon::group_and_sort(
-                &state.monitor.store.repos,
-                &state.monitor.store.snapshots,
-                &indices,
-                &|a, b| collator.compare(a, b),
-            );
+            let computed = compute_grouped(state, &indices);
             state.monitor.frozen_order = Some(
                 computed
                     .iter()
@@ -857,12 +903,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             computed
         }
     } else {
-        core_mon::group_and_sort(
-            &state.monitor.store.repos,
-            &state.monitor.store.snapshots,
-            &indices,
-            &|a, b| collator.compare(a, b),
-        )
+        compute_grouped(state, &indices)
     };
 
     // Pre-populate EXE icons lazily for visible EXE rows.

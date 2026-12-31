@@ -320,14 +320,20 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
     if let Some(idx) = toggle_req {
         let t = state.startup.snapshot.tasks[idx].clone();
         let next = !t.enabled;
-        if !t.requires_admin && crate::startup::tasks::set_task_enabled(&t.full_path, next).is_ok()
-        {
-            state.startup.snapshot.tasks[idx].enabled = next;
-            state.startup.snapshot.tasks[idx].state = if next {
-                TaskRunState::Ready
-            } else {
-                TaskRunState::Disabled
-            };
+        if !t.requires_admin {
+            match crate::startup::tasks::set_task_enabled(&t.full_path, next) {
+                Ok(()) => {
+                    state.startup.snapshot.tasks[idx].enabled = next;
+                    state.startup.snapshot.tasks[idx].state = if next {
+                        TaskRunState::Ready
+                    } else {
+                        TaskRunState::Disabled
+                    };
+                }
+                Err(err) => {
+                    state.toast(crate::ui::state::ToastKind::Error, err);
+                }
+            }
         } else {
             let key = format!("task_toggle:{}", t.id);
             match state.startup.pending_ops.entry(key) {

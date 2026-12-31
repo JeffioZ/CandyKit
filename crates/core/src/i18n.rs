@@ -212,18 +212,26 @@ pub fn format(template: &str, arguments: &[&str]) -> String {
                 continue;
             }
             let mut probe = chars.clone();
-            let mut digits = String::new();
+            let mut idx: Option<usize> = None;
+            let mut overflow = false;
             while let Some(&d) = probe.peek() {
                 if d.is_ascii_digit() {
-                    digits.push(d);
+                    let digit = (d as u8 - b'0') as usize;
+                    idx = match idx.unwrap_or(0).checked_mul(10).and_then(|v| v.checked_add(digit)) {
+                        Some(v) => Some(v),
+                        None => {
+                            overflow = true;
+                            None
+                        }
+                    };
                     probe.next();
                 } else {
                     break;
                 }
             }
-            if !digits.is_empty()
+            if !overflow
+                && let Some(idx) = idx
                 && probe.peek() == Some(&'}')
-                && let Ok(idx) = digits.parse::<usize>()
                 && let Some(value) = arguments.get(idx)
             {
                 probe.next(); // consume '}'

@@ -28,24 +28,31 @@ pub(crate) fn list_running_processes(
     let snapshot =
         crate::automation::Snapshot::take().ok_or_else(|| "snapshot unavailable".to_string())?;
     let self_pid = std::process::id();
-    let mut targets: Vec<auto::ProcessTarget> = snapshot
-        .names()
-        .iter()
-        .filter(|name| {
-            !name.starts_with('[')
-                && snapshot
-                    .pid_names()
-                    .iter()
-                    .any(|(n, pid)| n == *name && *pid != self_pid)
-        })
-        .map(|name| auto::ProcessTarget {
-            kind: auto::MATCH_NAME.into(),
-            executable: snapshot.display_of(name).to_string(),
-            path: String::new(),
-        })
-        .collect();
+    let mut non_self_counts: std::collections::HashMap<&str, u32> =
+        std::collections::HashMap::with_capacity(snapshot.names().len());
+    for (n, pid) in snapshot.pid_names() {
+        if *pid != self_pid && !n.starts_with('[') {
+            *non_self_counts.entry(n.as_str()).or_insert(0) += 1;
+        }
+    }
+
+    let mut targets: Vec<auto::ProcessTarget> = Vec::with_capacity(non_self_counts.len() + selected.len());
+    let mut seen_keys: std::collections::HashSet<String> =
+        std::collections::HashSet::with_capacity(non_self_counts.len() + selected.len());
+    for name in snapshot.names() {
+        if non_self_counts.contains_key(name.as_str()) {
+            let target = auto::ProcessTarget {
+                kind: auto::MATCH_NAME.into(),
+                executable: snapshot.display_of(name).to_string(),
+                path: String::new(),
+            };
+            if seen_keys.insert(target.key()) {
+                targets.push(target);
+            }
+        }
+    }
     for target in selected {
-        if !targets.iter().any(|t| t.key() == target.key()) {
+        if seen_keys.insert(target.key()) {
             targets.push(target.clone());
         }
     }
@@ -53,7 +60,14 @@ pub(crate) fn list_running_processes(
     let cached_desc = crate::runtime::lock(&crate::automation::rules::DESCRIPTIONS).clone();
     let mut items = Vec::with_capacity(targets.len());
     for target in targets {
-        let count = snapshot.count_target(&target);
+        let count = if target.kind == auto::MATCH_NAME {
+            non_self_counts
+                .get(target.executable.to_lowercase().as_str())
+                .copied()
+                .unwrap_or_else(|| snapshot.count_target(&target))
+        } else {
+            snapshot.count_target(&target)
+        };
         let description = cached_desc.get(&target.key()).cloned().unwrap_or_default();
         let name = if target.kind == auto::MATCH_PATH {
             target.path.clone()

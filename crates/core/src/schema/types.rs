@@ -2,6 +2,49 @@
 
 use candypack::CandyPack;
 
+/// Defines a `Copy + Default + CandyPack` snake_case string-backed enum with
+/// `as_str`, `from_str_lossy`, and `Display` implemented from one table.
+macro_rules! define_str_enum {
+    (
+        pub enum $name:ident {
+            $(
+                $(#[$vmeta:meta])*
+                $variant:ident => $wire:literal,
+            )+
+        }
+    ) => {
+        #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
+        #[pack(rename_all = "snake_case")]
+        pub enum $name {
+            $(
+                $(#[$vmeta])*
+                $variant,
+            )+
+        }
+
+        impl $name {
+            pub const fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $wire,)+
+                }
+            }
+
+            pub fn from_str_lossy(s: &str) -> Self {
+                match s {
+                    $($wire => Self::$variant,)+
+                    _ => Self::default(),
+                }
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.as_str())
+            }
+        }
+    };
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
 pub enum Language {
     #[default]
@@ -43,17 +86,23 @@ impl Language {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
-#[pack(rename_all = "snake_case")]
-pub enum SystemAction {
-    #[default]
-    Sleep,
-    Hibernate,
-    Shutdown,
-    Lock,
-    Restart,
-    ScreenOff,
-    Logoff,
+impl std::fmt::Display for Language {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+define_str_enum! {
+    pub enum SystemAction {
+        #[default]
+        Sleep => "sleep",
+        Hibernate => "hibernate",
+        Shutdown => "shutdown",
+        Lock => "lock",
+        Restart => "restart",
+        ScreenOff => "screen_off",
+        Logoff => "logoff",
+    }
 }
 
 impl SystemAction {
@@ -66,337 +115,98 @@ impl SystemAction {
         Self::Restart,
         Self::Logoff,
     ];
+}
 
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Sleep => "sleep",
-            Self::Hibernate => "hibernate",
-            Self::Shutdown => "shutdown",
-            Self::Lock => "lock",
-            Self::Restart => "restart",
-            Self::ScreenOff => "screen_off",
-            Self::Logoff => "logoff",
-        }
-    }
-
-    pub fn from_str_lossy(s: &str) -> Self {
-        match s {
-            "hibernate" => Self::Hibernate,
-            "shutdown" => Self::Shutdown,
-            "lock" => Self::Lock,
-            "restart" => Self::Restart,
-            "screen_off" => Self::ScreenOff,
-            "logoff" => Self::Logoff,
-            _ => Self::Sleep,
-        }
+define_str_enum! {
+    pub enum ThemeMode {
+        Fixed => "fixed",
+        #[default]
+        Sunrise => "sunrise",
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
-#[pack(rename_all = "snake_case")]
-pub enum ThemeMode {
-    Fixed,
-    #[default]
-    Sunrise,
-}
-
-impl ThemeMode {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Fixed => "fixed",
-            Self::Sunrise => "sunrise",
-        }
-    }
-
-    pub fn from_str_lossy(s: &str) -> Self {
-        match s {
-            "fixed" => Self::Fixed,
-            _ => Self::Sunrise,
-        }
+define_str_enum! {
+    pub enum KeyHudFilter {
+        #[default]
+        Hotkey => "hotkey",
+        All => "all",
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
-#[pack(rename_all = "snake_case")]
-pub enum KeyHudFilter {
-    #[default]
-    Hotkey,
-    All,
-}
-
-impl KeyHudFilter {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Hotkey => "hotkey",
-            Self::All => "all",
-        }
-    }
-
-    pub fn from_str_lossy(s: &str) -> Self {
-        match s {
-            "all" => Self::All,
-            _ => Self::Hotkey,
-        }
+define_str_enum! {
+    pub enum HudStyle {
+        #[default]
+        Capsule => "capsule",
+        Elevated => "elevated",
+        Flat => "flat",
+        Mechanical => "mechanical",
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
-#[pack(rename_all = "snake_case")]
-pub enum HudStyle {
-    #[default]
-    Capsule,
-    Elevated,
-    Flat,
-    Mechanical,
-}
-
-impl HudStyle {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Capsule => "capsule",
-            Self::Elevated => "elevated",
-            Self::Flat => "flat",
-            Self::Mechanical => "mechanical",
-        }
-    }
-
-    pub fn from_str_lossy(s: &str) -> Self {
-        match s {
-            "elevated" => Self::Elevated,
-            "flat" => Self::Flat,
-            "mechanical" => Self::Mechanical,
-            _ => Self::Capsule,
-        }
+define_str_enum! {
+    pub enum HudAnimation {
+        #[default]
+        Slide => "slide",
+        Pop => "pop",
+        Fade => "fade",
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
-#[pack(rename_all = "snake_case")]
-pub enum HudAnimation {
-    #[default]
-    Slide,
-    Pop,
-    Fade,
-}
-
-impl HudAnimation {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Slide => "slide",
-            Self::Pop => "pop",
-            Self::Fade => "fade",
-        }
-    }
-
-    pub fn from_str_lossy(s: &str) -> Self {
-        match s {
-            "pop" => Self::Pop,
-            "fade" => Self::Fade,
-            _ => Self::Slide,
-        }
+define_str_enum! {
+    pub enum HudSize {
+        Sm => "sm",
+        #[default]
+        Md => "md",
+        Lg => "lg",
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
-#[pack(rename_all = "snake_case")]
-pub enum HudSize {
-    Sm,
-    #[default]
-    Md,
-    Lg,
-}
-
-impl HudSize {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Sm => "sm",
-            Self::Md => "md",
-            Self::Lg => "lg",
-        }
-    }
-
-    pub fn from_str_lossy(s: &str) -> Self {
-        match s {
-            "sm" => Self::Sm,
-            "lg" => Self::Lg,
-            _ => Self::Md,
-        }
+define_str_enum! {
+    pub enum HudAnchor {
+        Tl => "tl",
+        Tc => "tc",
+        Tr => "tr",
+        Ml => "ml",
+        Mc => "mc",
+        Mr => "mr",
+        Bl => "bl",
+        #[default]
+        Bc => "bc",
+        Br => "br",
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
-#[pack(rename_all = "snake_case")]
-pub enum HudAnchor {
-    Tl,
-    Tc,
-    Tr,
-    Ml,
-    Mc,
-    Mr,
-    Bl,
-    #[default]
-    Bc,
-    Br,
-}
-
-impl HudAnchor {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Tl => "tl",
-            Self::Tc => "tc",
-            Self::Tr => "tr",
-            Self::Ml => "ml",
-            Self::Mc => "mc",
-            Self::Mr => "mr",
-            Self::Bl => "bl",
-            Self::Bc => "bc",
-            Self::Br => "br",
-        }
-    }
-
-    pub fn from_str_lossy(s: &str) -> Self {
-        match s {
-            "tl" => Self::Tl,
-            "tc" => Self::Tc,
-            "tr" => Self::Tr,
-            "ml" => Self::Ml,
-            "mc" => Self::Mc,
-            "mr" => Self::Mr,
-            "bl" => Self::Bl,
-            "br" => Self::Br,
-            _ => Self::Bc,
-        }
+define_str_enum! {
+    pub enum HudMonitor {
+        #[default]
+        Active => "active",
+        Cursor => "cursor",
+        Primary => "primary",
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
-#[pack(rename_all = "snake_case")]
-pub enum HudMonitor {
-    #[default]
-    Active,
-    Cursor,
-    Primary,
-}
-
-impl HudMonitor {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Active => "active",
-            Self::Cursor => "cursor",
-            Self::Primary => "primary",
-        }
-    }
-
-    pub fn from_str_lossy(s: &str) -> Self {
-        match s {
-            "cursor" => Self::Cursor,
-            "primary" => Self::Primary,
-            _ => Self::Active,
-        }
+define_str_enum! {
+    pub enum FindMouseTrigger {
+        #[default]
+        Ctrl => "ctrl",
+        Shake => "shake",
+        Both => "both",
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
-#[pack(rename_all = "snake_case")]
-pub enum FindMouseTrigger {
-    #[default]
-    Ctrl,
-    Shake,
-    Both,
-}
-
-impl FindMouseTrigger {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Ctrl => "ctrl",
-            Self::Shake => "shake",
-            Self::Both => "both",
-        }
-    }
-
-    pub fn from_str_lossy(s: &str) -> Self {
-        match s {
-            "shake" => Self::Shake,
-            "both" => Self::Both,
-            _ => Self::Ctrl,
-        }
+define_str_enum! {
+    pub enum CopyQuote {
+        #[default]
+        Auto => "auto",
+        Always => "always",
+        None => "none",
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
-#[pack(rename_all = "snake_case")]
-pub enum CopyQuote {
-    #[default]
-    Auto,
-    Always,
-    None,
-}
-
-impl CopyQuote {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::Always => "always",
-            Self::None => "none",
-        }
-    }
-
-    pub fn from_str_lossy(s: &str) -> Self {
-        match s {
-            "always" => Self::Always,
-            "none" => Self::None,
-            _ => Self::Auto,
-        }
+define_str_enum! {
+    pub enum CopySeparator {
+        #[default]
+        Newline => "newline",
+        Space => "space",
     }
 }
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
-#[pack(rename_all = "snake_case")]
-pub enum CopySeparator {
-    #[default]
-    Newline,
-    Space,
-}
-
-impl CopySeparator {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Newline => "newline",
-            Self::Space => "space",
-        }
-    }
-
-    pub fn from_str_lossy(s: &str) -> Self {
-        match s {
-            "space" => Self::Space,
-            _ => Self::Newline,
-        }
-    }
-}
-
-macro_rules! impl_display_as_str {
-    ($($ty:ty),+ $(,)?) => {
-        $(
-            impl std::fmt::Display for $ty {
-                fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                    f.write_str(self.as_str())
-                }
-            }
-        )+
-    };
-}
-
-impl_display_as_str!(
-    Language,
-    SystemAction,
-    ThemeMode,
-    KeyHudFilter,
-    HudStyle,
-    HudAnimation,
-    HudSize,
-    HudAnchor,
-    HudMonitor,
-    FindMouseTrigger,
-    CopyQuote,
-    CopySeparator,
-);

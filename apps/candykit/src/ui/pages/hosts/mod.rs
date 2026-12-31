@@ -43,6 +43,122 @@ pub struct HostsApplyTaskResult {
     pub outcome: Result<svc::ApplyOutcome, String>,
     pub can_write_directly: bool,
     pub silent: bool,
+    pub replace_draft: bool,
+}
+
+#[derive(Default)]
+struct HostsFrameCache {
+    draft_snapshot: Vec<HostsPreset>,
+    committed_snapshot: Vec<HostsPreset>,
+    live_system_external: Option<String>,
+    write_mode: HostsWriteMode,
+    remove_duplicate: bool,
+    suppress_dirty: bool,
+    merged: Option<std::rc::Rc<core_hosts::MergeResult>>,
+    mapping_counts: std::rc::Rc<Vec<usize>>,
+    dirty_flags: std::rc::Rc<Vec<bool>>,
+}
+
+thread_local! {
+    static HOSTS_FRAME_CACHE: std::cell::RefCell<HostsFrameCache> =
+        std::cell::RefCell::new(HostsFrameCache::default());
+}
+
+fn get_or_compute_hosts_frame(
+    state: &UiState,
+    hosts_cfg: &candykit_core::schema::HostsSection,
+) -> (
+    std::rc::Rc<core_hosts::MergeResult>,
+    std::rc::Rc<Vec<usize>>,
+    std::rc::Rc<Vec<bool>>,
+) {
+    let suppress_dirty = !state.hosts.loaded
+        || state.hosts.silent_applying
+        || (state.hosts.can_write_directly && state.hosts.auto_apply_deadline.is_some());
+
+    HOSTS_FRAME_CACHE.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        let hit = cache.merged.is_some()
+            && cache.write_mode == hosts_cfg.write_mode
+            && cache.remove_duplicate == hosts_cfg.remove_duplicate
+            && cache.suppress_dirty == suppress_dirty
+            && cache.live_system_external == state.hosts.live_system_external
+            && cache.draft_snapshot == state.hosts.draft
+            && cache.committed_snapshot == state.hosts.committed;
+        if hit {
+            return (
+                std::rc::Rc::clone(cache.merged.as_ref().unwrap()),
+                std::rc::Rc::clone(&cache.mapping_counts),
+                std::rc::Rc::clone(&cache.dirty_flags),
+            );
+        }
+
+        let preview_presets: Vec<HostsPreset> = if hosts_cfg.write_mode == HostsWriteMode::Append
+            && let Some(ref ext) = state.hosts.live_system_external
+        {
+            state
+                .hosts
+                .draft
+                .iter()
+                .map(|preset| {
+                    if preset.meta.source == HostsSourceKind::SystemBase {
+                        let mut live = preset.clone();
+                        live.meta.title = t_pub(MsgKey::HostsLiveSystemTitle);
+                        live.content = ext.clone();
+                        live
+                    } else {
+                        preset.clone()
+                    }
+                })
+                .collect()
+        } else {
+            state.hosts.draft.clone()
+        };
+
+        let merged = std::rc::Rc::new(core_hosts::merge_presets(
+            &preview_presets,
+            hosts_cfg.remove_duplicate,
+        ));
+        let mapping_counts = std::rc::Rc::new(
+            state
+                .hosts
+                .draft
+                .iter()
+                .map(|p| core_hosts::validate_hosts_text(&p.content).mapping_count)
+                .collect(),
+        );
+        let committed_map: std::collections::HashMap<&str, &HostsPreset> = state
+            .hosts
+            .committed
+            .iter()
+            .map(|c| (c.meta.id.as_str(), c))
+            .collect();
+        let dirty_flags = std::rc::Rc::new(
+            state
+                .hosts
+                .draft
+                .iter()
+                .map(|p| {
+                    !suppress_dirty
+                        && committed_map
+                            .get(p.meta.id.as_str())
+                            .is_none_or(|c| *c != p)
+                })
+                .collect(),
+        );
+
+        cache.draft_snapshot = state.hosts.draft.clone();
+        cache.committed_snapshot = state.hosts.committed.clone();
+        cache.live_system_external = state.hosts.live_system_external.clone();
+        cache.write_mode = hosts_cfg.write_mode;
+        cache.remove_duplicate = hosts_cfg.remove_duplicate;
+        cache.suppress_dirty = suppress_dirty;
+        cache.merged = Some(std::rc::Rc::clone(&merged));
+        cache.mapping_counts = std::rc::Rc::clone(&mapping_counts);
+        cache.dirty_flags = std::rc::Rc::clone(&dirty_flags);
+
+        (merged, mapping_counts, dirty_flags)
+    })
 }
 
 pub struct HostsRefreshTaskResult {
@@ -233,6 +349,7 @@ pub fn spawn_apply(state: &mut UiState, grant_acl: bool, custom_label: Option<St
                 outcome,
                 can_write_directly,
                 silent,
+                replace_draft: false,
             }
         });
 }
@@ -263,6 +380,7 @@ pub fn spawn_restore_baseline(state: &mut UiState) {
                 outcome,
                 can_write_directly,
                 silent: false,
+                replace_draft: true,
             }
         });
 }
@@ -273,11 +391,19 @@ pub fn on_apply_finished(state: &mut UiState, res: HostsApplyTaskResult) {
     state.hosts.can_write_directly = res.can_write_directly;
     match res.outcome {
         Ok(outcome) => {
+            let diverged =
+                !res.replace_draft && (state.hosts.draft != res.presets || state.hosts.trash != res.trash);
             state.hosts.committed = res.presets.clone();
-            state.hosts.draft = res.presets;
             state.hosts.history = res.history;
             state.hosts.committed_trash = res.trash.clone();
-            state.hosts.trash = res.trash;
+            if res.replace_draft {
+                state.hosts.draft = res.presets;
+                state.hosts.trash = res.trash;
+            } else if diverged && state.hosts.can_write_directly {
+                // User edited or clicked Undo while apply was in flight: preserve their
+                // newer draft/trash and immediately queue a follow-up direct apply.
+                state.hosts.auto_apply_deadline = Some(Instant::now());
+            }
             let custom_path = cfg_map(|c| c.hosts.custom_hosts_path.clone());
             poll_external_hosts_change(state, &custom_path, true);
             if outcome.unchanged {
@@ -619,34 +745,21 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     }
 
     let pending_cnt = state.hosts.pending_count();
-    let preview_presets: Vec<HostsPreset> = if hosts_cfg.write_mode == HostsWriteMode::Append
-        && let Some(ref ext) = state.hosts.live_system_external
-    {
-        state
-            .hosts
-            .draft
-            .iter()
-            .map(|preset| {
-                if preset.meta.source == HostsSourceKind::SystemBase {
-                    let mut live = preset.clone();
-                    live.meta.title = t_pub(MsgKey::HostsLiveSystemTitle);
-                    live.content = ext.clone();
-                    live
-                } else {
-                    preset.clone()
-                }
-            })
-            .collect()
-    } else {
-        state.hosts.draft.clone()
-    };
-    let merged = core_hosts::merge_presets(&preview_presets, hosts_cfg.remove_duplicate);
+    let (merged, mapping_counts, dirty_flags) = get_or_compute_hosts_frame(state, &hosts_cfg);
 
     ui.row().w_fill().h(Sizing::FILL).gap(12.0).body(|ui| {
         // Left 224px L1 card: Current Hosts + grouped presets list
         ui.column().w(224.0).h(Sizing::FILL).body(|ui| {
             l1_card_fill(ui, p, |ui| {
-                render_left_list(ui, p, state, pending_cnt, &merged);
+                render_left_list(
+                    ui,
+                    p,
+                    state,
+                    pending_cnt,
+                    &merged,
+                    &mapping_counts,
+                    &dirty_flags,
+                );
             });
         });
 
@@ -669,6 +782,8 @@ fn render_left_list(
     state: &mut UiState,
     pending_cnt: usize,
     merged: &core_hosts::MergeResult,
+    mapping_counts: &[usize],
+    dirty_flags: &[bool],
 ) {
     let is_merged_sel = state.hosts.selected_id.is_none();
     let enabled_custom_count = state
@@ -801,14 +916,14 @@ fn render_left_list(
                     let item = &state.hosts.draft[idx];
                     let id = item.meta.id.clone();
                     let is_sel = state.hosts.selected_id.as_deref() == Some(id.as_str());
-                    let is_dirty = state.hosts.is_preset_dirty(item);
+                    let is_dirty = dirty_flags.get(idx).copied().unwrap_or(false);
                     let icon = match item.meta.source {
                         HostsSourceKind::SystemBase => IconName::Lock,
                         HostsSourceKind::Local => IconName::FileText,
                         HostsSourceKind::RemoteUrl => IconName::Globe,
                         HostsSourceKind::DohDomains => IconName::Server,
                     };
-                    let mapping_cnt = core_hosts::validate_hosts_text(&item.content).mapping_count;
+                    let mapping_cnt = mapping_counts.get(idx).copied().unwrap_or(0);
                     let sub = match item.meta.source {
                         HostsSourceKind::DohDomains => {
                             format!("{} · DoH", item.meta.domains.len())

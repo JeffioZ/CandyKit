@@ -327,23 +327,29 @@ pub fn http_get_with_headers(
             if available == 0 {
                 break;
             }
-            if body.len().saturating_add(available as usize) > max_bytes.saturating_add(1) {
+            let old_len = body.len();
+            let avail = available as usize;
+            if old_len.saturating_add(avail) > max_bytes.saturating_add(1) {
                 return Err(NetError::Oversize);
             }
-            let mut chunk = vec![0u8; available as usize];
+            body.resize(old_len + avail, 0);
             let mut read: u32 = 0;
-            if let Err(error) =
-                WinHttpReadData(request, chunk.as_mut_ptr().cast(), available, &mut read)
-            {
+            if let Err(error) = WinHttpReadData(
+                request,
+                body[old_len..].as_mut_ptr().cast(),
+                available,
+                &mut read,
+            ) {
+                body.truncate(old_len);
                 return Err(NetError::Network(format!(
                     "WinHttpReadData failed: {error}"
                 )));
             }
             if read == 0 {
+                body.truncate(old_len);
                 return Err(NetError::Network("WinHttpReadData returned 0 bytes".into()));
             }
-            chunk.truncate(read as usize);
-            body.extend_from_slice(&chunk);
+            body.truncate(old_len + read as usize);
         }
         if body.len() > max_bytes {
             return Err(NetError::Oversize);

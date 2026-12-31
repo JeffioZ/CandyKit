@@ -1500,6 +1500,114 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
 
                 let q_low = modal.query.trim().to_ascii_lowercase();
 
+                #[allow(clippy::too_many_arguments)]
+                fn render_scan_row(
+                    ui: &mut Ui<'_>,
+                    p: &CandyPalette,
+                    selected: &mut bool,
+                    already_tracked: bool,
+                    display_name: &str,
+                    tool_badge: Option<&str>,
+                    version: Option<&str>,
+                    github_slug: Option<&(String, String)>,
+                    on_pick: impl FnOnce() -> Option<(TargetKind, String, Option<String>)>,
+                    pick_single: &mut Option<(TargetKind, String, Option<String>)>,
+                ) {
+                    let disabled = already_tracked || github_slug.is_none();
+                    let mut row = ui
+                        .row()
+                        .w_fill()
+                        .items_center()
+                        .gap(8.0)
+                        .bg(p.l0)
+                        .border(1.0, p.outline)
+                        .rounded(R_CTRL)
+                        .px(9.0)
+                        .py(7.0);
+                    if !disabled {
+                        row = row.row_interactive(p);
+                    }
+                    let prev_sel = *selected;
+                    let row_resp = row.body_with_response(|ui| {
+                        let mut cb = ui.checkbox(selected, "");
+                        if disabled {
+                            cb = cb.disabled(true);
+                        }
+                        drop(cb);
+
+                        ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
+                            ui.row().w_fill().items_center().gap(6.0).body(|ui| {
+                                let mut dn_el = ui
+                                    .text(display_name)
+                                    .text_size(FS_CTRL)
+                                    .font_medium()
+                                    .text_color(p.text1)
+                                    .truncate();
+                                if text_display_cols(display_name) >= 18 {
+                                    dn_el = dn_el.tooltip(display_name);
+                                }
+                                drop(dn_el);
+                                if let Some(badge) = tool_badge {
+                                    pill_tag(ui, p, badge, TagTone::Neutral);
+                                }
+                                if let Some(v) = version {
+                                    ui.text(v)
+                                        .text_size(FS_META)
+                                        .tabular_nums(true)
+                                        .text_color(p.text3);
+                                }
+                            });
+                            if let Some((o, r)) = github_slug {
+                                let slug = format!("{o}/{r}");
+                                let mut sl_el = ui
+                                    .text(&slug)
+                                    .text_size(FS_META)
+                                    .text_color(p.text3)
+                                    .truncate();
+                                if text_display_cols(&slug) >= 20 {
+                                    sl_el = sl_el.tooltip(&slug);
+                                }
+                                drop(sl_el);
+                            } else {
+                                ui.text(t_pub(MsgKey::MonitorAiScanNoRepo))
+                                    .text_size(FS_META)
+                                    .text_color(p.warning);
+                            }
+                        });
+
+                        if already_tracked {
+                            pill_tag(
+                                ui,
+                                p,
+                                &t_pub(MsgKey::MonitorAiScanTracked),
+                                TagTone::Neutral,
+                            );
+                        } else if github_slug.is_none()
+                            && ui.button(t_pub(MsgKey::MonitorAiScanPickOne)).small().clicked()
+                            && let Some(picked) = on_pick()
+                        {
+                            *pick_single = Some(picked);
+                        }
+                    });
+                    if !disabled && row_resp.clicked() && *selected == prev_sel {
+                        *selected = !*selected;
+                    }
+                }
+
+                let matches_query = |display_name: &str,
+                                     extra: Option<&str>,
+                                     slug: Option<&(String, String)>|
+                 -> bool {
+                    if q_low.is_empty() {
+                        return true;
+                    }
+                    display_name.to_ascii_lowercase().contains(&q_low)
+                        || extra.is_some_and(|e| e.to_ascii_lowercase().contains(&q_low))
+                        || slug.is_some_and(|(o, r)| {
+                            format!("{o}/{r}").to_ascii_lowercase().contains(&q_low)
+                        })
+                };
+
                 match modal.tab {
                     LocalScanTab::InstalledApps => {
                         if modal.apps.is_empty() {
@@ -1520,128 +1628,36 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                             ui.scroll().w_fill().h(240.0).body(|ui| {
                                 ui.column().w_fill().gap(6.0).body(|ui| {
                                     for item in &mut modal.apps {
-                                        if !q_low.is_empty() {
-                                            let hit_name = item
-                                                .candidate
-                                                .display_name
-                                                .to_ascii_lowercase()
-                                                .contains(&q_low);
-                                            let hit_slug =
-                                                item.candidate.github_slug.as_ref().is_some_and(
-                                                    |(o, r)| {
-                                                        format!("{o}/{r}")
-                                                            .to_ascii_lowercase()
-                                                            .contains(&q_low)
-                                                    },
-                                                );
-                                            if !hit_name && !hit_slug {
-                                                continue;
-                                            }
+                                        if !matches_query(
+                                            &item.candidate.display_name,
+                                            None,
+                                            item.candidate.github_slug.as_ref(),
+                                        ) {
+                                            continue;
                                         }
                                         matched += 1;
-                                        let disabled = item.already_tracked
-                                            || item.candidate.github_slug.is_none();
-                                        let mut row = ui
-                                            .row()
-                                            .w_fill()
-                                            .items_center()
-                                            .gap(8.0)
-                                            .bg(p.l0)
-                                            .border(1.0, p.outline)
-                                            .rounded(R_CTRL)
-                                            .px(9.0)
-                                            .py(7.0);
-                                        if !disabled {
-                                            row = row.row_interactive(p);
-                                        }
-                                        let prev_sel = item.selected;
-                                        let row_resp = row.body_with_response(|ui| {
-                                            let mut cb = ui.checkbox(&mut item.selected, "");
-                                            if disabled {
-                                                cb = cb.disabled(true);
-                                            }
-                                            drop(cb);
-
-                                            ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
-                                                ui.row().w_fill().items_center().gap(6.0).body(
-                                                    |ui| {
-                                                        let mut dn_el = ui
-                                                            .text(&item.candidate.display_name)
-                                                            .text_size(FS_CTRL)
-                                                            .font_medium()
-                                                            .text_color(p.text1)
-                                                            .truncate();
-                                                        if text_display_cols(
-                                                            &item.candidate.display_name,
-                                                        ) >= 18
-                                                        {
-                                                            dn_el = dn_el.tooltip(
-                                                                &item.candidate.display_name,
-                                                            );
-                                                        }
-                                                        drop(dn_el);
-                                                        if let Some(v) = &item.candidate.version {
-                                                            ui.text(v)
-                                                                .text_size(FS_META)
-                                                                .tabular_nums(true)
-                                                                .text_color(p.text3);
-                                                        }
-                                                    },
-                                                );
-                                                if let Some((o, r)) = &item.candidate.github_slug {
-                                                    let slug = format!("{o}/{r}");
-                                                    let mut sl_el = ui
-                                                        .text(&slug)
-                                                        .text_size(FS_META)
-                                                        .text_color(p.text3)
-                                                        .truncate();
-                                                    if text_display_cols(&slug) >= 20 {
-                                                        sl_el = sl_el.tooltip(&slug);
-                                                    }
-                                                    drop(sl_el);
-                                                } else {
-                                                    ui.text(t_pub(MsgKey::MonitorAiScanNoRepo))
-                                                        .text_size(FS_META)
-                                                        .text_color(p.warning);
-                                                }
-                                            });
-
-                                            if item.already_tracked {
-                                                pill_tag(
-                                                    ui,
-                                                    p,
-                                                    &t_pub(MsgKey::MonitorAiScanTracked),
-                                                    TagTone::Neutral,
-                                                );
-                                            } else if item.candidate.github_slug.is_none()
-                                                && ui
-                                                    .button(t_pub(MsgKey::MonitorAiScanPickOne))
-                                                    .small()
-                                                    .clicked()
-                                            {
-                                                if let Some(exe) = &item.candidate.exe_path {
-                                                    pick_single = Some((
-                                                        TargetKind::Exe,
-                                                        exe.clone(),
-                                                        Some(item.candidate.display_name.clone()),
-                                                    ));
-                                                } else if let Some(dir) =
-                                                    &item.candidate.install_dir
-                                                {
-                                                    pick_single = Some((
-                                                        TargetKind::Directory,
-                                                        dir.clone(),
-                                                        Some(item.candidate.display_name.clone()),
-                                                    ));
-                                                }
-                                            }
-                                        });
-                                        if !disabled
-                                            && row_resp.clicked()
-                                            && item.selected == prev_sel
-                                        {
-                                            item.selected = !item.selected;
-                                        }
+                                        let exe = item.candidate.exe_path.clone();
+                                        let dir = item.candidate.install_dir.clone();
+                                        let name = item.candidate.display_name.clone();
+                                        render_scan_row(
+                                            ui,
+                                            p,
+                                            &mut item.selected,
+                                            item.already_tracked,
+                                            &item.candidate.display_name,
+                                            None,
+                                            item.candidate.version.as_deref(),
+                                            item.candidate.github_slug.as_ref(),
+                                            || {
+                                                exe.map(|e| (TargetKind::Exe, e, Some(name.clone())))
+                                                    .or_else(|| {
+                                                        dir.map(|d| {
+                                                            (TargetKind::Directory, d, Some(name))
+                                                        })
+                                                    })
+                                            },
+                                            &mut pick_single,
+                                        );
                                     }
                                     if matched == 0 {
                                         ui.column().w_fill().py(40.0).items_center().body(|ui| {
@@ -1669,132 +1685,31 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                             ui.scroll().w_fill().h(256.0).body(|ui| {
                                 ui.column().w_fill().gap(6.0).body(|ui| {
                                     for item in &mut modal.items {
-                                        if !q_low.is_empty() {
-                                            let hit_name = item
-                                                .candidate
-                                                .display_name
-                                                .to_ascii_lowercase()
-                                                .contains(&q_low)
-                                                || item
-                                                    .candidate
-                                                    .tool_name
-                                                    .to_ascii_lowercase()
-                                                    .contains(&q_low);
-                                            let hit_slug =
-                                                item.candidate.github_slug.as_ref().is_some_and(
-                                                    |(o, r)| {
-                                                        format!("{o}/{r}")
-                                                            .to_ascii_lowercase()
-                                                            .contains(&q_low)
-                                                    },
-                                                );
-                                            if !hit_name && !hit_slug {
-                                                continue;
-                                            }
+                                        if !matches_query(
+                                            &item.candidate.display_name,
+                                            Some(item.candidate.tool_name),
+                                            item.candidate.github_slug.as_ref(),
+                                        ) {
+                                            continue;
                                         }
                                         matched += 1;
-                                        let disabled = item.already_tracked
-                                            || item.candidate.github_slug.is_none();
-                                        let mut row = ui
-                                            .row()
-                                            .w_fill()
-                                            .items_center()
-                                            .gap(8.0)
-                                            .bg(p.l0)
-                                            .border(1.0, p.outline)
-                                            .rounded(R_CTRL)
-                                            .px(9.0)
-                                            .py(7.0);
-                                        if !disabled {
-                                            row = row.row_interactive(p);
-                                        }
-                                        let prev_sel = item.selected;
-                                        let row_resp = row.body_with_response(|ui| {
-                                            let mut cb = ui.checkbox(&mut item.selected, "");
-                                            if disabled {
-                                                cb = cb.disabled(true);
-                                            }
-                                            drop(cb);
-
-                                            ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
-                                                ui.row().w_fill().items_center().gap(6.0).body(
-                                                    |ui| {
-                                                        let mut dn_el = ui
-                                                            .text(&item.candidate.display_name)
-                                                            .text_size(FS_CTRL)
-                                                            .font_medium()
-                                                            .text_color(p.text1)
-                                                            .truncate();
-                                                        if text_display_cols(
-                                                            &item.candidate.display_name,
-                                                        ) >= 18
-                                                        {
-                                                            dn_el = dn_el.tooltip(
-                                                                &item.candidate.display_name,
-                                                            );
-                                                        }
-                                                        drop(dn_el);
-                                                        pill_tag(
-                                                            ui,
-                                                            p,
-                                                            item.candidate.tool_name,
-                                                            TagTone::Neutral,
-                                                        );
-                                                        if let Some(v) = &item.candidate.version {
-                                                            ui.text(v)
-                                                                .text_size(FS_META)
-                                                                .tabular_nums(true)
-                                                                .text_color(p.text3);
-                                                        }
-                                                    },
-                                                );
-                                                if let Some((o, r)) = &item.candidate.github_slug {
-                                                    let slug = format!("{o}/{r}");
-                                                    let mut sl_el = ui
-                                                        .text(&slug)
-                                                        .text_size(FS_META)
-                                                        .text_color(p.text3)
-                                                        .truncate();
-                                                    if text_display_cols(&slug) >= 20 {
-                                                        sl_el = sl_el.tooltip(&slug);
-                                                    }
-                                                    drop(sl_el);
-                                                } else {
-                                                    ui.text(t_pub(MsgKey::MonitorAiScanNoRepo))
-                                                        .text_size(FS_META)
-                                                        .text_color(p.warning);
-                                                }
-                                            });
-
-                                            if item.already_tracked {
-                                                pill_tag(
-                                                    ui,
-                                                    p,
-                                                    &t_pub(MsgKey::MonitorAiScanTracked),
-                                                    TagTone::Neutral,
-                                                );
-                                            } else if item.candidate.github_slug.is_none()
-                                                && ui
-                                                    .button(t_pub(MsgKey::MonitorAiScanPickOne))
-                                                    .small()
-                                                    .clicked()
-                                            {
-                                                pick_single = Some((
-                                                    TargetKind::Directory,
-                                                    item.candidate
-                                                        .install_dir
-                                                        .to_string_lossy()
-                                                        .to_string(),
-                                                    None,
-                                                ));
-                                            }
-                                        });
-                                        if !disabled
-                                            && row_resp.clicked()
-                                            && item.selected == prev_sel
-                                        {
-                                            item.selected = !item.selected;
-                                        }
+                                        let dir = item
+                                            .candidate
+                                            .install_dir
+                                            .to_string_lossy()
+                                            .to_string();
+                                        render_scan_row(
+                                            ui,
+                                            p,
+                                            &mut item.selected,
+                                            item.already_tracked,
+                                            &item.candidate.display_name,
+                                            Some(item.candidate.tool_name),
+                                            item.candidate.version.as_deref(),
+                                            item.candidate.github_slug.as_ref(),
+                                            || Some((TargetKind::Directory, dir, None)),
+                                            &mut pick_single,
+                                        );
                                     }
                                     if matched == 0 {
                                         ui.column().w_fill().py(40.0).items_center().body(|ui| {

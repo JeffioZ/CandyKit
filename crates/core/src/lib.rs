@@ -12,6 +12,7 @@ pub mod i18n;
 pub mod key_hud;
 pub mod repo_monitor;
 pub mod schema;
+pub mod util;
 pub mod version_compare;
 
 pub use error::CoreError;

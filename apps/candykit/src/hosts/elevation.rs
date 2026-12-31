@@ -147,28 +147,50 @@ fn is_allowed_hosts_target(target: &Path) -> bool {
     false
 }
 
-/// Resolves the current Windows user's SID string (e.g. `S-1-5-21-...`).
+/// Resolves the current Windows user's SID string (e.g. `S-1-5-21-...`)
+/// directly via Win32 `OpenProcessToken` + `GetTokenInformation(TokenUser)`
+/// without spawning a `whoami.exe` subprocess.
 pub fn current_user_sid() -> Result<String, String> {
-    let out = Command::new("whoami.exe")
-        .args(["/user", "/fo", "csv", "/nh"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map_err(|e| format!("whoami failed: {e}"))?;
-    if !out.status.success() {
-        return Err("failed to query current user SID".into());
+    use windows::Win32::Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree};
+    use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows::core::PWSTR;
+
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token)
+            .map_err(|e| format!("OpenProcessToken failed: {e}"))?;
+
+        let mut size = 0u32;
+        let _ = GetTokenInformation(token, TokenUser, None, 0, &mut size);
+        if !(std::mem::size_of::<TOKEN_USER>() as u32..=65536).contains(&size) {
+            let _ = CloseHandle(token);
+            return Err("failed to query current user token size".into());
+        }
+        let mut buf = vec![0usize; (size as usize).div_ceil(std::mem::size_of::<usize>())];
+        let info_res = GetTokenInformation(
+            token,
+            TokenUser,
+            Some(buf.as_mut_ptr().cast()),
+            size,
+            &mut size,
+        );
+        let _ = CloseHandle(token);
+        info_res.map_err(|e| format!("GetTokenInformation failed: {e}"))?;
+
+        let user = &*buf.as_ptr().cast::<TOKEN_USER>();
+        let mut sid_ptr = PWSTR::null();
+        ConvertSidToStringSidW(user.User.Sid, &mut sid_ptr)
+            .map_err(|e| format!("ConvertSidToStringSidW failed: {e}"))?;
+        let sid_res = sid_ptr.to_string();
+        let _ = LocalFree(Some(HLOCAL(sid_ptr.0.cast())));
+        let sid = sid_res.map_err(|e| format!("decode SID string failed: {e}"))?;
+        if !is_valid_sid(&sid) {
+            return Err(format!("unexpected SID: {sid}"));
+        }
+        Ok(sid)
     }
-    let text = String::from_utf8_lossy(&out.stdout);
-    // CSV format: `"DOMAIN\User","S-1-5-21-..."`
-    let sid = text
-        .trim()
-        .rsplit(',')
-        .next()
-        .map(|s| s.trim().trim_matches('"').to_string())
-        .unwrap_or_default();
-    if !is_valid_sid(&sid) {
-        return Err(format!("unexpected SID output: {text}"));
-    }
-    Ok(sid)
 }
 
 /// Writes `bytes` to `target`. Tries direct write first when `grant_acl` is

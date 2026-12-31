@@ -355,10 +355,7 @@ pub fn normalize_targets(targets: Vec<ProcessTarget>) -> Vec<ProcessTarget> {
     out.retain(|target| {
         !(target.kind == MATCH_PATH && name_covered.contains(&target.executable.to_lowercase()))
     });
-    out.sort_by(|a, b| {
-        let key = |t: &ProcessTarget| (t.executable.to_lowercase(), t.key());
-        key(a).cmp(&key(b))
-    });
+    out.sort_by_cached_key(|t| (t.executable.to_lowercase(), t.key()));
     out
 }
 
@@ -503,7 +500,10 @@ fn validate_prepared_rule(raw: &Rule, normalized: &Rule) -> Result<(), String> {
     if raw
         .days
         .iter()
-        .any(|d| !ALL_DAYS.contains(&d.trim().to_lowercase().as_str()))
+        .any(|d| {
+            let trimmed = d.trim();
+            !ALL_DAYS.iter().any(|&day| trimmed.eq_ignore_ascii_case(day))
+        })
     {
         return Err("contains an invalid weekday".into());
     }
@@ -517,12 +517,18 @@ fn validate_process_target(target: &ProcessTarget) -> Result<(), String> {
     if !target.kind.is_empty() && target.kind != MATCH_NAME && target.kind != MATCH_PATH {
         return Err(format!("invalid match {:?}", target.kind));
     }
-    let executable = target.executable.trim();
+    let executable = target
+        .executable
+        .trim()
+        .trim_end_matches(['\\', '/'])
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or_default();
     if executable.is_empty() || executable == "." {
         return Err("executable is required".into());
     }
     if target.kind == MATCH_PATH {
-        let path = target.path.trim();
+        let path = target.path.trim().trim_end_matches(['\\', '/']);
         if !path.starts_with('\\') && !path_is_abs_drive(path) {
             return Err("path must be absolute".into());
         }
@@ -544,7 +550,7 @@ fn validate_action_trigger(r: &Rule) -> Result<(), String> {
         }
     } else if r.trigger == TRIGGER_PROCESS_RUNNING || r.trigger == TRIGGER_TIME_WINDOW {
         return Err(format!(
-            "event action {:?} requires once, daily, weekly, process_started, or process_exited",
+            "event action {:?} requires once, daily, weekly, process_started, process_exited, session_locked, session_unlocked, on_resume, or battery_below",
             r.action
         ));
     }
@@ -580,41 +586,46 @@ fn validate_action_trigger(r: &Rule) -> Result<(), String> {
 }
 
 pub fn valid_hhmm(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    bytes.len() == 5
-        && bytes[2] == b':'
-        && bytes[..2].iter().all(u8::is_ascii_digit)
-        && bytes[3..].iter().all(u8::is_ascii_digit)
-        && value[..2].parse::<u32>().map(|h| h < 24).unwrap_or(false)
-        && value[3..].parse::<u32>().map(|m| m < 60).unwrap_or(false)
+    parse_hhmm(value).is_some()
 }
 
 /// Minutes since midnight for a well-formed `HH:MM`; None for anything
 /// else. Evaluation layers treat None as "not scheduled" rather than
 /// guessing midnight.
 pub fn parse_hhmm(value: &str) -> Option<i32> {
-    if !valid_hhmm(value) {
+    let b = value.as_bytes();
+    if b.len() != 5
+        || b[2] != b':'
+        || !b[0].is_ascii_digit()
+        || !b[1].is_ascii_digit()
+        || !b[3].is_ascii_digit()
+        || !b[4].is_ascii_digit()
+    {
         return None;
     }
-    let hours: i32 = value[..2].parse().ok()?;
-    let minutes: i32 = value[3..5].parse().ok()?;
-    Some(hours * 60 + minutes)
+    let hours = ((b[0] - b'0') as i32) * 10 + ((b[1] - b'0') as i32);
+    let minutes = ((b[3] - b'0') as i32) * 10 + ((b[4] - b'0') as i32);
+    if hours < 24 && minutes < 60 {
+        Some(hours * 60 + minutes)
+    } else {
+        None
+    }
 }
 
 pub fn valid_date(value: &str) -> bool {
-    let parts: Vec<&str> = value.split('-').collect();
-    if parts.len() != 3 {
+    let b = value.as_bytes();
+    if b.len() != 10
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || !b[..4].iter().all(u8::is_ascii_digit)
+        || !b[5..7].iter().all(u8::is_ascii_digit)
+        || !b[8..10].iter().all(u8::is_ascii_digit)
+    {
         return false;
     }
-    let y4 = parts[0].len() == 4 && parts[0].bytes().all(|b| b.is_ascii_digit());
-    let m2 = parts[1].len() == 2 && parts[1].bytes().all(|b| b.is_ascii_digit());
-    let d2 = parts[2].len() == 2 && parts[2].bytes().all(|b| b.is_ascii_digit());
-    if !(y4 && m2 && d2) {
-        return false;
-    }
-    let month: u32 = parts[1].parse().unwrap_or(0);
-    let day: u32 = parts[2].parse().unwrap_or(0);
-    let year: u32 = parts[0].parse().unwrap_or(0);
+    let year: u32 = value[0..4].parse().unwrap_or(0);
+    let month: u32 = value[5..7].parse().unwrap_or(0);
+    let day: u32 = value[8..10].parse().unwrap_or(0);
     let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
     let max_day = match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
@@ -748,22 +759,10 @@ pub fn load_runtime_state(path: &Path) -> (RuntimeState, Option<String>) {
 pub fn save_runtime_state(path: &Path, state: &RuntimeState) -> std::io::Result<()> {
     let mut data = state.to_json_pretty();
     data.push('\n');
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let tmp = parent.join(format!(".CandyKit-state-{}.json.tmp", std::process::id()));
-    let result = (|| {
-        // Same flush barrier as config::save_candidate: the rename must not
-        // be journaled ahead of the data blocks.
-        let mut file = std::fs::File::create(&tmp)?;
-        std::io::Write::write_all(&mut file, data.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(&tmp, path)
-    })();
-    if result.is_err() {
-        // Same cleanup discipline as config::save_candidate.
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
+    crate::util::atomic_write(path, data.as_bytes()).map_err(|err| match err {
+        crate::CoreError::Io { source, .. } => source,
+        other => std::io::Error::other(other.to_string()),
+    })
 }
 
 #[cfg(test)]

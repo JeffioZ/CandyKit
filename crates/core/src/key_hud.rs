@@ -73,18 +73,20 @@ pub fn parse_hotkey_spec(spec: &str) -> Option<(u32, u16)> {
     let mut mods = 0u32;
     let mut key_vk: Option<u16> = None;
     for part in trimmed.split('+').map(str::trim).filter(|p| !p.is_empty()) {
-        match part.to_ascii_lowercase().as_str() {
-            "ctrl" | "control" => mods |= MOD_BIT_CONTROL,
-            "alt" => mods |= MOD_BIT_ALT,
-            "shift" => mods |= MOD_BIT_SHIFT,
-            "win" | "super" => mods |= MOD_BIT_WIN,
-            other => {
-                if key_vk.is_some() {
-                    return None;
-                }
-                key_vk = parse_key_name_vk(other);
-                key_vk?;
+        if part.eq_ignore_ascii_case("ctrl") || part.eq_ignore_ascii_case("control") {
+            mods |= MOD_BIT_CONTROL;
+        } else if part.eq_ignore_ascii_case("alt") {
+            mods |= MOD_BIT_ALT;
+        } else if part.eq_ignore_ascii_case("shift") {
+            mods |= MOD_BIT_SHIFT;
+        } else if part.eq_ignore_ascii_case("win") || part.eq_ignore_ascii_case("super") {
+            mods |= MOD_BIT_WIN;
+        } else {
+            if key_vk.is_some() {
+                return None;
             }
+            key_vk = parse_key_name_vk(part);
+            key_vk?;
         }
     }
     // Require at least one modifier so a bare letter never becomes a global hotkey.
@@ -101,9 +103,9 @@ fn parse_key_name_vk(name: &str) -> Option<u16> {
             return Some(u16::from(b));
         }
     }
-    if let Some(rest) = name.strip_prefix('f')
+    if let Some(rest) = name.strip_prefix(['f', 'F'])
         && let Ok(n) = rest.parse::<u16>()
-        && (1..=12).contains(&n)
+        && (1..=24).contains(&n)
     {
         return Some(0x70 + n - 1);
     }

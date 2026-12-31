@@ -84,21 +84,17 @@ fn trigger_overdue_check(freq: MonitorSyncFrequency) {
     if interval_secs == 0 {
         return;
     }
-    if RUNNING
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
+    let Some(guard) = crate::app::tasks::RunningGuard::try_acquire(&RUNNING) else {
         return;
-    }
+    };
 
     let notifications_on = crate::cfg_map(|c| c.monitor.notifications_enabled);
 
     crate::app::AppRuntime::global()
         .tasks()
         .spawn_latest(SLOT_MONITOR_BG_SYNC, move |token| {
-            let result = run_overdue_sync(interval_secs, notifications_on, token);
-            RUNNING.store(false, Ordering::SeqCst);
-            result
+            let _guard = guard;
+            run_overdue_sync(interval_secs, notifications_on, token)
         });
 }
 

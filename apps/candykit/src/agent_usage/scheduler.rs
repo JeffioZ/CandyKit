@@ -67,20 +67,28 @@ fn trigger_if_due() {
         return;
     }
 
-    let store = agent_usage::load_store();
+    static LAST_KNOWN_SYNC: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
     let now_unix = logs::now_unix_secs();
-    if now_unix - store.last_sync_unix < interval {
+    let cached_sync = LAST_KNOWN_SYNC.load(Ordering::Relaxed);
+    if cached_sync > 0 && now_unix.saturating_sub(cached_sync) < interval {
         return;
     }
 
-    if RUNNING.swap(true, Ordering::SeqCst) {
+    let Some(guard) = crate::app::tasks::RunningGuard::try_acquire(&RUNNING) else {
         return;
-    }
+    };
     AppRuntime::global()
         .tasks()
         .spawn_latest(SLOT_AGENTS_REFRESH, move |_token| {
+            let _guard = guard;
+            let store = agent_usage::load_store();
+            let now_unix = logs::now_unix_secs();
+            LAST_KNOWN_SYNC.store(store.last_sync_unix, Ordering::Relaxed);
+            if now_unix.saturating_sub(store.last_sync_unix) < interval {
+                return store;
+            }
             let updated = agent_usage::refresh_providers(&providers, store, None);
-            RUNNING.store(false, Ordering::SeqCst);
+            LAST_KNOWN_SYNC.store(updated.last_sync_unix, Ordering::Relaxed);
             updated
         });
 }
