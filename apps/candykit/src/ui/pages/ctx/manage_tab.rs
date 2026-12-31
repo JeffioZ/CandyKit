@@ -466,7 +466,10 @@ pub(super) fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                     .small()
                     .w(Sizing::Fixed(116.0))
                     .placeholder(crate::t_str(MsgKey::CtxmExtInputPh));
-                let mut scan_btn = ui.button(crate::t_str(MsgKey::CtxmExtScanBtn)).outline().small();
+                let mut scan_btn = ui
+                    .button(crate::t_str(MsgKey::CtxmExtScanBtn))
+                    .outline()
+                    .small();
                 if state.ctx_mgr.ext_scanning || state.ctx_mgr.ext_query.trim().is_empty() {
                     scan_btn = scan_btn.disabled(true);
                 }
@@ -798,337 +801,318 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
     let mut request_delete = false;
 
     let drawn = crate::ui::widgets::right_drawer(ui, p, "ctx_mgr_drawer", 404.0, |ui| {
-            // Header with 34x34 real icon well
-            ui.row()
-                .w_fill()
-                .justify_between()
-                .items_center()
-                .gap(10.0)
-                .pb(10.0)
-                .body(|ui| {
-                    ui.row()
-                        .items_center()
-                        .gap(10.0)
-                        .w(Sizing::FILL)
-                        .body(|ui| {
-                            render_entry_icon_well(ui, p, &entry, 34.0, 24.0);
-                            ui.column().w(Sizing::FILL).gap(3.0).body(|ui| {
-                                let mut t_el = ui
-                                    .text(&eff_title)
-                                    .w(Sizing::FILL)
-                                    .text_size(FS_MODAL)
-                                    .font_semibold()
-                                    .text_color(p.text1)
-                                    .truncate();
-                                if text_display_cols(&eff_title) >= 14 {
-                                    t_el = t_el.tooltip(&eff_title);
+        // Header with 34x34 real icon well
+        ui.row()
+            .w_fill()
+            .justify_between()
+            .items_center()
+            .gap(10.0)
+            .pb(10.0)
+            .body(|ui| {
+                ui.row()
+                    .items_center()
+                    .gap(10.0)
+                    .w(Sizing::FILL)
+                    .body(|ui| {
+                        render_entry_icon_well(ui, p, &entry, 34.0, 24.0);
+                        ui.column().w(Sizing::FILL).gap(3.0).body(|ui| {
+                            let mut t_el = ui
+                                .text(&eff_title)
+                                .w(Sizing::FILL)
+                                .text_size(FS_MODAL)
+                                .font_semibold()
+                                .text_color(p.text1)
+                                .truncate();
+                            if text_display_cols(&eff_title) >= 14 {
+                                t_el = t_el.tooltip(&eff_title);
+                            }
+                            drop(t_el);
+                            ui.row().items_center().gap(5.0).body(|ui| {
+                                let (k_lbl, k_tone) = kind_badge(entry.kind);
+                                pill_tag(ui, p, &k_lbl, k_tone);
+                                if entry.is_hklm {
+                                    pill_tag(
+                                        ui,
+                                        p,
+                                        crate::t_str(MsgKey::CtxmSystemBadge),
+                                        TagTone::Neutral,
+                                    );
                                 }
-                                drop(t_el);
-                                ui.row().items_center().gap(5.0).body(|ui| {
-                                    let (k_lbl, k_tone) = kind_badge(entry.kind);
-                                    pill_tag(ui, p, &k_lbl, k_tone);
-                                    if entry.is_hklm {
-                                        pill_tag(
-                                            ui,
-                                            p,
-                                            crate::t_str(MsgKey::CtxmSystemBadge),
-                                            TagTone::Neutral,
-                                        );
-                                    }
-                                });
                             });
                         });
-                    if ghost_icon_btn(
-                        ui,
-                        p,
-                        IconName::Close,
-                        crate::t_str(MsgKey::BtnClose),
-                        false,
-                        false,
-                    ) {
-                        request_close = true;
-                    }
-                });
+                    });
+                if ghost_icon_btn(
+                    ui,
+                    p,
+                    IconName::Close,
+                    crate::t_str(MsgKey::BtnClose),
+                    false,
+                    false,
+                ) {
+                    request_close = true;
+                }
+            });
 
-            ui.separator();
+        ui.separator();
 
-            ui.scroll()
-                .w_fill()
-                .h(Sizing::FILL)
-                .py(12.0)
-                .pr(10.0)
-                .gap(12.0)
-                .body(|ui| {
-                    // Alerts
-                    if entry.broken {
-                        ui.alert(t_pub(MsgKey::CtxmBrokenWarn)).warning();
-                    }
-                    if !entry.shared_scope_note.is_empty() {
-                        ui.alert(t_args(
-                            MsgKey::CtxmSharedScopeWarn,
-                            &[&entry.shared_scope_note],
-                        ))
-                        .warning();
-                    }
-                    if entry.is_hklm {
-                        ui.alert(t_pub(MsgKey::CtxmHklmNote));
-                    }
+        ui.scroll()
+            .w_fill()
+            .h(Sizing::FILL)
+            .py(12.0)
+            .pr(10.0)
+            .gap(12.0)
+            .body(|ui| {
+                // Alerts
+                if entry.broken {
+                    ui.alert(t_pub(MsgKey::CtxmBrokenWarn)).warning();
+                }
+                if !entry.shared_scope_note.is_empty() {
+                    ui.alert(t_args(
+                        MsgKey::CtxmSharedScopeWarn,
+                        &[&entry.shared_scope_note],
+                    ))
+                    .warning();
+                }
+                if entry.is_hklm {
+                    ui.alert(t_pub(MsgKey::CtxmHklmNote));
+                }
 
-                    // Display Mode Card
-                    let op_busy = state.ctx_mgr.op_busy;
-                    sheet_card(ui, p, crate::t_str(MsgKey::CtxmModeLabel), |ui| {
-                        let mut mode_val = eff_mode;
-                        ui.row().w_fill().disabled(op_busy).body(|ui| {
-                            let opts_3 = [
-                                (
-                                    DisplayMode::Normal,
-                                    crate::t_str(MsgKey::CtxmModeNormal),
-                                ),
-                                (
-                                    DisplayMode::ShiftOnly,
-                                    crate::t_str(MsgKey::CtxmModeShift),
-                                ),
-                                (
-                                    DisplayMode::Disabled,
-                                    crate::t_str(MsgKey::CtxmModeDisabled),
-                                ),
-                            ];
-                            let opts_2 = [opts_3[0], opts_3[2]];
-                            let opts: &[_] = if entry.supports_shift {
-                                &opts_3
-                            } else {
-                                &opts_2
-                            };
-                            if segmented_choice(ui, p, &mut mode_val, opts) && !op_busy
-                            {
-                                next_mode_change = Some(mode_val);
-                            }
-                        });
-
-                        if entry.kind == EntryKind::Classic {
-                            let trimmed_buf = state.ctx_mgr.edit_title_buf.trim();
-                            let title_blank = trimmed_buf.is_empty();
-                            let title_dirty = trimmed_buf != eff_title;
-                            ui.column()
-                                .w_fill()
-                                .gap(4.0)
-                                .pt(6.0)
-                                .disabled(op_busy)
-                                .body(|ui| {
-                                    ui.text(crate::t_str(MsgKey::CtxmCustomName))
-                                        .text_size(FS_SUB)
-                                        .font_medium()
-                                        .text_color(p.text2);
-                                    ui.row().w_fill().items_center().gap(6.0).body(
-                                        |ui| {
-                                            ui.text_input(
-                                                &mut state.ctx_mgr.edit_title_buf,
-                                            )
-                                            .small()
-                                            .w(Sizing::FILL)
-                                            .max_length(80)
-                                            .placeholder(t_pub(
-                                                MsgKey::CtxmCustomNamePlaceholder,
-                                            ));
-                                            if ui
-                                                .button(t_pub(MsgKey::CtxmApply))
-                                                .small()
-                                                .clicked()
-                                                && !op_busy
-                                            {
-                                                apply_title = true;
-                                            }
-                                        },
-                                    );
-                                    if title_blank {
-                                        ui.text(crate::t_str(MsgKey::CtxmRenameEmpty))
-                                            .text_size(FS_META)
-                                            .text_color(p.error);
-                                    } else if title_dirty {
-                                        ui.text(crate::t_str(MsgKey::CtxmRenameUnsaved))
-                                            .text_size(FS_META)
-                                            .text_color(p.warning);
-                                    }
-                                });
+                // Display Mode Card
+                let op_busy = state.ctx_mgr.op_busy;
+                sheet_card(ui, p, crate::t_str(MsgKey::CtxmModeLabel), |ui| {
+                    let mut mode_val = eff_mode;
+                    ui.row().w_fill().disabled(op_busy).body(|ui| {
+                        let opts_3 = [
+                            (DisplayMode::Normal, crate::t_str(MsgKey::CtxmModeNormal)),
+                            (DisplayMode::ShiftOnly, crate::t_str(MsgKey::CtxmModeShift)),
+                            (
+                                DisplayMode::Disabled,
+                                crate::t_str(MsgKey::CtxmModeDisabled),
+                            ),
+                        ];
+                        let opts_2 = [opts_3[0], opts_3[2]];
+                        let opts: &[_] = if entry.supports_shift {
+                            &opts_3
+                        } else {
+                            &opts_2
+                        };
+                        if segmented_choice(ui, p, &mut mode_val, opts) && !op_busy {
+                            next_mode_change = Some(mode_val);
                         }
                     });
 
-                    // Entry Details Card
-                    let scenes_txt: String = entry
-                        .scenes
-                        .iter()
-                        .map(|&s| scene_label(s))
-                        .collect::<Vec<_>>()
-                        .join(" / ");
-                    sheet_card(ui, p, crate::t_str(MsgKey::CtxmDetailInfo), |ui| {
-                        drawer_kv_group(ui, |ui| {
-                            drawer_kv_row(
-                                ui,
-                                p,
-                                crate::t_str(MsgKey::CtxmDetailPublisher),
-                                &entry.publisher,
-                            );
-                            if !entry.pkg_family.is_empty() {
-                                ui.separator();
-                                drawer_kv_row(
-                                    ui,
-                                    p,
-                                    crate::t_str(MsgKey::CtxmDetailAppId),
-                                    &entry.pkg_family,
-                                );
-                            } else if !entry.raw_key.is_empty()
-                                && !entry.raw_key.eq_ignore_ascii_case(&eff_title)
-                            {
-                                ui.separator();
-                                drawer_kv_row(
-                                    ui,
-                                    p,
-                                    crate::t_str(MsgKey::CtxmDetailRawKey),
-                                    &entry.raw_key,
-                                );
-                            }
-                            if !entry.file_desc.is_empty() {
-                                ui.separator();
-                                drawer_kv_row(
-                                    ui,
-                                    p,
-                                    crate::t_str(MsgKey::CtxmDetailFileDesc),
-                                    &entry.file_desc,
-                                );
-                            }
+                    if entry.kind == EntryKind::Classic {
+                        let trimmed_buf = state.ctx_mgr.edit_title_buf.trim();
+                        let title_blank = trimmed_buf.is_empty();
+                        let title_dirty = trimmed_buf != eff_title;
+                        ui.column()
+                            .w_fill()
+                            .gap(4.0)
+                            .pt(6.0)
+                            .disabled(op_busy)
+                            .body(|ui| {
+                                ui.text(crate::t_str(MsgKey::CtxmCustomName))
+                                    .text_size(FS_SUB)
+                                    .font_medium()
+                                    .text_color(p.text2);
+                                ui.row().w_fill().items_center().gap(6.0).body(|ui| {
+                                    ui.text_input(&mut state.ctx_mgr.edit_title_buf)
+                                        .small()
+                                        .w(Sizing::FILL)
+                                        .max_length(80)
+                                        .placeholder(t_pub(MsgKey::CtxmCustomNamePlaceholder));
+                                    if ui.button(t_pub(MsgKey::CtxmApply)).small().clicked()
+                                        && !op_busy
+                                    {
+                                        apply_title = true;
+                                    }
+                                });
+                                if title_blank {
+                                    ui.text(crate::t_str(MsgKey::CtxmRenameEmpty))
+                                        .text_size(FS_META)
+                                        .text_color(p.error);
+                                } else if title_dirty {
+                                    ui.text(crate::t_str(MsgKey::CtxmRenameUnsaved))
+                                        .text_size(FS_META)
+                                        .text_color(p.warning);
+                                }
+                            });
+                    }
+                });
+
+                // Entry Details Card
+                let scenes_txt: String = entry
+                    .scenes
+                    .iter()
+                    .map(|&s| scene_label(s))
+                    .collect::<Vec<_>>()
+                    .join(" / ");
+                sheet_card(ui, p, crate::t_str(MsgKey::CtxmDetailInfo), |ui| {
+                    drawer_kv_group(ui, |ui| {
+                        drawer_kv_row(
+                            ui,
+                            p,
+                            crate::t_str(MsgKey::CtxmDetailPublisher),
+                            &entry.publisher,
+                        );
+                        if !entry.pkg_family.is_empty() {
                             ui.separator();
                             drawer_kv_row(
                                 ui,
                                 p,
-                                crate::t_str(MsgKey::CtxmDetailScene),
-                                &scenes_txt,
+                                crate::t_str(MsgKey::CtxmDetailAppId),
+                                &entry.pkg_family,
                             );
-                            if !entry.clsid.is_empty() {
-                                ui.separator();
-                                drawer_kv_row(ui, p, "CLSID", &entry.clsid);
-                            }
-                        });
-
-                        ui.column().w_fill().gap(4.0).pt(4.0).body(|ui| {
-                            let loc_lbl = if entry.kind == EntryKind::SendTo {
-                                t_pub(MsgKey::CtxmOpenFolder)
-                            } else {
-                                t_pub(MsgKey::CtxmOpenReg)
-                            };
-                            ui.row().w_fill().justify_between().items_center().body(
-                                |ui| {
-                                    ui.text(crate::t_str(MsgKey::CtxmDetailPath))
-                                        .text_size(FS_SUB)
-                                        .font_medium()
-                                        .text_color(p.text2);
-                                    if ghost_accent_btn(ui, p, &loc_lbl, None) {
-                                        open_loc = true;
-                                    }
-                                },
+                        } else if !entry.raw_key.is_empty()
+                            && !entry.raw_key.eq_ignore_ascii_case(&eff_title)
+                        {
+                            ui.separator();
+                            drawer_kv_row(
+                                ui,
+                                p,
+                                crate::t_str(MsgKey::CtxmDetailRawKey),
+                                &entry.raw_key,
                             );
-                            render_mono_path_box(ui, p, &entry.reg_path, R_CTRL);
-                        });
-
-                        if !entry.target_path.is_empty() {
-                            ui.column().w_fill().gap(4.0).pt(2.0).body(|ui| {
-                                ui.row()
-                                    .w_fill()
-                                    .justify_between()
-                                    .items_center()
-                                    .body(|ui| {
-                                        ui.text(crate::t_str(MsgKey::CtxmDetailTarget))
-                                            .text_size(FS_SUB)
-                                            .font_medium()
-                                            .text_color(p.text2);
-                                        if !entry.broken
-                                            && ghost_accent_btn(
-                                                ui,
-                                                p,
-                                                crate::t_str(MsgKey::CtxmOpenFileLoc),
-                                                None,
-                                            )
-                                        {
-                                            open_file_loc = true;
-                                        }
-                                    });
-                                render_mono_path_box(ui, p, &entry.target_path, R_CTRL);
-                            });
+                        }
+                        if !entry.file_desc.is_empty() {
+                            ui.separator();
+                            drawer_kv_row(
+                                ui,
+                                p,
+                                crate::t_str(MsgKey::CtxmDetailFileDesc),
+                                &entry.file_desc,
+                            );
+                        }
+                        ui.separator();
+                        drawer_kv_row(ui, p, crate::t_str(MsgKey::CtxmDetailScene), &scenes_txt);
+                        if !entry.clsid.is_empty() {
+                            ui.separator();
+                            drawer_kv_row(ui, p, "CLSID", &entry.clsid);
                         }
                     });
 
-                    if crate::ctx::manager::can_delete(&entry) {
-                        sheet_card(ui, p, "", |ui| {
+                    ui.column().w_fill().gap(4.0).pt(4.0).body(|ui| {
+                        let loc_lbl = if entry.kind == EntryKind::SendTo {
+                            t_pub(MsgKey::CtxmOpenFolder)
+                        } else {
+                            t_pub(MsgKey::CtxmOpenReg)
+                        };
+                        ui.row()
+                            .w_fill()
+                            .justify_between()
+                            .items_center()
+                            .body(|ui| {
+                                ui.text(crate::t_str(MsgKey::CtxmDetailPath))
+                                    .text_size(FS_SUB)
+                                    .font_medium()
+                                    .text_color(p.text2);
+                                if ghost_accent_btn(ui, p, &loc_lbl, None) {
+                                    open_loc = true;
+                                }
+                            });
+                        render_mono_path_box(ui, p, &entry.reg_path, R_CTRL);
+                    });
+
+                    if !entry.target_path.is_empty() {
+                        ui.column().w_fill().gap(4.0).pt(2.0).body(|ui| {
                             ui.row()
                                 .w_fill()
                                 .justify_between()
                                 .items_center()
-                                .gap(8.0)
                                 .body(|ui| {
-                                    ui.text(crate::t_str(MsgKey::CtxmDeleteHint))
+                                    ui.text(crate::t_str(MsgKey::CtxmDetailTarget))
                                         .text_size(FS_SUB)
+                                        .font_medium()
                                         .text_color(p.text2);
-                                    if ui
-                                        .button(t_pub(MsgKey::CtxmDeleteBtn))
-                                        .danger()
-                                        .small()
-                                        .clicked()
+                                    if !entry.broken
+                                        && ghost_accent_btn(
+                                            ui,
+                                            p,
+                                            crate::t_str(MsgKey::CtxmOpenFileLoc),
+                                            None,
+                                        )
                                     {
-                                        request_delete = true;
+                                        open_file_loc = true;
                                     }
                                 });
+                            render_mono_path_box(ui, p, &entry.target_path, R_CTRL);
                         });
                     }
                 });
 
-            ui.separator();
+                if crate::ctx::manager::can_delete(&entry) {
+                    sheet_card(ui, p, "", |ui| {
+                        ui.row()
+                            .w_fill()
+                            .justify_between()
+                            .items_center()
+                            .gap(8.0)
+                            .body(|ui| {
+                                ui.text(crate::t_str(MsgKey::CtxmDeleteHint))
+                                    .text_size(FS_SUB)
+                                    .text_color(p.text2);
+                                if ui
+                                    .button(t_pub(MsgKey::CtxmDeleteBtn))
+                                    .danger()
+                                    .small()
+                                    .clicked()
+                                {
+                                    request_delete = true;
+                                }
+                            });
+                    });
+                }
+            });
 
-            // Fixed Footer
-            let can_restore = !state.ctx_mgr.op_busy
-                && (eff_mode != entry.default_mode
-                    || eff_title != entry.default_title
-                    || is_queued);
-            let mut done_clicked = false;
-            ui.row()
-                .w_fill()
-                .justify_between()
-                .items_center()
-                .gap(8.0)
-                .pt(10.0)
-                .body(|ui| {
-                    let mut rbtn =
-                        ui.button(crate::t_str(MsgKey::CtxmRestoreItem)).outline().small();
-                    if !can_restore {
-                        rbtn = rbtn.disabled(true);
-                    }
-                    if rbtn.clicked() && can_restore {
-                        restore_item = true;
-                    }
+        ui.separator();
 
-                    if ui
-                        .button(t_pub(MsgKey::CtxmDone))
-                        .primary()
-                        .small()
-                        .clicked()
-                    {
-                        done_clicked = true;
-                    }
-                });
-            if done_clicked {
-                if entry.kind == EntryKind::Classic {
-                    let trimmed = state.ctx_mgr.edit_title_buf.trim();
-                    if trimmed.is_empty() {
-                        apply_title = true; // triggers inline warning, keeps drawer open
-                    } else {
-                        if trimmed != eff_title && !state.ctx_mgr.op_busy {
-                            apply_title = true;
-                        }
-                        request_close = true;
-                    }
+        // Fixed Footer
+        let can_restore = !state.ctx_mgr.op_busy
+            && (eff_mode != entry.default_mode || eff_title != entry.default_title || is_queued);
+        let mut done_clicked = false;
+        ui.row()
+            .w_fill()
+            .justify_between()
+            .items_center()
+            .gap(8.0)
+            .pt(10.0)
+            .body(|ui| {
+                let mut rbtn = ui
+                    .button(crate::t_str(MsgKey::CtxmRestoreItem))
+                    .outline()
+                    .small();
+                if !can_restore {
+                    rbtn = rbtn.disabled(true);
+                }
+                if rbtn.clicked() && can_restore {
+                    restore_item = true;
+                }
+
+                if ui
+                    .button(t_pub(MsgKey::CtxmDone))
+                    .primary()
+                    .small()
+                    .clicked()
+                {
+                    done_clicked = true;
+                }
+            });
+        if done_clicked {
+            if entry.kind == EntryKind::Classic {
+                let trimmed = state.ctx_mgr.edit_title_buf.trim();
+                if trimmed.is_empty() {
+                    apply_title = true; // triggers inline warning, keeps drawer open
                 } else {
+                    if trimmed != eff_title && !state.ctx_mgr.op_busy {
+                        apply_title = true;
+                    }
                     request_close = true;
                 }
+            } else {
+                request_close = true;
             }
-            });
+        }
+    });
 
     if let Some(m) = next_mode_change {
         apply_or_queue_entry(state, &sel_id, m, None);

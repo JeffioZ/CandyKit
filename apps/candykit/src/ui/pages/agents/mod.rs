@@ -445,7 +445,11 @@ fn render_disabled_onboarding(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                 .text_color(p.text3);
                         });
                     });
-                    if ui.button(crate::t_str(MsgKey::AgentsAddKeyBtn)).small().clicked() {
+                    if ui
+                        .button(crate::t_str(MsgKey::AgentsAddKeyBtn))
+                        .small()
+                        .clicked()
+                    {
                         open_key_settings = true;
                     }
                 });
@@ -494,9 +498,19 @@ fn render_detected_row(
                 });
             });
             if detected {
-                pill_tag(ui, p, crate::t_str(MsgKey::AgentsStatusOk), TagTone::Success);
+                pill_tag(
+                    ui,
+                    p,
+                    crate::t_str(MsgKey::AgentsStatusOk),
+                    TagTone::Success,
+                );
             } else {
-                pill_tag(ui, p, crate::t_str(MsgKey::AgentsNotLoggedIn), TagTone::Neutral);
+                pill_tag(
+                    ui,
+                    p,
+                    crate::t_str(MsgKey::AgentsNotLoggedIn),
+                    TagTone::Neutral,
+                );
             }
         });
 }
@@ -698,7 +712,11 @@ fn render_provider_card(
                         .text_size(FS_SUB)
                         .text_color(p.warning)
                         .w(Sizing::FILL);
-                    if ui.button(crate::t_str(MsgKey::AgentsRetryNow)).small().clicked() {
+                    if ui
+                        .button(crate::t_str(MsgKey::AgentsRetryNow))
+                        .small()
+                        .clicked()
+                    {
                         *retry_req = Some(snap.id);
                     }
                 });
@@ -881,158 +899,131 @@ fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) 
     let mut refresh_req = false;
     let mut remove_req = false;
     crate::ui::widgets::right_drawer(ui, p, "agents_detail_drawer", 404.0, |ui| {
-            if drawer_header_leading(ui, p, id.display_name(), |ui| {
-                draw_provider_logo(ui, id, 17.0, p.text2);
-            }) {
-                close_req = true;
-            }
-            ui.scroll()
-                .w_fill()
-                .h(Sizing::FILL)
-                .py(12.0)
-                .pl(14.0)
-                .pr(10.0)
-                .body(|ui| {
-                    ui.column().w_fill().gap(10.0).body(|ui| {
-                        if let Some(err) = &snap.error_message {
-                            let msg = localize_error(err);
-                            ui.alert(&msg).warning();
-                        }
-
-                        sheet_card(
-                            ui,
-                            p,
-                            crate::t_str(MsgKey::AgentsDrawerAcctSection),
-                            |ui| {
-                                drawer_kv_group(ui, |ui| {
-                                    drawer_kv_row(
-                                        ui,
-                                        p,
-                                        crate::t_str(MsgKey::AgentsDrawerAcctLabel),
-                                        &acct,
-                                    );
-                                    if let Some(u) = &snap.usage {
-                                        drawer_kv_row(
-                                            ui,
-                                            p,
-                                            crate::t_str(MsgKey::AgentsDrawerToday),
-                                            &format!(
-                                                "{} · {}",
-                                                format_tokens(u.today_tokens),
-                                                format_usd(u.today_cost_usd)
-                                            ),
-                                        );
-                                        drawer_kv_row(
-                                            ui,
-                                            p,
-                                            crate::t_str(MsgKey::AgentsDrawerWeek),
-                                            &format!(
-                                                "{} · {}",
-                                                format_tokens(u.week_tokens),
-                                                format_usd(u.week_cost_usd)
-                                            ),
-                                        );
-                                    }
-                                });
-                            },
-                        );
-
-                        if !snap.windows.is_empty() {
-                            sheet_card(
-                                ui,
-                                p,
-                                crate::t_str(MsgKey::AgentsDrawerWindows),
-                                |ui| {
-                                    ui.column().w_fill().gap(10.0).body(|ui| {
-                                        for w in &snap.windows {
-                                            render_window_meter(ui, p, w, now);
-                                        }
-                                    });
-                                },
-                            );
-                        }
-
-                        if !snap.cred_path.is_empty() || !snap.log_path.is_empty() {
-                            sheet_card(
-                                ui,
-                                p,
-                                crate::t_str(MsgKey::AgentsDrawerSources),
-                                |ui| {
-                                    ui.column().w_fill().gap(6.0).body(|ui| {
-                                        if !snap.cred_path.is_empty() {
-                                            ui.text(t_pub(
-                                                MsgKey::AgentsDrawerCredPath,
-                                            ))
-                                            .text_size(FS_META)
-                                            .text_color(p.text3);
-                                            render_mono_path_box(
-                                                ui,
-                                                p,
-                                                &snap.cred_path,
-                                                R_CTRL,
-                                            );
-                                        }
-                                        if !snap.log_path.is_empty() {
-                                            ui.text(crate::t_str(MsgKey::AgentsDrawerLogPath))
-                                                .text_size(FS_META)
-                                                .text_color(p.text3);
-                                            render_mono_path_box(
-                                                ui,
-                                                p,
-                                                &snap.log_path,
-                                                R_CTRL,
-                                            );
-                                        }
-                                    });
-                                },
-                            );
-                        }
-                    });
-                });
-
-            ui.separator();
-            ui.row()
-                .w_fill()
-                .justify_between()
-                .items_center()
-                .px(16.0)
-                .py(10.0)
-                .gap(8.0)
-                .body(|ui| {
-                    if multi_for_id {
-                        if ui
-                            .button(t_pub(MsgKey::AgentsKeyClear))
-                            .ghost()
-                            .small()
-                            .clicked()
-                        {
-                            remove_req = true;
-                            close_req = true;
-                        }
-                    } else {
-                        ui.spacer();
+        if drawer_header_leading(ui, p, id.display_name(), |ui| {
+            draw_provider_logo(ui, id, 17.0, p.text2);
+        }) {
+            close_req = true;
+        }
+        ui.scroll()
+            .w_fill()
+            .h(Sizing::FILL)
+            .py(12.0)
+            .pl(14.0)
+            .pr(10.0)
+            .body(|ui| {
+                ui.column().w_fill().gap(10.0).body(|ui| {
+                    if let Some(err) = &snap.error_message {
+                        let msg = localize_error(err);
+                        ui.alert(&msg).warning();
                     }
-                    ui.row().items_center().gap(8.0).body(|ui| {
-                        if ui
-                            .button(t_pub(MsgKey::BtnClose))
-                            .outline()
-                            .small()
-                            .clicked()
-                        {
-                            close_req = true;
-                        }
-                        if ui
-                            .button(t_pub(MsgKey::AgentsBtnRefresh))
-                            .primary()
-                            .small()
-                            .clicked()
-                        {
-                            refresh_req = true;
-                            close_req = true;
-                        }
+
+                    sheet_card(ui, p, crate::t_str(MsgKey::AgentsDrawerAcctSection), |ui| {
+                        drawer_kv_group(ui, |ui| {
+                            drawer_kv_row(
+                                ui,
+                                p,
+                                crate::t_str(MsgKey::AgentsDrawerAcctLabel),
+                                &acct,
+                            );
+                            if let Some(u) = &snap.usage {
+                                drawer_kv_row(
+                                    ui,
+                                    p,
+                                    crate::t_str(MsgKey::AgentsDrawerToday),
+                                    &format!(
+                                        "{} · {}",
+                                        format_tokens(u.today_tokens),
+                                        format_usd(u.today_cost_usd)
+                                    ),
+                                );
+                                drawer_kv_row(
+                                    ui,
+                                    p,
+                                    crate::t_str(MsgKey::AgentsDrawerWeek),
+                                    &format!(
+                                        "{} · {}",
+                                        format_tokens(u.week_tokens),
+                                        format_usd(u.week_cost_usd)
+                                    ),
+                                );
+                            }
+                        });
                     });
+
+                    if !snap.windows.is_empty() {
+                        sheet_card(ui, p, crate::t_str(MsgKey::AgentsDrawerWindows), |ui| {
+                            ui.column().w_fill().gap(10.0).body(|ui| {
+                                for w in &snap.windows {
+                                    render_window_meter(ui, p, w, now);
+                                }
+                            });
+                        });
+                    }
+
+                    if !snap.cred_path.is_empty() || !snap.log_path.is_empty() {
+                        sheet_card(ui, p, crate::t_str(MsgKey::AgentsDrawerSources), |ui| {
+                            ui.column().w_fill().gap(6.0).body(|ui| {
+                                if !snap.cred_path.is_empty() {
+                                    ui.text(t_pub(MsgKey::AgentsDrawerCredPath))
+                                        .text_size(FS_META)
+                                        .text_color(p.text3);
+                                    render_mono_path_box(ui, p, &snap.cred_path, R_CTRL);
+                                }
+                                if !snap.log_path.is_empty() {
+                                    ui.text(crate::t_str(MsgKey::AgentsDrawerLogPath))
+                                        .text_size(FS_META)
+                                        .text_color(p.text3);
+                                    render_mono_path_box(ui, p, &snap.log_path, R_CTRL);
+                                }
+                            });
+                        });
+                    }
                 });
             });
+
+        ui.separator();
+        ui.row()
+            .w_fill()
+            .justify_between()
+            .items_center()
+            .px(16.0)
+            .py(10.0)
+            .gap(8.0)
+            .body(|ui| {
+                if multi_for_id {
+                    if ui
+                        .button(t_pub(MsgKey::AgentsKeyClear))
+                        .ghost()
+                        .small()
+                        .clicked()
+                    {
+                        remove_req = true;
+                        close_req = true;
+                    }
+                } else {
+                    ui.spacer();
+                }
+                ui.row().items_center().gap(8.0).body(|ui| {
+                    if ui
+                        .button(t_pub(MsgKey::BtnClose))
+                        .outline()
+                        .small()
+                        .clicked()
+                    {
+                        close_req = true;
+                    }
+                    if ui
+                        .button(t_pub(MsgKey::AgentsBtnRefresh))
+                        .primary()
+                        .small()
+                        .clicked()
+                    {
+                        refresh_req = true;
+                        close_req = true;
+                    }
+                });
+            });
+    });
 
     if remove_req {
         state.agents.store.remove_by_key(&snap_key);
@@ -1065,217 +1056,196 @@ fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
     let mut clear_req: Option<AgentProviderId> = None;
 
     crate::ui::widgets::right_drawer(ui, p, "agents_settings_drawer", 404.0, |ui| {
-            if drawer_header(ui, p, crate::t_str(MsgKey::FeatureSettings)) {
-                close_req = true;
-            }
+        if drawer_header(ui, p, crate::t_str(MsgKey::FeatureSettings)) {
+            close_req = true;
+        }
 
-            ui.scroll()
-                .w_fill()
-                .h(Sizing::FILL)
-                .py(12.0)
-                .pl(14.0)
-                .pr(10.0)
-                .body(|ui| {
-                    ui.column().w_fill().gap(10.0).body(|ui| {
-                        // Master switch
-                        sheet_list_card(ui, p, "", |ui| {
-                            if setting_switch_row(
+        ui.scroll()
+            .w_fill()
+            .h(Sizing::FILL)
+            .py(12.0)
+            .pl(14.0)
+            .pr(10.0)
+            .body(|ui| {
+                ui.column().w_fill().gap(10.0).body(|ui| {
+                    // Master switch
+                    sheet_list_card(ui, p, "", |ui| {
+                        if setting_switch_row(
+                            ui,
+                            p,
+                            crate::t_str(MsgKey::AgentsEnableTitle),
+                            Some(crate::t_str(MsgKey::AgentsEnableDesc)),
+                            false,
+                            &mut cfg.enabled,
+                            None,
+                        ) {
+                            cfg_changed = true;
+                        }
+                    });
+
+                    // Local CLI & Integration sources
+                    sheet_list_card(ui, p, crate::t_str(MsgKey::AgentsSetCliGroup), |ui| {
+                        for id in [
+                            AgentProviderId::Antigravity,
+                            AgentProviderId::ClaudeCode,
+                            AgentProviderId::CodexCli,
+                            AgentProviderId::GitHubCopilot,
+                        ] {
+                            let mut on = cfg.enabled_providers.contains(&id);
+                            let sub = if detected.is_detected(id) {
+                                t_pub(MsgKey::AgentsStatusOk)
+                            } else {
+                                t_pub(MsgKey::AgentsNotLoggedIn)
+                            };
+                            if setting_switch_row_leading(
                                 ui,
                                 p,
-                                crate::t_str(MsgKey::AgentsEnableTitle),
-                                Some(crate::t_str(MsgKey::AgentsEnableDesc)),
+                                id.display_name(),
+                                Some(&sub),
                                 false,
-                                &mut cfg.enabled,
+                                &mut on,
                                 None,
+                                |ui| {
+                                    draw_provider_logo(ui, id, 16.0, p.text2);
+                                },
                             ) {
+                                if on {
+                                    if !cfg.enabled_providers.contains(&id) {
+                                        cfg.enabled_providers.push(id);
+                                    }
+                                } else {
+                                    cfg.enabled_providers.retain(|x| *x != id);
+                                }
                                 cfg_changed = true;
                             }
-                        });
-
-                        // Local CLI & Integration sources
-                        sheet_list_card(
+                        }
+                        // Probe-only Gemini CLI status row
+                        setting_row_leading(
                             ui,
                             p,
-                            crate::t_str(MsgKey::AgentsSetCliGroup),
+                            AgentProviderId::GeminiCli.display_name(),
+                            Some(crate::t_str(MsgKey::AgentsNotLoggedIn)),
+                            false,
                             |ui| {
-                                for id in [
-                                    AgentProviderId::Antigravity,
-                                    AgentProviderId::ClaudeCode,
-                                    AgentProviderId::CodexCli,
-                                    AgentProviderId::GitHubCopilot,
-                                ] {
-                                    let mut on = cfg.enabled_providers.contains(&id);
-                                    let sub = if detected.is_detected(id) {
-                                        t_pub(MsgKey::AgentsStatusOk)
-                                    } else {
-                                        t_pub(MsgKey::AgentsNotLoggedIn)
-                                    };
-                                    if setting_switch_row_leading(
-                                        ui,
-                                        p,
-                                        id.display_name(),
-                                        Some(&sub),
-                                        false,
-                                        &mut on,
-                                        None,
-                                        |ui| {
-                                            draw_provider_logo(ui, id, 16.0, p.text2);
-                                        },
-                                    ) {
-                                        if on {
-                                            if !cfg.enabled_providers.contains(&id) {
-                                                cfg.enabled_providers.push(id);
-                                            }
-                                        } else {
-                                            cfg.enabled_providers.retain(|x| *x != id);
-                                        }
-                                        cfg_changed = true;
-                                    }
-                                }
-                                // Probe-only Gemini CLI status row
-                                setting_row_leading(
-                                    ui,
-                                    p,
-                                    AgentProviderId::GeminiCli.display_name(),
-                                    Some(crate::t_str(MsgKey::AgentsNotLoggedIn)),
-                                    false,
-                                    |ui| {
-                                        draw_provider_logo(
-                                            ui,
-                                            AgentProviderId::GeminiCli,
-                                            16.0,
-                                            p.text2,
-                                        );
-                                    },
-                                    |ui| {
-                                        pill_tag(
-                                            ui,
-                                            p,
-                                            crate::t_str(MsgKey::AgentsNotLoggedIn),
-                                            TagTone::Neutral,
-                                        );
-                                    },
-                                );
+                                draw_provider_logo(ui, AgentProviderId::GeminiCli, 16.0, p.text2);
                             },
-                        );
-
-                        // API Key balances (OpenRouter & DeepSeek)
-                        sheet_card(ui, p, crate::t_str(MsgKey::AgentsSetApikeyGroup), |ui| {
-                            ui.column().w_fill().gap(10.0).body(|ui| {
-                                render_apikey_block(
-                                    ui,
-                                    p,
-                                    AgentProviderId::OpenRouter,
-                                    &mut state.agents.openrouter_input,
-                                    state.agents.openrouter_saved,
-                                    state.agents.verifying_key
-                                        == Some(AgentProviderId::OpenRouter),
-                                    &mut verify_req,
-                                    &mut clear_req,
-                                );
-                                row_divider(ui, p);
-                                render_apikey_block(
-                                    ui,
-                                    p,
-                                    AgentProviderId::DeepSeek,
-                                    &mut state.agents.deepseek_input,
-                                    state.agents.deepseek_saved,
-                                    state.agents.verifying_key
-                                        == Some(AgentProviderId::DeepSeek),
-                                    &mut verify_req,
-                                    &mut clear_req,
-                                );
-                                if let Some(err) = &state.agents.key_error {
-                                    let msg = localize_error(err);
-                                    ui.text(&msg)
-                                        .text_size(FS_META)
-                                        .text_color(p.error);
-                                }
-                            });
-                        });
-
-                        // Refresh & Display
-                        sheet_list_card(
-                            ui,
-                            p,
-                            crate::t_str(MsgKey::AgentsSetRefreshGroup),
                             |ui| {
-                                if setting_switch_row(
+                                pill_tag(
                                     ui,
                                     p,
-                                    crate::t_str(MsgKey::AgentsSetRefreshOpen),
-                                    Some(crate::t_str(MsgKey::AgentsSetRefreshOpenSub)),
-                                    false,
-                                    &mut cfg.refresh_on_open,
-                                    None,
-                                ) {
-                                    cfg_changed = true;
-                                }
-                                if setting_switch_row(
-                                    ui,
-                                    p,
-                                    crate::t_str(MsgKey::AgentsSetHideAcct),
-                                    None,
-                                    false,
-                                    &mut cfg.hide_accounts,
-                                    None,
-                                ) {
-                                    cfg_changed = true;
-                                }
-                                let labels = [
-                                    t_pub(MsgKey::AgentsInterval15m),
-                                    t_pub(MsgKey::AgentsInterval30m),
-                                    t_pub(MsgKey::AgentsIntervalManual),
-                                ];
-                                let label_refs: [&str; 3] =
-                                    [&labels[0], &labels[1], &labels[2]];
-                                let idx = AgentSyncInterval::ALL
-                                    .iter()
-                                    .position(|&x| x == cfg.sync_interval)
-                                    .unwrap_or(0);
-                                setting_row(
-                                    ui,
-                                    p,
-                                    crate::t_str(MsgKey::AgentsSetInterval),
-                                    Some(crate::t_str(MsgKey::AgentsSetIntervalSub)),
-                                    false,
-                                    |ui| {
-                                        if let Some(new_idx) = select_index(
-                                            ui,
-                                            idx,
-                                            &label_refs,
-                                            Sizing::Fixed(W_CTRL_SM),
-                                            false,
-                                            None,
-                                        ) {
-                                            cfg.sync_interval =
-                                                AgentSyncInterval::ALL[new_idx];
-                                            cfg_changed = true;
-                                        }
-                                    },
+                                    crate::t_str(MsgKey::AgentsNotLoggedIn),
+                                    TagTone::Neutral,
                                 );
                             },
                         );
                     });
-                });
 
-            ui.separator();
-            ui.row()
-                .w_fill()
-                .justify_end()
-                .px(16.0)
-                .py(10.0)
-                .body(|ui| {
-                    if ui
-                        .button(t_pub(MsgKey::BtnClose))
-                        .primary()
-                        .small()
-                        .clicked()
-                    {
-                        close_req = true;
-                    }
+                    // API Key balances (OpenRouter & DeepSeek)
+                    sheet_card(ui, p, crate::t_str(MsgKey::AgentsSetApikeyGroup), |ui| {
+                        ui.column().w_fill().gap(10.0).body(|ui| {
+                            render_apikey_block(
+                                ui,
+                                p,
+                                AgentProviderId::OpenRouter,
+                                &mut state.agents.openrouter_input,
+                                state.agents.openrouter_saved,
+                                state.agents.verifying_key == Some(AgentProviderId::OpenRouter),
+                                &mut verify_req,
+                                &mut clear_req,
+                            );
+                            row_divider(ui, p);
+                            render_apikey_block(
+                                ui,
+                                p,
+                                AgentProviderId::DeepSeek,
+                                &mut state.agents.deepseek_input,
+                                state.agents.deepseek_saved,
+                                state.agents.verifying_key == Some(AgentProviderId::DeepSeek),
+                                &mut verify_req,
+                                &mut clear_req,
+                            );
+                            if let Some(err) = &state.agents.key_error {
+                                let msg = localize_error(err);
+                                ui.text(&msg).text_size(FS_META).text_color(p.error);
+                            }
+                        });
+                    });
+
+                    // Refresh & Display
+                    sheet_list_card(ui, p, crate::t_str(MsgKey::AgentsSetRefreshGroup), |ui| {
+                        if setting_switch_row(
+                            ui,
+                            p,
+                            crate::t_str(MsgKey::AgentsSetRefreshOpen),
+                            Some(crate::t_str(MsgKey::AgentsSetRefreshOpenSub)),
+                            false,
+                            &mut cfg.refresh_on_open,
+                            None,
+                        ) {
+                            cfg_changed = true;
+                        }
+                        if setting_switch_row(
+                            ui,
+                            p,
+                            crate::t_str(MsgKey::AgentsSetHideAcct),
+                            None,
+                            false,
+                            &mut cfg.hide_accounts,
+                            None,
+                        ) {
+                            cfg_changed = true;
+                        }
+                        let labels = [
+                            t_pub(MsgKey::AgentsInterval15m),
+                            t_pub(MsgKey::AgentsInterval30m),
+                            t_pub(MsgKey::AgentsIntervalManual),
+                        ];
+                        let label_refs: [&str; 3] = [&labels[0], &labels[1], &labels[2]];
+                        let idx = AgentSyncInterval::ALL
+                            .iter()
+                            .position(|&x| x == cfg.sync_interval)
+                            .unwrap_or(0);
+                        setting_row(
+                            ui,
+                            p,
+                            crate::t_str(MsgKey::AgentsSetInterval),
+                            Some(crate::t_str(MsgKey::AgentsSetIntervalSub)),
+                            false,
+                            |ui| {
+                                if let Some(new_idx) = select_index(
+                                    ui,
+                                    idx,
+                                    &label_refs,
+                                    Sizing::Fixed(W_CTRL_SM),
+                                    false,
+                                    None,
+                                ) {
+                                    cfg.sync_interval = AgentSyncInterval::ALL[new_idx];
+                                    cfg_changed = true;
+                                }
+                            },
+                        );
+                    });
                 });
             });
+
+        ui.separator();
+        ui.row()
+            .w_fill()
+            .justify_end()
+            .px(16.0)
+            .py(10.0)
+            .body(|ui| {
+                if ui
+                    .button(t_pub(MsgKey::BtnClose))
+                    .primary()
+                    .small()
+                    .clicked()
+                {
+                    close_req = true;
+                }
+            });
+    });
 
     if cfg_changed {
         let _ = edit_config(|c| c.agent_usage = cfg);

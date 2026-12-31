@@ -55,7 +55,10 @@ pub fn run_self_elevated(
 
     let w_verb = wide("runas");
     let w_exe = wide(&exe.to_string_lossy());
-    let w_params = wide(&format!("{cli_flag} \"{}\"", payload_path.to_string_lossy()));
+    let w_params = wide(&format!(
+        "{cli_flag} \"{}\"",
+        payload_path.to_string_lossy()
+    ));
     let mut sei = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS,

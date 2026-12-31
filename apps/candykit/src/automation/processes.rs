@@ -36,7 +36,8 @@ pub(crate) fn list_running_processes(
         }
     }
 
-    let mut targets: Vec<auto::ProcessTarget> = Vec::with_capacity(non_self_counts.len() + selected.len());
+    let mut targets: Vec<auto::ProcessTarget> =
+        Vec::with_capacity(non_self_counts.len() + selected.len());
     let mut seen_keys: std::collections::HashSet<String> =
         std::collections::HashSet::with_capacity(non_self_counts.len() + selected.len());
     for name in snapshot.names() {

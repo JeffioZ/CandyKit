@@ -266,7 +266,15 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                 }
                                 text_col.body(|ui| {
                                     ui.row().w_fill().items_center().gap(6.0).body(|ui| {
-                                        crate::ui::widgets::truncated_text(ui, &item.title, FS_BODY, p.text1, true, false, 18);
+                                        crate::ui::widgets::truncated_text(
+                                            ui,
+                                            &item.title,
+                                            FS_BODY,
+                                            p.text1,
+                                            true,
+                                            false,
+                                            18,
+                                        );
                                         let (src_lbl, src_tone) = if item.is_builtin {
                                             (t_pub(MsgKey::CtxNewFilterSystem), TagTone::Neutral)
                                         } else if is_custom {
@@ -289,7 +297,9 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                     } else {
                                         item.publisher.clone()
                                     };
-                                    crate::ui::widgets::truncated_text(ui, &sub, FS_SUB, p.text3, false, false, 24);
+                                    crate::ui::widgets::truncated_text(
+                                        ui, &sub, FS_SUB, p.text3, false, false, 24,
+                                    );
                                 });
                             });
                         if row_resp.clicked() {
@@ -413,58 +423,65 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                             .gap(12.0)
                             .body(|ui| {
                                 // Quick presets card
-                                sheet_card(ui, p, crate::t_str(MsgKey::CtxSendtoPresetsLabel), |ui| {
-                                    let presets = [
-                                        (
-                                            "notepad",
-                                            MsgKey::CtxmSendtoPresetNotepad,
-                                            "%SystemRoot%\\System32\\notepad.exe",
-                                            false,
-                                        ),
-                                        (
-                                            "desktop",
-                                            MsgKey::CtxmSendtoPresetDesktop,
-                                            "%USERPROFILE%\\Desktop",
-                                            true,
-                                        ),
-                                        (
-                                            "downloads",
-                                            MsgKey::CtxmSendtoPresetDownloads,
-                                            "%USERPROFILE%\\Downloads",
-                                            true,
-                                        ),
-                                        (
-                                            "documents",
-                                            MsgKey::CtxmSendtoPresetDocuments,
-                                            "%USERPROFILE%\\Documents",
-                                            true,
-                                        ),
-                                    ];
-                                    ui.flow().w_fill().gap(6.0).body(|ui| {
-                                        for (key, lbl_key, raw_target, is_folder) in presets {
-                                            let lbl = t_pub(lbl_key);
-                                            let expanded = crate::reg::expand_env_vars(raw_target);
-                                            let active =
-                                                drawer.target_path.eq_ignore_ascii_case(&expanded);
-                                            if chip_button(
-                                                ui,
-                                                ("st_preset", key),
-                                                p,
-                                                &lbl,
-                                                active,
-                                                None,
+                                sheet_card(
+                                    ui,
+                                    p,
+                                    crate::t_str(MsgKey::CtxSendtoPresetsLabel),
+                                    |ui| {
+                                        let presets = [
+                                            (
+                                                "notepad",
+                                                MsgKey::CtxmSendtoPresetNotepad,
+                                                "%SystemRoot%\\System32\\notepad.exe",
                                                 false,
-                                                state.reduced_motion,
-                                            ) {
-                                                drawer.is_folder = is_folder;
-                                                drawer.target_path = expanded;
-                                                drawer.name = lbl;
-                                                drawer.args.clear();
-                                                drawer.error = None;
+                                            ),
+                                            (
+                                                "desktop",
+                                                MsgKey::CtxmSendtoPresetDesktop,
+                                                "%USERPROFILE%\\Desktop",
+                                                true,
+                                            ),
+                                            (
+                                                "downloads",
+                                                MsgKey::CtxmSendtoPresetDownloads,
+                                                "%USERPROFILE%\\Downloads",
+                                                true,
+                                            ),
+                                            (
+                                                "documents",
+                                                MsgKey::CtxmSendtoPresetDocuments,
+                                                "%USERPROFILE%\\Documents",
+                                                true,
+                                            ),
+                                        ];
+                                        ui.flow().w_fill().gap(6.0).body(|ui| {
+                                            for (key, lbl_key, raw_target, is_folder) in presets {
+                                                let lbl = t_pub(lbl_key);
+                                                let expanded =
+                                                    crate::reg::expand_env_vars(raw_target);
+                                                let active = drawer
+                                                    .target_path
+                                                    .eq_ignore_ascii_case(&expanded);
+                                                if chip_button(
+                                                    ui,
+                                                    ("st_preset", key),
+                                                    p,
+                                                    &lbl,
+                                                    active,
+                                                    None,
+                                                    false,
+                                                    state.reduced_motion,
+                                                ) {
+                                                    drawer.is_folder = is_folder;
+                                                    drawer.target_path = expanded;
+                                                    drawer.name = lbl;
+                                                    drawer.args.clear();
+                                                    drawer.error = None;
+                                                }
                                             }
-                                        }
-                                    });
-                                });
+                                        });
+                                    },
+                                );
 
                                 // Form card
                                 sheet_card(ui, p, "", |ui| {
@@ -509,7 +526,10 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                             {
                                                 drawer.error = None;
                                             }
-                                            if ui.button(crate::t_str(MsgKey::BtnBrowse)).small().clicked()
+                                            if ui
+                                                .button(crate::t_str(MsgKey::BtnBrowse))
+                                                .small()
+                                                .clicked()
                                             {
                                                 browse_req = Some(drawer.is_folder);
                                             }
@@ -538,7 +558,9 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                                 .text_color(p.text2);
                                             if ui
                                                 .text_input(&mut drawer.args)
-                                                .placeholder(crate::t_str(MsgKey::CtxSendtoFieldArgsPh))
+                                                .placeholder(crate::t_str(
+                                                    MsgKey::CtxSendtoFieldArgsPh,
+                                                ))
                                                 .small()
                                                 .w_fill()
                                                 .changed()

@@ -83,118 +83,100 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let mut save_now = false;
     let mut want_browse_exe = false;
     let drawn = crate::ui::widgets::right_drawer(ui, p, "auto_drawer", 404.0, |ui| {
-            let Some(drawer) = state.auto_drawer.as_mut() else {
-                return;
-            };
+        let Some(drawer) = state.auto_drawer.as_mut() else {
+            return;
+        };
 
-            // ---- Drawer Header ---------------------------------
-            ui.row()
-                .w_fill()
-                .justify_between()
-                .items_center()
-                .gap(8.0)
-                .pb(10.0)
-                .body(|ui| {
-                    ui.row().w(Sizing::FILL).items_center().gap(6.0).body(|ui| {
-                        if drawer.picker_open {
-                            let back_tip = t_pub(MsgKey::BtnBackEdit);
-                            if ghost_icon_btn(
-                                ui,
-                                p,
-                                IconName::ChevronLeft,
-                                &back_tip,
-                                false,
-                                false,
-                            ) {
-                                drawer.draft.processes = drawer.picker_backup.clone();
-                                drawer.picker_open = false;
-                                drawer.picker_flip = !drawer.picker_flip;
-                                crate::app::AppRuntime::global()
-                                    .tasks()
-                                    .cancel(SLOT_AUTO_PICKER);
-                            }
-                            let title = t_pub(MsgKey::ProcessPickerHeading);
-                            let mut t_el = ui
-                                .text(&title)
-                                .w(Sizing::FILL)
-                                .text_size(FS_MODAL)
-                                .font_semibold()
-                                .text_color(p.text1)
-                                .truncate();
-                            if crate::ui::widgets::text_display_cols(&title) >= 14 {
-                                t_el = t_el.tooltip(&title);
-                            }
-                            drop(t_el);
-                        } else {
-                            let title = if drawer.editing_id.is_some() {
-                                t_pub(MsgKey::AutomationEditTitle)
-                            } else {
-                                t_pub(MsgKey::AutomationNewTitle)
-                            };
-                            let mut t_el = ui
-                                .text(&title)
-                                .w(Sizing::FILL)
-                                .text_size(FS_MODAL)
-                                .font_semibold()
-                                .text_color(p.text1)
-                                .truncate();
-                            if crate::ui::widgets::text_display_cols(&title) >= 14 {
-                                t_el = t_el.tooltip(&title);
-                            }
-                            drop(t_el);
-                        }
-                    });
-
-                    if !drawer.picker_open
-                        && ghost_icon_btn(
-                            ui,
-                            p,
-                            IconName::Close,
-                            crate::t_str(MsgKey::BtnClose),
-                            false,
-                            false,
-                        )
-                    {
-                        request_close = true;
-                    }
-                });
-
-            ui.separator();
-
-            let raw_sub = ui.animate_with(
-                "auto_picker_subview",
-                if drawer.picker_flip { 1.0 } else { 0.0 },
-                decel(0.14, state.reduced_motion),
-            );
-            let sub_t = if drawer.picker_flip {
-                raw_sub
-            } else {
-                1.0 - raw_sub
-            };
-            let sub_opacity = (0.40 + 0.60 * sub_t).clamp(0.0, 1.0);
-            ui.column()
-                .w_fill()
-                .h(Sizing::FILL)
-                .opacity(sub_opacity)
-                .body(|ui| {
+        // ---- Drawer Header ---------------------------------
+        ui.row()
+            .w_fill()
+            .justify_between()
+            .items_center()
+            .gap(8.0)
+            .pb(10.0)
+            .body(|ui| {
+                ui.row().w(Sizing::FILL).items_center().gap(6.0).body(|ui| {
                     if drawer.picker_open {
-                        render_inline_process_picker(
-                            ui,
-                            p,
-                            drawer,
-                            &mut want_browse_exe,
-                        );
+                        let back_tip = t_pub(MsgKey::BtnBackEdit);
+                        if ghost_icon_btn(ui, p, IconName::ChevronLeft, &back_tip, false, false) {
+                            drawer.draft.processes = drawer.picker_backup.clone();
+                            drawer.picker_open = false;
+                            drawer.picker_flip = !drawer.picker_flip;
+                            crate::app::AppRuntime::global()
+                                .tasks()
+                                .cancel(SLOT_AUTO_PICKER);
+                        }
+                        let title = t_pub(MsgKey::ProcessPickerHeading);
+                        let mut t_el = ui
+                            .text(&title)
+                            .w(Sizing::FILL)
+                            .text_size(FS_MODAL)
+                            .font_semibold()
+                            .text_color(p.text1)
+                            .truncate();
+                        if crate::ui::widgets::text_display_cols(&title) >= 14 {
+                            t_el = t_el.tooltip(&title);
+                        }
+                        drop(t_el);
                     } else {
-                        render_auto_form(
-                            ui,
-                            p,
-                            drawer,
-                            &mut request_close,
-                            &mut save_now,
-                        );
+                        let title = if drawer.editing_id.is_some() {
+                            t_pub(MsgKey::AutomationEditTitle)
+                        } else {
+                            t_pub(MsgKey::AutomationNewTitle)
+                        };
+                        let mut t_el = ui
+                            .text(&title)
+                            .w(Sizing::FILL)
+                            .text_size(FS_MODAL)
+                            .font_semibold()
+                            .text_color(p.text1)
+                            .truncate();
+                        if crate::ui::widgets::text_display_cols(&title) >= 14 {
+                            t_el = t_el.tooltip(&title);
+                        }
+                        drop(t_el);
                     }
                 });
+
+                if !drawer.picker_open
+                    && ghost_icon_btn(
+                        ui,
+                        p,
+                        IconName::Close,
+                        crate::t_str(MsgKey::BtnClose),
+                        false,
+                        false,
+                    )
+                {
+                    request_close = true;
+                }
             });
+
+        ui.separator();
+
+        let raw_sub = ui.animate_with(
+            "auto_picker_subview",
+            if drawer.picker_flip { 1.0 } else { 0.0 },
+            decel(0.14, state.reduced_motion),
+        );
+        let sub_t = if drawer.picker_flip {
+            raw_sub
+        } else {
+            1.0 - raw_sub
+        };
+        let sub_opacity = (0.40 + 0.60 * sub_t).clamp(0.0, 1.0);
+        ui.column()
+            .w_fill()
+            .h(Sizing::FILL)
+            .opacity(sub_opacity)
+            .body(|ui| {
+                if drawer.picker_open {
+                    render_inline_process_picker(ui, p, drawer, &mut want_browse_exe);
+                } else {
+                    render_auto_form(ui, p, drawer, &mut request_close, &mut save_now);
+                }
+            });
+    });
 
     if want_browse_exe {
         crate::ui::prepare_file_dialog(ui, state);
@@ -407,217 +389,223 @@ fn render_auto_form(
             if has_trigger_fields {
                 let d = &mut drawer.draft;
                 let err_slot = &mut drawer.error;
-                sheet_card(ui, p, crate::t_str(MsgKey::AutomationTriggerConditions), |ui| {
-                    if is_once {
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .gap(6.0)
-                            .body(|ui| {
-                                ui.text(crate::t_str(MsgKey::AutoDateTime))
-                                    .text_size(FS_CTRL)
-                                    .font_medium()
-                                    .text_color(p.text1);
-                                ui.row().items_center().gap(6.0).body(|ui| {
-                                    let mut date_opt = parse_cpui_date(&d.date);
-                                    if ui.date_picker(&mut date_opt).w(124.0).changed()
-                                        && let Some(dt) = date_opt
-                                    {
-                                        d.date = format_cpui_date(dt);
-                                        *err_slot = None;
-                                    }
+                sheet_card(
+                    ui,
+                    p,
+                    crate::t_str(MsgKey::AutomationTriggerConditions),
+                    |ui| {
+                        if is_once {
+                            ui.row()
+                                .w_fill()
+                                .justify_between()
+                                .items_center()
+                                .gap(6.0)
+                                .body(|ui| {
+                                    ui.text(crate::t_str(MsgKey::AutoDateTime))
+                                        .text_size(FS_CTRL)
+                                        .font_medium()
+                                        .text_color(p.text1);
+                                    ui.row().items_center().gap(6.0).body(|ui| {
+                                        let mut date_opt = parse_cpui_date(&d.date);
+                                        if ui.date_picker(&mut date_opt).w(124.0).changed()
+                                            && let Some(dt) = date_opt
+                                        {
+                                            d.date = format_cpui_date(dt);
+                                            *err_slot = None;
+                                        }
+                                        if time_hhmm_input(ui, &mut d.time, "23:30", None) {
+                                            *err_slot = None;
+                                        }
+                                    });
+                                });
+                        }
+
+                        if is_daily || is_weekly {
+                            ui.row()
+                                .w_fill()
+                                .justify_between()
+                                .items_center()
+                                .body(|ui| {
+                                    ui.text(crate::t_str(MsgKey::AutoExecTime24))
+                                        .text_size(FS_CTRL)
+                                        .font_medium()
+                                        .text_color(p.text1);
                                     if time_hhmm_input(ui, &mut d.time, "23:30", None) {
                                         *err_slot = None;
                                     }
                                 });
-                            });
-                    }
+                        }
 
-                    if is_daily || is_weekly {
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .body(|ui| {
-                                ui.text(crate::t_str(MsgKey::AutoExecTime24))
-                                    .text_size(FS_CTRL)
-                                    .font_medium()
-                                    .text_color(p.text1);
-                                if time_hhmm_input(ui, &mut d.time, "23:30", None) {
-                                    *err_slot = None;
-                                }
-                            });
-                    }
-
-                    if is_time_window {
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .body(|ui| {
-                                ui.text(crate::t_str(MsgKey::AutoActiveWindow))
-                                    .text_size(FS_CTRL)
-                                    .font_medium()
-                                    .text_color(p.text1);
-                                ui.row().items_center().gap(6.0).body(|ui| {
-                                    time_hhmm_input(ui, &mut d.time, "09:00", None);
-                                    ui.text("–").text_color(p.text3);
-                                    time_hhmm_input(ui, &mut d.end_time, "18:00", None);
-                                });
-                            });
-                    }
-
-                    if is_time_window || is_weekly {
-                        ui.column().w_fill().gap(6.0).body(|ui| {
+                        if is_time_window {
                             ui.row()
                                 .w_fill()
                                 .justify_between()
                                 .items_center()
                                 .body(|ui| {
-                                    ui.text(crate::t_str(MsgKey::AutoWeekdays))
-                                        .text_size(FS_SUB)
+                                    ui.text(crate::t_str(MsgKey::AutoActiveWindow))
+                                        .text_size(FS_CTRL)
                                         .font_medium()
-                                        .text_color(p.text2);
-                                    ui.row().gap(4.0).body(|ui| {
-                                        if ghost_accent_btn(
-                                            ui,
-                                            p,
-                                            crate::t_str(MsgKey::AutomationDaysWorkdays),
-                                            None,
-                                        ) {
-                                            d.days = vec![
-                                                "mon".into(),
-                                                "tue".into(),
-                                                "wed".into(),
-                                                "thu".into(),
-                                                "fri".into(),
-                                            ];
-                                        }
-                                        if ghost_accent_btn(
-                                            ui,
-                                            p,
-                                            crate::t_str(MsgKey::AutomationDaysEveryday),
-                                            None,
-                                        ) {
-                                            d.days = WEEKDAYS
-                                                .iter()
-                                                .map(|(k, _)| (*k).to_string())
-                                                .collect();
-                                        }
+                                        .text_color(p.text1);
+                                    ui.row().items_center().gap(6.0).body(|ui| {
+                                        time_hhmm_input(ui, &mut d.time, "09:00", None);
+                                        ui.text("–").text_color(p.text3);
+                                        time_hhmm_input(ui, &mut d.end_time, "18:00", None);
                                     });
                                 });
-                            ui.flow().w_fill().gap(4.0).body(|ui| {
-                                let reduced = ui.theme().motion == 0.0;
-                                for (day_key, lbl_key) in WEEKDAYS {
-                                    let on = d.days.iter().any(|x| x == day_key);
-                                    if day_chip(ui, day_key, p, &t_pub(lbl_key), on, reduced) {
-                                        if on {
-                                            d.days.retain(|x| x != day_key);
-                                        } else {
-                                            d.days.push(day_key.to_string());
+                        }
+
+                        if is_time_window || is_weekly {
+                            ui.column().w_fill().gap(6.0).body(|ui| {
+                                ui.row()
+                                    .w_fill()
+                                    .justify_between()
+                                    .items_center()
+                                    .body(|ui| {
+                                        ui.text(crate::t_str(MsgKey::AutoWeekdays))
+                                            .text_size(FS_SUB)
+                                            .font_medium()
+                                            .text_color(p.text2);
+                                        ui.row().gap(4.0).body(|ui| {
+                                            if ghost_accent_btn(
+                                                ui,
+                                                p,
+                                                crate::t_str(MsgKey::AutomationDaysWorkdays),
+                                                None,
+                                            ) {
+                                                d.days = vec![
+                                                    "mon".into(),
+                                                    "tue".into(),
+                                                    "wed".into(),
+                                                    "thu".into(),
+                                                    "fri".into(),
+                                                ];
+                                            }
+                                            if ghost_accent_btn(
+                                                ui,
+                                                p,
+                                                crate::t_str(MsgKey::AutomationDaysEveryday),
+                                                None,
+                                            ) {
+                                                d.days = WEEKDAYS
+                                                    .iter()
+                                                    .map(|(k, _)| (*k).to_string())
+                                                    .collect();
+                                            }
+                                        });
+                                    });
+                                ui.flow().w_fill().gap(4.0).body(|ui| {
+                                    let reduced = ui.theme().motion == 0.0;
+                                    for (day_key, lbl_key) in WEEKDAYS {
+                                        let on = d.days.iter().any(|x| x == day_key);
+                                        if day_chip(ui, day_key, p, &t_pub(lbl_key), on, reduced) {
+                                            if on {
+                                                d.days.retain(|x| x != day_key);
+                                            } else {
+                                                d.days.push(day_key.to_string());
+                                            }
                                         }
                                     }
-                                }
+                                });
                             });
-                        });
-                    }
-
-                    if is_battery {
-                        let mut level = d.battery_level.clamp(1, 95);
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .body(|ui| {
-                                ui.text(crate::t_str(MsgKey::AutomationBatteryLevel))
-                                    .text_size(FS_CTRL)
-                                    .font_medium()
-                                    .text_color(p.text1);
-                                if int_input(ui, "auto_bat_level", &mut level, 1, 95, None) {
-                                    d.battery_level = level;
-                                }
-                            });
-                    }
-
-                    if is_proc_trig {
-                        let logic_keys = rules::logic_keys();
-                        let logic_labels: Vec<String> =
-                            logic_keys.iter().map(|k| rules::logic_label(k)).collect();
-                        let logic_refs: Vec<&str> =
-                            logic_labels.iter().map(String::as_str).collect();
-                        if d.process_logic.is_empty() {
-                            d.process_logic = auto::LOGIC_ANY.into();
                         }
-                        let logic_idx = logic_keys
-                            .iter()
-                            .position(|k| *k == d.process_logic)
-                            .unwrap_or(0);
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .body(|ui| {
-                                ui.text(crate::t_str(MsgKey::AutoMatchLogic))
-                                    .text_size(FS_CTRL)
-                                    .font_medium()
-                                    .text_color(p.text1);
-                                if let Some(next) = select_index(
-                                    ui,
-                                    logic_idx,
-                                    &logic_refs,
-                                    Sizing::Fixed(W_CTRL_SM),
-                                    false,
-                                    Some(crate::t_str(MsgKey::TipProcessLogic)),
-                                ) {
-                                    d.process_logic = logic_keys[next].into();
-                                }
-                            });
-                        if d.processes.is_empty() {
+
+                        if is_battery {
+                            let mut level = d.battery_level.clamp(1, 95);
                             ui.row()
                                 .w_fill()
                                 .justify_between()
                                 .items_center()
-                                .gap(8.0)
                                 .body(|ui| {
-                                    let empty_proc = crate::t_str(MsgKey::AutomationNoProcesses);
-                                    let mut ep_el = ui
-                                        .text(empty_proc)
-                                        .text_size(FS_SUB)
-                                        .text_color(p.text2)
-                                        .w(Sizing::FILL)
-                                        .truncate();
-                                    if crate::ui::widgets::text_display_cols(empty_proc) >= 16 {
-                                        ep_el = ep_el.tooltip(empty_proc);
-                                    }
-                                    drop(ep_el);
-                                    if ui
-                                        .button(t_pub(MsgKey::AutomationChooseProcesses))
-                                        .small()
-                                        .clicked()
-                                    {
-                                        want_open_picker = true;
-                                    }
-                                });
-                        } else {
-                            ui.row()
-                                .w_fill()
-                                .justify_between()
-                                .items_start()
-                                .gap(8.0)
-                                .body(|ui| {
-                                    render_selected_process_chips(ui, &mut d.processes, false);
-                                    if ui
-                                        .button(t_pub(MsgKey::AutomationChooseProcesses))
-                                        .small()
-                                        .clicked()
-                                    {
-                                        want_open_picker = true;
+                                    ui.text(crate::t_str(MsgKey::AutomationBatteryLevel))
+                                        .text_size(FS_CTRL)
+                                        .font_medium()
+                                        .text_color(p.text1);
+                                    if int_input(ui, "auto_bat_level", &mut level, 1, 95, None) {
+                                        d.battery_level = level;
                                     }
                                 });
                         }
-                    }
-                });
+
+                        if is_proc_trig {
+                            let logic_keys = rules::logic_keys();
+                            let logic_labels: Vec<String> =
+                                logic_keys.iter().map(|k| rules::logic_label(k)).collect();
+                            let logic_refs: Vec<&str> =
+                                logic_labels.iter().map(String::as_str).collect();
+                            if d.process_logic.is_empty() {
+                                d.process_logic = auto::LOGIC_ANY.into();
+                            }
+                            let logic_idx = logic_keys
+                                .iter()
+                                .position(|k| *k == d.process_logic)
+                                .unwrap_or(0);
+                            ui.row()
+                                .w_fill()
+                                .justify_between()
+                                .items_center()
+                                .body(|ui| {
+                                    ui.text(crate::t_str(MsgKey::AutoMatchLogic))
+                                        .text_size(FS_CTRL)
+                                        .font_medium()
+                                        .text_color(p.text1);
+                                    if let Some(next) = select_index(
+                                        ui,
+                                        logic_idx,
+                                        &logic_refs,
+                                        Sizing::Fixed(W_CTRL_SM),
+                                        false,
+                                        Some(crate::t_str(MsgKey::TipProcessLogic)),
+                                    ) {
+                                        d.process_logic = logic_keys[next].into();
+                                    }
+                                });
+                            if d.processes.is_empty() {
+                                ui.row()
+                                    .w_fill()
+                                    .justify_between()
+                                    .items_center()
+                                    .gap(8.0)
+                                    .body(|ui| {
+                                        let empty_proc =
+                                            crate::t_str(MsgKey::AutomationNoProcesses);
+                                        let mut ep_el = ui
+                                            .text(empty_proc)
+                                            .text_size(FS_SUB)
+                                            .text_color(p.text2)
+                                            .w(Sizing::FILL)
+                                            .truncate();
+                                        if crate::ui::widgets::text_display_cols(empty_proc) >= 16 {
+                                            ep_el = ep_el.tooltip(empty_proc);
+                                        }
+                                        drop(ep_el);
+                                        if ui
+                                            .button(t_pub(MsgKey::AutomationChooseProcesses))
+                                            .small()
+                                            .clicked()
+                                        {
+                                            want_open_picker = true;
+                                        }
+                                    });
+                            } else {
+                                ui.row()
+                                    .w_fill()
+                                    .justify_between()
+                                    .items_start()
+                                    .gap(8.0)
+                                    .body(|ui| {
+                                        render_selected_process_chips(ui, &mut d.processes, false);
+                                        if ui
+                                            .button(t_pub(MsgKey::AutomationChooseProcesses))
+                                            .small()
+                                            .clicked()
+                                        {
+                                            want_open_picker = true;
+                                        }
+                                    });
+                            }
+                        }
+                    },
+                );
             }
 
             // ---- Card 3: Action Options ------------------------------------

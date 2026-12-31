@@ -546,7 +546,9 @@ fn split_git_describe(normalized: &str) -> Option<GitDescribe<'_>> {
 
 #[inline]
 fn is_packaging_word(word: &str) -> bool {
-    PACKAGING_WORDS.iter().any(|&w| word.eq_ignore_ascii_case(w))
+    PACKAGING_WORDS
+        .iter()
+        .any(|&w| word.eq_ignore_ascii_case(w))
 }
 
 fn strip_whitespace_packaging_words(version: &str) -> &str {
@@ -662,7 +664,11 @@ fn different_commit_hashes(remote: &[&str], local: &[&str]) -> bool {
     if r.len() != l.len() {
         return false;
     }
-    if !r.iter().zip(l.iter()).all(|(a, b)| compare_segment(a, b) == 0) {
+    if !r
+        .iter()
+        .zip(l.iter())
+        .all(|(a, b)| compare_segment(a, b) == 0)
+    {
         return false;
     }
     let r_tail = &remote[r.len()..];

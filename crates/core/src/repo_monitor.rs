@@ -1041,9 +1041,7 @@ pub fn compute_status(repo: &TrackedRepo, snap: Option<&RepoSnapshot>) -> Monito
         && !remote_sha.is_empty()
     {
         let min_len = local_sha.len().min(remote_sha.len());
-        if local_sha.as_bytes()[..min_len]
-            .eq_ignore_ascii_case(&remote_sha.as_bytes()[..min_len])
-        {
+        if local_sha.as_bytes()[..min_len].eq_ignore_ascii_case(&remote_sha.as_bytes()[..min_len]) {
             return MonitorStatus::UpToDate;
         }
         return MonitorStatus::NewCommits;
@@ -1187,7 +1185,9 @@ pub fn parse_github_repo_slug(input: &str) -> Option<(String, String)> {
         let after_scheme = &s[scheme_pos + 3..];
         let (host, path) = after_scheme.split_once('/')?;
         let host_no_user = host.rsplit_once('@').map_or(host, |(_, h)| h);
-        let host_no_port = host_no_user.split_once(':').map_or(host_no_user, |(h, _)| h);
+        let host_no_port = host_no_user
+            .split_once(':')
+            .map_or(host_no_user, |(h, _)| h);
         if !host_no_port.eq_ignore_ascii_case("github.com")
             && !host_no_port.eq_ignore_ascii_case("www.github.com")
         {

@@ -308,8 +308,11 @@ pub fn render(
         loop_ctx.row(
             ui,
             p,
-            MenuRow::new(crate::t_str(MsgKey::PowerNosleep), TrayAction::ToggleNoSleep)
-                .checked(nosleep_on),
+            MenuRow::new(
+                crate::t_str(MsgKey::PowerNosleep),
+                TrayAction::ToggleNoSleep,
+            )
+            .checked(nosleep_on),
         );
 
         // 2. Fixed-height Timed Stay Awake block (60px: 4pt + 22h + 5gap + 24h + 5pb)
@@ -542,7 +545,10 @@ pub fn render(
         loop_ctx.row(
             ui,
             p,
-            MenuRow::new(crate::t_str(MsgKey::MenuCheckUpdates), TrayAction::CheckUpdates),
+            MenuRow::new(
+                crate::t_str(MsgKey::MenuCheckUpdates),
+                TrayAction::CheckUpdates,
+            ),
         );
 
         menu_sep(ui, dark);

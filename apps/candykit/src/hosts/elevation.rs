@@ -10,7 +10,6 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Debug)]
@@ -91,7 +90,6 @@ impl ElevatedPayload {
         }
     }
 }
-
 
 fn is_valid_sid(sid: &str) -> bool {
     sid.starts_with("S-1-")

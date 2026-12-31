@@ -407,7 +407,11 @@ pub(super) fn render_options_tab(
             Some(crate::t_str(MsgKey::CtxOptRewriteSub)),
             master_disabled,
             |ui| {
-                if ui.button(crate::t_str(MsgKey::CtxOptRewriteBtn)).small().clicked() {
+                if ui
+                    .button(crate::t_str(MsgKey::CtxOptRewriteBtn))
+                    .small()
+                    .clicked()
+                {
                     crate::ctx::menu::sync("repair");
                     if crate::ctx::menu::registration_healthy() {
                         state.toast(ToastKind::Success, t_pub(MsgKey::ToastCtxRepaired));
@@ -479,30 +483,30 @@ pub fn render_options_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
     let master_disabled = !cfg.ctx.enabled;
     let mut close_req = false;
     crate::ui::widgets::right_drawer(ui, p, "ctx_options_drawer", 404.0, |ui| {
-            if drawer_header(ui, p, crate::t_str(MsgKey::FeatureSettings)) {
+        if drawer_header(ui, p, crate::t_str(MsgKey::FeatureSettings)) {
+            close_req = true;
+        }
+        ui.scroll()
+            .w_fill()
+            .h(Sizing::FILL)
+            .py(12.0)
+            .pr(10.0)
+            .gap(12.0)
+            .body(|ui| {
+                render_options_tab(ui, p, state, &cfg, master_disabled);
+            });
+        ui.separator();
+        ui.row().w_fill().justify_end().pt(10.0).body(|ui| {
+            if ui
+                .button(t_pub(MsgKey::BtnClose))
+                .outline()
+                .small()
+                .clicked()
+            {
                 close_req = true;
             }
-            ui.scroll()
-                .w_fill()
-                .h(Sizing::FILL)
-                .py(12.0)
-                .pr(10.0)
-                .gap(12.0)
-                .body(|ui| {
-                    render_options_tab(ui, p, state, &cfg, master_disabled);
-                });
-            ui.separator();
-            ui.row().w_fill().justify_end().pt(10.0).body(|ui| {
-                if ui
-                    .button(t_pub(MsgKey::BtnClose))
-                    .outline()
-                    .small()
-                    .clicked()
-                {
-                    close_req = true;
-                }
-            });
-            });
+        });
+    });
 
     if close_req {
         state.ctx_mgr.options_drawer_open = false;

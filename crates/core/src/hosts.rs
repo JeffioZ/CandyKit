@@ -704,10 +704,8 @@ pub fn toggle_preset_in_list(presets: &mut [HostsPreset], target_id: &str) -> bo
 
 /// Counts presets that differ between `committed` and `draft` (plus additions/deletions).
 pub fn count_draft_changes(committed: &[HostsPreset], draft: &[HostsPreset]) -> usize {
-    let mut map_c: HashMap<&str, &HostsPreset> = committed
-        .iter()
-        .map(|p| (p.meta.id.as_str(), p))
-        .collect();
+    let mut map_c: HashMap<&str, &HostsPreset> =
+        committed.iter().map(|p| (p.meta.id.as_str(), p)).collect();
 
     let mut changed = 0usize;
     for d in draft {

@@ -1005,8 +1005,18 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             // Middle 2-line metadata
                             ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
                                 ui.row().w_fill().items_center().gap(6.0).body(|ui| {
-                                    crate::ui::widgets::truncated_text(ui, &display_name, FS_BODY, p.text1, true, false, 18);
-                                    crate::ui::widgets::truncated_text(ui, &repo_slug, FS_SUB, p.text3, false, false, 18);
+                                    crate::ui::widgets::truncated_text(
+                                        ui,
+                                        &display_name,
+                                        FS_BODY,
+                                        p.text1,
+                                        true,
+                                        false,
+                                        18,
+                                    );
+                                    crate::ui::widgets::truncated_text(
+                                        ui, &repo_slug, FS_SUB, p.text3, false, false, 18,
+                                    );
                                     if is_pinned {
                                         pill_tag(
                                             ui,

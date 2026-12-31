@@ -7,6 +7,7 @@ use candykit_core::key_hud as core_kh;
 use cpui::{Color, IconName, Sizing, Style, Ui};
 
 use crate::key_hud::KeyChip;
+use crate::t_pub;
 use crate::ui::state::{HudPreviewFocus, HudSubTab, ToastKind, UiState};
 use crate::ui::tokens::{
     CandyPalette, FS_CARD, FS_META, FS_SUB, HUD_BADGE_OFF_BG_DARK_RGB, HUD_BADGE_OFF_FG_DARK_RGB,
@@ -20,7 +21,6 @@ use crate::ui::widgets::{
     ContainerDynExt, TagTone, chip_button, int_input_gated, l1_card, pill_tag, row_divider,
     section_label, segmented_choice, select_index, setting_row, setting_switch_row,
 };
-use crate::t_pub;
 
 const ANCHOR_LIST: [(&str, MsgKey); 9] = [
     (core_kh::ANCHOR_TL, MsgKey::HudAnchorTl),

@@ -210,8 +210,8 @@ pub(super) fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
     });
 
     if filtered.is_empty() {
-        let has_flt = !state.ctx_mgr.new_query.is_empty()
-            || state.ctx_mgr.new_filter != NewMenuFilter::All;
+        let has_flt =
+            !state.ctx_mgr.new_query.is_empty() || state.ctx_mgr.new_filter != NewMenuFilter::All;
         if empty_filter_card(
             ui,
             p,
@@ -275,7 +275,15 @@ pub(super) fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                 }
                                 text_col.body(|ui| {
                                     ui.row().w_fill().items_center().gap(6.0).body(|ui| {
-                                        crate::ui::widgets::truncated_text(ui, &item.title, FS_BODY, p.text1, true, false, 18);
+                                        crate::ui::widgets::truncated_text(
+                                            ui,
+                                            &item.title,
+                                            FS_BODY,
+                                            p.text1,
+                                            true,
+                                            false,
+                                            18,
+                                        );
                                         pill_tag(ui, p, &item.raw_key, TagTone::Neutral);
                                         let (src_lbl, src_tone) = if item.is_builtin {
                                             (t_pub(MsgKey::CtxNewFilterSystem), TagTone::Neutral)
@@ -295,7 +303,9 @@ pub(super) fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                         }
                                     });
                                     let sub = format!("{} · {}", item.publisher, item.file_desc);
-                                    crate::ui::widgets::truncated_text(ui, &sub, FS_SUB, p.text3, false, false, 24);
+                                    crate::ui::widgets::truncated_text(
+                                        ui, &sub, FS_SUB, p.text3, false, false, 24,
+                                    );
                                 });
                             });
                         if row_resp.clicked() {
@@ -496,7 +506,9 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                             ui.row().w_fill().gap(6.0).body(|ui| {
                                                 if ui
                                                     .text_input(&mut drawer.template_path)
-                                                    .placeholder(crate::t_str(MsgKey::CtxNewFieldTplPh))
+                                                    .placeholder(crate::t_str(
+                                                        MsgKey::CtxNewFieldTplPh,
+                                                    ))
                                                     .small()
                                                     .w(Sizing::FILL)
                                                     .changed()
@@ -536,8 +548,10 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                 {
                                     request_close = true;
                                 }
-                                let mut save_btn =
-                                    ui.button(crate::t_str(MsgKey::CtxNewAddSubmit)).primary().small();
+                                let mut save_btn = ui
+                                    .button(crate::t_str(MsgKey::CtxNewAddSubmit))
+                                    .primary()
+                                    .small();
                                 if state.ctx_mgr.op_busy {
                                     save_btn = save_btn.disabled(true);
                                 }

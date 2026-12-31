@@ -272,7 +272,9 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                 }
                                 text_col.body(|ui| {
                                     ui.row().w_fill().items_center().gap(6.0).body(|ui| {
-                                        crate::ui::widgets::truncated_text(ui, &item.name, FS_BODY, p.text1, true, false, 18);
+                                        crate::ui::widgets::truncated_text(
+                                            ui, &item.name, FS_BODY, p.text1, true, false, 18,
+                                        );
                                         pill_tag(
                                             ui,
                                             p,
@@ -304,7 +306,9 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                         }
                                     });
                                     let sub = format!("{} · {}", item.publisher, item.command);
-                                    crate::ui::widgets::truncated_text(ui, &sub, FS_SUB, p.text3, false, false, 24);
+                                    crate::ui::widgets::truncated_text(
+                                        ui, &sub, FS_SUB, p.text3, false, false, 24,
+                                    );
                                 });
                             });
                         if row_resp.clicked() {
@@ -344,8 +348,7 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
             ) {
                 Ok(()) => {
                     state.startup.snapshot.apps[idx].enabled = next;
-                    state.startup.snapshot_version =
-                        state.startup.snapshot_version.wrapping_add(1);
+                    state.startup.snapshot_version = state.startup.snapshot_version.wrapping_add(1);
                 }
                 Err(err) => {
                     state.toast(ToastKind::Error, err);

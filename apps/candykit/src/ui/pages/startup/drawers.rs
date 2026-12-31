@@ -269,51 +269,57 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             );
                                         });
                                     });
-                                    sheet_card(ui, p, crate::t_str(MsgKey::StartupTaskExec), |ui| {
-                                        ui.column().w_fill().gap(8.0).body(|ui| {
-                                            let cmd_s = if t.command.is_empty() {
-                                                "—"
-                                            } else {
-                                                &t.command
-                                            };
-                                            code_box(ui, p, cmd_s);
-                                            ui.row().w_fill().gap(6.0).body(|ui| {
-                                                if !t.target_path.is_empty()
-                                                    && ghost_accent_btn(
+                                    sheet_card(
+                                        ui,
+                                        p,
+                                        crate::t_str(MsgKey::StartupTaskExec),
+                                        |ui| {
+                                            ui.column().w_fill().gap(8.0).body(|ui| {
+                                                let cmd_s = if t.command.is_empty() {
+                                                    "—"
+                                                } else {
+                                                    &t.command
+                                                };
+                                                code_box(ui, p, cmd_s);
+                                                ui.row().w_fill().gap(6.0).body(|ui| {
+                                                    if !t.target_path.is_empty()
+                                                        && ghost_accent_btn(
+                                                            ui,
+                                                            p,
+                                                            crate::t_str(MsgKey::CtxmOpenFileLoc),
+                                                            None,
+                                                        )
+                                                    {
+                                                        open_file_req = Some(t.target_path.clone());
+                                                    }
+                                                    if !t.command.is_empty() {
+                                                        let copy_lbl = if copied_active {
+                                                            t_pub(MsgKey::StartupCopied)
+                                                        } else {
+                                                            t_pub(MsgKey::StartupCopyCmd)
+                                                        };
+                                                        if ghost_accent_btn(ui, p, &copy_lbl, None)
+                                                        {
+                                                            copy_req = Some(t.command.clone());
+                                                        }
+                                                    }
+                                                    if ghost_accent_btn(
                                                         ui,
                                                         p,
-                                                        crate::t_str(MsgKey::CtxmOpenFileLoc),
+                                                        crate::t_str(MsgKey::StartupOpenTaskschd),
                                                         None,
-                                                    )
-                                                {
-                                                    open_file_req = Some(t.target_path.clone());
-                                                }
-                                                if !t.command.is_empty() {
-                                                    let copy_lbl = if copied_active {
-                                                        t_pub(MsgKey::StartupCopied)
-                                                    } else {
-                                                        t_pub(MsgKey::StartupCopyCmd)
-                                                    };
-                                                    if ghost_accent_btn(ui, p, &copy_lbl, None) {
-                                                        copy_req = Some(t.command.clone());
+                                                    ) {
+                                                        open_sched_req = true;
                                                     }
-                                                }
-                                                if ghost_accent_btn(
-                                                    ui,
-                                                    p,
-                                                    crate::t_str(MsgKey::StartupOpenTaskschd),
-                                                    None,
-                                                ) {
-                                                    open_sched_req = true;
-                                                }
+                                                });
+                                                ui.text(crate::t_str(MsgKey::StartupTaskPath))
+                                                    .text_size(FS_SUB)
+                                                    .font_medium()
+                                                    .text_color(p.text2);
+                                                code_box(ui, p, &t.folder);
                                             });
-                                            ui.text(crate::t_str(MsgKey::StartupTaskPath))
-                                                .text_size(FS_SUB)
-                                                .font_medium()
-                                                .text_color(p.text2);
-                                            code_box(ui, p, &t.folder);
-                                        });
-                                    });
+                                        },
+                                    );
                                 });
                             ui.separator();
                             ui.row()
@@ -432,10 +438,12 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 .gap(12.0)
                                                 .py(6.0)
                                                 .body(|ui| {
-                                                    ui.text(crate::t_str(MsgKey::StartupSvcStartType))
-                                                        .text_size(FS_CTRL)
-                                                        .text_color(p.text3)
-                                                        .truncate();
+                                                    ui.text(crate::t_str(
+                                                        MsgKey::StartupSvcStartType,
+                                                    ))
+                                                    .text_size(FS_CTRL)
+                                                    .text_color(p.text3)
+                                                    .truncate();
                                                     let labels = [
                                                         t_pub(MsgKey::StartupSvcAuto),
                                                         t_pub(MsgKey::StartupSvcDelayed),
@@ -464,42 +472,48 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                         });
                                     });
 
-                                    sheet_card(ui, p, crate::t_str(MsgKey::StartupSvcDescHdr), |ui| {
-                                        ui.column().w_fill().gap(8.0).body(|ui| {
-                                            if !s.description.is_empty() {
-                                                ui.text(&s.description)
+                                    sheet_card(
+                                        ui,
+                                        p,
+                                        crate::t_str(MsgKey::StartupSvcDescHdr),
+                                        |ui| {
+                                            ui.column().w_fill().gap(8.0).body(|ui| {
+                                                if !s.description.is_empty() {
+                                                    ui.text(&s.description)
+                                                        .text_size(FS_SUB)
+                                                        .text_color(p.text2);
+                                                }
+                                                ui.text(crate::t_str(MsgKey::StartupSvcBin))
                                                     .text_size(FS_SUB)
+                                                    .font_medium()
                                                     .text_color(p.text2);
-                                            }
-                                            ui.text(crate::t_str(MsgKey::StartupSvcBin))
-                                                .text_size(FS_SUB)
-                                                .font_medium()
-                                                .text_color(p.text2);
-                                            code_box(ui, p, &s.binary_path);
-                                            ui.row().w_fill().gap(6.0).body(|ui| {
-                                                if !s.target_path.is_empty()
-                                                    && ghost_accent_btn(
-                                                        ui,
-                                                        p,
-                                                        crate::t_str(MsgKey::CtxmOpenFileLoc),
-                                                        None,
-                                                    )
-                                                {
-                                                    open_file_req = Some(s.target_path.clone());
-                                                }
-                                                if !s.binary_path.is_empty() {
-                                                    let copy_lbl = if copied_active {
-                                                        t_pub(MsgKey::StartupCopied)
-                                                    } else {
-                                                        t_pub(MsgKey::StartupCopyCmd)
-                                                    };
-                                                    if ghost_accent_btn(ui, p, &copy_lbl, None) {
-                                                        copy_req = Some(s.binary_path.clone());
+                                                code_box(ui, p, &s.binary_path);
+                                                ui.row().w_fill().gap(6.0).body(|ui| {
+                                                    if !s.target_path.is_empty()
+                                                        && ghost_accent_btn(
+                                                            ui,
+                                                            p,
+                                                            crate::t_str(MsgKey::CtxmOpenFileLoc),
+                                                            None,
+                                                        )
+                                                    {
+                                                        open_file_req = Some(s.target_path.clone());
                                                     }
-                                                }
+                                                    if !s.binary_path.is_empty() {
+                                                        let copy_lbl = if copied_active {
+                                                            t_pub(MsgKey::StartupCopied)
+                                                        } else {
+                                                            t_pub(MsgKey::StartupCopyCmd)
+                                                        };
+                                                        if ghost_accent_btn(ui, p, &copy_lbl, None)
+                                                        {
+                                                            copy_req = Some(s.binary_path.clone());
+                                                        }
+                                                    }
+                                                });
                                             });
-                                        });
-                                    });
+                                        },
+                                    );
                                 });
                             ui.separator();
                             ui.row()
@@ -754,7 +768,10 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                             {
                                                 drawer.error = None;
                                             }
-                                            if ui.button(crate::t_str(MsgKey::BtnBrowse)).small().clicked()
+                                            if ui
+                                                .button(crate::t_str(MsgKey::BtnBrowse))
+                                                .small()
+                                                .clicked()
                                             {
                                                 browse_req = true;
                                             }

@@ -297,9 +297,8 @@ fn bench_core_hot_paths() {
     let indices: Vec<usize> = (0..500).collect();
     let t1 = Instant::now();
     for _ in 0..20 {
-        let g = candykit_core::repo_monitor::group_and_sort(&repos, &snaps, &indices, &|a, b| {
-            a.cmp(b)
-        });
+        let g =
+            candykit_core::repo_monitor::group_and_sort(&repos, &snaps, &indices, &|a, b| a.cmp(b));
         std::hint::black_box(g);
     }
     let sort_us = t1.elapsed().as_secs_f64() * 1_000_000.0 / 20.0;
@@ -310,7 +309,9 @@ fn bench_core_hot_paths() {
     for _ in 0..2500 {
         sum += i64::from(version_compare::compare("v2.10.3-rc.2", "2.10.3-rc.1").unwrap_or(0));
         sum += i64::from(version_compare::compare("2026.12.1", "2026.11.9").unwrap_or(0));
-        sum += i64::from(version_compare::compare("1.4.0-5-g1a2b3c4", "1.4.0-2-g9f8e7d6").unwrap_or(0));
+        sum += i64::from(
+            version_compare::compare("1.4.0-5-g1a2b3c4", "1.4.0-2-g9f8e7d6").unwrap_or(0),
+        );
         sum += i64::from(version_compare::compare("4.2.0", "4.2.0-x64-portable").unwrap_or(0));
     }
     let ver_us = t2.elapsed().as_secs_f64() * 1_000_000.0;
@@ -320,10 +321,22 @@ fn bench_core_hot_paths() {
     let t3 = Instant::now();
     let mut hits = 0usize;
     for _ in 0..5000 {
-        if candykit_core::ctx_catalog::lookup_alias("NppShell64", "C:\\Program Files\\Notepad++\\npp.dll", candykit_core::i18n::Lang::ZhCn).is_some() {
+        if candykit_core::ctx_catalog::lookup_alias(
+            "NppShell64",
+            "C:\\Program Files\\Notepad++\\npp.dll",
+            candykit_core::i18n::Lang::ZhCn,
+        )
+        .is_some()
+        {
             hits += 1;
         }
-        if candykit_core::ctx_catalog::lookup_alias("UnknownKey", "C:\\Windows\\System32\\foo.dll", candykit_core::i18n::Lang::En).is_some() {
+        if candykit_core::ctx_catalog::lookup_alias(
+            "UnknownKey",
+            "C:\\Windows\\System32\\foo.dll",
+            candykit_core::i18n::Lang::En,
+        )
+        .is_some()
+        {
             hits += 1;
         }
     }
@@ -333,6 +346,12 @@ fn bench_core_hot_paths() {
     println!("=== CandyKit Core Release Benchmarks ===");
     println!("hosts::merge_presets (50k lines, 10k dups): {hosts_ms:.2} ms");
     println!("repo_monitor::group_and_sort (500 repos):   {sort_us:.1} µs/iter");
-    println!("version_compare::compare (10k calls):       {ver_us:.1} µs ({:.2} ns/call)", ver_us * 1000.0 / 10_000.0);
-    println!("ctx_catalog::lookup_alias (10k calls):      {alias_us:.1} µs ({:.2} ns/call)", alias_us * 1000.0 / 10_000.0);
+    println!(
+        "version_compare::compare (10k calls):       {ver_us:.1} µs ({:.2} ns/call)",
+        ver_us * 1000.0 / 10_000.0
+    );
+    println!(
+        "ctx_catalog::lookup_alias (10k calls):      {alias_us:.1} µs ({:.2} ns/call)",
+        alias_us * 1000.0 / 10_000.0
+    );
 }
