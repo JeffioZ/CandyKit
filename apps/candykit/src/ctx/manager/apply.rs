@@ -171,6 +171,7 @@ pub fn run_elevated_script(body: &str) -> Result<(), String> {
     match candykit_platform::elevated::run_self_elevated(
         &ops_dir,
         "candykit-ctx-ops",
+        "txt",
         "--ctx-elevated",
         body.as_bytes(),
     ) {

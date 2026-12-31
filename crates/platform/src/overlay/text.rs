@@ -175,18 +175,18 @@ fn rasterize_aa_text_uncached(
 
         let pad: i32 = 8;
         let est_w = if measured {
-            (bounds.Width.ceil() as i32).max(4)
+            (bounds.Width.ceil() as i32).clamp(4, 1024)
         } else {
-            ((text.chars().count() as f32 * size_px * 1.2).ceil() as i32).max(16)
+            ((text.chars().count() as f32 * size_px * 1.2).ceil() as i32).clamp(16, 1024)
         };
         let est_h = if measured {
-            (bounds.Height.ceil() as i32).max((size_px * 1.6).ceil() as i32)
+            (bounds.Height.ceil() as i32).clamp((size_px * 1.6).ceil() as i32, 256)
         } else {
-            (size_px * 2.0).ceil() as i32
+            ((size_px * 2.0).ceil() as i32).clamp(16, 256)
         };
-        let buf_w = (est_w + pad * 2 + 8).min(1024);
-        let buf_h = (est_h + pad * 2 + 8).min(256);
-        let mut buf = vec![0u8; (buf_w * buf_h * 4) as usize];
+        let buf_w = est_w.saturating_add(pad * 2 + 8).min(1024);
+        let buf_h = est_h.saturating_add(pad * 2 + 8).min(256);
+        let mut buf = vec![0u8; (buf_w as usize) * (buf_h as usize) * 4];
 
         let mut bmp: *mut GpBitmap = std::ptr::null_mut();
         let mut g: *mut GpGraphics = std::ptr::null_mut();

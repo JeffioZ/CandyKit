@@ -22,6 +22,12 @@ pub enum ElevatedRunError {
     NonZeroExit(u32),
 }
 
+/// Formats the unique temporary payload filename used by [`run_self_elevated`].
+pub fn payload_filename(file_prefix: &str, nonce: u64, file_ext: &str) -> String {
+    let ext = file_ext.trim_start_matches('.');
+    format!("{file_prefix}-{nonce:016x}.{ext}")
+}
+
 /// Writes `body` to a unique temporary payload file under `ops_dir`, launches
 /// the current executable elevated via `ShellExecuteExW("runas")` passing
 /// `{flag} "<payload_path>"`, waits for completion, cleans up the payload file,
@@ -29,6 +35,7 @@ pub enum ElevatedRunError {
 pub fn run_self_elevated(
     ops_dir: &Path,
     file_prefix: &str,
+    file_ext: &str,
     cli_flag: &str,
     body: &[u8],
 ) -> Result<(), ElevatedRunError> {
@@ -50,7 +57,7 @@ pub fn run_self_elevated(
     };
 
     std::fs::create_dir_all(ops_dir).map_err(|e| ElevatedRunError::Io(e.to_string()))?;
-    let payload_path = ops_dir.join(format!("{file_prefix}-{nonce:016x}.json"));
+    let payload_path = ops_dir.join(payload_filename(file_prefix, nonce, file_ext));
     std::fs::write(&payload_path, body).map_err(|e| ElevatedRunError::Io(e.to_string()))?;
 
     let w_verb = wide("runas");
@@ -87,5 +94,21 @@ pub fn run_self_elevated(
         Ok(())
     } else {
         Err(ElevatedRunError::NonZeroExit(exit_code))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::payload_filename;
+
+    #[test]
+    fn payload_filename_matches_ctx_and_hosts_consumers() {
+        let ctx_name = payload_filename("candykit-ctx-ops", 0x1234, "txt");
+        assert!(ctx_name.starts_with("candykit-ctx-ops-"));
+        assert!(ctx_name.ends_with(".txt"));
+
+        let hosts_name = payload_filename("candykit-hosts-op", 0xabcd, ".json");
+        assert!(hosts_name.starts_with("candykit-hosts-op-"));
+        assert!(hosts_name.ends_with(".json"));
     }
 }

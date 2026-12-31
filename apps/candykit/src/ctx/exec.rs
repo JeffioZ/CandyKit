@@ -603,20 +603,7 @@ fn launch_rule(rule: &core_ctx::CtxRule, path: &str, args: &str) -> bool {
     let params = wide(args);
     let dir = wide(&directory);
     let result = unsafe {
-        struct ComGuard(bool);
-        impl Drop for ComGuard {
-            fn drop(&mut self) {
-                if self.0 {
-                    unsafe { windows::Win32::System::Com::CoUninitialize() };
-                }
-            }
-        }
-        let com_hr = windows::Win32::System::Com::CoInitializeEx(
-            None,
-            windows::Win32::System::Com::COINIT_APARTMENTTHREADED
-                | windows::Win32::System::Com::COINIT_DISABLE_OLE1DDE,
-        );
-        let _com = ComGuard(com_hr.is_ok());
+        let _com = candykit_platform::com::ComGuard::sta();
         ShellExecuteW(
             None,
             None,
@@ -1048,10 +1035,12 @@ fn enh_take_ownership(path: &str) -> bool {
     let yes = takeown_yes_char();
     let script = if p.is_dir() {
         format!(
-            "$p = '{ps_path}'; & takeown.exe /f $p /r /d {yes}; & icacls.exe $p /grant '*S-1-5-32-544:F' /t"
+            "$p = '{ps_path}'; & \"$env:SystemRoot\\System32\\takeown.exe\" /f $p /r /d {yes}; & \"$env:SystemRoot\\System32\\icacls.exe\" $p /grant '*S-1-5-32-544:F' /t"
         )
     } else {
-        format!("$p = '{ps_path}'; & takeown.exe /f $p; & icacls.exe $p /grant '*S-1-5-32-544:F'")
+        format!(
+            "$p = '{ps_path}'; & \"$env:SystemRoot\\System32\\takeown.exe\" /f $p; & \"$env:SystemRoot\\System32\\icacls.exe\" $p /grant '*S-1-5-32-544:F'"
+        )
     };
     let encoded = encode_ps_encoded_command(&script);
     let params = format!("-NoProfile -WindowStyle Hidden -EncodedCommand {encoded}");
