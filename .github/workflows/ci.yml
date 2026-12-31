@@ -74,6 +74,14 @@ jobs:
         run: |
           ./.github/scripts/verify-windows-artifact.ps1 -Path dist/CandyKit-x64.exe -Version ci
 
+      - name: Upload Windows x64 artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: CandyKit-x64
+          path: dist/CandyKit-x64.exe
+          if-no-files-found: error
+          retention-days: 7
+
   msrv:
     name: Rust 1.95 compatibility
     runs-on: windows-latest
