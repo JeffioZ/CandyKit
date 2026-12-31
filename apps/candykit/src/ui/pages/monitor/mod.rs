@@ -10,7 +10,7 @@ mod markdown;
 mod network_drawer;
 mod sort;
 
-pub use drawers::{render_add_drawer, render_ai_scan_modal, render_detail_drawer};
+pub use drawers::{render_add_drawer, render_detail_drawer};
 pub use network_drawer::render_network_drawer;
 
 use std::collections::HashMap;
@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use candykit_core::i18n::MsgKey;
 use candykit_core::repo_monitor::{
     self as core_mon, AccelNode, AccelNodeSource, MonitorGroup, MonitorStatus, RepoMonitorStore,
-    RepoSnapshot, TargetKind, TrackedRepo, VersionSource,
+    RepoSnapshot, SkillProtocol, SourceKind, TargetKind, TrackedRepo, VersionSource,
 };
 use candykit_core::version_compare;
 use cpui::{FileDialog, IconName, Sizing, Ui};
@@ -33,13 +33,14 @@ use crate::monitor::detector;
 use crate::monitor::service::{self, CheckRepoOutcome};
 use crate::ui::state::{
     ActiveAssetDownload, AiAddonScanItem, AiAddonScanModal, ConfirmModal, InstalledAppScanItem,
-    LocalScanTab, MonitorAddDrawer, MonitorFilter, ToastKind, UiState, UndoPayload,
+    MonitorAddDrawer, MonitorAddMode, MonitorFilter, NpmPackageScanItem, ToastKind, UiState,
+    UndoPayload,
 };
-use crate::ui::tokens::{CandyPalette, FS_BODY, FS_CTRL, FS_META, FS_MODAL, FS_SUB, R_CTRL, R_ROW};
+use crate::ui::tokens::{CandyPalette, FS_BODY, FS_CTRL, FS_META, FS_SUB, R_CTRL, R_ROW};
 use crate::ui::widgets::{
-    AppIconStyle, ContainerDynExt, DialogDynExt, TagTone, UiDynExt, ghost_accent_btn,
-    ghost_icon_btn, l1_card, outline_icon_btn, pill_tag, render_app_icon, row_divider,
-    section_label, section_label_first, segmented_choice, sheet_card,
+    AppIconStyle, ContainerDynExt, TagTone, UiDynExt, ghost_accent_btn, ghost_icon_btn, l1_card,
+    outline_icon_btn, pill_tag, render_app_icon, row_divider, section_label, section_label_first,
+    segmented_choice, sheet_card,
 };
 use crate::{t_args, t_pub};
 
@@ -490,29 +491,41 @@ pub(crate) fn on_check_one_finished(state: &mut UiState, outcome: CheckRepoOutco
     }
 }
 
-pub(crate) fn open_ai_scan_modal(state: &mut UiState, initial_tab: LocalScanTab) {
+/// Starts a background local scan and populates `state.monitor.ai_scan_modal`
+/// (rendered inline inside the unified Add drawer's "Scan Local" tab).
+pub(crate) fn start_local_scan(state: &mut UiState) {
     state.monitor.ai_scan_modal = Some(AiAddonScanModal {
-        tab: initial_tab,
         scanning: true,
         query: String::new(),
         apps: Vec::new(),
         items: Vec::new(),
-        closing: false,
+        npm_items: Vec::new(),
     });
-    state.open_dialog_queue.push("monitor_ai_scan_modal");
     crate::app::AppRuntime::global()
         .tasks()
         .spawn_latest(SLOT_MONITOR_LOCAL_SCAN, |_token| {
             let apps = detector::scan_installed_github_apps();
             let addons = detector::scan_ai_tool_addons();
-            (apps, addons)
+            let npm_pkgs = detector::scan_npm_global_packages();
+            (apps, addons, npm_pkgs)
         });
+}
+
+pub(crate) fn open_add_drawer(state: &mut UiState, mode: MonitorAddMode) {
+    let mut drawer = MonitorAddDrawer::new_empty(TargetKind::Exe);
+    drawer.add_mode = mode;
+    state.monitor.add_drawer = Some(drawer);
+    state.open_dialog_queue.push("monitor_add_drawer");
+    if mode == MonitorAddMode::Scan {
+        start_local_scan(state);
+    }
 }
 
 pub(crate) fn on_local_scan_finished(
     state: &mut UiState,
     app_candidates: Vec<detector::InstalledAppCandidate>,
     addon_candidates: Vec<detector::AiToolAddonCandidate>,
+    npm_candidates: Vec<detector::NpmPackageCandidate>,
 ) {
     let existing_paths: Vec<String> = state
         .monitor
@@ -527,6 +540,34 @@ pub(crate) fn on_local_scan_finished(
         .repos
         .iter()
         .map(|r| r.slug().to_ascii_lowercase())
+        .collect();
+    let existing_npm: Vec<String> = state
+        .monitor
+        .store
+        .repos
+        .iter()
+        .filter(|r| r.is_npm())
+        .filter_map(|r| r.effective_npm_package().map(str::to_ascii_lowercase))
+        .collect();
+    let existing_skill_names: Vec<String> = state
+        .monitor
+        .store
+        .repos
+        .iter()
+        .filter(|r| r.is_skill() && r.skill_protocol == SkillProtocol::GitHubPath)
+        .filter_map(|r| r.skill_name.as_deref().map(str::to_ascii_lowercase))
+        .collect();
+    let existing_wk_urls: Vec<String> = state
+        .monitor
+        .store
+        .repos
+        .iter()
+        .filter(|r| r.is_well_known_suite())
+        .filter_map(|r| {
+            r.skill_source_url
+                .as_deref()
+                .map(|u| u.trim_end_matches('/').to_ascii_lowercase())
+        })
         .collect();
 
     let mut apps: Vec<InstalledAppScanItem> = app_candidates
@@ -565,8 +606,23 @@ pub(crate) fn on_local_scan_finished(
     let mut items: Vec<AiAddonScanItem> = addon_candidates
         .into_iter()
         .map(|c| {
-            let dir_low = c.install_dir.to_string_lossy().to_ascii_lowercase();
-            let already = existing_paths.contains(&dir_low);
+            let already = match c.source_kind {
+                SourceKind::Skill => match c.skill_protocol {
+                    SkillProtocol::WellKnownSuite => {
+                        c.skill_source_url.as_deref().is_some_and(|u| {
+                            existing_wk_urls.contains(&u.trim_end_matches('/').to_ascii_lowercase())
+                        })
+                    }
+                    SkillProtocol::GitHubPath => {
+                        c.skill_name
+                            .as_deref()
+                            .is_some_and(|n| existing_skill_names.contains(&n.to_ascii_lowercase()))
+                            || existing_paths
+                                .contains(&c.install_dir.to_string_lossy().to_ascii_lowercase())
+                    }
+                },
+                _ => existing_paths.contains(&c.install_dir.to_string_lossy().to_ascii_lowercase()),
+            };
             AiAddonScanItem {
                 candidate: c,
                 selected: false,
@@ -575,9 +631,11 @@ pub(crate) fn on_local_scan_finished(
         })
         .collect();
     items.sort_by_key(|it| {
+        let is_matched =
+            it.candidate.source_kind == SourceKind::Skill || it.candidate.github_slug.is_some();
         let bucket = if it.already_tracked {
             2u8
-        } else if it.candidate.github_slug.is_some() {
+        } else if is_matched {
             0
         } else {
             1
@@ -589,10 +647,27 @@ pub(crate) fn on_local_scan_finished(
         )
     });
 
+    let mut npm_items: Vec<NpmPackageScanItem> = npm_candidates
+        .into_iter()
+        .map(|c| {
+            let already = existing_npm.contains(&c.package_name.to_ascii_lowercase());
+            NpmPackageScanItem {
+                candidate: c,
+                selected: false,
+                already_tracked: already,
+            }
+        })
+        .collect();
+    npm_items.sort_by_key(|it| {
+        let bucket = if it.already_tracked { 1u8 } else { 0u8 };
+        (bucket, it.candidate.package_name.to_ascii_lowercase())
+    });
+
     if let Some(m) = state.monitor.ai_scan_modal.as_mut() {
         m.scanning = false;
         m.apps = apps;
         m.items = items;
+        m.npm_items = npm_items;
     }
 }
 
@@ -631,8 +706,7 @@ fn render_toolbar_actions(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
         .icon(IconName::Plus)
         .clicked()
     {
-        state.monitor.add_drawer = Some(MonitorAddDrawer::new_empty(TargetKind::Exe));
-        state.open_dialog_queue.push("monitor_add_drawer");
+        open_add_drawer(state, MonitorAddMode::Scan);
     }
 
     if state.monitor.checking {
@@ -735,9 +809,18 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         on_enter_page(state);
     }
 
+    // Zero-network local refresh whenever the main window regains focus
+    // (e.g. after running `npx skills update` / `npm install -g` in Terminal).
+    let focused = ui.window_focused();
+    if focused && !state.monitor.last_window_focused && state.monitor.loaded {
+        refresh_local_versions_now(state);
+    }
+    state.monitor.last_window_focused = focused;
+
     // Handle quick "Pick Local EXE" / "Pick Project Folder" dialogs launched from empty state.
     if let Some([path]) = ui.file_dialog_result("monitor_empty_pick_exe") {
         let mut drawer = MonitorAddDrawer::new_empty(TargetKind::Exe);
+        drawer.add_mode = MonitorAddMode::Manual;
         drawer.local_path = path.to_string_lossy().to_string();
         let detected = detector::detect_local_target(TargetKind::Exe, &drawer.local_path);
         if let Some((o, r)) = &detected.github_slug {
@@ -782,9 +865,15 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 _ => {}
             }
             if !q_low.is_empty() {
+                let src_kw = match r.source_kind {
+                    SourceKind::GitHub => "github",
+                    SourceKind::Npm => "npm",
+                    SourceKind::Skill => "skill",
+                };
                 let hit = r.display_name().to_ascii_lowercase().contains(&q_low)
                     || r.slug().to_ascii_lowercase().contains(&q_low)
-                    || r.local_path.to_ascii_lowercase().contains(&q_low);
+                    || r.local_path.to_ascii_lowercase().contains(&q_low)
+                    || src_kw.contains(&q_low);
                 if !hit {
                     return false;
                 }
@@ -917,9 +1006,23 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
     let mut open_detail_id: Option<String> = None;
     let mut check_one_id: Option<String> = None;
+    let mut run_update_idx: Option<usize> = None;
+    let mut run_update_all_skills = false;
     let mut delete_idx: Option<usize> = None;
     let busy_all = state.monitor.checking;
     let checking_one = state.monitor.checking_single_id.clone();
+
+    let updatable_skill_count = state
+        .monitor
+        .store
+        .repos
+        .iter()
+        .filter(|r| {
+            r.is_skill()
+                && core_mon::compute_status(r, state.monitor.store.snapshots.get(&r.id))
+                    .is_updatable()
+        })
+        .count();
 
     let show_group_headers = filter == MonitorFilter::All;
     let sections: Vec<(Option<MonitorGroup>, Vec<usize>)> = if show_group_headers {
@@ -935,9 +1038,42 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 MonitorGroup::Pinned => t_pub(MsgKey::MonitorGroupPinned),
                 MonitorGroup::Updates => t_pub(MsgKey::MonitorGroupUpdates),
                 MonitorGroup::Attention => t_pub(MsgKey::MonitorGroupAttention),
-                MonitorGroup::Others => t_pub(MsgKey::MonitorGroupOthers),
+                MonitorGroup::Others => {
+                    let all_up_to_date = list.iter().all(|&i| {
+                        let r = &state.monitor.store.repos[i];
+                        core_mon::compute_status(r, state.monitor.store.snapshots.get(&r.id))
+                            == MonitorStatus::UpToDate
+                    });
+                    if all_up_to_date {
+                        t_pub(MsgKey::MonitorFilterLatest)
+                    } else {
+                        t_pub(MsgKey::MonitorGroupOthers)
+                    }
+                }
             };
-            if sec_idx == 0 {
+            if group == MonitorGroup::Updates && updatable_skill_count >= 2 {
+                let top_pad = if sec_idx == 0 { 2.0 } else { 10.0 };
+                ui.row()
+                    .w_fill()
+                    .justify_between()
+                    .items_center()
+                    .pt(top_pad)
+                    .pb(4.0)
+                    .px(2.0)
+                    .body(|ui| {
+                        ui.text(&label)
+                            .text_size(FS_SUB)
+                            .font_medium()
+                            .text_color(p.text3);
+                        let batch_lbl = t_args(
+                            MsgKey::MonitorBtnUpdateAllSkills,
+                            &[&updatable_skill_count.to_string()],
+                        );
+                        if ghost_accent_btn(ui, p, &batch_lbl, Some(IconName::Terminal)) {
+                            run_update_all_skills = true;
+                        }
+                    });
+            } else if sec_idx == 0 {
                 section_label_first(ui, p, &label);
             } else {
                 section_label(ui, p, &label);
@@ -967,20 +1103,34 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     None => (None, false, false),
                 };
 
-                let fallback_icon = match repo.target_kind {
-                    TargetKind::Exe => IconName::Terminal,
-                    TargetKind::Directory => IconName::Folder,
-                    TargetKind::WatchOnly => IconName::Globe,
+                let fallback_icon = match repo.source_kind {
+                    SourceKind::Npm => IconName::Terminal,
+                    SourceKind::Skill => IconName::Sparkle,
+                    SourceKind::GitHub => match repo.target_kind {
+                        TargetKind::Exe => IconName::Terminal,
+                        TargetKind::Directory => IconName::Folder,
+                        TargetKind::WatchOnly => IconName::Globe,
+                    },
                 };
 
                 let version_line = format_version_summary(repo, snap, status);
                 let last_error_msg = snap.and_then(|s| s.last_error.clone());
                 let source_label = version_source_label(repo.effective_version_source());
                 let (st_label, st_tone) = status_badge(status);
-                let is_prerelease = snap
-                    .and_then(|s| s.latest_release.as_ref())
-                    .is_some_and(|rel| rel.prerelease);
+                let is_prerelease = repo.source_kind == SourceKind::GitHub
+                    && snap
+                        .and_then(|s| s.latest_release.as_ref())
+                        .is_some_and(|rel| rel.prerelease);
                 let is_pinned = repo.pinned_at.is_some();
+                let source_tag = match repo.source_kind {
+                    SourceKind::GitHub => None,
+                    SourceKind::Npm => Some(crate::t_str(MsgKey::MonitorTagNpm)),
+                    SourceKind::Skill => Some(if repo.is_well_known_suite() {
+                        crate::t_str(MsgKey::MonitorTagSkillSuite)
+                    } else {
+                        crate::t_str(MsgKey::MonitorTagSkill)
+                    }),
+                };
                 let repo_id_for_row = repo.id.clone();
                 let repo_slug = repo.slug();
                 let display_name = repo.display_name().to_string();
@@ -1017,6 +1167,9 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     crate::ui::widgets::truncated_text(
                                         ui, &repo_slug, FS_SUB, p.text3, false, false, 18,
                                     );
+                                    if let Some(stag) = source_tag {
+                                        pill_tag(ui, p, stag, TagTone::Neutral);
+                                    }
                                     if is_pinned {
                                         pill_tag(
                                             ui,
@@ -1059,19 +1212,36 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 });
                             });
 
-                            let pill_resp = ui.row().items_center().body_with_response(|ui| {
-                                pill_tag(ui, p, &st_label, st_tone);
-                            });
-                            if let Some(ref err_msg) = last_error_msg {
-                                ui.tooltip_with(&pill_resp, err_msg);
+                            let can_quick_update = status.is_updatable()
+                                && (repo.is_npm() || repo.is_skill())
+                                && repo.update_command().is_some();
+                            if !can_quick_update {
+                                let pill_resp = ui.row().items_center().body_with_response(|ui| {
+                                    pill_tag(ui, p, &st_label, st_tone);
+                                });
+                                if let Some(ref err_msg) = last_error_msg {
+                                    ui.tooltip_with(&pill_resp, err_msg);
+                                }
                             }
                         });
                     if row_resp.clicked() {
                         open_detail_id = Some(repo_id_for_row.clone());
                     }
 
-                    // Trailing light icon actions (Check + Delete)
-                    ui.row().items_center().gap(2.0).pr(4.0).body(|ui| {
+                    // Trailing light icon actions (Optional quick Update + Check + Delete)
+                    let can_quick_update = status.is_updatable()
+                        && (repo.is_npm() || repo.is_skill())
+                        && repo.update_command().is_some();
+                    ui.row().items_center().gap(4.0).pr(4.0).body(|ui| {
+                        if can_quick_update
+                            && ui
+                                .button(t_pub(MsgKey::MonitorBtnUpdateNow))
+                                .primary()
+                                .small()
+                                .clicked()
+                        {
+                            run_update_idx = Some(idx);
+                        }
                         if is_row_busy {
                             ui.row()
                                 .w(28.0)
@@ -1120,7 +1290,35 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         }
         state.monitor.detail_id = Some(id);
         state.monitor.detail_closing = false;
+        state.monitor.detail_show_local_path = false;
         state.open_dialog_queue.push("monitor_detail_drawer");
+    }
+
+    if let Some(idx) = run_update_idx
+        && let Some(repo) = state.monitor.store.repos.get(idx)
+    {
+        match service::launch_terminal_update(repo) {
+            Ok(()) => state.toast(ToastKind::Success, t_pub(MsgKey::MonitorDetailTermLaunched)),
+            Err(err) => state.toast(
+                ToastKind::Error,
+                t_args(MsgKey::MonitorDetailTermFailed, &[&err]),
+            ),
+        }
+    }
+
+    if run_update_all_skills {
+        let suite_cmd_repo = TrackedRepo {
+            source_kind: SourceKind::Skill,
+            skill_protocol: SkillProtocol::WellKnownSuite,
+            ..TrackedRepo::default()
+        };
+        match service::launch_terminal_update(&suite_cmd_repo) {
+            Ok(()) => state.toast(ToastKind::Success, t_pub(MsgKey::MonitorDetailTermLaunched)),
+            Err(err) => state.toast(
+                ToastKind::Error,
+                t_args(MsgKey::MonitorDetailTermFailed, &[&err]),
+            ),
+        }
     }
 
     if let Some(id) = check_one_id {
@@ -1207,7 +1405,7 @@ fn render_empty_state(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     });
 
     if scan_local {
-        open_ai_scan_modal(state, LocalScanTab::InstalledApps);
+        open_add_drawer(state, MonitorAddMode::Scan);
     }
     if pick_exe {
         crate::ui::prepare_file_dialog(ui, state);
@@ -1259,6 +1457,8 @@ pub(super) fn version_source_label(src: VersionSource) -> Option<String> {
         VersionSource::ManifestJson | VersionSource::CargoToml | VersionSource::PyprojectToml => {
             Some(t_pub(MsgKey::MonitorSrcManifest))
         }
+        VersionSource::SkillLock => Some(t_pub(MsgKey::MonitorVerSrcSkillLock)),
+        VersionSource::WellKnown => Some(t_pub(MsgKey::MonitorVerSrcWellKnown)),
         VersionSource::Manual => Some(t_pub(MsgKey::MonitorSrcManual)),
     }
 }
@@ -1268,6 +1468,54 @@ pub(super) fn format_version_summary(
     snap: Option<&RepoSnapshot>,
     status: MonitorStatus,
 ) -> String {
+    if repo.is_well_known_suite() {
+        let total = snap
+            .map(|s| s.suite_skills.len())
+            .filter(|&n| n > 0)
+            .or_else(|| {
+                repo.detected_version
+                    .as_deref()
+                    .and_then(|v| v.parse::<usize>().ok())
+            })
+            .unwrap_or(0);
+        let updated = snap
+            .map(|s| s.suite_skills.iter().filter(|e| e.updated).count())
+            .unwrap_or(0);
+        if updated > 0 {
+            return t_args(
+                MsgKey::MonitorSuiteSummaryUpd,
+                &[&total.to_string(), &updated.to_string()],
+            );
+        }
+        return t_args(MsgKey::MonitorSuiteSummaryOk, &[&total.to_string()]);
+    }
+
+    if repo.is_skill() {
+        let local_ver = repo.effective_local_version().map(ToString::to_string);
+        let local_hash = repo
+            .detected_digest
+            .as_deref()
+            .or(repo.detected_commit.as_deref())
+            .map(|s| s.chars().take(7).collect::<String>());
+        let remote_hash = snap.and_then(|s| {
+            s.remote_skill_hash
+                .as_deref()
+                .or(s.last_commit_sha.as_deref())
+                .map(|h| h.chars().take(7).collect::<String>())
+        });
+        let upd_txt = t_pub(MsgKey::MonitorSkillContentUpdated);
+        return if status.is_updatable() {
+            match (local_ver, local_hash, remote_hash) {
+                (Some(v), _, _) => format!("{v} · {upd_txt}"),
+                (None, Some(lh), Some(rh)) => format!("{lh} → {rh}"),
+                (None, Some(lh), None) => format!("{lh} · {upd_txt}"),
+                _ => upd_txt,
+            }
+        } else {
+            local_ver.or(local_hash).unwrap_or_else(|| "—".to_string())
+        };
+    }
+
     let local_str = repo
         .effective_local_version()
         .map(version_compare::display_version_short)
@@ -1288,25 +1536,15 @@ pub(super) fn format_version_summary(
         }
     });
 
-    let lbl_local = t_pub(MsgKey::MonitorVerLocal);
-    let lbl_latest = t_pub(MsgKey::MonitorVerLatest);
-    let lbl_unknown = t_pub(MsgKey::MonitorVerUnknown);
-
     if repo.target_kind == TargetKind::WatchOnly {
-        return match remote_str {
-            Some(r) => format!("{lbl_latest} {r}"),
-            None => format!("{lbl_latest} —"),
-        };
+        return remote_str.unwrap_or_else(|| "—".to_string());
     }
 
     match (local_str, remote_str) {
-        (Some(l), Some(r)) if status.is_updatable() => {
-            format!("{lbl_local} {l} → {lbl_latest} {r}")
-        }
-        (Some(l), Some(r)) => format!("{lbl_local} {l} · {lbl_latest} {r}"),
-        (Some(l), None) => format!("{lbl_local} {l} · {lbl_latest} —"),
-        (None, Some(r)) => format!("{lbl_local} {lbl_unknown} · {lbl_latest} {r}"),
-        (None, None) => format!("{lbl_local} {lbl_unknown} · {lbl_latest} —"),
+        (Some(l), Some(r)) if status.is_updatable() => format!("{l} → {r}"),
+        (Some(l), _) => l,
+        (None, Some(r)) => format!("— → {r}"),
+        (None, None) => "—".to_string(),
     }
 }
 

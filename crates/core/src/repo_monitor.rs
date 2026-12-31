@@ -448,6 +448,23 @@ pub enum TargetKind {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
 #[pack(rename_all = "snake_case")]
+pub enum SourceKind {
+    #[default]
+    GitHub,
+    Npm,
+    Skill,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
+#[pack(rename_all = "snake_case")]
+pub enum SkillProtocol {
+    #[default]
+    GitHubPath,
+    WellKnownSuite,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, CandyPack)]
+#[pack(rename_all = "snake_case")]
 pub enum VersionSource {
     #[default]
     None,
@@ -458,20 +475,40 @@ pub enum VersionSource {
     ManifestJson,
     CargoToml,
     PyprojectToml,
+    SkillLock,
+    WellKnown,
     Manual,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, CandyPack)]
 #[pack(default)]
 pub struct TrackedRepo {
-    /// Stable local key (`"gh:<github_id>"` once synced, or provisional `"local:<ts>-<slug>"`).
+    /// Stable local key (`"gh:<github_id>"`, `"npm:<pkg>"`, `"skill:..."`, or provisional `"local:..."`).
     pub id: String,
+    /// Upstream source protocol (defaults to `GitHub` for backwards compatibility).
+    #[pack(default)]
+    pub source_kind: SourceKind,
     /// GitHub numeric repository ID (`None` until first successful API fetch).
     /// Survives repository renames and owner transfers.
     #[pack(default, skip_serializing_if = "Option::is_none")]
     pub github_id: Option<u64>,
     pub owner: String,
     pub repo: String,
+    /// Package name when `source_kind == SourceKind::Npm` (e.g. `@larksuite/cli`).
+    #[pack(default, skip_serializing_if = "Option::is_none")]
+    pub npm_package: Option<String>,
+    /// Upstream protocol when `source_kind == SourceKind::Skill`.
+    #[pack(default)]
+    pub skill_protocol: SkillProtocol,
+    /// Skill name in `.agents/.skill-lock.json` when tracking a single GitHub skill.
+    #[pack(default, skip_serializing_if = "Option::is_none")]
+    pub skill_name: Option<String>,
+    /// Relative `SKILL.md` path inside the repository (e.g. `skills/pptx/SKILL.md`).
+    #[pack(default, skip_serializing_if = "Option::is_none")]
+    pub skill_path: Option<String>,
+    /// Base URL for Well-Known skill suites (e.g. `https://open.feishu.cn/lark-cli/skills/regular`).
+    #[pack(default, skip_serializing_if = "Option::is_none")]
+    pub skill_source_url: Option<String>,
     #[pack(default, skip_serializing_if = "Option::is_none")]
     pub note_name: Option<String>,
     /// When true, `note_name` was auto-derived from the local binary/plugin and
@@ -501,15 +538,24 @@ pub struct TrackedRepo {
     pub detected_commit: Option<String>,
     #[pack(default, skip_serializing_if = "Option::is_none")]
     pub detected_branch: Option<String>,
+    /// Local tree hash (`skillFolderHash`) or digest for Skill items.
+    #[pack(default, skip_serializing_if = "Option::is_none")]
+    pub detected_digest: Option<String>,
 }
 
 impl Default for TrackedRepo {
     fn default() -> Self {
         Self {
             id: String::new(),
+            source_kind: SourceKind::GitHub,
             github_id: None,
             owner: String::new(),
             repo: String::new(),
+            npm_package: None,
+            skill_protocol: SkillProtocol::GitHubPath,
+            skill_name: None,
+            skill_path: None,
+            skill_source_url: None,
             note_name: None,
             auto_note: false,
             target_kind: TargetKind::Exe,
@@ -525,20 +571,208 @@ impl Default for TrackedRepo {
             detected_source: VersionSource::None,
             detected_commit: None,
             detected_branch: None,
+            detected_digest: None,
         }
     }
 }
 
+/// Validates an npm package name (supports optional `@scope/name`) strictly
+/// for both registry URL construction and safe terminal update invocation.
+pub fn is_valid_npm_package_name(raw: &str) -> bool {
+    let s = raw.trim();
+    if s.is_empty() || s.len() > 214 {
+        return false;
+    }
+    let check_segment = |seg: &str| -> bool {
+        !seg.is_empty()
+            && !seg.starts_with('.')
+            && !seg.starts_with('_')
+            && seg.bytes().all(|b| {
+                b.is_ascii_lowercase()
+                    || b.is_ascii_digit()
+                    || matches!(b, b'-' | b'.' | b'_' | b'~')
+            })
+    };
+    if let Some(rest) = s.strip_prefix('@') {
+        let Some((scope, pkg)) = rest.split_once('/') else {
+            return false;
+        };
+        !pkg.contains('/') && check_segment(scope) && check_segment(pkg)
+    } else {
+        !s.contains('/') && check_segment(s)
+    }
+}
+
+/// Validates an Agent Skill name strictly for safe terminal update invocation.
+pub fn is_valid_skill_name(raw: &str) -> bool {
+    let s = raw.trim();
+    !s.is_empty()
+        && s.len() <= 128
+        && !s.starts_with('.')
+        && !s.starts_with('-')
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
 impl TrackedRepo {
-    pub fn display_name(&self) -> &str {
-        self.note_name
+    pub fn is_npm(&self) -> bool {
+        self.source_kind == SourceKind::Npm
+    }
+
+    pub fn is_skill(&self) -> bool {
+        self.source_kind == SourceKind::Skill
+    }
+
+    pub fn is_well_known_suite(&self) -> bool {
+        self.source_kind == SourceKind::Skill
+            && self.skill_protocol == SkillProtocol::WellKnownSuite
+    }
+
+    pub fn effective_npm_package(&self) -> Option<&str> {
+        self.npm_package
             .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or(&self.repo)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
+
+    pub fn display_name(&self) -> &str {
+        if let Some(n) = self.note_name.as_deref().filter(|s| !s.trim().is_empty()) {
+            return n;
+        }
+        if self.is_npm()
+            && let Some(pkg) = self.effective_npm_package()
+        {
+            return pkg;
+        }
+        if self.is_skill()
+            && let Some(sk) = self.skill_name.as_deref().filter(|s| !s.trim().is_empty())
+        {
+            return sk;
+        }
+        &self.repo
     }
 
     pub fn slug(&self) -> String {
-        format!("{}/{}", self.owner, self.repo)
+        match self.source_kind {
+            SourceKind::GitHub => format!("{}/{}", self.owner, self.repo),
+            SourceKind::Npm => self
+                .effective_npm_package()
+                .map(|p| format!("npm · {p}"))
+                .unwrap_or_else(|| self.repo.clone()),
+            SourceKind::Skill => match self.skill_protocol {
+                SkillProtocol::WellKnownSuite => {
+                    if let Some(url) = self.skill_source_url.as_deref() {
+                        let host = url
+                            .strip_prefix("https://")
+                            .or_else(|| url.strip_prefix("http://"))
+                            .unwrap_or(url)
+                            .split('/')
+                            .next()
+                            .unwrap_or(url);
+                        host.to_string()
+                    } else {
+                        self.owner.clone()
+                    }
+                }
+                SkillProtocol::GitHubPath => {
+                    let base = format!("{}/{}", self.owner, self.repo);
+                    if let Some(sp) = self.skill_path.as_deref().filter(|s| !s.is_empty()) {
+                        let dir = sp.strip_suffix("/SKILL.md").unwrap_or(sp);
+                        if dir != "SKILL.md" && !dir.is_empty() {
+                            return format!("{base} · {dir}");
+                        }
+                    }
+                    base
+                }
+            },
+        }
+    }
+
+    /// Returns the whitelisted CLI update command for npm / Skill items, or `None` for GitHub.
+    pub fn update_command(&self) -> Option<String> {
+        match self.source_kind {
+            SourceKind::GitHub => None,
+            SourceKind::Npm => {
+                let pkg = self.effective_npm_package()?;
+                if !is_valid_npm_package_name(pkg) {
+                    return None;
+                }
+                let is_pnpm = self
+                    .local_path
+                    .replace('/', "\\")
+                    .to_ascii_lowercase()
+                    .contains(r"\pnpm\global\");
+                if is_pnpm {
+                    Some(format!("pnpm add -g {pkg}@latest"))
+                } else {
+                    Some(format!("npm install -g {pkg}@latest"))
+                }
+            }
+            SourceKind::Skill => match self.skill_protocol {
+                SkillProtocol::WellKnownSuite => Some("npx -y skills update -g".to_string()),
+                SkillProtocol::GitHubPath => {
+                    let name = self.skill_name.as_deref()?.trim();
+                    if !is_valid_skill_name(name) {
+                        return None;
+                    }
+                    Some(format!("npx -y skills update {name} -g"))
+                }
+            },
+        }
+    }
+
+    /// Returns a deterministic notification deduplication marker when an update is available.
+    pub fn notification_marker(&self, snap: &RepoSnapshot) -> Option<String> {
+        let status = compute_status(self, Some(snap));
+        match self.source_kind {
+            SourceKind::GitHub | SourceKind::Npm => match status {
+                MonitorStatus::UpdateAvailable => {
+                    snap.latest_release.as_ref().map(|r| r.comparable_version())
+                }
+                MonitorStatus::NewCommits => snap
+                    .last_commit_sha
+                    .as_deref()
+                    .map(|s| s.chars().take(7).collect::<String>()),
+                _ => None,
+            },
+            SourceKind::Skill => {
+                if !status.is_updatable() {
+                    return None;
+                }
+                match self.skill_protocol {
+                    SkillProtocol::WellKnownSuite => {
+                        let mut parts: Vec<String> = snap
+                            .suite_skills
+                            .iter()
+                            .filter(|s| s.updated)
+                            .map(|s| {
+                                let short: String = s
+                                    .remote_digest
+                                    .as_deref()
+                                    .unwrap_or("")
+                                    .strip_prefix("sha256:")
+                                    .unwrap_or(s.remote_digest.as_deref().unwrap_or(""))
+                                    .chars()
+                                    .take(7)
+                                    .collect();
+                                format!("{}:{short}", s.name)
+                            })
+                            .collect();
+                        parts.sort();
+                        if parts.is_empty() {
+                            None
+                        } else {
+                            Some(parts.join(","))
+                        }
+                    }
+                    SkillProtocol::GitHubPath => snap
+                        .remote_skill_hash
+                        .as_deref()
+                        .or(snap.last_commit_sha.as_deref())
+                        .map(|s| s.chars().take(7).collect()),
+                }
+            }
+        }
     }
 
     /// Effective local version: manual override takes precedence over detected version.
@@ -751,6 +985,17 @@ impl RepoActivity {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, CandyPack)]
 #[pack(default)]
+pub struct SkillSuiteEntry {
+    pub name: String,
+    #[pack(default, skip_serializing_if = "Option::is_none")]
+    pub local_digest: Option<String>,
+    #[pack(default, skip_serializing_if = "Option::is_none")]
+    pub remote_digest: Option<String>,
+    pub updated: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, CandyPack)]
+#[pack(default)]
 pub struct RepoSnapshot {
     pub stars: u64,
     pub archived: bool,
@@ -782,6 +1027,12 @@ pub struct RepoSnapshot {
     pub commit_version_order: Option<CommitVersionOrder>,
     #[pack(default, skip_serializing_if = "Option::is_none")]
     pub notified_tag: Option<String>,
+    /// Remote tree SHA (for GitHubPath skills) or digest.
+    #[pack(default, skip_serializing_if = "Option::is_none")]
+    pub remote_skill_hash: Option<String>,
+    /// Per-skill breakdown for aggregated Well-Known skill suites.
+    #[pack(default, skip_serializing_if = "Vec::is_empty")]
+    pub suite_skills: Vec<SkillSuiteEntry>,
     pub activity: RepoActivity,
 }
 
@@ -1006,6 +1257,45 @@ pub fn compute_status(repo: &TrackedRepo, snap: Option<&RepoSnapshot>) -> Monito
 
     if repo.target_kind == TargetKind::WatchOnly {
         return MonitorStatus::WatchOnly;
+    }
+
+    if repo.source_kind == SourceKind::Skill {
+        return match repo.skill_protocol {
+            SkillProtocol::WellKnownSuite => {
+                if snap.suite_skills.is_empty() {
+                    MonitorStatus::UpToDate
+                } else if snap.suite_skills.iter().any(|s| s.updated) {
+                    MonitorStatus::UpdateAvailable
+                } else {
+                    MonitorStatus::UpToDate
+                }
+            }
+            SkillProtocol::GitHubPath => {
+                let local_h = repo
+                    .detected_digest
+                    .as_deref()
+                    .or(repo.detected_commit.as_deref())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let remote_h = snap
+                    .remote_skill_hash
+                    .as_deref()
+                    .or(snap.last_commit_sha.as_deref())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                match (local_h, remote_h) {
+                    (Some(l), Some(r)) => {
+                        let min_len = l.len().min(r.len());
+                        if l.as_bytes()[..min_len].eq_ignore_ascii_case(&r.as_bytes()[..min_len]) {
+                            MonitorStatus::UpToDate
+                        } else {
+                            MonitorStatus::UpdateAvailable
+                        }
+                    }
+                    _ => MonitorStatus::Uncomparable,
+                }
+            }
+        };
     }
 
     if let Some(rel) = &snap.latest_release
@@ -1560,5 +1850,108 @@ mod tests {
         let prefs = GitHubAccelPrefs::default();
         assert_eq!(prefs.nodes.len(), 9);
         assert!(prefs.is_built_in_at_default());
+    }
+
+    #[test]
+    fn npm_and_skill_validation_commands_and_status() {
+        assert!(is_valid_npm_package_name("pnpm"));
+        assert!(is_valid_npm_package_name("@larksuite/cli"));
+        assert!(!is_valid_npm_package_name("@larksuite/cli && calc"));
+        assert!(!is_valid_npm_package_name("../bad"));
+        assert!(is_valid_skill_name("humanizer-zh-next"));
+        assert!(!is_valid_skill_name("bad; rm -rf"));
+
+        let npm_repo = TrackedRepo {
+            id: "npm:@larksuite/cli".into(),
+            source_kind: SourceKind::Npm,
+            npm_package: Some("@larksuite/cli".into()),
+            local_path: r"C:\Users\u\AppData\Roaming\npm\node_modules\@larksuite\cli".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            npm_repo.update_command().as_deref(),
+            Some("npm install -g @larksuite/cli@latest")
+        );
+
+        let pnpm_repo = TrackedRepo {
+            local_path: r"C:\Users\u\AppData\Local\pnpm\global\5\node_modules\@larksuite\cli"
+                .into(),
+            ..npm_repo
+        };
+        assert_eq!(
+            pnpm_repo.update_command().as_deref(),
+            Some("pnpm add -g @larksuite/cli@latest")
+        );
+
+        let gh_skill = TrackedRepo {
+            id: "skill:gh:pbakaus/impeccable:impeccable".into(),
+            source_kind: SourceKind::Skill,
+            skill_protocol: SkillProtocol::GitHubPath,
+            skill_name: Some("impeccable".into()),
+            detected_digest: Some("fe1b228915".into()),
+            target_kind: TargetKind::Directory,
+            ..Default::default()
+        };
+        assert_eq!(
+            gh_skill.update_command().as_deref(),
+            Some("npx -y skills update impeccable -g")
+        );
+        let mut snap = RepoSnapshot {
+            last_sync_at: Some(100),
+            remote_skill_hash: Some("fe1b228915".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            compute_status(&gh_skill, Some(&snap)),
+            MonitorStatus::UpToDate
+        );
+        snap.remote_skill_hash = Some("a84c910999".into());
+        assert_eq!(
+            compute_status(&gh_skill, Some(&snap)),
+            MonitorStatus::UpdateAvailable
+        );
+        assert_eq!(
+            gh_skill.notification_marker(&snap).as_deref(),
+            Some("a84c910")
+        );
+
+        let suite = TrackedRepo {
+            id: "skill:wk:https://open.feishu.cn/lark-cli/skills/regular".into(),
+            source_kind: SourceKind::Skill,
+            skill_protocol: SkillProtocol::WellKnownSuite,
+            skill_source_url: Some("https://open.feishu.cn/lark-cli/skills/regular".into()),
+            target_kind: TargetKind::Directory,
+            ..Default::default()
+        };
+        assert_eq!(
+            suite.update_command().as_deref(),
+            Some("npx -y skills update -g")
+        );
+        let suite_snap = RepoSnapshot {
+            last_sync_at: Some(100),
+            suite_skills: vec![
+                SkillSuiteEntry {
+                    name: "lark-doc".into(),
+                    local_digest: Some("sha256:1111111".into()),
+                    remote_digest: Some("sha256:2222222".into()),
+                    updated: true,
+                },
+                SkillSuiteEntry {
+                    name: "lark-im".into(),
+                    local_digest: Some("sha256:3333333".into()),
+                    remote_digest: Some("sha256:3333333".into()),
+                    updated: false,
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            compute_status(&suite, Some(&suite_snap)),
+            MonitorStatus::UpdateAvailable
+        );
+        assert_eq!(
+            suite.notification_marker(&suite_snap).as_deref(),
+            Some("lark-doc:2222222")
+        );
     }
 }

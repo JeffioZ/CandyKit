@@ -8,14 +8,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use candykit_core::i18n::MsgKey;
 use candykit_core::repo_monitor::{
-    CommitVersionOrder, RepoMonitorStore, RepoSnapshot, TargetKind, TrackedRepo,
-    load_monitor_store, pick_latest_release, save_monitor_store,
+    CommitVersionOrder, ReleaseRecord, RepoMonitorStore, RepoSnapshot, SkillProtocol,
+    SkillSuiteEntry, SourceKind, TargetKind, TrackedRepo, VersionSource, load_monitor_store,
+    normalize_accel_node_url, pick_latest_release, save_monitor_store,
 };
 use candykit_core::version_compare;
 
 use crate::app::GenerationToken;
 use crate::github::api::{
-    self, CommitCompareResult, CommitsResult, ReleasesResult, RepoInfoResult,
+    self, CommitCompareResult, CommitsResult, DirEntryShaResult, ReleasesResult, RepoInfoResult,
 };
 use crate::monitor::detector;
 
@@ -115,6 +116,10 @@ pub fn apply_detected_local(repo: &mut TrackedRepo, detected: detector::Detected
         repo.detected_branch = detected.git_branch;
         changed = true;
     }
+    if detected.skill_digest.is_some() && repo.detected_digest != detected.skill_digest {
+        repo.detected_digest = detected.skill_digest;
+        changed = true;
+    }
     if repo.auto_note
         && let Some(name) = detected.display_name
         && repo.note_name.as_deref() != Some(name.as_str())
@@ -126,10 +131,113 @@ pub fn apply_detected_local(repo: &mut TrackedRepo, detected: detector::Detected
 }
 
 /// Re-scans local file/directory versions for all tracked repos (zero network).
-/// Returns `true` if any local version/name/commit changed.
+/// Returns `true` if any local version/name/commit/digest changed.
 pub fn refresh_local_versions(store: &mut RepoMonitorStore) -> bool {
     let mut changed = false;
+    let has_skills = store.repos.iter().any(TrackedRepo::is_skill);
+    let skill_lock = if has_skills {
+        Some(detector::load_skill_lock())
+    } else {
+        None
+    };
+
     for repo in &mut store.repos {
+        if repo.is_skill() {
+            let Some(lock) = skill_lock.as_ref() else {
+                continue;
+            };
+            match repo.skill_protocol {
+                SkillProtocol::GitHubPath => {
+                    if let Some(name) = repo.skill_name.as_deref()
+                        && let Some(entry) = lock.get(name)
+                    {
+                        if repo.detected_digest != entry.skill_folder_hash {
+                            repo.detected_digest = entry.skill_folder_hash.clone();
+                            changed = true;
+                        }
+                        if repo.detected_commit != entry.commit {
+                            repo.detected_commit = entry.commit.clone();
+                            changed = true;
+                        }
+                        if repo.detected_source != VersionSource::SkillLock {
+                            repo.detected_source = VersionSource::SkillLock;
+                            changed = true;
+                        }
+                    }
+                    if !repo.local_path.trim().is_empty() {
+                        let det =
+                            detector::detect_local_target(TargetKind::Directory, &repo.local_path);
+                        if det.version.is_some() && repo.detected_version != det.version {
+                            repo.detected_version = det.version;
+                            changed = true;
+                        }
+                    }
+                }
+                SkillProtocol::WellKnownSuite => {
+                    let Some(base) = repo
+                        .skill_source_url
+                        .as_deref()
+                        .map(|u| u.trim_end_matches('/'))
+                    else {
+                        continue;
+                    };
+                    let mut local_map: BTreeMap<String, Option<String>> = BTreeMap::new();
+                    for entry in lock.values() {
+                        if entry.source_type.eq_ignore_ascii_case("well-known")
+                            && entry
+                                .source_base_url
+                                .as_deref()
+                                .is_some_and(|u| u.trim_end_matches('/').eq_ignore_ascii_case(base))
+                        {
+                            local_map.insert(entry.name.clone(), entry.well_known_digest.clone());
+                        }
+                    }
+                    let count_str = format!("{}", local_map.len());
+                    if repo.detected_version.as_deref() != Some(count_str.as_str()) {
+                        repo.detected_version = Some(count_str);
+                        changed = true;
+                    }
+                    if repo.detected_source != VersionSource::WellKnown {
+                        repo.detected_source = VersionSource::WellKnown;
+                        changed = true;
+                    }
+                    if let Some(snap) = store.snapshots.get_mut(&repo.id) {
+                        let old_remote: BTreeMap<String, Option<String>> = snap
+                            .suite_skills
+                            .iter()
+                            .map(|s| (s.name.clone(), s.remote_digest.clone()))
+                            .collect();
+                        let mut next_entries = Vec::with_capacity(local_map.len());
+                        for (name, local_digest) in local_map {
+                            let remote_digest = old_remote.get(&name).cloned().flatten();
+                            let updated = match (&local_digest, &remote_digest) {
+                                (Some(l), Some(r)) => !l.eq_ignore_ascii_case(r),
+                                _ => false,
+                            };
+                            next_entries.push(SkillSuiteEntry {
+                                name,
+                                local_digest,
+                                remote_digest,
+                                updated,
+                            });
+                        }
+                        next_entries.sort_by(|a, b| {
+                            b.updated.cmp(&a.updated).then_with(|| {
+                                a.name
+                                    .to_ascii_lowercase()
+                                    .cmp(&b.name.to_ascii_lowercase())
+                            })
+                        });
+                        if snap.suite_skills != next_entries {
+                            snap.suite_skills = next_entries;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+
         if repo.target_kind == TargetKind::WatchOnly || repo.local_path.trim().is_empty() {
             continue;
         }
@@ -139,6 +247,17 @@ pub fn refresh_local_versions(store: &mut RepoMonitorStore) -> bool {
         }
     }
     changed
+}
+
+/// Launches a visible Windows terminal to run the whitelisted update command
+/// for an npm package or Agent Skill item.
+pub fn launch_terminal_update(repo: &TrackedRepo) -> Result<(), String> {
+    let cmd = repo
+        .update_command()
+        .ok_or_else(|| "no valid update command for this item".to_string())?;
+    let mut proc = std::process::Command::new("cmd.exe");
+    proc.args(["/k", &cmd]);
+    proc.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 #[derive(Debug, Clone)]
@@ -162,10 +281,510 @@ fn localize_gh_error(err: &api::GitHubError) -> String {
     }
 }
 
-/// Checks a single repository against GitHub REST API (ETag-conditional),
+const REMOTE_CHECK_TIMEOUTS: candykit_platform::net::Timeouts = (10_000, 10_000, 15_000, 20_000);
+const MAX_REMOTE_JSON_BYTES: usize = 4 * 1024 * 1024;
+
+fn check_npm_package(repo: &TrackedRepo, prev: Option<&RepoSnapshot>) -> CheckRepoOutcome {
+    let mut effective_repo = repo.clone();
+    let refreshed_local = if effective_repo.target_kind != TargetKind::WatchOnly
+        && !effective_repo.local_path.trim().is_empty()
+    {
+        let detected =
+            detector::detect_local_target(effective_repo.target_kind, &effective_repo.local_path);
+        apply_detected_local(&mut effective_repo, detected.clone());
+        Some(detected)
+    } else {
+        None
+    };
+
+    let mut snap = prev.cloned().unwrap_or_default();
+    let Some(pkg) = effective_repo
+        .effective_npm_package()
+        .map(ToString::to_string)
+    else {
+        let msg = crate::t_pub(MsgKey::MonitorErrNpmInvalid);
+        snap.last_error = Some(msg.clone());
+        snap.last_sync_at = Some(now_unix_secs());
+        return CheckRepoOutcome {
+            repo_id: effective_repo.id,
+            github_id: None,
+            resolved_owner: None,
+            resolved_repo: None,
+            refreshed_local,
+            snapshot: snap,
+            error: Some(msg),
+        };
+    };
+
+    let registry =
+        detector::read_npmrc_registry().unwrap_or_else(|| "https://registry.npmjs.org".to_string());
+    let encoded_pkg = pkg.replace('/', "%2f");
+    let url = format!("{registry}/{encoded_pkg}");
+    let mut headers: Vec<(&str, &str)> = vec![("Accept", "application/vnd.npm.install-v1+json")];
+    if let Some(etag) = snap.etag.as_deref() {
+        headers.push(("If-None-Match", etag));
+    }
+
+    match candykit_platform::net::http_get_with_headers(
+        &url,
+        &headers,
+        REMOTE_CHECK_TIMEOUTS,
+        MAX_REMOTE_JSON_BYTES,
+    ) {
+        Ok(resp) if resp.status == 304 => {
+            snap.last_error = None;
+            snap.last_sync_at = Some(now_unix_secs());
+            CheckRepoOutcome {
+                repo_id: effective_repo.id,
+                github_id: None,
+                resolved_owner: None,
+                resolved_repo: None,
+                refreshed_local,
+                snapshot: snap,
+                error: None,
+            }
+        }
+        Ok(resp) if resp.status == 200 => {
+            let parsed: Result<candypack::Value, _> = candypack::json::from_slice(&resp.body);
+            match parsed {
+                Ok(val) => {
+                    let obj = val.as_object();
+                    let latest_tag = obj
+                        .and_then(|o| o.get("dist-tags"))
+                        .and_then(|d| d.as_object())
+                        .and_then(|d| d.get("latest"))
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty());
+                    let modified = obj
+                        .and_then(|o| o.get("modified"))
+                        .and_then(|v| v.as_str())
+                        .map(ToString::to_string);
+                    let npm_web = format!("https://www.npmjs.com/package/{pkg}");
+                    if let Some(ver) = latest_tag {
+                        snap.latest_release = Some(ReleaseRecord {
+                            tag_name: ver.to_string(),
+                            name: Some(ver.to_string()),
+                            published_at: modified,
+                            body: String::new(),
+                            prerelease: false,
+                            draft: false,
+                            html_url: npm_web.clone(),
+                            assets: Vec::new(),
+                        });
+                    }
+                    snap.html_url = npm_web;
+                    snap.etag = resp.header("etag");
+                    snap.last_error = None;
+                    snap.last_sync_at = Some(now_unix_secs());
+                    CheckRepoOutcome {
+                        repo_id: effective_repo.id,
+                        github_id: None,
+                        resolved_owner: None,
+                        resolved_repo: None,
+                        refreshed_local,
+                        snapshot: snap,
+                        error: None,
+                    }
+                }
+                Err(e) => {
+                    let msg = crate::t_args(MsgKey::MonitorErrParse, &[&e.to_string()]);
+                    snap.last_error = Some(msg.clone());
+                    snap.last_sync_at = Some(now_unix_secs());
+                    CheckRepoOutcome {
+                        repo_id: effective_repo.id,
+                        github_id: None,
+                        resolved_owner: None,
+                        resolved_repo: None,
+                        refreshed_local,
+                        snapshot: snap,
+                        error: Some(msg),
+                    }
+                }
+            }
+        }
+        Ok(resp) => {
+            let msg = if resp.status == 404 {
+                crate::t_pub(MsgKey::MonitorErrNotFound)
+            } else {
+                crate::t_args(MsgKey::MonitorErrHttp, &[&resp.status.to_string()])
+            };
+            snap.last_error = Some(msg.clone());
+            snap.last_sync_at = Some(now_unix_secs());
+            CheckRepoOutcome {
+                repo_id: effective_repo.id,
+                github_id: None,
+                resolved_owner: None,
+                resolved_repo: None,
+                refreshed_local,
+                snapshot: snap,
+                error: Some(msg),
+            }
+        }
+        Err(err) => {
+            let msg = crate::t_args(MsgKey::MonitorErrNetwork, &[&err.to_string()]);
+            snap.last_error = Some(msg.clone());
+            snap.last_sync_at = Some(now_unix_secs());
+            CheckRepoOutcome {
+                repo_id: effective_repo.id,
+                github_id: None,
+                resolved_owner: None,
+                resolved_repo: None,
+                refreshed_local,
+                snapshot: snap,
+                error: Some(msg),
+            }
+        }
+    }
+}
+
+fn check_skill_item(repo: &TrackedRepo, prev: Option<&RepoSnapshot>) -> CheckRepoOutcome {
+    let mut snap = prev.cloned().unwrap_or_default();
+    let lock = detector::load_skill_lock();
+
+    match repo.skill_protocol {
+        SkillProtocol::GitHubPath => {
+            let mut refreshed_local = if !repo.local_path.trim().is_empty() {
+                detector::detect_local_target(TargetKind::Directory, &repo.local_path)
+            } else {
+                detector::DetectedLocalInfo::default()
+            };
+            refreshed_local.source = VersionSource::SkillLock;
+            if let Some(sk_name) = repo.skill_name.as_deref()
+                && let Some(entry) = lock.get(sk_name)
+            {
+                refreshed_local.skill_digest = entry.skill_folder_hash.clone();
+                refreshed_local.git_commit = entry.commit.clone();
+            } else {
+                refreshed_local.skill_digest = repo.detected_digest.clone();
+                refreshed_local.git_commit = repo.detected_commit.clone();
+            }
+            let has_effective_digest = refreshed_local.skill_digest.is_some();
+            let refreshed_local = Some(refreshed_local);
+
+            let owner = repo.owner.clone();
+            let name = repo.repo.clone();
+            let skill_path = repo.skill_path.as_deref().unwrap_or("SKILL.md").trim();
+            let dir_path = skill_path
+                .strip_suffix("/SKILL.md")
+                .or_else(|| skill_path.strip_suffix("\\SKILL.md"))
+                .unwrap_or(skill_path)
+                .trim_matches('/');
+
+            let use_root_commit = dir_path.is_empty()
+                || dir_path.eq_ignore_ascii_case("SKILL.md")
+                || !has_effective_digest;
+
+            if use_root_commit {
+                match api::fetch_commits(&owner, &name, None, snap.commits_etag.as_deref()) {
+                    Ok(CommitsResult::NotModified) => {
+                        snap.last_error = None;
+                        snap.last_sync_at = Some(now_unix_secs());
+                    }
+                    Ok(CommitsResult::Page { commits, etag }) => {
+                        snap.commits_etag = etag;
+                        if let Some(head) = commits.first() {
+                            snap.remote_skill_hash = Some(head.sha.clone());
+                            snap.last_commit_sha = Some(head.sha.clone());
+                            snap.last_commit_date = head.date.clone();
+                        }
+                        snap.html_url = format!("https://github.com/{owner}/{name}");
+                        snap.last_error = None;
+                        snap.last_sync_at = Some(now_unix_secs());
+                    }
+                    Err(err) => {
+                        let msg = localize_gh_error(&err);
+                        snap.last_error = Some(msg.clone());
+                        snap.last_sync_at = Some(now_unix_secs());
+                        return CheckRepoOutcome {
+                            repo_id: repo.id.clone(),
+                            github_id: None,
+                            resolved_owner: None,
+                            resolved_repo: None,
+                            refreshed_local,
+                            snapshot: snap,
+                            error: Some(msg),
+                        };
+                    }
+                }
+            } else {
+                let (parent_dir, entry_name) = match dir_path.rsplit_once('/') {
+                    Some((p, e)) => (p, e),
+                    None => ("", dir_path),
+                };
+                match api::fetch_dir_entry_sha(
+                    &owner,
+                    &name,
+                    parent_dir,
+                    entry_name,
+                    snap.etag.as_deref(),
+                ) {
+                    Ok(DirEntryShaResult::NotModified) => {
+                        snap.last_error = None;
+                        snap.last_sync_at = Some(now_unix_secs());
+                    }
+                    Ok(DirEntryShaResult::Found { sha, etag }) => {
+                        snap.remote_skill_hash = Some(sha);
+                        snap.etag = etag;
+                        snap.html_url =
+                            format!("https://github.com/{owner}/{name}/tree/HEAD/{dir_path}");
+                        snap.last_error = None;
+                        snap.last_sync_at = Some(now_unix_secs());
+                    }
+                    Ok(DirEntryShaResult::NotFound) => {
+                        let msg = crate::t_pub(MsgKey::MonitorErrNotFound);
+                        snap.last_error = Some(msg.clone());
+                        snap.last_sync_at = Some(now_unix_secs());
+                        return CheckRepoOutcome {
+                            repo_id: repo.id.clone(),
+                            github_id: None,
+                            resolved_owner: None,
+                            resolved_repo: None,
+                            refreshed_local,
+                            snapshot: snap,
+                            error: Some(msg),
+                        };
+                    }
+                    Err(err) => {
+                        let msg = localize_gh_error(&err);
+                        snap.last_error = Some(msg.clone());
+                        snap.last_sync_at = Some(now_unix_secs());
+                        return CheckRepoOutcome {
+                            repo_id: repo.id.clone(),
+                            github_id: None,
+                            resolved_owner: None,
+                            resolved_repo: None,
+                            refreshed_local,
+                            snapshot: snap,
+                            error: Some(msg),
+                        };
+                    }
+                }
+            }
+
+            CheckRepoOutcome {
+                repo_id: repo.id.clone(),
+                github_id: None,
+                resolved_owner: None,
+                resolved_repo: None,
+                refreshed_local,
+                snapshot: snap,
+                error: None,
+            }
+        }
+        SkillProtocol::WellKnownSuite => {
+            let Some(raw_base) = repo.skill_source_url.as_deref() else {
+                let msg = crate::t_pub(MsgKey::MonitorErrNotFound);
+                snap.last_error = Some(msg.clone());
+                snap.last_sync_at = Some(now_unix_secs());
+                return CheckRepoOutcome {
+                    repo_id: repo.id.clone(),
+                    github_id: None,
+                    resolved_owner: None,
+                    resolved_repo: None,
+                    refreshed_local: None,
+                    snapshot: snap,
+                    error: Some(msg),
+                };
+            };
+            let Some(norm_base) = normalize_accel_node_url(raw_base) else {
+                let msg = crate::t_args(MsgKey::MonitorErrNetwork, &["invalid well-known URL"]);
+                snap.last_error = Some(msg.clone());
+                snap.last_sync_at = Some(now_unix_secs());
+                return CheckRepoOutcome {
+                    repo_id: repo.id.clone(),
+                    github_id: None,
+                    resolved_owner: None,
+                    resolved_repo: None,
+                    refreshed_local: None,
+                    snapshot: snap,
+                    error: Some(msg),
+                };
+            };
+            let base_trimmed = norm_base.trim_end_matches('/');
+            let local_entries: Vec<&detector::SkillLockEntry> = lock
+                .values()
+                .filter(|entry| {
+                    entry.source_type.eq_ignore_ascii_case("well-known")
+                        && entry.source_base_url.as_deref().is_some_and(|u| {
+                            u.trim_end_matches('/').eq_ignore_ascii_case(base_trimmed)
+                        })
+                })
+                .collect();
+            let refreshed_local = Some(detector::DetectedLocalInfo {
+                version: Some(local_entries.len().to_string()),
+                source: VersionSource::WellKnown,
+                ..Default::default()
+            });
+
+            let index_url = format!("{base_trimmed}/.well-known/agent-skills/index.json");
+            let mut headers: Vec<(&str, &str)> = vec![("Accept", "application/json")];
+            if let Some(etag) = snap.etag.as_deref() {
+                headers.push(("If-None-Match", etag));
+            }
+
+            match candykit_platform::net::http_get_with_headers(
+                &index_url,
+                &headers,
+                REMOTE_CHECK_TIMEOUTS,
+                MAX_REMOTE_JSON_BYTES,
+            ) {
+                Ok(resp) if resp.status == 304 => {
+                    // Remote index unchanged: re-compare cached remote digests against fresh local lockfile.
+                    let cached_remote: BTreeMap<String, Option<String>> = snap
+                        .suite_skills
+                        .iter()
+                        .map(|s| (s.name.clone(), s.remote_digest.clone()))
+                        .collect();
+                    let mut entries = Vec::with_capacity(local_entries.len());
+                    for entry in &local_entries {
+                        let remote_digest = cached_remote.get(&entry.name).cloned().flatten();
+                        let updated = match (&entry.well_known_digest, &remote_digest) {
+                            (Some(l), Some(r)) => !l.eq_ignore_ascii_case(r),
+                            _ => false,
+                        };
+                        entries.push(SkillSuiteEntry {
+                            name: entry.name.clone(),
+                            local_digest: entry.well_known_digest.clone(),
+                            remote_digest,
+                            updated,
+                        });
+                    }
+                    entries.sort_by(|a, b| {
+                        b.updated.cmp(&a.updated).then_with(|| {
+                            a.name
+                                .to_ascii_lowercase()
+                                .cmp(&b.name.to_ascii_lowercase())
+                        })
+                    });
+                    snap.suite_skills = entries;
+                    snap.last_error = None;
+                    snap.last_sync_at = Some(now_unix_secs());
+                }
+                Ok(resp) if resp.status == 200 => {
+                    let parsed: Result<candypack::Value, _> =
+                        candypack::json::from_slice(&resp.body);
+                    match parsed {
+                        Ok(val) => {
+                            let mut remote_digests: BTreeMap<String, String> = BTreeMap::new();
+                            if let Some(arr) = val
+                                .as_object()
+                                .and_then(|o| o.get("skills"))
+                                .and_then(|v| v.as_array())
+                            {
+                                for item in arr {
+                                    let Some(obj) = item.as_object() else {
+                                        continue;
+                                    };
+                                    let Some(name) = obj.get("name").and_then(|v| v.as_str())
+                                    else {
+                                        continue;
+                                    };
+                                    if let Some(digest) = obj.get("digest").and_then(|v| v.as_str())
+                                    {
+                                        remote_digests.insert(
+                                            name.trim().to_string(),
+                                            digest.trim().to_string(),
+                                        );
+                                    }
+                                }
+                            }
+
+                            let mut entries = Vec::with_capacity(local_entries.len());
+                            for entry in &local_entries {
+                                let remote_digest = remote_digests.get(&entry.name).cloned();
+                                let updated = match (&entry.well_known_digest, &remote_digest) {
+                                    (Some(l), Some(r)) => !l.eq_ignore_ascii_case(r),
+                                    _ => false,
+                                };
+                                entries.push(SkillSuiteEntry {
+                                    name: entry.name.clone(),
+                                    local_digest: entry.well_known_digest.clone(),
+                                    remote_digest,
+                                    updated,
+                                });
+                            }
+                            entries.sort_by(|a, b| {
+                                b.updated.cmp(&a.updated).then_with(|| {
+                                    a.name
+                                        .to_ascii_lowercase()
+                                        .cmp(&b.name.to_ascii_lowercase())
+                                })
+                            });
+                            snap.suite_skills = entries;
+                            snap.html_url = index_url;
+                            snap.etag = resp.header("etag");
+                            snap.last_error = None;
+                            snap.last_sync_at = Some(now_unix_secs());
+                        }
+                        Err(e) => {
+                            let msg = crate::t_args(MsgKey::MonitorErrParse, &[&e.to_string()]);
+                            snap.last_error = Some(msg.clone());
+                            snap.last_sync_at = Some(now_unix_secs());
+                            return CheckRepoOutcome {
+                                repo_id: repo.id.clone(),
+                                github_id: None,
+                                resolved_owner: None,
+                                resolved_repo: None,
+                                refreshed_local,
+                                snapshot: snap,
+                                error: Some(msg),
+                            };
+                        }
+                    }
+                }
+                Ok(resp) => {
+                    let msg = crate::t_args(MsgKey::MonitorErrHttp, &[&resp.status.to_string()]);
+                    snap.last_error = Some(msg.clone());
+                    snap.last_sync_at = Some(now_unix_secs());
+                    return CheckRepoOutcome {
+                        repo_id: repo.id.clone(),
+                        github_id: None,
+                        resolved_owner: None,
+                        resolved_repo: None,
+                        refreshed_local,
+                        snapshot: snap,
+                        error: Some(msg),
+                    };
+                }
+                Err(err) => {
+                    let msg = crate::t_args(MsgKey::MonitorErrNetwork, &[&err.to_string()]);
+                    snap.last_error = Some(msg.clone());
+                    snap.last_sync_at = Some(now_unix_secs());
+                    return CheckRepoOutcome {
+                        repo_id: repo.id.clone(),
+                        github_id: None,
+                        resolved_owner: None,
+                        resolved_repo: None,
+                        refreshed_local,
+                        snapshot: snap,
+                        error: Some(msg),
+                    };
+                }
+            }
+
+            CheckRepoOutcome {
+                repo_id: repo.id.clone(),
+                github_id: None,
+                resolved_owner: None,
+                resolved_repo: None,
+                refreshed_local,
+                snapshot: snap,
+                error: None,
+            }
+        }
+    }
+}
+
+/// Checks a single tracked item against its upstream source (GitHub, npm, or Agent Skill),
 /// always re-detecting the local file/folder version on disk first so manually
 /// overwritten binaries/plugins reflect immediately without restarting CandyKit.
 pub fn check_single_repo(repo: &TrackedRepo, prev: Option<&RepoSnapshot>) -> CheckRepoOutcome {
+    match repo.source_kind {
+        SourceKind::Npm => return check_npm_package(repo, prev),
+        SourceKind::Skill => return check_skill_item(repo, prev),
+        SourceKind::GitHub => {}
+    }
     let mut effective_repo = repo.clone();
     let refreshed_local = if effective_repo.target_kind != TargetKind::WatchOnly
         && !effective_repo.local_path.trim().is_empty()

@@ -13,9 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 
 use candykit_core::i18n::MsgKey;
-use candykit_core::repo_monitor::{
-    self as core_mon, MonitorStatus, MonitorSyncFrequency, RepoMonitorStore,
-};
+use candykit_core::repo_monitor::{MonitorSyncFrequency, RepoMonitorStore};
 use candykit_core::version_compare;
 
 use crate::monitor::service;
@@ -162,29 +160,25 @@ fn run_overdue_sync(
         snap.scrub_disallowed_prerelease(repo.include_prerelease);
         latest.snapshots.insert(outcome.repo_id.clone(), snap);
 
-        // Deduplicated notification check per (repo_id, tag_or_sha)
+        // Deduplicated notification check per (repo_id, marker)
         if notifications_on
             && let Some(repo) = latest.repos.iter().find(|r| r.id == outcome.repo_id)
             && let Some(snap) = latest.snapshots.get_mut(&outcome.repo_id)
+            && let Some(tag_or_sha) = repo.notification_marker(snap)
+            && snap.notified_tag.as_deref() != Some(tag_or_sha.as_str())
         {
-            let status = core_mon::compute_status(repo, Some(snap));
-            let marker = match status {
-                MonitorStatus::UpdateAvailable => {
-                    snap.latest_release.as_ref().map(|r| r.comparable_version())
-                }
-                MonitorStatus::NewCommits => snap
-                    .last_commit_sha
-                    .as_deref()
-                    .map(|s| s.chars().take(7).collect::<String>()),
-                _ => None,
+            snap.notified_tag = Some(tag_or_sha.clone());
+            let ver_display = if repo.is_well_known_suite() {
+                let upd = snap.suite_skills.iter().filter(|s| s.updated).count();
+                let tot = snap.suite_skills.len();
+                crate::t_args(
+                    MsgKey::MonitorSuiteSummaryUpd,
+                    &[&tot.to_string(), &upd.to_string()],
+                )
+            } else {
+                version_compare::display_version(&tag_or_sha).to_string()
             };
-            if let Some(tag_or_sha) = marker
-                && snap.notified_tag.as_deref() != Some(tag_or_sha.as_str())
-            {
-                snap.notified_tag = Some(tag_or_sha.clone());
-                let ver_display = version_compare::display_version(&tag_or_sha).to_string();
-                newly_notified.push((repo.display_name().to_string(), ver_display));
-            }
+            newly_notified.push((repo.display_name().to_string(), ver_display));
         }
     }
 

@@ -10,9 +10,13 @@
 //! Also detects mis-selected `\.gemini\antigravity\plugin_data\<name>` paths and
 //! provides one-click scanning of `\.gemini\config\plugins\*`.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use candykit_core::repo_monitor::{TargetKind, VersionSource, parse_github_repo_slug};
+use candykit_core::repo_monitor::{
+    SkillProtocol, SourceKind, TargetKind, VersionSource, is_valid_npm_package_name,
+    parse_github_repo_slug,
+};
 
 #[derive(Debug, Clone, Default)]
 pub struct DetectedLocalInfo {
@@ -24,6 +28,8 @@ pub struct DetectedLocalInfo {
     pub github_slug: Option<(String, String)>,
     pub git_branch: Option<String>,
     pub git_commit: Option<String>,
+    /// Optional local tree hash (`skillFolderHash`) when refreshing a tracked Skill item.
+    pub skill_digest: Option<String>,
     /// Populated when the user accidentally picked `\.gemini\antigravity\plugin_data\<name>`
     /// and a matching installed plugin exists in `\.gemini\config\plugins\<name>`.
     pub plugin_data_correction: Option<PathBuf>,
@@ -36,6 +42,34 @@ pub struct AiToolAddonCandidate {
     pub version: Option<String>,
     pub install_dir: PathBuf,
     pub github_slug: Option<(String, String)>,
+    pub source_kind: SourceKind,
+    pub skill_protocol: SkillProtocol,
+    pub skill_name: Option<String>,
+    pub skill_path: Option<String>,
+    pub skill_source_url: Option<String>,
+    pub skill_digest: Option<String>,
+    pub skill_commit: Option<String>,
+    pub suite_count: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct NpmPackageCandidate {
+    pub package_name: String,
+    pub version: String,
+    pub install_dir: PathBuf,
+    pub manager: &'static str,
+}
+
+#[derive(Debug, Clone)]
+pub struct SkillLockEntry {
+    pub name: String,
+    pub source: String,
+    pub source_type: String,
+    pub source_base_url: Option<String>,
+    pub skill_path: Option<String>,
+    pub skill_folder_hash: Option<String>,
+    pub commit: Option<String>,
+    pub well_known_digest: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -273,26 +307,336 @@ pub fn detect_plugin_data_correction(path: &Path) -> Option<PathBuf> {
     }
 }
 
+/// Loads `%USERPROFILE%\.agents\.skill-lock.json` (zero subprocess).
+pub fn load_skill_lock() -> BTreeMap<String, SkillLockEntry> {
+    let mut out = BTreeMap::new();
+    let Some(profile) = std::env::var_os("USERPROFILE") else {
+        return out;
+    };
+    let lock_path = PathBuf::from(profile)
+        .join(".agents")
+        .join(".skill-lock.json");
+    let Ok(raw) = std::fs::read_to_string(&lock_path) else {
+        return out;
+    };
+    let Ok(val) = candypack::json::from_str::<candypack::Value>(raw.trim_start_matches('\u{feff}'))
+    else {
+        return out;
+    };
+    let Some(skills_obj) = val
+        .as_object()
+        .and_then(|o| o.get("skills"))
+        .and_then(|v| v.as_object())
+    else {
+        return out;
+    };
+    for (name, entry_val) in skills_obj {
+        let Some(obj) = entry_val.as_object() else {
+            continue;
+        };
+        let get_str = |k: &str| -> Option<String> {
+            obj.get(k)
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+        };
+        let Some(source_type) = get_str("sourceType") else {
+            continue;
+        };
+        let source = get_str("source").unwrap_or_default();
+        out.insert(
+            name.clone(),
+            SkillLockEntry {
+                name: name.clone(),
+                source,
+                source_type,
+                source_base_url: get_str("sourceBaseUrl"),
+                skill_path: get_str("skillPath"),
+                skill_folder_hash: get_str("skillFolderHash"),
+                commit: get_str("commit"),
+                well_known_digest: get_str("wellKnownDigest"),
+            },
+        );
+    }
+    out
+}
+
+/// Reads optional `registry=` or `prefix=` from `%USERPROFILE%\.npmrc`.
+fn read_npmrc_key(target_key: &str) -> Option<String> {
+    let profile = std::env::var_os("USERPROFILE")?;
+    let npmrc = PathBuf::from(profile).join(".npmrc");
+    let raw = std::fs::read_to_string(npmrc).ok()?;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with(';') {
+            continue;
+        }
+        let Some((k, v)) = trimmed.split_once('=') else {
+            continue;
+        };
+        if k.trim().eq_ignore_ascii_case(target_key) {
+            let val = v.trim().trim_matches(|c| c == '"' || c == '\'');
+            if !val.is_empty() {
+                return Some(val.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Returns a custom HTTPS npm registry from `%USERPROFILE%\.npmrc` if present.
+pub fn read_npmrc_registry() -> Option<String> {
+    let raw = read_npmrc_key("registry")?;
+    let norm = candykit_core::repo_monitor::normalize_accel_node_url(&raw)?;
+    Some(norm.trim_end_matches('/').to_string())
+}
+
+/// Scans global npm / pnpm `node_modules` directories (zero subprocess).
+pub fn scan_npm_global_packages() -> Vec<NpmPackageCandidate> {
+    let mut roots: Vec<(&'static str, PathBuf)> = Vec::new();
+    if let Some(prefix) = read_npmrc_key("prefix") {
+        let p = PathBuf::from(prefix);
+        roots.push(("npm", p.join("node_modules")));
+    }
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        roots.push((
+            "npm",
+            PathBuf::from(appdata).join("npm").join("node_modules"),
+        ));
+    }
+    if let Some(local_appdata) = std::env::var_os("LOCALAPPDATA") {
+        let pnpm_global = PathBuf::from(local_appdata).join("pnpm").join("global");
+        if let Ok(entries) = std::fs::read_dir(&pnpm_global) {
+            for e in entries.flatten() {
+                let nm = e.path().join("node_modules");
+                if nm.is_dir() {
+                    roots.push(("pnpm", nm));
+                }
+            }
+        }
+    }
+    if let Some(volta) = std::env::var_os("VOLTA_HOME") {
+        let pkgs = PathBuf::from(volta)
+            .join("tools")
+            .join("image")
+            .join("packages");
+        if let Ok(entries) = std::fs::read_dir(&pkgs) {
+            for e in entries.flatten() {
+                let nm = e.path().join("node_modules");
+                if nm.is_dir() {
+                    roots.push(("npm", nm));
+                }
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    let mut seen_pkgs = std::collections::HashSet::new();
+    let mut seen_roots = std::collections::HashSet::new();
+
+    let mut try_pkg_dir = |manager: &'static str, dir: PathBuf| {
+        let pj = dir.join("package.json");
+        if !pj.is_file() {
+            return;
+        }
+        let Ok(raw) = std::fs::read_to_string(&pj) else {
+            return;
+        };
+        let Ok(val) =
+            candypack::json::from_str::<candypack::Value>(raw.trim_start_matches('\u{feff}'))
+        else {
+            return;
+        };
+        let Some(obj) = val.as_object() else {
+            return;
+        };
+        let Some(name) = obj
+            .get("name")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| is_valid_npm_package_name(s))
+        else {
+            return;
+        };
+        if matches!(name, "npm" | "corepack") {
+            return;
+        }
+        let Some(version) = obj
+            .get("version")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            return;
+        };
+        if !seen_pkgs.insert(name.to_ascii_lowercase()) {
+            return;
+        }
+        out.push(NpmPackageCandidate {
+            package_name: name.to_string(),
+            version: version.to_string(),
+            install_dir: dir,
+            manager,
+        });
+    };
+
+    for (manager, root) in roots {
+        if !root.is_dir() {
+            continue;
+        }
+        let root_key = std::fs::canonicalize(&root)
+            .unwrap_or_else(|_| root.clone())
+            .to_string_lossy()
+            .to_ascii_lowercase();
+        if !seen_roots.insert(root_key) {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if name.starts_with('.') {
+                continue;
+            }
+            if name.starts_with('@') {
+                if let Ok(scoped) = std::fs::read_dir(&path) {
+                    for sub in scoped.flatten() {
+                        if sub.path().is_dir() {
+                            try_pkg_dir(manager, sub.path());
+                        }
+                    }
+                }
+            } else {
+                try_pkg_dir(manager, path);
+            }
+        }
+    }
+
+    out.sort_by(|a, b| {
+        a.package_name
+            .to_ascii_lowercase()
+            .cmp(&b.package_name.to_ascii_lowercase())
+    });
+    out
+}
+
 /// Scans common local AI tool plugin & skill directories under `%USERPROFILE%`:
-/// - Antigravity / Gemini (`.gemini\config\plugins`, `.gemini\skills`)
-/// - Claude Code (`.claude\plugins`, `.claude\skills`)
-/// - OpenCode (`.config\opencode\plugins`, `.config\opencode\skills`, `.opencode\plugins`, `.opencode\skills`)
-/// - Codex (`.codex\plugins`, `.codex\skills`)
-/// - Shared Agents Skills (`.agents\skills`)
-/// - Cursor (`.cursor\extensions` with GitHub repo, `.cursor\skills`)
-/// - Windsurf (`.codeium\windsurf\skills`)
-///
-/// Only entries with valid detected version information (or Git HEAD commit) are returned.
+/// - `.agents\.skill-lock.json` (GitHub skills + aggregated Well-Known suites)
+/// - Antigravity / Gemini (`.gemini\config\plugins`, `.gemini\config\skills`, `.gemini\skills`)
+/// - Claude Code, OpenCode, Codex, Shared Agents Skills, Cursor
 pub fn scan_ai_tool_addons() -> Vec<AiToolAddonCandidate> {
     let Some(profile) = std::env::var_os("USERPROFILE") else {
         return Vec::new();
     };
     let home = PathBuf::from(profile);
+    let agents_skills_dir = home.join(".agents").join("skills");
+    let lock = load_skill_lock();
 
-    let roots: [(&'static str, PathBuf, bool); 13] = [
+    let mut results = Vec::new();
+    let mut seen_paths = std::collections::HashSet::new();
+    let mut lock_skill_names = std::collections::HashSet::new();
+    let mut well_known_groups: BTreeMap<String, Vec<SkillLockEntry>> = BTreeMap::new();
+
+    for entry in lock.values() {
+        lock_skill_names.insert(entry.name.to_ascii_lowercase());
+        if entry.source_type.eq_ignore_ascii_case("github") {
+            let Some(slug) = parse_github_repo_slug(&entry.source) else {
+                continue;
+            };
+            let dir = agents_skills_dir.join(&entry.name);
+            if !dir.is_dir() {
+                continue;
+            }
+            let canon = std::fs::canonicalize(&dir)
+                .unwrap_or_else(|_| dir.clone())
+                .to_string_lossy()
+                .to_ascii_lowercase();
+            seen_paths.insert(canon);
+            let detected = detect_local_target(TargetKind::Directory, &dir.to_string_lossy());
+            let ver = detected.version.or_else(|| {
+                entry
+                    .skill_folder_hash
+                    .as_deref()
+                    .or(entry.commit.as_deref())
+                    .map(|h| h.chars().take(7).collect())
+            });
+            results.push(AiToolAddonCandidate {
+                tool_name: "Skill · GitHub",
+                display_name: entry.name.clone(),
+                version: ver,
+                install_dir: dir,
+                github_slug: Some(slug),
+                source_kind: SourceKind::Skill,
+                skill_protocol: SkillProtocol::GitHubPath,
+                skill_name: Some(entry.name.clone()),
+                skill_path: entry.skill_path.clone(),
+                skill_source_url: None,
+                skill_digest: entry.skill_folder_hash.clone(),
+                skill_commit: entry.commit.clone(),
+                suite_count: 0,
+            });
+        } else if entry.source_type.eq_ignore_ascii_case("well-known")
+            && let Some(base) = &entry.source_base_url
+        {
+            let dir = agents_skills_dir.join(&entry.name);
+            if dir.is_dir() {
+                let canon = std::fs::canonicalize(&dir)
+                    .unwrap_or_else(|_| dir.clone())
+                    .to_string_lossy()
+                    .to_ascii_lowercase();
+                seen_paths.insert(canon);
+            }
+            well_known_groups
+                .entry(base.trim_end_matches('/').to_string())
+                .or_default()
+                .push(entry.clone());
+        }
+    }
+
+    for (base_url, group) in well_known_groups {
+        let host = base_url
+            .strip_prefix("https://")
+            .or_else(|| base_url.strip_prefix("http://"))
+            .unwrap_or(&base_url)
+            .split('/')
+            .next()
+            .unwrap_or(&base_url)
+            .to_string();
+        let count = group.len();
+        results.push(AiToolAddonCandidate {
+            tool_name: "Well-Known",
+            display_name: format!("{host} Skills ({count})"),
+            version: Some(format!("{count} skills")),
+            install_dir: agents_skills_dir.clone(),
+            github_slug: None,
+            source_kind: SourceKind::Skill,
+            skill_protocol: SkillProtocol::WellKnownSuite,
+            skill_name: None,
+            skill_path: None,
+            skill_source_url: Some(base_url),
+            skill_digest: None,
+            skill_commit: None,
+            suite_count: count,
+        });
+    }
+
+    let roots: [(&'static str, PathBuf, bool); 14] = [
         (
             "Antigravity",
             home.join(".gemini").join("config").join("plugins"),
+            false,
+        ),
+        (
+            "Antigravity",
+            home.join(".gemini").join("config").join("skills"),
             false,
         ),
         ("Antigravity", home.join(".gemini").join("skills"), false),
@@ -317,9 +661,6 @@ pub fn scan_ai_tool_addons() -> Vec<AiToolAddonCandidate> {
         ("Cursor", home.join(".cursor").join("skills"), false),
     ];
 
-    let mut results = Vec::new();
-    let mut seen_paths = std::collections::HashSet::new();
-
     for (tool_name, root, require_github_slug) in roots {
         if !root.is_dir() {
             continue;
@@ -342,8 +683,17 @@ pub fn scan_ai_tool_addons() -> Vec<AiToolAddonCandidate> {
             if folder_name.starts_with('.') {
                 continue;
             }
-            let dir_key = dir.to_string_lossy().to_ascii_lowercase();
+            let dir_key = std::fs::canonicalize(&dir)
+                .unwrap_or_else(|_| dir.clone())
+                .to_string_lossy()
+                .to_ascii_lowercase();
             if !seen_paths.insert(dir_key) {
+                continue;
+            }
+            // Avoid duplicating skills already indexed from `.agents/.skill-lock.json`
+            if dir.join("SKILL.md").is_file()
+                && lock_skill_names.contains(&folder_name.to_ascii_lowercase())
+            {
                 continue;
             }
             let has_manifest = dir.join("plugin.json").is_file()
@@ -375,16 +725,31 @@ pub fn scan_ai_tool_addons() -> Vec<AiToolAddonCandidate> {
                 version: version_display,
                 install_dir: dir,
                 github_slug: detected.github_slug,
+                source_kind: SourceKind::GitHub,
+                skill_protocol: SkillProtocol::GitHubPath,
+                skill_name: None,
+                skill_path: None,
+                skill_source_url: None,
+                skill_digest: None,
+                skill_commit: None,
+                suite_count: 0,
             });
         }
     }
 
     results.sort_by(|a, b| {
-        a.tool_name.cmp(b.tool_name).then_with(|| {
-            a.display_name
-                .to_ascii_lowercase()
-                .cmp(&b.display_name.to_ascii_lowercase())
-        })
+        let rank = |c: &AiToolAddonCandidate| match c.source_kind {
+            SourceKind::Skill => 0u8,
+            _ => 1u8,
+        };
+        rank(a)
+            .cmp(&rank(b))
+            .then_with(|| a.tool_name.cmp(b.tool_name))
+            .then_with(|| {
+                a.display_name
+                    .to_ascii_lowercase()
+                    .cmp(&b.display_name.to_ascii_lowercase())
+            })
     });
     results
 }

@@ -477,6 +477,64 @@ pub fn fetch_commits(
 // Compare API (same-baseline different Git hashes)
 // ============================================================================
 
+pub enum DirEntryShaResult {
+    NotModified,
+    Found { sha: String, etag: Option<String> },
+    NotFound,
+}
+
+/// Fetches the Git tree/blob `sha` for `entry_name` inside `parent_dir` via
+/// GitHub Contents API (`GET /repos/{owner}/{repo}/contents/{parent_dir}`).
+pub fn fetch_dir_entry_sha(
+    owner: &str,
+    repo: &str,
+    parent_dir: &str,
+    entry_name: &str,
+    etag: Option<&str>,
+) -> Result<DirEntryShaResult, GitHubError> {
+    let clean_parent = parent_dir.trim_matches('/');
+    let url = if clean_parent.is_empty() {
+        format!("{API_BASE}/repos/{owner}/{repo}/contents")
+    } else {
+        let encoded_path: String = clean_parent
+            .split('/')
+            .map(percent_encode_query)
+            .collect::<Vec<_>>()
+            .join("/");
+        format!("{API_BASE}/repos/{owner}/{repo}/contents/{encoded_path}")
+    };
+    let resp = api_get(&url, etag)?;
+    if resp.status == 304 {
+        return Ok(DirEntryShaResult::NotModified);
+    }
+    if resp.status == 404 {
+        return Ok(DirEntryShaResult::NotFound);
+    }
+    check_status(&resp)?;
+    let val: Value =
+        candypack::json::from_slice(&resp.body).map_err(|e| GitHubError::Parse(e.to_string()))?;
+    let arr = val
+        .as_array()
+        .ok_or_else(|| GitHubError::Parse("expected contents JSON array".into()))?;
+    for item in arr {
+        let Some(obj) = item.as_object() else {
+            continue;
+        };
+        let Some(name) = obj.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        if name.eq_ignore_ascii_case(entry_name)
+            && let Some(sha) = obj.get("sha").and_then(Value::as_str)
+        {
+            return Ok(DirEntryShaResult::Found {
+                sha: sha.to_string(),
+                etag: resp.header("etag"),
+            });
+        }
+    }
+    Ok(DirEntryShaResult::NotFound)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommitCompareResult {
     Ordered(i32),

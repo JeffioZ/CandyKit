@@ -365,12 +365,29 @@ pub enum MonitorFilter {
     Error,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum MonitorAddMode {
+    #[default]
+    Scan,
+    Manual,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum MonitorSettingsTab {
+    #[default]
+    General,
+    Network,
+}
+
 #[derive(Clone)]
 pub struct MonitorAddDrawer {
     pub editing_id: Option<String>,
+    pub add_mode: MonitorAddMode,
+    pub source_kind: core_mon::SourceKind,
     pub target_kind: core_mon::TargetKind,
     pub local_path: String,
     pub repo_input: String,
+    pub npm_input: String,
     pub note_name: String,
     pub manual_version_on: bool,
     pub manual_version: String,
@@ -386,9 +403,11 @@ pub struct MonitorAddDrawer {
     pub suggestions: Vec<crate::github::api::RepoSuggestion>,
     pub repo_auto_filled: bool,
     /// Initial snapshot for dirty-check.
+    pub init_source_kind: core_mon::SourceKind,
     pub init_kind: core_mon::TargetKind,
     pub init_path: String,
     pub init_repo: String,
+    pub init_npm: String,
     pub init_name: String,
     pub init_manual_on: bool,
     pub init_manual_ver: String,
@@ -402,9 +421,12 @@ impl MonitorAddDrawer {
     pub fn new_empty(kind: core_mon::TargetKind) -> Self {
         Self {
             editing_id: None,
+            add_mode: MonitorAddMode::Scan,
+            source_kind: core_mon::SourceKind::GitHub,
             target_kind: kind,
             local_path: String::new(),
             repo_input: String::new(),
+            npm_input: String::new(),
             note_name: String::new(),
             manual_version_on: false,
             manual_version: String::new(),
@@ -417,9 +439,11 @@ impl MonitorAddDrawer {
             last_suggested_query: String::new(),
             suggestions: Vec::new(),
             repo_auto_filled: false,
+            init_source_kind: core_mon::SourceKind::GitHub,
             init_kind: kind,
             init_path: String::new(),
             init_repo: String::new(),
+            init_npm: String::new(),
             init_name: String::new(),
             init_manual_on: false,
             init_manual_ver: String::new(),
@@ -438,14 +462,22 @@ impl MonitorAddDrawer {
         } else {
             repo.note_name.clone().unwrap_or_default()
         };
-        let repo_input = repo.slug();
+        let repo_input = if repo.source_kind == core_mon::SourceKind::GitHub {
+            repo.slug()
+        } else {
+            String::new()
+        };
+        let npm_input = repo.npm_package.clone().unwrap_or_default();
         let detected =
             crate::monitor::detector::detect_local_target(repo.target_kind, &repo.local_path);
         Self {
             editing_id: Some(repo.id.clone()),
+            add_mode: MonitorAddMode::Manual,
+            source_kind: repo.source_kind,
             target_kind: repo.target_kind,
             local_path: repo.local_path.clone(),
             repo_input: repo_input.clone(),
+            npm_input: npm_input.clone(),
             note_name: note.clone(),
             manual_version_on: manual_on,
             manual_version: manual_ver.clone(),
@@ -458,9 +490,11 @@ impl MonitorAddDrawer {
             last_suggested_query: String::new(),
             suggestions: Vec::new(),
             repo_auto_filled: false,
+            init_source_kind: repo.source_kind,
             init_kind: repo.target_kind,
             init_path: repo.local_path.clone(),
             init_repo: repo_input,
+            init_npm: npm_input,
             init_name: note,
             init_manual_on: manual_on,
             init_manual_ver: manual_ver,
@@ -473,29 +507,25 @@ impl MonitorAddDrawer {
 
     pub fn is_dirty(&self) -> bool {
         if self.editing_id.is_none() {
-            // In Add mode, simply switching target-type tabs without typing anything
+            // In Add mode, simply switching target-type/source tabs without typing anything
             // should not trigger a "Discard unsaved changes?" confirmation.
             return !self.local_path.trim().is_empty()
                 || !self.repo_input.trim().is_empty()
+                || !self.npm_input.trim().is_empty()
                 || !self.note_name.trim().is_empty()
                 || (self.manual_version_on && !self.manual_version.trim().is_empty());
         }
-        self.target_kind != self.init_kind
+        self.source_kind != self.init_source_kind
+            || self.target_kind != self.init_kind
             || self.local_path != self.init_path
             || self.repo_input != self.init_repo
+            || self.npm_input != self.init_npm
             || self.note_name != self.init_name
             || self.manual_version_on != self.init_manual_on
             || self.manual_version != self.init_manual_ver
             || self.include_prerelease != self.init_pre
             || self.track_commits_fallback != self.init_git_commit
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
-pub enum LocalScanTab {
-    #[default]
-    InstalledApps,
-    AiAddons,
 }
 
 pub struct InstalledAppScanItem {
@@ -510,13 +540,18 @@ pub struct AiAddonScanItem {
     pub already_tracked: bool,
 }
 
+pub struct NpmPackageScanItem {
+    pub candidate: crate::monitor::detector::NpmPackageCandidate,
+    pub selected: bool,
+    pub already_tracked: bool,
+}
+
 pub struct AiAddonScanModal {
-    pub tab: LocalScanTab,
     pub scanning: bool,
     pub query: String,
     pub apps: Vec<InstalledAppScanItem>,
     pub items: Vec<AiAddonScanItem>,
-    pub closing: bool,
+    pub npm_items: Vec<NpmPackageScanItem>,
 }
 
 pub struct ActiveAssetDownload {
@@ -546,10 +581,14 @@ pub struct MonitorUiState {
     pub add_drawer: Option<MonitorAddDrawer>,
     pub detail_id: Option<String>,
     pub detail_closing: bool,
+    pub detail_show_local_path: bool,
+    pub last_window_focused: bool,
     pub ai_scan_modal: Option<AiAddonScanModal>,
     /// Drawer 3: Global GitHub Network & Token drawer state.
     pub network_drawer_open: bool,
     pub network_drawer_closing: bool,
+    pub settings_tab: MonitorSettingsTab,
+    pub settings_nodes_expanded: bool,
     pub token_input: String,
     pub token_has_saved: bool,
     pub token_unreadable: bool,
@@ -1330,12 +1369,6 @@ impl UiState {
         if self.monitor.detail_id.is_some() && !self.monitor.detail_closing {
             self.monitor.detail_closing = true;
             self.close_dialog_queue.push("monitor_detail_drawer");
-        }
-        if let Some(m) = self.monitor.ai_scan_modal.as_mut()
-            && !m.closing
-        {
-            m.closing = true;
-            self.close_dialog_queue.push("monitor_ai_scan_modal");
         }
         if self.monitor.network_drawer_open && !self.monitor.network_drawer_closing {
             self.monitor.network_drawer_closing = true;

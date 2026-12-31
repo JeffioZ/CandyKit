@@ -182,14 +182,10 @@ fn monitor_overlays(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     pages::monitor::render_add_drawer(ui, p, state);
     pages::monitor::render_detail_drawer(ui, p, state);
     pages::monitor::render_network_drawer(ui, p, state);
-    pages::monitor::render_ai_scan_modal(ui, p, state);
 }
 
 fn monitor_overlay_open(s: &UiState) -> bool {
-    s.monitor.add_drawer.is_some()
-        || s.monitor.detail_id.is_some()
-        || s.monitor.ai_scan_modal.is_some()
-        || s.monitor.network_drawer_open
+    s.monitor.add_drawer.is_some() || s.monitor.detail_id.is_some() || s.monitor.network_drawer_open
 }
 
 fn monitor_on_task(
@@ -262,9 +258,10 @@ fn monitor_on_task(
             if let Ok(res) = payload.downcast::<(
                 Vec<crate::monitor::detector::InstalledAppCandidate>,
                 Vec<crate::monitor::detector::AiToolAddonCandidate>,
+                Vec<crate::monitor::detector::NpmPackageCandidate>,
             )>() {
-                let (apps, addons) = *res;
-                pages::monitor::on_local_scan_finished(state, apps, addons);
+                let (apps, addons, npm_pkgs) = *res;
+                pages::monitor::on_local_scan_finished(state, apps, addons, npm_pkgs);
             }
             None
         }
