@@ -129,10 +129,12 @@ pub(super) fn render_restore_defaults_dialog(
                                                 ui.icon(IconName::Info)
                                                     .size(14.0)
                                                     .text_color(p.warning);
-                                                ui.text(crate::t_str(MsgKey::CtxRestoreSectionDisable))
-                                                    .text_size(FS_CTRL)
-                                                    .font_semibold()
-                                                    .text_color(p.text1);
+                                                ui.text(crate::t_str(
+                                                    MsgKey::CtxRestoreSectionDisable,
+                                                ))
+                                                .text_size(FS_CTRL)
+                                                .font_semibold()
+                                                .text_color(p.text1);
                                             });
                                             pill_tag(
                                                 ui,
@@ -205,7 +207,10 @@ pub(super) fn render_restore_defaults_dialog(
                 .items_center()
                 .gap(8.0)
                 .body(|ui| {
-                    let cancel_resp = ui.button(crate::t_str(MsgKey::CommonCancel)).small().response();
+                    let cancel_resp = ui
+                        .button(crate::t_str(MsgKey::CommonCancel))
+                        .small()
+                        .response();
                     if cancel_resp.clicked() {
                         close_req = true;
                     }

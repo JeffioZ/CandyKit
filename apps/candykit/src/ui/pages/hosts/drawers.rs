@@ -2,14 +2,14 @@
 //! and modals (UAC apply confirmation with optional direct-write grant / Empty Trash).
 
 use super::*;
-use candykit_core::hosts::{
-    BUILTIN_DOH_PROVIDERS, DohProviderId, DomainResolveItem, DomainResolveStatus,
-    HostsRefreshInterval, export_presets_json, import_presets_json,
-};
 use crate::ui::tokens::{FS_MODAL, R_MENU, W_CTRL_LG, W_CTRL_SM};
 use crate::ui::widgets::{
     DialogDynExt, drawer_error_dock, drawer_header, select_index, setting_row, setting_switch_row,
     sheet_card,
+};
+use candykit_core::hosts::{
+    BUILTIN_DOH_PROVIDERS, DohProviderId, DomainResolveItem, DomainResolveStatus,
+    HostsRefreshInterval, export_presets_json, import_presets_json,
 };
 
 // ============================================================================
@@ -63,240 +63,239 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
     let mut req_acl: Option<bool> = None;
 
     let drawn = crate::ui::widgets::right_drawer(ui, p, "hosts_settings_drawer", 404.0, |ui| {
-            if drawer_header(ui, p, crate::t_str(MsgKey::FeatureSettings)) {
-                request_close = true;
-            }
+        if drawer_header(ui, p, crate::t_str(MsgKey::FeatureSettings)) {
+            request_close = true;
+        }
 
-            ui.scroll()
-                .w_fill()
-                .h(Sizing::FILL)
-                .py(12.0)
-                .pr(10.0)
-                .body(|ui| {
-                    ui.column()
-                        .w_fill()
-                        .gap(10.0)
-                        .body(|ui| {
-                            // Card 1: Write & Merge
-                            sheet_card(ui, p, crate::t_str(MsgKey::HostsSettingsWriteGroup), |ui| {
-                                let mode_desc = t_pub(match cfg.write_mode {
-                                    HostsWriteMode::Append => MsgKey::HostsSettingsAppendDesc,
-                                    HostsWriteMode::Overwrite => MsgKey::HostsSettingsOverwriteDesc,
-                                });
-                                setting_row(
-                                    ui,
-                                    p,
-                                    crate::t_str(MsgKey::HostsSettingsWriteMode),
-                                    Some(&mode_desc),
-                                    false,
-                                    |ui| {
-                                        let prev = cfg.write_mode;
-                                        let _ = segmented_choice(
-                                            ui,
-                                            p,
-                                            &mut cfg.write_mode,
-                                            &[
-                                                (
-                                                    HostsWriteMode::Append,
-                                                    crate::t_str(
-                                                        MsgKey::HostsSettingsAppend,
-                                                    ),
-                                                ),
-                                                (
-                                                    HostsWriteMode::Overwrite,
-                                                    crate::t_str(
-                                                        MsgKey::HostsSettingsOverwrite,
-                                                    ),
-                                                ),
-                                            ],
-                                        );
-                                        if cfg.write_mode != prev {
-                                            cfg_changed = true;
-                                        }
-                                    },
-                                );
-                                row_divider(ui, p);
-                                if setting_switch_row(
-                                    ui,
-                                    p,
-                                    crate::t_str(MsgKey::HostsSettingsDedup),
-                                    Some(crate::t_str(MsgKey::HostsSettingsDedupDesc)),
-                                    false,
-                                    &mut cfg.remove_duplicate,
-                                    None,
-                                ) {
-                                    cfg_changed = true;
-                                }
-                            });
-
-                            // Card 2: Remote & DoH
-                            sheet_card(ui, p, crate::t_str(MsgKey::HostsSettingsRemoteGroup), |ui| {
-                                if setting_switch_row(
-                                    ui,
-                                    p,
-                                    crate::t_str(MsgKey::HostsSettingsRefreshStart),
-                                    Some(crate::t_str(MsgKey::HostsSettingsRefreshStartDesc)),
-                                    false,
-                                    &mut cfg.refresh_on_startup,
-                                    None,
-                                ) {
-                                    cfg_changed = true;
-                                }
-                                row_divider(ui, p);
-
-                                let providers = [
-                                    DohProviderId::AliDns,
-                                    DohProviderId::Dnspod,
-                                    DohProviderId::Cloudflare,
-                                    DohProviderId::Google,
-                                    DohProviderId::Custom,
-                                ];
-                                let custom_lbl = t_pub(MsgKey::HostsSettingsDohCustom);
-                                let labels: Vec<&str> = vec![
-                                    BUILTIN_DOH_PROVIDERS[0].label,
-                                    BUILTIN_DOH_PROVIDERS[1].label,
-                                    BUILTIN_DOH_PROVIDERS[2].label,
-                                    BUILTIN_DOH_PROVIDERS[3].label,
-                                    custom_lbl.as_str(),
-                                ];
-                                let cur_idx = providers
-                                    .iter()
-                                    .position(|&x| x == cfg.doh_provider)
-                                    .unwrap_or(0);
-                                setting_row(
-                                    ui,
-                                    p,
-                                    crate::t_str(MsgKey::HostsSettingsDohProvider),
-                                    Some(crate::t_str(MsgKey::HostsSettingsDohDesc)),
-                                    false,
-                                    |ui| {
-                                        if let Some(next) = select_index(
-                                            ui,
-                                            cur_idx,
-                                            &labels,
-                                            Sizing::Fixed(W_CTRL_LG),
-                                            false,
-                                            None,
-                                        ) {
-                                            cfg.doh_provider = providers[next];
-                                            cfg_changed = true;
-                                        }
-                                    },
-                                );
-                                if cfg.doh_provider == DohProviderId::Custom {
-                                    ui.column().w_fill().pt(6.0).body(|ui| {
-                                        if ui
-                                            .text_input(&mut cfg.doh_custom_url)
-                                            .mono()
-                                            .small()
-                                            .w_fill()
-                                            .placeholder("https://doh.example.com/resolve?name={domain}&type=A")
-                                            .changed()
-                                        {
-                                            cfg_changed = true;
-                                        }
-                                    });
-                                }
-                            });
-
-                            // Card 3: Permissions & Data
-                            sheet_card(ui, p, crate::t_str(MsgKey::HostsSettingsPermGroup), |ui| {
-                                let perm_desc = t_pub(if state.hosts.can_write_directly {
-                                    MsgKey::HostsSettingsPermDirectDesc
-                                } else {
-                                    MsgKey::HostsSettingsPermUacDesc
-                                });
-                                let perm_btn = t_pub(if state.hosts.can_write_directly {
-                                    MsgKey::HostsSettingsRevokeBtn
-                                } else {
-                                    MsgKey::HostsSettingsGrantBtn
-                                });
-                                setting_row(
-                                    ui,
-                                    p,
-                                    crate::t_str(MsgKey::HostsSettingsPermLabel),
-                                    Some(&perm_desc),
-                                    false,
-                                    |ui| {
-                                        if ui
-                                            .button(&perm_btn)
-                                            .small()
-                                            .tooltip(&perm_desc)
-                                            .disabled(state.hosts.op_busy)
-                                            .clicked()
-                                        {
-                                            req_acl =
-                                                Some(!state.hosts.can_write_directly);
-                                        }
-                                    },
-                                );
-                                row_divider(ui, p);
-                                ui.row().w_fill().pt(6.0).gap(6.0).body(|ui| {
-                                    if ui
-                                        .button(t_pub(MsgKey::HostsSettingsOpenDir))
-                                        .small()
-                                        .clicked()
-                                    {
-                                        svc::open_system_hosts_dir(&cfg.custom_hosts_path);
-                                    }
-                                    if ui
-                                        .button(t_pub(MsgKey::HostsSettingsExport))
-                                        .small()
-                                        .clicked()
-                                    {
-                                        crate::ui::prepare_file_dialog(ui, state);
-                                        ui.show_file_dialog(
-                                            "hosts_export_json",
-                                            cpui::FileDialog::save_file()
-                                                .file_name("candykit-hosts.json")
-                                                .filter("JSON", &["json"]),
-                                        );
-                                    }
-                                    if ui
-                                        .button(t_pub(MsgKey::HostsSettingsImport))
-                                        .small()
-                                        .clicked()
-                                    {
-                                        crate::ui::prepare_file_dialog(ui, state);
-                                        ui.show_file_dialog(
-                                            "hosts_import_json",
-                                            cpui::FileDialog::open_file()
-                                                .filter("JSON", &["json"]),
-                                        );
-                                    }
-                                });
-                            });
-
-                            // Card 4: Optional Post-Apply Command
-                            sheet_card(ui, p, crate::t_str(MsgKey::HostsSettingsAdvGroup), |ui| {
-                                ui.text(crate::t_str(MsgKey::HostsSettingsAdvHint))
-                                    .text_size(FS_META)
-                                    .text_color(p.text3);
-                                if ui
-                                    .text_input(&mut cfg.post_apply_cmd)
-                                    .mono()
-                                    .small()
-                                    .w_fill()
-                                    .placeholder(crate::t_str(MsgKey::HostsSettingsPostCmdPh))
-                                    .changed()
-                                {
-                                    cfg_changed = true;
-                                }
-                            });
+        ui.scroll()
+            .w_fill()
+            .h(Sizing::FILL)
+            .py(12.0)
+            .pr(10.0)
+            .body(|ui| {
+                ui.column().w_fill().gap(10.0).body(|ui| {
+                    // Card 1: Write & Merge
+                    sheet_card(ui, p, crate::t_str(MsgKey::HostsSettingsWriteGroup), |ui| {
+                        let mode_desc = t_pub(match cfg.write_mode {
+                            HostsWriteMode::Append => MsgKey::HostsSettingsAppendDesc,
+                            HostsWriteMode::Overwrite => MsgKey::HostsSettingsOverwriteDesc,
                         });
-                });
+                        setting_row(
+                            ui,
+                            p,
+                            crate::t_str(MsgKey::HostsSettingsWriteMode),
+                            Some(&mode_desc),
+                            false,
+                            |ui| {
+                                let prev = cfg.write_mode;
+                                let _ = segmented_choice(
+                                    ui,
+                                    p,
+                                    &mut cfg.write_mode,
+                                    &[
+                                        (
+                                            HostsWriteMode::Append,
+                                            crate::t_str(MsgKey::HostsSettingsAppend),
+                                        ),
+                                        (
+                                            HostsWriteMode::Overwrite,
+                                            crate::t_str(MsgKey::HostsSettingsOverwrite),
+                                        ),
+                                    ],
+                                );
+                                if cfg.write_mode != prev {
+                                    cfg_changed = true;
+                                }
+                            },
+                        );
+                        row_divider(ui, p);
+                        if setting_switch_row(
+                            ui,
+                            p,
+                            crate::t_str(MsgKey::HostsSettingsDedup),
+                            Some(crate::t_str(MsgKey::HostsSettingsDedupDesc)),
+                            false,
+                            &mut cfg.remove_duplicate,
+                            None,
+                        ) {
+                            cfg_changed = true;
+                        }
+                    });
 
-            row_divider(ui, p);
-            ui.row()
-                .w_fill()
-                .pt(10.0)
-                .justify_end()
-                .body(|ui| {
-                    if ui.button(crate::t_str(MsgKey::BtnClose)).primary().small().clicked() {
-                        request_close = true;
-                    }
+                    // Card 2: Remote & DoH
+                    sheet_card(
+                        ui,
+                        p,
+                        crate::t_str(MsgKey::HostsSettingsRemoteGroup),
+                        |ui| {
+                            if setting_switch_row(
+                                ui,
+                                p,
+                                crate::t_str(MsgKey::HostsSettingsRefreshStart),
+                                Some(crate::t_str(MsgKey::HostsSettingsRefreshStartDesc)),
+                                false,
+                                &mut cfg.refresh_on_startup,
+                                None,
+                            ) {
+                                cfg_changed = true;
+                            }
+                            row_divider(ui, p);
+
+                            let providers = [
+                                DohProviderId::AliDns,
+                                DohProviderId::Dnspod,
+                                DohProviderId::Cloudflare,
+                                DohProviderId::Google,
+                                DohProviderId::Custom,
+                            ];
+                            let custom_lbl = t_pub(MsgKey::HostsSettingsDohCustom);
+                            let labels: Vec<&str> = vec![
+                                BUILTIN_DOH_PROVIDERS[0].label,
+                                BUILTIN_DOH_PROVIDERS[1].label,
+                                BUILTIN_DOH_PROVIDERS[2].label,
+                                BUILTIN_DOH_PROVIDERS[3].label,
+                                custom_lbl.as_str(),
+                            ];
+                            let cur_idx = providers
+                                .iter()
+                                .position(|&x| x == cfg.doh_provider)
+                                .unwrap_or(0);
+                            setting_row(
+                                ui,
+                                p,
+                                crate::t_str(MsgKey::HostsSettingsDohProvider),
+                                Some(crate::t_str(MsgKey::HostsSettingsDohDesc)),
+                                false,
+                                |ui| {
+                                    if let Some(next) = select_index(
+                                        ui,
+                                        cur_idx,
+                                        &labels,
+                                        Sizing::Fixed(W_CTRL_LG),
+                                        false,
+                                        None,
+                                    ) {
+                                        cfg.doh_provider = providers[next];
+                                        cfg_changed = true;
+                                    }
+                                },
+                            );
+                            if cfg.doh_provider == DohProviderId::Custom {
+                                ui.column().w_fill().pt(6.0).body(|ui| {
+                                    if ui
+                                        .text_input(&mut cfg.doh_custom_url)
+                                        .mono()
+                                        .small()
+                                        .w_fill()
+                                        .placeholder(
+                                            "https://doh.example.com/resolve?name={domain}&type=A",
+                                        )
+                                        .changed()
+                                    {
+                                        cfg_changed = true;
+                                    }
+                                });
+                            }
+                        },
+                    );
+
+                    // Card 3: Permissions & Data
+                    sheet_card(ui, p, crate::t_str(MsgKey::HostsSettingsPermGroup), |ui| {
+                        let perm_desc = t_pub(if state.hosts.can_write_directly {
+                            MsgKey::HostsSettingsPermDirectDesc
+                        } else {
+                            MsgKey::HostsSettingsPermUacDesc
+                        });
+                        let perm_btn = t_pub(if state.hosts.can_write_directly {
+                            MsgKey::HostsSettingsRevokeBtn
+                        } else {
+                            MsgKey::HostsSettingsGrantBtn
+                        });
+                        setting_row(
+                            ui,
+                            p,
+                            crate::t_str(MsgKey::HostsSettingsPermLabel),
+                            Some(&perm_desc),
+                            false,
+                            |ui| {
+                                if ui
+                                    .button(&perm_btn)
+                                    .small()
+                                    .tooltip(&perm_desc)
+                                    .disabled(state.hosts.op_busy)
+                                    .clicked()
+                                {
+                                    req_acl = Some(!state.hosts.can_write_directly);
+                                }
+                            },
+                        );
+                        row_divider(ui, p);
+                        ui.row().w_fill().pt(6.0).gap(6.0).body(|ui| {
+                            if ui
+                                .button(t_pub(MsgKey::HostsSettingsOpenDir))
+                                .small()
+                                .clicked()
+                            {
+                                svc::open_system_hosts_dir(&cfg.custom_hosts_path);
+                            }
+                            if ui
+                                .button(t_pub(MsgKey::HostsSettingsExport))
+                                .small()
+                                .clicked()
+                            {
+                                crate::ui::prepare_file_dialog(ui, state);
+                                ui.show_file_dialog(
+                                    "hosts_export_json",
+                                    cpui::FileDialog::save_file()
+                                        .file_name("candykit-hosts.json")
+                                        .filter("JSON", &["json"]),
+                                );
+                            }
+                            if ui
+                                .button(t_pub(MsgKey::HostsSettingsImport))
+                                .small()
+                                .clicked()
+                            {
+                                crate::ui::prepare_file_dialog(ui, state);
+                                ui.show_file_dialog(
+                                    "hosts_import_json",
+                                    cpui::FileDialog::open_file().filter("JSON", &["json"]),
+                                );
+                            }
+                        });
+                    });
+
+                    // Card 4: Optional Post-Apply Command
+                    sheet_card(ui, p, crate::t_str(MsgKey::HostsSettingsAdvGroup), |ui| {
+                        ui.text(crate::t_str(MsgKey::HostsSettingsAdvHint))
+                            .text_size(FS_META)
+                            .text_color(p.text3);
+                        if ui
+                            .text_input(&mut cfg.post_apply_cmd)
+                            .mono()
+                            .small()
+                            .w_fill()
+                            .placeholder(crate::t_str(MsgKey::HostsSettingsPostCmdPh))
+                            .changed()
+                        {
+                            cfg_changed = true;
+                        }
+                    });
                 });
             });
+
+        row_divider(ui, p);
+        ui.row().w_fill().pt(10.0).justify_end().body(|ui| {
+            if ui
+                .button(crate::t_str(MsgKey::BtnClose))
+                .primary()
+                .small()
+                .clicked()
+            {
+                request_close = true;
+            }
+        });
+    });
 
     if cfg_changed {
         let next_cfg = cfg.clone();
@@ -349,47 +348,124 @@ pub fn render_history_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
     let op_busy = state.hosts.op_busy;
 
     let drawn = crate::ui::widgets::right_drawer(ui, p, "hosts_history_drawer", 404.0, |ui| {
-            if drawer_header(ui, p, crate::t_str(MsgKey::HostsHistoryTitle)) {
-                request_close = true;
-            }
+        if drawer_header(ui, p, crate::t_str(MsgKey::HostsHistoryTitle)) {
+            request_close = true;
+        }
 
-            ui.scroll()
-                .w_fill()
-                .h(Sizing::FILL)
-                .py(12.0)
-                .pr(10.0)
-                .body(|ui| {
-                    ui.column().w_fill().gap(10.0).body(|ui| {
-                        // Pinned System Original Backup card (kept permanently)
-                        if let Some(ref base_txt) = baseline_content {
-                            let base_cnt =
-                                core_hosts::validate_hosts_text(base_txt).mapping_count;
-                            let base_preview: String =
-                                base_txt.lines().take(5).collect::<Vec<_>>().join("\n");
+        ui.scroll()
+            .w_fill()
+            .h(Sizing::FILL)
+            .py(12.0)
+            .pr(10.0)
+            .body(|ui| {
+                ui.column().w_fill().gap(10.0).body(|ui| {
+                    // Pinned System Original Backup card (kept permanently)
+                    if let Some(ref base_txt) = baseline_content {
+                        let base_cnt = core_hosts::validate_hosts_text(base_txt).mapping_count;
+                        let base_preview: String =
+                            base_txt.lines().take(5).collect::<Vec<_>>().join("\n");
+                        sheet_card(ui, p, "", |ui| {
+                            ui.column().w_fill().gap(2.0).body(|ui| {
+                                ui.row().w_fill().items_center().gap(6.0).body(|ui| {
+                                    ui.text(crate::t_str(MsgKey::HostsSystemBackup))
+                                        .text_size(FS_CTRL)
+                                        .font_semibold()
+                                        .text_color(p.text1);
+                                    pill_tag(
+                                        ui,
+                                        p,
+                                        crate::t_str(MsgKey::HostsHistoryPermanent),
+                                        TagTone::Primary,
+                                    );
+                                });
+                                ui.text(t_args(
+                                    MsgKey::HostsHistoryBaselineSub,
+                                    &[&base_cnt.to_string()],
+                                ))
+                                .text_size(FS_META)
+                                .tabular_nums(true)
+                                .text_color(p.text3);
+                            });
+                            ui.column()
+                                .w_fill()
+                                .p(8.0)
+                                .rounded(R_CTRL)
+                                .bg(p.l0)
+                                .border(1.0, p.outline)
+                                .body(|ui| {
+                                    ui.text(&base_preview)
+                                        .mono()
+                                        .text_size(FS_META)
+                                        .text_color(p.text2);
+                                });
+                            ui.row().w_fill().justify_end().gap(6.0).body(|ui| {
+                                let mut clear_btn = ui
+                                    .button(t_pub(MsgKey::HostsHistoryClearCustom))
+                                    .outline()
+                                    .small();
+                                if !has_enabled_custom || op_busy {
+                                    clear_btn = clear_btn.disabled(true);
+                                }
+                                if clear_btn.clicked() {
+                                    clear_custom_req = true;
+                                }
+                                let mut restore_btn = ui
+                                    .button(t_pub(MsgKey::HostsHistoryRestoreBaseline))
+                                    .small();
+                                if op_busy {
+                                    restore_btn = restore_btn.disabled(true);
+                                }
+                                if restore_btn.clicked() {
+                                    restore_baseline_req = true;
+                                }
+                            });
+                        });
+                    }
+
+                    if state.hosts.history.is_empty() {
+                        ui.column().w_fill().py(14.0).items_center().body(|ui| {
+                            ui.text(crate::t_str(MsgKey::HostsHistoryEmpty))
+                                .text_size(FS_CTRL)
+                                .text_color(p.text3);
+                        });
+                    } else {
+                        for h in &state.hosts.history {
+                            let preview: String =
+                                h.content.lines().take(5).collect::<Vec<_>>().join("\n");
                             sheet_card(ui, p, "", |ui| {
-                                ui.column().w_fill().gap(2.0).body(|ui| {
-                                    ui.row().w_fill().items_center().gap(6.0).body(
-                                        |ui| {
-                                            ui.text(crate::t_str(MsgKey::HostsSystemBackup))
+                                ui.row()
+                                    .w_fill()
+                                    .justify_between()
+                                    .items_center()
+                                    .gap(8.0)
+                                    .body(|ui| {
+                                        ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
+                                            ui.text(&h.label)
                                                 .text_size(FS_CTRL)
                                                 .font_semibold()
-                                                .text_color(p.text1);
-                                            pill_tag(
-                                                ui,
-                                                p,
-                                                crate::t_str(MsgKey::HostsHistoryPermanent),
-                                                TagTone::Primary,
-                                            );
-                                        },
-                                    );
-                                    ui.text(t_args(
-                                        MsgKey::HostsHistoryBaselineSub,
-                                        &[&base_cnt.to_string()],
-                                    ))
-                                    .text_size(FS_META)
-                                    .tabular_nums(true)
-                                    .text_color(p.text3);
-                                });
+                                                .text_color(p.text1)
+                                                .truncate();
+                                            ui.text(format!(
+                                                "{} · {}",
+                                                format_ts_short(h.created_at_ms),
+                                                t_args(
+                                                    MsgKey::HostsBadgeActiveCnt,
+                                                    &[&h.mapping_count.to_string()]
+                                                )
+                                            ))
+                                            .text_size(FS_META)
+                                            .tabular_nums(true)
+                                            .text_color(p.text3);
+                                        });
+                                        if ui
+                                            .button(t_pub(MsgKey::HostsHistoryRestore))
+                                            .small()
+                                            .clicked()
+                                        {
+                                            restore_content =
+                                                Some((h.label.clone(), h.content.clone()));
+                                        }
+                                    });
                                 ui.column()
                                     .w_fill()
                                     .p(8.0)
@@ -397,133 +473,38 @@ pub fn render_history_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                     .bg(p.l0)
                                     .border(1.0, p.outline)
                                     .body(|ui| {
-                                        ui.text(&base_preview)
+                                        ui.text(&preview)
                                             .mono()
                                             .text_size(FS_META)
                                             .text_color(p.text2);
                                     });
-                                ui.row().w_fill().justify_end().gap(6.0).body(|ui| {
-                                    let mut clear_btn = ui
-                                        .button(t_pub(MsgKey::HostsHistoryClearCustom))
-                                        .outline()
-                                        .small();
-                                    if !has_enabled_custom || op_busy {
-                                        clear_btn = clear_btn.disabled(true);
-                                    }
-                                    if clear_btn.clicked() {
-                                        clear_custom_req = true;
-                                    }
-                                    let mut restore_btn = ui
-                                        .button(t_pub(
-                                            MsgKey::HostsHistoryRestoreBaseline,
-                                        ))
-                                        .small();
-                                    if op_busy {
-                                        restore_btn = restore_btn.disabled(true);
-                                    }
-                                    if restore_btn.clicked() {
-                                        restore_baseline_req = true;
-                                    }
-                                });
                             });
                         }
-
-                        if state.hosts.history.is_empty() {
-                            ui.column().w_fill().py(14.0).items_center().body(|ui| {
-                                ui.text(crate::t_str(MsgKey::HostsHistoryEmpty))
-                                    .text_size(FS_CTRL)
-                                    .text_color(p.text3);
-                            });
-                        } else {
-                            for h in &state.hosts.history {
-                                let preview: String = h
-                                    .content
-                                    .lines()
-                                    .take(5)
-                                    .collect::<Vec<_>>()
-                                    .join("\n");
-                                sheet_card(ui, p, "", |ui| {
-                                    ui.row()
-                                        .w_fill()
-                                        .justify_between()
-                                        .items_center()
-                                        .gap(8.0)
-                                        .body(|ui| {
-                                            ui.column().w(Sizing::FILL).gap(2.0).body(
-                                                |ui| {
-                                                    ui.text(&h.label)
-                                                        .text_size(FS_CTRL)
-                                                        .font_semibold()
-                                                        .text_color(p.text1)
-                                                        .truncate();
-                                                    ui.text(format!(
-                                                        "{} · {}",
-                                                        format_ts_short(
-                                                            h.created_at_ms
-                                                        ),
-                                                        t_args(
-                                                            MsgKey::HostsBadgeActiveCnt,
-                                                            &[&h.mapping_count
-                                                                .to_string()]
-                                                        )
-                                                    ))
-                                                    .text_size(FS_META)
-                                                    .tabular_nums(true)
-                                                    .text_color(p.text3);
-                                                },
-                                            );
-                                            if ui
-                                                .button(t_pub(
-                                                    MsgKey::HostsHistoryRestore,
-                                                ))
-                                                .small()
-                                                .clicked()
-                                            {
-                                                restore_content = Some((
-                                                    h.label.clone(),
-                                                    h.content.clone(),
-                                                ));
-                                            }
-                                        });
-                                    ui.column()
-                                        .w_fill()
-                                        .p(8.0)
-                                        .rounded(R_CTRL)
-                                        .bg(p.l0)
-                                        .border(1.0, p.outline)
-                                        .body(|ui| {
-                                            ui.text(&preview)
-                                                .mono()
-                                                .text_size(FS_META)
-                                                .text_color(p.text2);
-                                        });
-                                });
-                            }
-                        }
-                    });
-                });
-
-            row_divider(ui, p);
-            ui.row()
-                .w_fill()
-                .pt(10.0)
-                .justify_between()
-                .items_center()
-                .body(|ui| {
-                    ui.text(t_args(MsgKey::HostsHistoryHint, &[&limit.to_string()]))
-                        .text_size(FS_META)
-                        .text_color(p.text3)
-                        .truncate();
-                    if ui
-                        .button(t_pub(MsgKey::BtnClose))
-                        .outline()
-                        .small()
-                        .clicked()
-                    {
-                        request_close = true;
                     }
                 });
             });
+
+        row_divider(ui, p);
+        ui.row()
+            .w_fill()
+            .pt(10.0)
+            .justify_between()
+            .items_center()
+            .body(|ui| {
+                ui.text(t_args(MsgKey::HostsHistoryHint, &[&limit.to_string()]))
+                    .text_size(FS_META)
+                    .text_color(p.text3)
+                    .truncate();
+                if ui
+                    .button(t_pub(MsgKey::BtnClose))
+                    .outline()
+                    .small()
+                    .clicked()
+                {
+                    request_close = true;
+                }
+            });
+    });
 
     if clear_custom_req {
         for item in &mut state.hosts.draft {
@@ -594,133 +575,123 @@ pub fn render_trash_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiStat
     let mut open_empty_confirm = false;
 
     let drawn = crate::ui::widgets::right_drawer(ui, p, "hosts_trash_drawer", 404.0, |ui| {
-            if drawer_header(ui, p, crate::t_str(MsgKey::HostsTrashTitle)) {
-                request_close = true;
-            }
+        if drawer_header(ui, p, crate::t_str(MsgKey::HostsTrashTitle)) {
+            request_close = true;
+        }
 
-            ui.scroll()
-                .w_fill()
-                .h(Sizing::FILL)
-                .py(12.0)
-                .pr(10.0)
-                .body(|ui| {
-                    ui.column().w_fill().gap(10.0).body(|ui| {
-                        if state.hosts.trash.is_empty() {
-                            ui.column().w_fill().py(48.0).items_center().body(|ui| {
-                                ui.text(crate::t_str(MsgKey::HostsTrashEmpty))
-                                    .text_size(FS_CTRL)
-                                    .text_color(p.text3);
-                            });
-                        } else {
-                            for item in &state.hosts.trash {
-                                let preview: String = item
-                                    .preset
-                                    .content
-                                    .lines()
-                                    .take(4)
-                                    .collect::<Vec<_>>()
-                                    .join("\n");
-                                sheet_card(ui, p, "", |ui| {
-                                    ui.row()
-                                        .w_fill()
-                                        .justify_between()
-                                        .items_center()
-                                        .gap(8.0)
-                                        .body(|ui| {
-                                            ui.column().w(Sizing::FILL).gap(2.0).body(
-                                                |ui| {
-                                                    ui.text(&item.preset.meta.title)
-                                                        .text_size(FS_CTRL)
-                                                        .font_semibold()
-                                                        .text_color(p.text1)
-                                                        .truncate();
-                                                    ui.text(format_ts_short(
-                                                        item.deleted_at_ms,
-                                                    ))
-                                                    .text_size(FS_META)
-                                                    .tabular_nums(true)
-                                                    .text_color(p.text3);
-                                                },
-                                            );
-                                            ui.row().items_center().gap(4.0).body(
-                                                |ui| {
-                                                    if ui
-                                                        .button(t_pub(
-                                                            MsgKey::HostsTrashRestore,
-                                                        ))
-                                                        .small()
-                                                        .clicked()
-                                                    {
-                                                        restore_tid =
-                                                            Some(item.trash_id.clone());
-                                                    }
-                                                    if ui
-                                                        .button("")
-                                                        .ghost()
-                                                        .small()
-                                                        .icon(IconName::Trash)
-                                                        .icon_only()
-                                                        .clicked()
-                                                    {
-                                                        purge_tid =
-                                                            Some(item.trash_id.clone());
-                                                    }
-                                                },
-                                            );
+        ui.scroll()
+            .w_fill()
+            .h(Sizing::FILL)
+            .py(12.0)
+            .pr(10.0)
+            .body(|ui| {
+                ui.column().w_fill().gap(10.0).body(|ui| {
+                    if state.hosts.trash.is_empty() {
+                        ui.column().w_fill().py(48.0).items_center().body(|ui| {
+                            ui.text(crate::t_str(MsgKey::HostsTrashEmpty))
+                                .text_size(FS_CTRL)
+                                .text_color(p.text3);
+                        });
+                    } else {
+                        for item in &state.hosts.trash {
+                            let preview: String = item
+                                .preset
+                                .content
+                                .lines()
+                                .take(4)
+                                .collect::<Vec<_>>()
+                                .join("\n");
+                            sheet_card(ui, p, "", |ui| {
+                                ui.row()
+                                    .w_fill()
+                                    .justify_between()
+                                    .items_center()
+                                    .gap(8.0)
+                                    .body(|ui| {
+                                        ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
+                                            ui.text(&item.preset.meta.title)
+                                                .text_size(FS_CTRL)
+                                                .font_semibold()
+                                                .text_color(p.text1)
+                                                .truncate();
+                                            ui.text(format_ts_short(item.deleted_at_ms))
+                                                .text_size(FS_META)
+                                                .tabular_nums(true)
+                                                .text_color(p.text3);
                                         });
-                                    if !preview.is_empty() {
-                                        ui.column()
-                                            .w_fill()
-                                            .p(8.0)
-                                            .rounded(R_CTRL)
-                                            .bg(p.l0)
-                                            .border(1.0, p.outline)
-                                            .body(|ui| {
-                                                ui.text(&preview)
-                                                    .mono()
-                                                    .text_size(FS_META)
-                                                    .text_color(p.text2);
-                                            });
-                                    }
-                                });
-                            }
+                                        ui.row().items_center().gap(4.0).body(|ui| {
+                                            if ui
+                                                .button(t_pub(MsgKey::HostsTrashRestore))
+                                                .small()
+                                                .clicked()
+                                            {
+                                                restore_tid = Some(item.trash_id.clone());
+                                            }
+                                            if ui
+                                                .button("")
+                                                .ghost()
+                                                .small()
+                                                .icon(IconName::Trash)
+                                                .icon_only()
+                                                .clicked()
+                                            {
+                                                purge_tid = Some(item.trash_id.clone());
+                                            }
+                                        });
+                                    });
+                                if !preview.is_empty() {
+                                    ui.column()
+                                        .w_fill()
+                                        .p(8.0)
+                                        .rounded(R_CTRL)
+                                        .bg(p.l0)
+                                        .border(1.0, p.outline)
+                                        .body(|ui| {
+                                            ui.text(&preview)
+                                                .mono()
+                                                .text_size(FS_META)
+                                                .text_color(p.text2);
+                                        });
+                                }
+                            });
                         }
-                    });
-                });
-
-            row_divider(ui, p);
-            ui.row()
-                .w_fill()
-                .pt(10.0)
-                .justify_between()
-                .items_center()
-                .gap(8.0)
-                .body(|ui| {
-                    ui.text(crate::t_str(MsgKey::HostsTrashHint))
-                        .text_size(FS_META)
-                        .text_color(p.text3)
-                        .truncate();
-                    ui.row().items_center().gap(6.0).body(|ui| {
-                        if !state.hosts.trash.is_empty()
-                            && ui
-                                .button(t_pub(MsgKey::HostsTrashEmptyBtn))
-                                .ghost()
-                                .small()
-                                .clicked()
-                        {
-                            open_empty_confirm = true;
-                        }
-                        if ui
-                            .button(t_pub(MsgKey::BtnClose))
-                            .outline()
-                            .small()
-                            .clicked()
-                        {
-                            request_close = true;
-                        }
-                    });
+                    }
                 });
             });
+
+        row_divider(ui, p);
+        ui.row()
+            .w_fill()
+            .pt(10.0)
+            .justify_between()
+            .items_center()
+            .gap(8.0)
+            .body(|ui| {
+                ui.text(crate::t_str(MsgKey::HostsTrashHint))
+                    .text_size(FS_META)
+                    .text_color(p.text3)
+                    .truncate();
+                ui.row().items_center().gap(6.0).body(|ui| {
+                    if !state.hosts.trash.is_empty()
+                        && ui
+                            .button(t_pub(MsgKey::HostsTrashEmptyBtn))
+                            .ghost()
+                            .small()
+                            .clicked()
+                    {
+                        open_empty_confirm = true;
+                    }
+                    if ui
+                        .button(t_pub(MsgKey::BtnClose))
+                        .outline()
+                        .small()
+                        .clicked()
+                    {
+                        request_close = true;
+                    }
+                });
+            });
+    });
 
     if let Some(tid) = restore_tid
         && let Some(pos) = state.hosts.trash.iter().position(|x| x.trash_id == tid)
@@ -784,193 +755,176 @@ pub fn render_preset_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
     let mut request_save = false;
 
     let drawn = crate::ui::widgets::right_drawer(ui, p, "hosts_preset_drawer", 404.0, |ui| {
-            if drawer_header(ui, p, &title_str) {
-                request_close = true;
-            }
+        if drawer_header(ui, p, &title_str) {
+            request_close = true;
+        }
 
-            ui.scroll()
-                .w_fill()
-                .h(Sizing::FILL)
-                .py(12.0)
-                .pr(10.0)
-                .body(|ui| {
-                    ui.column().w_fill().gap(10.0).body(|ui| {
-                        sheet_card(ui, p, "", |ui| {
-                            ui.column().w_fill().gap(10.0).body(|ui| {
-                                // Name
+        ui.scroll()
+            .w_fill()
+            .h(Sizing::FILL)
+            .py(12.0)
+            .pr(10.0)
+            .body(|ui| {
+                ui.column().w_fill().gap(10.0).body(|ui| {
+                    sheet_card(ui, p, "", |ui| {
+                        ui.column().w_fill().gap(10.0).body(|ui| {
+                            // Name
+                            ui.column().w_fill().gap(4.0).body(|ui| {
+                                ui.text(crate::t_str(MsgKey::HostsDrawerName))
+                                    .text_size(FS_SUB)
+                                    .text_color(p.text2);
+                                ui.text_input(&mut d.title)
+                                    .small()
+                                    .w_fill()
+                                    .placeholder(crate::t_str(MsgKey::HostsDrawerNamePh));
+                            });
+
+                            // Source type (creation only)
+                            if !is_edit {
                                 ui.column().w_fill().gap(4.0).body(|ui| {
-                                    ui.text(crate::t_str(MsgKey::HostsDrawerName))
-                                        .text_size(FS_SUB)
-                                        .text_color(p.text2);
-                                    ui.text_input(&mut d.title)
-                                        .small()
-                                        .w_fill()
-                                        .placeholder(crate::t_str(MsgKey::HostsDrawerNamePh));
-                                });
-
-                                // Source type (creation only)
-                                if !is_edit {
-                                    ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(crate::t_str(MsgKey::HostsDrawerSource))
-                                            .text_size(FS_SUB)
-                                            .text_color(p.text2);
-                                        let _ = segmented_choice(
-                                            ui,
-                                            p,
-                                            &mut d.source,
-                                            &[
-                                                (
-                                                    HostsSourceKind::Local,
-                                                    crate::t_str(MsgKey::HostsSrcLocal),
-                                                ),
-                                                (
-                                                    HostsSourceKind::RemoteUrl,
-                                                    crate::t_str(
-                                                        MsgKey::HostsSrcRemote,
-                                                    ),
-                                                ),
-                                                (
-                                                    HostsSourceKind::DohDomains,
-                                                    crate::t_str(MsgKey::HostsSrcDoh),
-                                                ),
-                                            ],
-                                        );
-                                    });
-                                }
-
-                                // Remote URL fields
-                                if d.source == HostsSourceKind::RemoteUrl {
-                                    ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(crate::t_str(MsgKey::HostsDrawerUrl))
-                                            .text_size(FS_SUB)
-                                            .text_color(p.text2);
-                                        ui.text_input(&mut d.url)
-                                            .mono()
-                                            .small()
-                                            .w_fill()
-                                            .placeholder(
-                                                "https://raw.hellogithub.com/hosts",
-                                            );
-                                    });
-                                    let intervals = [
-                                        HostsRefreshInterval::Manual,
-                                        HostsRefreshInterval::Hours1,
-                                        HostsRefreshInterval::Hours6,
-                                        HostsRefreshInterval::Hours24,
-                                    ];
-                                    let l0 = t_pub(MsgKey::HostsIntervalManual);
-                                    let l1 = t_pub(MsgKey::HostsInterval1h);
-                                    let l2 = t_pub(MsgKey::HostsInterval6h);
-                                    let l3 = t_pub(MsgKey::HostsInterval24h);
-                                    let refs = [
-                                        l0.as_str(),
-                                        l1.as_str(),
-                                        l2.as_str(),
-                                        l3.as_str(),
-                                    ];
-                                    let cur = intervals
-                                        .iter()
-                                        .position(|&x| x == d.refresh_interval)
-                                        .unwrap_or(2);
-                                    setting_row(
-                                        ui,
-                                        p,
-                                        crate::t_str(MsgKey::HostsDrawerInterval),
-                                        None,
-                                        false,
-                                        |ui| {
-                                            if let Some(next) = select_index(
-                                                ui,
-                                                cur,
-                                                &refs,
-                                                Sizing::Fixed(W_CTRL_SM),
-                                                false,
-                                                None,
-                                            ) {
-                                                d.refresh_interval = intervals[next];
-                                            }
-                                        },
-                                    );
-                                }
-
-                                // DoH domains list
-                                if d.source == HostsSourceKind::DohDomains {
-                                    ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(crate::t_str(MsgKey::HostsDrawerDomains))
-                                            .text_size(FS_SUB)
-                                            .text_color(p.text2);
-                                        ui.textarea(&mut d.domains_text)
-                                            .mono()
-                                            .multiline(4)
-                                            .w_fill()
-                                            .placeholder("github.com");
-                                        ui.text(crate::t_str(MsgKey::HostsDrawerDomainsHint))
-                                            .text_size(FS_META)
-                                            .text_color(p.text3);
-                                    });
-                                }
-
-                                // Group selection
-                                ui.column().w_fill().gap(4.0).body(|ui| {
-                                    ui.text(crate::t_str(MsgKey::HostsDrawerGroup))
+                                    ui.text(crate::t_str(MsgKey::HostsDrawerSource))
                                         .text_size(FS_SUB)
                                         .text_color(p.text2);
                                     let _ = segmented_choice(
                                         ui,
                                         p,
-                                        &mut d.group,
+                                        &mut d.source,
                                         &[
                                             (
-                                                HostsGroupKind::Addon,
-                                                crate::t_str(MsgKey::HostsGroupAddon),
+                                                HostsSourceKind::Local,
+                                                crate::t_str(MsgKey::HostsSrcLocal),
                                             ),
                                             (
-                                                HostsGroupKind::Env,
-                                                crate::t_str(MsgKey::HostsGroupEnv),
+                                                HostsSourceKind::RemoteUrl,
+                                                crate::t_str(MsgKey::HostsSrcRemote),
+                                            ),
+                                            (
+                                                HostsSourceKind::DohDomains,
+                                                crate::t_str(MsgKey::HostsSrcDoh),
                                             ),
                                         ],
                                     );
-                                    let group_desc = t_pub(match d.group {
-                                        HostsGroupKind::Env => {
-                                            MsgKey::HostsGroupEnvDesc
+                                });
+                            }
+
+                            // Remote URL fields
+                            if d.source == HostsSourceKind::RemoteUrl {
+                                ui.column().w_fill().gap(4.0).body(|ui| {
+                                    ui.text(crate::t_str(MsgKey::HostsDrawerUrl))
+                                        .text_size(FS_SUB)
+                                        .text_color(p.text2);
+                                    ui.text_input(&mut d.url)
+                                        .mono()
+                                        .small()
+                                        .w_fill()
+                                        .placeholder("https://raw.hellogithub.com/hosts");
+                                });
+                                let intervals = [
+                                    HostsRefreshInterval::Manual,
+                                    HostsRefreshInterval::Hours1,
+                                    HostsRefreshInterval::Hours6,
+                                    HostsRefreshInterval::Hours24,
+                                ];
+                                let l0 = t_pub(MsgKey::HostsIntervalManual);
+                                let l1 = t_pub(MsgKey::HostsInterval1h);
+                                let l2 = t_pub(MsgKey::HostsInterval6h);
+                                let l3 = t_pub(MsgKey::HostsInterval24h);
+                                let refs = [l0.as_str(), l1.as_str(), l2.as_str(), l3.as_str()];
+                                let cur = intervals
+                                    .iter()
+                                    .position(|&x| x == d.refresh_interval)
+                                    .unwrap_or(2);
+                                setting_row(
+                                    ui,
+                                    p,
+                                    crate::t_str(MsgKey::HostsDrawerInterval),
+                                    None,
+                                    false,
+                                    |ui| {
+                                        if let Some(next) = select_index(
+                                            ui,
+                                            cur,
+                                            &refs,
+                                            Sizing::Fixed(W_CTRL_SM),
+                                            false,
+                                            None,
+                                        ) {
+                                            d.refresh_interval = intervals[next];
                                         }
-                                        HostsGroupKind::Addon
-                                        | HostsGroupKind::Base => {
-                                            MsgKey::HostsGroupAddonDesc
-                                        }
-                                    });
-                                    ui.text(&group_desc)
+                                    },
+                                );
+                            }
+
+                            // DoH domains list
+                            if d.source == HostsSourceKind::DohDomains {
+                                ui.column().w_fill().gap(4.0).body(|ui| {
+                                    ui.text(crate::t_str(MsgKey::HostsDrawerDomains))
+                                        .text_size(FS_SUB)
+                                        .text_color(p.text2);
+                                    ui.textarea(&mut d.domains_text)
+                                        .mono()
+                                        .multiline(4)
+                                        .w_fill()
+                                        .placeholder("github.com");
+                                    ui.text(crate::t_str(MsgKey::HostsDrawerDomainsHint))
                                         .text_size(FS_META)
                                         .text_color(p.text3);
                                 });
+                            }
+
+                            // Group selection
+                            ui.column().w_fill().gap(4.0).body(|ui| {
+                                ui.text(crate::t_str(MsgKey::HostsDrawerGroup))
+                                    .text_size(FS_SUB)
+                                    .text_color(p.text2);
+                                let _ = segmented_choice(
+                                    ui,
+                                    p,
+                                    &mut d.group,
+                                    &[
+                                        (
+                                            HostsGroupKind::Addon,
+                                            crate::t_str(MsgKey::HostsGroupAddon),
+                                        ),
+                                        (HostsGroupKind::Env, crate::t_str(MsgKey::HostsGroupEnv)),
+                                    ],
+                                );
+                                let group_desc = t_pub(match d.group {
+                                    HostsGroupKind::Env => MsgKey::HostsGroupEnvDesc,
+                                    HostsGroupKind::Addon | HostsGroupKind::Base => {
+                                        MsgKey::HostsGroupAddonDesc
+                                    }
+                                });
+                                ui.text(&group_desc).text_size(FS_META).text_color(p.text3);
                             });
                         });
                     });
                 });
-
-            if let Some(ref err) = d.error {
-                drawer_error_dock(ui, err);
-            }
-            row_divider(ui, p);
-            ui.row()
-                .w_fill()
-                .pt(10.0)
-                .justify_end()
-                .gap(8.0)
-                .body(|ui| {
-                    if ui
-                        .button(t_pub(MsgKey::CommonCancel))
-                        .outline()
-                        .small()
-                        .clicked()
-                    {
-                        request_close = true;
-                    }
-                    if ui.button(&save_str).primary().small().clicked() {
-                        request_save = true;
-                    }
-                });
             });
+
+        if let Some(ref err) = d.error {
+            drawer_error_dock(ui, err);
+        }
+        row_divider(ui, p);
+        ui.row()
+            .w_fill()
+            .pt(10.0)
+            .justify_end()
+            .gap(8.0)
+            .body(|ui| {
+                if ui
+                    .button(t_pub(MsgKey::CommonCancel))
+                    .outline()
+                    .small()
+                    .clicked()
+                {
+                    request_close = true;
+                }
+                if ui.button(&save_str).primary().small().clicked() {
+                    request_save = true;
+                }
+            });
+    });
 
     let mut auto_refresh_id: Option<String> = None;
 

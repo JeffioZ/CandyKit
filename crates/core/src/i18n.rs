@@ -217,7 +217,11 @@ pub fn format(template: &str, arguments: &[&str]) -> String {
             while let Some(&d) = probe.peek() {
                 if d.is_ascii_digit() {
                     let digit = (d as u8 - b'0') as usize;
-                    idx = match idx.unwrap_or(0).checked_mul(10).and_then(|v| v.checked_add(digit)) {
+                    idx = match idx
+                        .unwrap_or(0)
+                        .checked_mul(10)
+                        .and_then(|v| v.checked_add(digit))
+                    {
                         Some(v) => Some(v),
                         None => {
                             overflow = true;

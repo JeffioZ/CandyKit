@@ -391,8 +391,8 @@ pub fn on_apply_finished(state: &mut UiState, res: HostsApplyTaskResult) {
     state.hosts.can_write_directly = res.can_write_directly;
     match res.outcome {
         Ok(outcome) => {
-            let diverged =
-                !res.replace_draft && (state.hosts.draft != res.presets || state.hosts.trash != res.trash);
+            let diverged = !res.replace_draft
+                && (state.hosts.draft != res.presets || state.hosts.trash != res.trash);
             state.hosts.committed = res.presets.clone();
             state.hosts.history = res.history;
             state.hosts.committed_trash = res.trash.clone();
@@ -1067,7 +1067,11 @@ fn render_merged_pane(
                     pill_tag(ui, p, &dup_lbl, TagTone::Warning);
                 }
             });
-            if ui.button(crate::t_str(MsgKey::HostsCopyAll)).small().clicked() {
+            if ui
+                .button(crate::t_str(MsgKey::HostsCopyAll))
+                .small()
+                .clicked()
+            {
                 crate::startup::copy_text_to_clipboard(&merged.managed_text);
                 state.toast(ToastKind::Info, t_pub(MsgKey::HostsCopied));
             }
@@ -1271,7 +1275,11 @@ fn render_preset_pane(
                         }
                     }
                     HostsSourceKind::Local => {
-                        if ui.button(crate::t_str(MsgKey::HostsBtnExtEdit)).small().clicked() {
+                        if ui
+                            .button(crate::t_str(MsgKey::HostsBtnExtEdit))
+                            .small()
+                            .clicked()
+                        {
                             do_ext_edit = true;
                         }
                     }

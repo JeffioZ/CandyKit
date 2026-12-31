@@ -538,33 +538,40 @@ fn render_appearance(
         row_divider(ui, p);
         // Dark wallpaper
         let cur_dw = cfg.theme.dark_wallpaper.clone();
-        setting_row(ui, p, crate::t_str(MsgKey::ThemeDarkWall), None, disabled, |ui| {
-            if let Some(picked) = menu_select(
-                ui,
-                p,
-                &wallpaper_label(&cur_dw),
-                &cur_dw,
-                &dark_wall_choices,
-                Sizing::Fixed(W_CTRL_LG),
-                disabled,
-                None,
-            ) {
-                if picked == ACTION_BROWSE_WALL {
-                    state.browse_wallpaper_dark = true;
-                    open_wallpaper_dialog(ui, state);
-                } else if picked == ACTION_REMOVE_WALL {
-                    remove_wallpaper_from_library(state, &cur_dw);
-                } else if let Err(err) =
-                    crate::edit_config(|c| c.theme.dark_wallpaper = picked.clone())
-                {
-                    state.toast(ToastKind::Error, err);
-                } else {
-                    let mut ch = AppearanceChanges::default();
-                    ch.wallpaper[1] = true;
-                    crate::theme::engine::apply_current_side(ch);
+        setting_row(
+            ui,
+            p,
+            crate::t_str(MsgKey::ThemeDarkWall),
+            None,
+            disabled,
+            |ui| {
+                if let Some(picked) = menu_select(
+                    ui,
+                    p,
+                    &wallpaper_label(&cur_dw),
+                    &cur_dw,
+                    &dark_wall_choices,
+                    Sizing::Fixed(W_CTRL_LG),
+                    disabled,
+                    None,
+                ) {
+                    if picked == ACTION_BROWSE_WALL {
+                        state.browse_wallpaper_dark = true;
+                        open_wallpaper_dialog(ui, state);
+                    } else if picked == ACTION_REMOVE_WALL {
+                        remove_wallpaper_from_library(state, &cur_dw);
+                    } else if let Err(err) =
+                        crate::edit_config(|c| c.theme.dark_wallpaper = picked.clone())
+                    {
+                        state.toast(ToastKind::Error, err);
+                    } else {
+                        let mut ch = AppearanceChanges::default();
+                        ch.wallpaper[1] = true;
+                        crate::theme::engine::apply_current_side(ch);
+                    }
                 }
-            }
-        });
+            },
+        );
 
         row_divider(ui, p);
         // Light cursor

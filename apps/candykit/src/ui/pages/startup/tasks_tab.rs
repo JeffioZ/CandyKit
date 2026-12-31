@@ -118,7 +118,12 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
     let (total_cnt, run_cnt, ready_cnt, dis_cnt) = TASKS_FILTER_CACHE.with(|c| {
         let mut cache = c.borrow_mut();
         ensure_tasks_cache(state, &mut cache);
-        (cache.total_cnt, cache.run_cnt, cache.ready_cnt, cache.dis_cnt)
+        (
+            cache.total_cnt,
+            cache.run_cnt,
+            cache.ready_cnt,
+            cache.dis_cnt,
+        )
     });
 
     ui.row()
@@ -268,7 +273,9 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
                                 }
                                 text_col.body(|ui| {
                                     ui.row().w_fill().items_center().gap(6.0).body(|ui| {
-                                        crate::ui::widgets::truncated_text(ui, &t.name, FS_BODY, p.text1, true, false, 18);
+                                        crate::ui::widgets::truncated_text(
+                                            ui, &t.name, FS_BODY, p.text1, true, false, 18,
+                                        );
                                         let (st_lbl, st_tone) = match t.state {
                                             TaskRunState::Running => (
                                                 t_pub(MsgKey::StartupStateRunning),
@@ -355,8 +362,7 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
                     } else {
                         TaskRunState::Disabled
                     };
-                    state.startup.snapshot_version =
-                        state.startup.snapshot_version.wrapping_add(1);
+                    state.startup.snapshot_version = state.startup.snapshot_version.wrapping_add(1);
                 }
                 Err(err) => {
                     state.toast(crate::ui::state::ToastKind::Error, err);

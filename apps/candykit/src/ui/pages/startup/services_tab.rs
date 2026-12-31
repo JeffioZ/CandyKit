@@ -215,7 +215,15 @@ pub(super) fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
 
                                 ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
                                     ui.row().w_fill().items_center().gap(6.0).body(|ui| {
-                                        crate::ui::widgets::truncated_text(ui, &s.display_name, FS_BODY, p.text1, true, false, 18);
+                                        crate::ui::widgets::truncated_text(
+                                            ui,
+                                            &s.display_name,
+                                            FS_BODY,
+                                            p.text1,
+                                            true,
+                                            false,
+                                            18,
+                                        );
                                         if s.is_protected {
                                             pill_tag(
                                                 ui,

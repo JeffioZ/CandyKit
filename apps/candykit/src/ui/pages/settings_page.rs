@@ -114,26 +114,33 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             .iter()
             .position(|k| *k == cfg.app.language.as_str())
             .unwrap_or(0);
-        setting_row(ui, p, crate::t_str(MsgKey::SettingsLanguage), None, false, |ui| {
-            if let Some(next) = select_index(
-                ui,
-                lang_idx,
-                &lang_refs,
-                Sizing::Fixed(W_CTRL_SM),
-                false,
-                None,
-            ) {
-                let lang = LANG_KEYS[next].to_string();
-                if let Err(err) = crate::edit_config(|c| {
-                    c.app.language = candykit_core::schema::Language::from_str_lossy(&lang)
-                }) {
-                    state.toast(ToastKind::Error, err);
-                } else {
-                    state.pending_language = Some(lang);
-                    ui.request_repaint();
+        setting_row(
+            ui,
+            p,
+            crate::t_str(MsgKey::SettingsLanguage),
+            None,
+            false,
+            |ui| {
+                if let Some(next) = select_index(
+                    ui,
+                    lang_idx,
+                    &lang_refs,
+                    Sizing::Fixed(W_CTRL_SM),
+                    false,
+                    None,
+                ) {
+                    let lang = LANG_KEYS[next].to_string();
+                    if let Err(err) = crate::edit_config(|c| {
+                        c.app.language = candykit_core::schema::Language::from_str_lossy(&lang)
+                    }) {
+                        state.toast(ToastKind::Error, err);
+                    } else {
+                        state.pending_language = Some(lang);
+                        ui.request_repaint();
+                    }
                 }
-            }
-        });
+            },
+        );
 
         row_divider(ui, p);
         // Global hotkeys
@@ -300,7 +307,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             Some(crate::t_str(MsgKey::SettingsResetSub)),
             false,
             |ui| {
-                if ui.button(crate::t_str(MsgKey::SettingsResetBtn)).small().clicked() {
+                if ui
+                    .button(crate::t_str(MsgKey::SettingsResetBtn))
+                    .small()
+                    .clicked()
+                {
                     state.open_confirm(ConfirmModal::ResetSettings);
                 }
             },
@@ -315,7 +326,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             Some(crate::t_str(MsgKey::SettingsExitSub)),
             false,
             |ui| {
-                if ui.button(crate::t_str(MsgKey::SettingsExitBtn)).small().clicked() {
+                if ui
+                    .button(crate::t_str(MsgKey::SettingsExitBtn))
+                    .small()
+                    .clicked()
+                {
                     crate::ui::request_quit();
                 }
             },
@@ -433,125 +448,113 @@ pub fn render_licenses_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
 
     let mut close_now = false;
     crate::ui::widgets::right_drawer(ui, p, "licenses_drawer", 404.0, |ui| {
-            if crate::ui::widgets::drawer_header(ui, p, crate::t_str(MsgKey::LicensesTitle)) {
-                close_now = true;
-            }
+        if crate::ui::widgets::drawer_header(ui, p, crate::t_str(MsgKey::LicensesTitle)) {
+            close_now = true;
+        }
 
-            ui.scroll()
-                .w_fill()
-                .h(Sizing::FILL)
-                .py(12.0)
-                .pr(10.0)
-                .gap(12.0)
-                .body(|ui| {
-                    // Self license card (exact same L1 card + 3px hover inset as list below)
-                    l1_card(ui, p, |ui| {
-                        let mut clicked = false;
-                        ui.row().w_fill().px(3.0).py(3.0).body(|ui| {
-                            clicked = ui
-                                .row()
-                                .w_fill()
-                                .items_center()
-                                .gap(11.0)
-                                .px(9.0)
-                                .py(7.0)
-                                .rounded(R_ROW)
-                                .row_interactive(p)
-                                .body_with_response(|ui| {
-                                    draw_brand_logo(ui, 30.0, state.theme_t);
-                                    ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
-                                        ui.row().items_center().gap(6.0).body(|ui| {
-                                            ui.text("CandyKit")
-                                                .text_size(FS_BODY)
-                                                .font_semibold()
-                                                .text_color(p.text1);
-                                            pill_tag(ui, p, "MIT", TagTone::Neutral);
-                                        });
-                                        ui.text(crate::t_str(MsgKey::LicensesSelfSub))
-                                            .text_size(FS_SUB)
-                                            .text_color(p.text2);
+        ui.scroll()
+            .w_fill()
+            .h(Sizing::FILL)
+            .py(12.0)
+            .pr(10.0)
+            .gap(12.0)
+            .body(|ui| {
+                // Self license card (exact same L1 card + 3px hover inset as list below)
+                l1_card(ui, p, |ui| {
+                    let mut clicked = false;
+                    ui.row().w_fill().px(3.0).py(3.0).body(|ui| {
+                        clicked = ui
+                            .row()
+                            .w_fill()
+                            .items_center()
+                            .gap(11.0)
+                            .px(9.0)
+                            .py(7.0)
+                            .rounded(R_ROW)
+                            .row_interactive(p)
+                            .body_with_response(|ui| {
+                                draw_brand_logo(ui, 30.0, state.theme_t);
+                                ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
+                                    ui.row().items_center().gap(6.0).body(|ui| {
+                                        ui.text("CandyKit")
+                                            .text_size(FS_BODY)
+                                            .font_semibold()
+                                            .text_color(p.text1);
+                                        pill_tag(ui, p, "MIT", TagTone::Neutral);
                                     });
-                                    ui.icon(IconName::ArrowUpRight)
-                                        .size(13.0)
-                                        .text_color(p.text3);
-                                })
-                                .clicked();
-                        });
-                        if clicked {
-                            open_shell_target(LICENSE_URL);
-                        }
-                    });
-
-                    // Core runtime dependencies list (A-Z, 2-line clean layout)
-                    ui.column().w_fill().gap(6.0).body(|ui| {
-                        ui.text(crate::t_str(MsgKey::LicensesCoreGroup))
-                            .text_size(FS_META)
-                            .font_semibold()
-                            .text_color(p.text3)
-                            .ml(2.0);
-                        l1_card(ui, p, |ui| {
-                            for (idx, dep) in CORE_DEPS.iter().enumerate() {
-                                if idx > 0 {
-                                    row_divider(ui, p);
-                                }
-                                let mut row_clicked = false;
-                                ui.row().w_fill().px(3.0).py(3.0).body(|ui| {
-                                    row_clicked = ui
-                                        .column()
-                                        .w_fill()
-                                        .gap(2.0)
-                                        .px(9.0)
-                                        .py(6.0)
-                                        .rounded(R_ROW)
-                                        .row_interactive(p)
-                                        .body_with_response(|ui| {
-                                            ui.row()
-                                                .w_fill()
-                                                .justify_between()
-                                                .items_center()
-                                                .gap(8.0)
-                                                .body(|ui| {
-                                                    ui.text(dep.name)
-                                                        .text_size(FS_BODY)
-                                                        .font_medium()
-                                                        .text_color(p.text1);
-                                                    pill_tag(
-                                                        ui,
-                                                        p,
-                                                        dep.license,
-                                                        TagTone::Neutral,
-                                                    );
-                                                });
-                                            ui.row()
-                                                .w_fill()
-                                                .items_center()
-                                                .gap(5.0)
-                                                .body(|ui| {
-                                                    ui.text(format!(
-                                                        "v{}",
-                                                        dep.version
-                                                    ))
-                                                    .mono()
-                                                    .text_size(FS_META)
-                                                    .tabular_nums(true)
-                                                    .text_color(p.text3);
-                                                    ui.text("·")
-                                                        .text_size(FS_SUB)
-                                                        .text_color(p.text3);
-                                                    let desc = t_pub(dep.desc_key);
-                                                    crate::ui::widgets::truncated_text(ui, &desc, FS_SUB, p.text2, false, false, 16);
-                                                });
-                                        })
-                                        .clicked();
+                                    ui.text(crate::t_str(MsgKey::LicensesSelfSub))
+                                        .text_size(FS_SUB)
+                                        .text_color(p.text2);
                                 });
-                                if row_clicked {
-                                    open_shell_target(dep.url);
-                                }
+                                ui.icon(IconName::ArrowUpRight)
+                                    .size(13.0)
+                                    .text_color(p.text3);
+                            })
+                            .clicked();
+                    });
+                    if clicked {
+                        open_shell_target(LICENSE_URL);
+                    }
+                });
+
+                // Core runtime dependencies list (A-Z, 2-line clean layout)
+                ui.column().w_fill().gap(6.0).body(|ui| {
+                    ui.text(crate::t_str(MsgKey::LicensesCoreGroup))
+                        .text_size(FS_META)
+                        .font_semibold()
+                        .text_color(p.text3)
+                        .ml(2.0);
+                    l1_card(ui, p, |ui| {
+                        for (idx, dep) in CORE_DEPS.iter().enumerate() {
+                            if idx > 0 {
+                                row_divider(ui, p);
                             }
-                        });
+                            let mut row_clicked = false;
+                            ui.row().w_fill().px(3.0).py(3.0).body(|ui| {
+                                row_clicked = ui
+                                    .column()
+                                    .w_fill()
+                                    .gap(2.0)
+                                    .px(9.0)
+                                    .py(6.0)
+                                    .rounded(R_ROW)
+                                    .row_interactive(p)
+                                    .body_with_response(|ui| {
+                                        ui.row()
+                                            .w_fill()
+                                            .justify_between()
+                                            .items_center()
+                                            .gap(8.0)
+                                            .body(|ui| {
+                                                ui.text(dep.name)
+                                                    .text_size(FS_BODY)
+                                                    .font_medium()
+                                                    .text_color(p.text1);
+                                                pill_tag(ui, p, dep.license, TagTone::Neutral);
+                                            });
+                                        ui.row().w_fill().items_center().gap(5.0).body(|ui| {
+                                            ui.text(format!("v{}", dep.version))
+                                                .mono()
+                                                .text_size(FS_META)
+                                                .tabular_nums(true)
+                                                .text_color(p.text3);
+                                            ui.text("·").text_size(FS_SUB).text_color(p.text3);
+                                            let desc = t_pub(dep.desc_key);
+                                            crate::ui::widgets::truncated_text(
+                                                ui, &desc, FS_SUB, p.text2, false, false, 16,
+                                            );
+                                        });
+                                    })
+                                    .clicked();
+                            });
+                            if row_clicked {
+                                open_shell_target(dep.url);
+                            }
+                        }
                     });
                 });
             });
+    });
 
     if close_now {
         state.licenses_open = false;

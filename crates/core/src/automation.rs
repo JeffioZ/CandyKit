@@ -497,14 +497,12 @@ fn validate_prepared_rule(raw: &Rule, normalized: &Rule) -> Result<(), String> {
             "may contain at most {MAX_PROCESSES_PER_RULE} process targets"
         ));
     }
-    if raw
-        .days
-        .iter()
-        .any(|d| {
-            let trimmed = d.trim();
-            !ALL_DAYS.iter().any(|&day| trimmed.eq_ignore_ascii_case(day))
-        })
-    {
+    if raw.days.iter().any(|d| {
+        let trimmed = d.trim();
+        !ALL_DAYS
+            .iter()
+            .any(|&day| trimmed.eq_ignore_ascii_case(day))
+    }) {
         return Err("contains an invalid weekday".into());
     }
     for target in &raw.processes {

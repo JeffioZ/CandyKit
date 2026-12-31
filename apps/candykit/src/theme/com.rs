@@ -9,9 +9,7 @@
 //! repair error report — not as silent corruption; revisit the ordinals if
 //! that error pattern appears.
 use std::ffi::c_void;
-use windows::Win32::System::Com::{
-    CLSCTX_ALL, CoCreateInstance,
-};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::core::{BSTR, GUID, HRESULT, IUnknown_Vtbl, Interface};
 
 #[repr(transparent)]

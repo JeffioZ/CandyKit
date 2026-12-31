@@ -269,7 +269,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 ui.empty(crate::t_str(MsgKey::AutoFilterEmpty))
                     .icon(IconName::Repeat)
                     .body(|ui| {
-                        if ui.button(crate::t_str(MsgKey::BtnClearFilters)).small().clicked() {
+                        if ui
+                            .button(crate::t_str(MsgKey::BtnClearFilters))
+                            .small()
+                            .clicked()
+                        {
                             clear = true;
                         }
                     });
@@ -317,7 +321,9 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         }
                         let info_resp = info_col.body_with_response(|ui| {
                             ui.row().items_center().gap(7.0).body(|ui| {
-                                crate::ui::widgets::truncated_text(ui, &title, FS_BODY, p.text1, true, false, 18);
+                                crate::ui::widgets::truncated_text(
+                                    ui, &title, FS_BODY, p.text1, true, false, 18,
+                                );
                                 if invalid {
                                     pill_tag(
                                         ui,
@@ -327,7 +333,9 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     );
                                 }
                             });
-                            crate::ui::widgets::truncated_text(ui, &summary, FS_SUB, p.text2, false, false, 24);
+                            crate::ui::widgets::truncated_text(
+                                ui, &summary, FS_SUB, p.text2, false, false, 24,
+                            );
                         });
                         if master_on && info_resp.clicked() {
                             to_edit = Some(rule.clone());

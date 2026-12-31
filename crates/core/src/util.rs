@@ -60,8 +60,11 @@ pub fn parse_iso8601_unix(raw: &str) -> Option<i64> {
     if b.len() < 19 {
         return None;
     }
-    if b[4] != b'-' || b[7] != b'-' || (b[10] != b'T' && b[10] != b't' && b[10] != b' ')
-        || b[13] != b':' || b[16] != b':'
+    if b[4] != b'-'
+        || b[7] != b'-'
+        || (b[10] != b'T' && b[10] != b't' && b[10] != b' ')
+        || b[13] != b':'
+        || b[16] != b':'
     {
         return None;
     }

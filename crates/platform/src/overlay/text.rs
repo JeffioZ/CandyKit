@@ -66,8 +66,9 @@ pub struct TextMask {
 type GlyphCacheKey = (String, u32, i32, String);
 const GLYPH_CACHE_CAP: usize = 256;
 
-static GLYPH_CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<GlyphCacheKey, Option<TextMask>>>> =
-    OnceLock::new();
+static GLYPH_CACHE: OnceLock<
+    std::sync::Mutex<std::collections::HashMap<GlyphCacheKey, Option<TextMask>>>,
+> = OnceLock::new();
 
 /// Rasterizes `text` with GDI+ `TextRenderingHintAntiAliasGridFit` + `GenericTypographic`
 /// and returns its tightly cropped glyph ink mask (cached across calls).
@@ -81,7 +82,12 @@ pub fn rasterize_aa_text(
     if text.is_empty() || !ensure_gdiplus() {
         return None;
     }
-    let key: GlyphCacheKey = (face.to_string(), size_px.to_bits(), weight, text.to_string());
+    let key: GlyphCacheKey = (
+        face.to_string(),
+        size_px.to_bits(),
+        weight,
+        text.to_string(),
+    );
     let cache = GLYPH_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
     if let Ok(guard) = cache.lock()
         && let Some(hit) = guard.get(&key)

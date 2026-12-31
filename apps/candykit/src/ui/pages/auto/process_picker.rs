@@ -169,7 +169,10 @@ pub(super) fn render_inline_process_picker(
                                     ui.column().w(Sizing::FILL).justify_center().gap(1.0).body(
                                         |ui| {
                                             ui.row().items_center().gap(6.0).body(|ui| {
-                                                crate::ui::widgets::truncated_text(ui, &item.name, FS_CTRL, p.text1, true, true, 14);
+                                                crate::ui::widgets::truncated_text(
+                                                    ui, &item.name, FS_CTRL, p.text1, true, true,
+                                                    14,
+                                                );
                                                 if item.count > 0 {
                                                     pill_tag(
                                                         ui,
@@ -232,7 +235,8 @@ pub(super) fn render_inline_process_picker(
                 .text_size(FS_SUB)
                 .tabular_nums(true)
                 .text_color(p.text2);
-                if sel_count > 0 && ghost_accent_btn(ui, p, crate::t_str(MsgKey::BtnClearSelection), None)
+                if sel_count > 0
+                    && ghost_accent_btn(ui, p, crate::t_str(MsgKey::BtnClearSelection), None)
                 {
                     drawer.draft.processes.clear();
                 }

@@ -4,10 +4,10 @@
 use candykit_core::i18n::MsgKey;
 use cpui::{Sizing, Ui};
 
+use crate::t_args;
 use crate::ui::state::{ConfirmModal, UiState};
 use crate::ui::tokens::{CandyPalette, FS_SUB, R_ROW, decel};
 use crate::ui::widgets::ContainerDynExt;
-use crate::t_args;
 
 pub(crate) fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let ctx_cnt = state.ctx_mgr.pending_hklm.len();
@@ -79,7 +79,10 @@ pub(crate) fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     .tabular_nums(true)
                     .text_color(fg);
                 ui.row().items_center().gap(6.0).body(|ui| {
-                    let mut discard = ui.button(crate::t_str(MsgKey::CtxmDiscardHklm)).outline().small();
+                    let mut discard = ui
+                        .button(crate::t_str(MsgKey::CtxmDiscardHklm))
+                        .outline()
+                        .small();
                     if busy {
                         discard = discard.disabled(true);
                     }
