@@ -113,7 +113,18 @@ fn normalize_win_path(path: &Path) -> Option<String> {
     Some(stripped.replace('/', "\\").to_ascii_lowercase())
 }
 
+fn has_reparse_point(path: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    std::fs::symlink_metadata(path)
+        .map(|m| (m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+        .unwrap_or(false)
+}
+
 fn is_allowed_hosts_target(target: &Path) -> bool {
+    if has_reparse_point(target) || target.parent().is_some_and(has_reparse_point) {
+        return false;
+    }
     let Some(norm_target) = normalize_win_path(target) else {
         return false;
     };
@@ -125,7 +136,10 @@ fn is_allowed_hosts_target(target: &Path) -> bool {
         let custom = loaded.config.hosts.custom_hosts_path.trim();
         if !custom.is_empty() {
             let custom_hosts = super::io::system_hosts_path(custom);
-            if normalize_win_path(&custom_hosts).as_deref() == Some(norm_target.as_str()) {
+            if !has_reparse_point(&custom_hosts)
+                && custom_hosts.parent().is_none_or(|p| !has_reparse_point(p))
+                && normalize_win_path(&custom_hosts).as_deref() == Some(norm_target.as_str())
+            {
                 return true;
             }
         }
@@ -245,6 +259,7 @@ fn run_elevated_payload(payload: &ElevatedPayload) -> Result<(), String> {
     match candykit_platform::elevated::run_self_elevated(
         &ops_dir,
         "candykit-hosts-op",
+        "json",
         "--hosts-elevated",
         &body,
     ) {
@@ -264,7 +279,7 @@ fn icacls_grant_single_file(target: &Path, user_sid: &str) -> Result<(), String>
         return Err("invalid user SID".into());
     }
     let grant_arg = format!("*{user_sid}:(M)");
-    let out = Command::new("icacls.exe")
+    let out = Command::new(candykit_platform::paths::system32_exe("icacls.exe"))
         .arg(target)
         .args(["/grant", &grant_arg])
         .creation_flags(CREATE_NO_WINDOW)
@@ -282,7 +297,7 @@ fn icacls_remove_single_file(target: &Path, user_sid: &str) -> Result<(), String
         return Err("invalid user SID".into());
     }
     let sid_arg = format!("*{user_sid}");
-    let out = Command::new("icacls.exe")
+    let out = Command::new(candykit_platform::paths::system32_exe("icacls.exe"))
         .arg(target)
         .args(["/remove:g", &sid_arg])
         .creation_flags(CREATE_NO_WINDOW)

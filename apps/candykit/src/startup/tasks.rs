@@ -19,12 +19,7 @@ use super::{
     extract_exe_path, inspect_binary, is_microsoft_string,
 };
 
-struct ComGuard(#[allow(dead_code)] candykit_platform::com::ComGuard);
-impl ComGuard {
-    fn init() -> Self {
-        Self(candykit_platform::com::ComGuard::mta())
-    }
-}
+use candykit_platform::com::ComGuard;
 
 fn connect_task_service() -> Result<ITaskService, String> {
     let svc: ITaskService = unsafe { CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER) }
@@ -38,7 +33,7 @@ pub fn scan_scheduled_tasks(
     lang: candykit_core::i18n::Lang,
     cache: &mut HashMap<String, BinaryMeta>,
 ) -> Vec<ScheduledTaskItem> {
-    let _com = ComGuard::init();
+    let _com = ComGuard::mta();
     let Ok(svc) = connect_task_service() else {
         return Vec::new();
     };
@@ -299,7 +294,7 @@ fn format_ole_date(ole: f64) -> Option<String> {
 }
 
 pub fn set_task_enabled(full_path: &str, enable: bool) -> Result<(), String> {
-    let _com = ComGuard::init();
+    let _com = ComGuard::mta();
     let svc = connect_task_service()?;
     let root = unsafe { svc.GetFolder(&BSTR::from("\\")) }.map_err(|e| e.to_string())?;
     let rel = full_path.trim_start_matches('\\');
@@ -308,7 +303,7 @@ pub fn set_task_enabled(full_path: &str, enable: bool) -> Result<(), String> {
 }
 
 pub fn run_task_now(full_path: &str) -> Result<(), String> {
-    let _com = ComGuard::init();
+    let _com = ComGuard::mta();
     let svc = connect_task_service()?;
     let root = unsafe { svc.GetFolder(&BSTR::from("\\")) }.map_err(|e| e.to_string())?;
     let rel = full_path.trim_start_matches('\\');

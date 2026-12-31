@@ -10,7 +10,9 @@ use std::process::Command;
 
 use windows::Win32::Foundation::FreeLibrary;
 use windows::Win32::Globalization::{CP_ACP, MultiByteToWideChar, WideCharToMultiByte};
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::Win32::System::LibraryLoader::{
+    GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+};
 use windows::core::{PCSTR, PCWSTR};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -195,7 +197,8 @@ pub fn flush_dns_cache() -> bool {
         .chain(std::iter::once(0))
         .collect();
     unsafe {
-        let Ok(module) = LoadLibraryW(PCWSTR(dll.as_ptr())) else {
+        let Ok(module) = LoadLibraryExW(PCWSTR(dll.as_ptr()), None, LOAD_LIBRARY_SEARCH_SYSTEM32)
+        else {
             return false;
         };
         let proc = GetProcAddress(module, PCSTR(c"DnsFlushResolverCache".as_ptr().cast()));
@@ -216,7 +219,7 @@ pub fn run_post_apply_cmd(cmd: &str) -> Result<(), String> {
     if trimmed.is_empty() {
         return Ok(());
     }
-    let output = Command::new("cmd.exe")
+    let output = Command::new(candykit_platform::paths::system32_exe("cmd.exe"))
         .args(["/C", trimmed])
         .creation_flags(CREATE_NO_WINDOW)
         .output()

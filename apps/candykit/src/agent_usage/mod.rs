@@ -151,10 +151,7 @@ pub(crate) fn save_store(store: &AgentUsageStore) {
     let Ok(text) = candypack::json::to_string_pretty(store) else {
         return;
     };
-    let tmp = path.with_extension("json.tmp");
-    if fs::write(&tmp, text).is_ok() {
-        let _ = fs::rename(&tmp, &path);
-    }
+    let _ = candykit_core::util::atomic_write(&path, text.as_bytes());
 }
 
 /// Pure local file-existence probe (zero network calls, read-only).
@@ -324,7 +321,7 @@ fn fetch_antigravity(
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("cmd"));
     let mut cmd = if is_cmd {
-        let mut c = Command::new("cmd.exe");
+        let mut c = Command::new(candykit_platform::paths::system32_exe("cmd.exe"));
         c.args(["/C", &bin.to_string_lossy(), "usage", "--json"]);
         c
     } else {

@@ -96,6 +96,17 @@ fn local_app_data_dir() -> Option<PathBuf> {
     }
 }
 
+/// Resolves a Windows system executable under `%SystemRoot%\System32\<name>`
+/// (falling back to `C:\Windows\System32\<name>`) so `Command::new` never
+/// resolves hijacked binaries from the application directory or CWD.
+pub fn system32_exe(name: &str) -> PathBuf {
+    let root = std::env::var_os("SystemRoot")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    root.join("System32").join(name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
