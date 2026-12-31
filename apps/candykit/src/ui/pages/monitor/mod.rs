@@ -37,7 +37,7 @@ use crate::ui::state::{
 };
 use crate::ui::tokens::{CandyPalette, FS_BODY, FS_CTRL, FS_META, FS_MODAL, FS_SUB, R_CTRL, R_ROW};
 use crate::ui::widgets::{
-    AppIconStyle, ContainerDynExt, DialogDynExt, EmptyDynExt, SheetDynExt, TagTone, UiDynExt,
+    AppIconStyle, ContainerDynExt, DialogDynExt, SheetDynExt, TagTone, UiDynExt,
     ghost_accent_btn, ghost_icon_btn, l1_card, outline_icon_btn, pill_tag, render_app_icon,
     row_divider, section_label, section_label_first, segmented_choice, sheet_canvas_theme,
     sheet_card, sheet_inner_theme,
@@ -619,7 +619,7 @@ fn render_toolbar_actions(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
     if outline_icon_btn(
         ui,
         IconName::Settings,
-        &t_pub(MsgKey::FeatureSettings),
+        crate::t_str(MsgKey::FeatureSettings),
         false,
     ) {
         network_drawer::open_network_drawer(state);
@@ -655,7 +655,7 @@ fn render_toolbar_actions(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
         if outline_icon_btn(
             ui,
             IconName::Refresh,
-            &t_pub(MsgKey::MonitorBtnCheckAll),
+            crate::t_str(MsgKey::MonitorBtnCheckAll),
             check_disabled,
         ) && !check_disabled
         {
@@ -720,7 +720,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
         if !empty {
             ui.text_input(&mut state.monitor.query)
-                .placeholder(t_pub(MsgKey::MonitorSearchPh))
+                .placeholder(crate::t_str(MsgKey::MonitorSearchPh))
                 .small()
                 .w_fill();
         }
@@ -797,20 +797,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
     if indices.is_empty() {
         state.monitor.frozen_order = None;
-        l1_card(ui, p, |ui| {
-            let mut clear = false;
-            ui.empty(t_pub(MsgKey::MonitorNoMatch))
-                .icon(IconName::Search)
-                .body(|ui| {
-                    if ui.button(t_pub(MsgKey::BtnClearFilters)).small().clicked() {
-                        clear = true;
-                    }
-                });
-            if clear {
-                state.monitor.query.clear();
-                state.monitor.filter = MonitorFilter::All;
-            }
-        });
+        if crate::ui::widgets::empty_filter_card(ui, p, crate::t_str(MsgKey::MonitorNoMatch)) {
+            state.monitor.query.clear();
+            state.monitor.filter = MonitorFilter::All;
+        }
         return;
     }
 
@@ -1032,7 +1022,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                         pill_tag(
                                             ui,
                                             p,
-                                            &t_pub(MsgKey::MonitorTagPinned),
+                                            crate::t_str(MsgKey::MonitorTagPinned),
                                             TagTone::Neutral,
                                         );
                                     }
@@ -1040,7 +1030,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                         pill_tag(
                                             ui,
                                             p,
-                                            &t_pub(MsgKey::MonitorTagPrerelease),
+                                            crate::t_str(MsgKey::MonitorTagPrerelease),
                                             TagTone::Warning,
                                         );
                                     }
@@ -1096,7 +1086,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             ui,
                             p,
                             IconName::Refresh,
-                            &t_pub(MsgKey::MonitorBtnCheckOne),
+                            crate::t_str(MsgKey::MonitorBtnCheckOne),
                             false,
                             false,
                         ) {
@@ -1106,7 +1096,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             ui,
                             p,
                             IconName::Trash,
-                            &t_pub(MsgKey::MonitorBtnDelete),
+                            crate::t_str(MsgKey::MonitorBtnDelete),
                             true,
                             is_row_busy,
                         ) && !is_row_busy
@@ -1187,12 +1177,12 @@ fn render_empty_state(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         ui.icon(IconName::Download).size(20.0).text_color(p.text3);
                     });
 
-                ui.text(t_pub(MsgKey::MonitorEmptyTitle))
+                ui.text(crate::t_str(MsgKey::MonitorEmptyTitle))
                     .text_size(FS_BODY)
                     .font_semibold()
                     .text_color(p.text1);
 
-                ui.text(t_pub(MsgKey::MonitorEmptyDesc))
+                ui.text(crate::t_str(MsgKey::MonitorEmptyDesc))
                     .text_size(FS_CTRL)
                     .text_color(p.text2);
 

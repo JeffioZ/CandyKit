@@ -3,9 +3,11 @@
 //! Centralizes Win32/COM/Shell/Registry/Hotkey/Overlay primitives behind safe,
 //! modular Rust APIs with zero hidden global application state.
 
+pub mod com;
 pub mod display;
 pub mod dpapi;
 pub mod dpi;
+pub mod elevated;
 pub mod file_version;
 pub mod gpu_activity;
 pub mod hotkeys;

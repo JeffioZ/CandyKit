@@ -203,7 +203,7 @@ pub fn render_topbar_pill(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
         )
     });
     if !enabled {
-        let _ = crate::ui::topbar_pill(ui, p, &t_pub(MsgKey::AgentsTopbarOff), false, false);
+        let _ = crate::ui::topbar_pill(ui, p, crate::t_str(MsgKey::AgentsTopbarOff), false, false);
         return;
     }
     let low = state.agents.store.low_count(&providers);
@@ -250,7 +250,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             if outline_icon_btn(
                 ui,
                 IconName::Settings,
-                &t_pub(MsgKey::FeatureSettings),
+                crate::t_str(MsgKey::FeatureSettings),
                 false,
             ) {
                 open_settings(state);
@@ -273,7 +273,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             } else if outline_icon_btn(
                 ui,
                 IconName::Refresh,
-                &t_pub(MsgKey::AgentsBtnRefresh),
+                crate::t_str(MsgKey::AgentsBtnRefresh),
                 providers.is_empty(),
             ) {
                 start_refresh(state, None);
@@ -372,11 +372,11 @@ fn render_disabled_onboarding(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                 .gap(12.0)
                 .body(|ui| {
                     ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
-                        ui.text(t_pub(MsgKey::AgentsEnableTitle))
+                        ui.text(crate::t_str(MsgKey::AgentsEnableTitle))
                             .text_size(FS_BODY)
                             .font_semibold()
                             .text_color(p.text1);
-                        ui.text(t_pub(MsgKey::AgentsEnableDesc))
+                        ui.text(crate::t_str(MsgKey::AgentsEnableDesc))
                             .text_size(FS_SUB)
                             .text_color(p.text2);
                     });
@@ -391,14 +391,14 @@ fn render_disabled_onboarding(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                 });
         });
 
-        section_label(ui, p, &t_pub(MsgKey::AgentsDetectedHeading));
+        section_label(ui, p, crate::t_str(MsgKey::AgentsDetectedHeading));
 
         l1_card(ui, p, |ui| {
             render_detected_row(
                 ui,
                 p,
                 AgentProviderId::Antigravity,
-                &t_pub(MsgKey::AgentsDetectedAgy),
+                crate::t_str(MsgKey::AgentsDetectedAgy),
                 detected.antigravity,
             );
             row_divider(ui, p);
@@ -422,7 +422,7 @@ fn render_disabled_onboarding(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                 ui,
                 p,
                 AgentProviderId::GitHubCopilot,
-                &t_pub(MsgKey::AgentsDetectedGithub),
+                crate::t_str(MsgKey::AgentsDetectedGithub),
                 detected.copilot,
             );
             row_divider(ui, p);
@@ -441,18 +441,18 @@ fn render_disabled_onboarding(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                 .text_size(FS_BODY)
                                 .font_medium()
                                 .text_color(p.text1);
-                            ui.text(t_pub(MsgKey::AgentsDetectedApikey))
+                            ui.text(crate::t_str(MsgKey::AgentsDetectedApikey))
                                 .text_size(FS_SUB)
                                 .text_color(p.text3);
                         });
                     });
-                    if ui.button(t_pub(MsgKey::AgentsAddKeyBtn)).small().clicked() {
+                    if ui.button(crate::t_str(MsgKey::AgentsAddKeyBtn)).small().clicked() {
                         open_key_settings = true;
                     }
                 });
         });
 
-        ui.text(t_pub(MsgKey::AgentsPrivacyFoot))
+        ui.text(crate::t_str(MsgKey::AgentsPrivacyFoot))
             .text_size(FS_META)
             .text_color(p.text3)
             .mx(2.0);
@@ -495,9 +495,9 @@ fn render_detected_row(
                 });
             });
             if detected {
-                pill_tag(ui, p, &t_pub(MsgKey::AgentsStatusOk), TagTone::Success);
+                pill_tag(ui, p, crate::t_str(MsgKey::AgentsStatusOk), TagTone::Success);
             } else {
-                pill_tag(ui, p, &t_pub(MsgKey::AgentsNotLoggedIn), TagTone::Neutral);
+                pill_tag(ui, p, crate::t_str(MsgKey::AgentsNotLoggedIn), TagTone::Neutral);
             }
         });
 }
@@ -699,7 +699,7 @@ fn render_provider_card(
                         .text_size(FS_SUB)
                         .text_color(p.warning)
                         .w(Sizing::FILL);
-                    if ui.button(t_pub(MsgKey::AgentsRetryNow)).small().clicked() {
+                    if ui.button(crate::t_str(MsgKey::AgentsRetryNow)).small().clicked() {
                         *retry_req = Some(snap.id);
                     }
                 });
@@ -912,20 +912,20 @@ fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) 
                                     sheet_card(
                                         ui,
                                         p,
-                                        &t_pub(MsgKey::AgentsDrawerAcctSection),
+                                        crate::t_str(MsgKey::AgentsDrawerAcctSection),
                                         |ui| {
                                             drawer_kv_group(ui, |ui| {
                                                 drawer_kv_row(
                                                     ui,
                                                     p,
-                                                    &t_pub(MsgKey::AgentsDrawerAcctLabel),
+                                                    crate::t_str(MsgKey::AgentsDrawerAcctLabel),
                                                     &acct,
                                                 );
                                                 if let Some(u) = &snap.usage {
                                                     drawer_kv_row(
                                                         ui,
                                                         p,
-                                                        &t_pub(MsgKey::AgentsDrawerToday),
+                                                        crate::t_str(MsgKey::AgentsDrawerToday),
                                                         &format!(
                                                             "{} · {}",
                                                             format_tokens(u.today_tokens),
@@ -935,7 +935,7 @@ fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) 
                                                     drawer_kv_row(
                                                         ui,
                                                         p,
-                                                        &t_pub(MsgKey::AgentsDrawerWeek),
+                                                        crate::t_str(MsgKey::AgentsDrawerWeek),
                                                         &format!(
                                                             "{} · {}",
                                                             format_tokens(u.week_tokens),
@@ -951,7 +951,7 @@ fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) 
                                         sheet_card(
                                             ui,
                                             p,
-                                            &t_pub(MsgKey::AgentsDrawerWindows),
+                                            crate::t_str(MsgKey::AgentsDrawerWindows),
                                             |ui| {
                                                 ui.column().w_fill().gap(10.0).body(|ui| {
                                                     for w in &snap.windows {
@@ -966,7 +966,7 @@ fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) 
                                         sheet_card(
                                             ui,
                                             p,
-                                            &t_pub(MsgKey::AgentsDrawerSources),
+                                            crate::t_str(MsgKey::AgentsDrawerSources),
                                             |ui| {
                                                 ui.column().w_fill().gap(6.0).body(|ui| {
                                                     if !snap.cred_path.is_empty() {
@@ -983,7 +983,7 @@ fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) 
                                                         );
                                                     }
                                                     if !snap.log_path.is_empty() {
-                                                        ui.text(t_pub(MsgKey::AgentsDrawerLogPath))
+                                                        ui.text(crate::t_str(MsgKey::AgentsDrawerLogPath))
                                                             .text_size(FS_META)
                                                             .text_color(p.text3);
                                                         render_mono_path_box(
@@ -1087,7 +1087,7 @@ fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
             .body(|ui| {
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        if drawer_header(ui, p, &t_pub(MsgKey::FeatureSettings)) {
+                        if drawer_header(ui, p, crate::t_str(MsgKey::FeatureSettings)) {
                             close_req = true;
                         }
 
@@ -1104,8 +1104,8 @@ fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
                                         if setting_switch_row(
                                             ui,
                                             p,
-                                            &t_pub(MsgKey::AgentsEnableTitle),
-                                            Some(&t_pub(MsgKey::AgentsEnableDesc)),
+                                            crate::t_str(MsgKey::AgentsEnableTitle),
+                                            Some(crate::t_str(MsgKey::AgentsEnableDesc)),
                                             false,
                                             &mut cfg.enabled,
                                             None,
@@ -1118,7 +1118,7 @@ fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
                                     sheet_list_card(
                                         ui,
                                         p,
-                                        &t_pub(MsgKey::AgentsSetCliGroup),
+                                        crate::t_str(MsgKey::AgentsSetCliGroup),
                                         |ui| {
                                             for id in [
                                                 AgentProviderId::Antigravity,
@@ -1159,7 +1159,7 @@ fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
                                                 ui,
                                                 p,
                                                 AgentProviderId::GeminiCli.display_name(),
-                                                Some(&t_pub(MsgKey::AgentsNotLoggedIn)),
+                                                Some(crate::t_str(MsgKey::AgentsNotLoggedIn)),
                                                 false,
                                                 |ui| {
                                                     draw_provider_logo(
@@ -1173,7 +1173,7 @@ fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
                                                     pill_tag(
                                                         ui,
                                                         p,
-                                                        &t_pub(MsgKey::AgentsNotLoggedIn),
+                                                        crate::t_str(MsgKey::AgentsNotLoggedIn),
                                                         TagTone::Neutral,
                                                     );
                                                 },
@@ -1182,7 +1182,7 @@ fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
                                     );
 
                                     // API Key balances (OpenRouter & DeepSeek)
-                                    sheet_card(ui, p, &t_pub(MsgKey::AgentsSetApikeyGroup), |ui| {
+                                    sheet_card(ui, p, crate::t_str(MsgKey::AgentsSetApikeyGroup), |ui| {
                                         ui.column().w_fill().gap(10.0).body(|ui| {
                                             render_apikey_block(
                                                 ui,
@@ -1220,13 +1220,13 @@ fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
                                     sheet_list_card(
                                         ui,
                                         p,
-                                        &t_pub(MsgKey::AgentsSetRefreshGroup),
+                                        crate::t_str(MsgKey::AgentsSetRefreshGroup),
                                         |ui| {
                                             if setting_switch_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::AgentsSetRefreshOpen),
-                                                Some(&t_pub(MsgKey::AgentsSetRefreshOpenSub)),
+                                                crate::t_str(MsgKey::AgentsSetRefreshOpen),
+                                                Some(crate::t_str(MsgKey::AgentsSetRefreshOpenSub)),
                                                 false,
                                                 &mut cfg.refresh_on_open,
                                                 None,
@@ -1236,7 +1236,7 @@ fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
                                             if setting_switch_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::AgentsSetHideAcct),
+                                                crate::t_str(MsgKey::AgentsSetHideAcct),
                                                 None,
                                                 false,
                                                 &mut cfg.hide_accounts,
@@ -1258,8 +1258,8 @@ fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
                                             setting_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::AgentsSetInterval),
-                                                Some(&t_pub(MsgKey::AgentsSetIntervalSub)),
+                                                crate::t_str(MsgKey::AgentsSetInterval),
+                                                Some(crate::t_str(MsgKey::AgentsSetIntervalSub)),
                                                 false,
                                                 |ui| {
                                                     if let Some(new_idx) = select_index(
@@ -1383,7 +1383,7 @@ fn render_apikey_block(
         ui.row().w_fill().items_center().gap(6.0).body(|ui| {
             ui.text_input(input)
                 .password()
-                .placeholder(t_pub(MsgKey::AgentsKeyPh))
+                .placeholder(crate::t_str(MsgKey::AgentsKeyPh))
                 .small()
                 .w(Sizing::FILL);
             let can_verify = !verifying && !input.trim().is_empty();

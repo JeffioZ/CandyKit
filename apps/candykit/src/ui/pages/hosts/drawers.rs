@@ -76,7 +76,7 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
             .body(|ui| {
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        if drawer_header(ui, p, &t_pub(MsgKey::FeatureSettings)) {
+                        if drawer_header(ui, p, crate::t_str(MsgKey::FeatureSettings)) {
                             request_close = true;
                         }
 
@@ -91,7 +91,7 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                     .gap(10.0)
                                     .body(|ui| {
                                         // Card 1: Write & Merge
-                                        sheet_card(ui, p, &t_pub(MsgKey::HostsSettingsWriteGroup), |ui| {
+                                        sheet_card(ui, p, crate::t_str(MsgKey::HostsSettingsWriteGroup), |ui| {
                                             let mode_desc = t_pub(match cfg.write_mode {
                                                 HostsWriteMode::Append => MsgKey::HostsSettingsAppendDesc,
                                                 HostsWriteMode::Overwrite => MsgKey::HostsSettingsOverwriteDesc,
@@ -99,7 +99,7 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                             setting_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::HostsSettingsWriteMode),
+                                                crate::t_str(MsgKey::HostsSettingsWriteMode),
                                                 Some(&mode_desc),
                                                 false,
                                                 |ui| {
@@ -132,8 +132,8 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                             if setting_switch_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::HostsSettingsDedup),
-                                                Some(&t_pub(MsgKey::HostsSettingsDedupDesc)),
+                                                crate::t_str(MsgKey::HostsSettingsDedup),
+                                                Some(crate::t_str(MsgKey::HostsSettingsDedupDesc)),
                                                 false,
                                                 &mut cfg.remove_duplicate,
                                                 None,
@@ -143,12 +143,12 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                         });
 
                                         // Card 2: Remote & DoH
-                                        sheet_card(ui, p, &t_pub(MsgKey::HostsSettingsRemoteGroup), |ui| {
+                                        sheet_card(ui, p, crate::t_str(MsgKey::HostsSettingsRemoteGroup), |ui| {
                                             if setting_switch_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::HostsSettingsRefreshStart),
-                                                Some(&t_pub(MsgKey::HostsSettingsRefreshStartDesc)),
+                                                crate::t_str(MsgKey::HostsSettingsRefreshStart),
+                                                Some(crate::t_str(MsgKey::HostsSettingsRefreshStartDesc)),
                                                 false,
                                                 &mut cfg.refresh_on_startup,
                                                 None,
@@ -179,8 +179,8 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                             setting_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::HostsSettingsDohProvider),
-                                                Some(&t_pub(MsgKey::HostsSettingsDohDesc)),
+                                                crate::t_str(MsgKey::HostsSettingsDohProvider),
+                                                Some(crate::t_str(MsgKey::HostsSettingsDohDesc)),
                                                 false,
                                                 |ui| {
                                                     if let Some(next) = select_index(
@@ -213,7 +213,7 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                         });
 
                                         // Card 3: Permissions & Data
-                                        sheet_card(ui, p, &t_pub(MsgKey::HostsSettingsPermGroup), |ui| {
+                                        sheet_card(ui, p, crate::t_str(MsgKey::HostsSettingsPermGroup), |ui| {
                                             let perm_desc = t_pub(if state.hosts.can_write_directly {
                                                 MsgKey::HostsSettingsPermDirectDesc
                                             } else {
@@ -227,7 +227,7 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                             setting_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::HostsSettingsPermLabel),
+                                                crate::t_str(MsgKey::HostsSettingsPermLabel),
                                                 Some(&perm_desc),
                                                 false,
                                                 |ui| {
@@ -281,8 +281,8 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                         });
 
                                         // Card 4: Optional Post-Apply Command
-                                        sheet_card(ui, p, &t_pub(MsgKey::HostsSettingsAdvGroup), |ui| {
-                                            ui.text(t_pub(MsgKey::HostsSettingsAdvHint))
+                                        sheet_card(ui, p, crate::t_str(MsgKey::HostsSettingsAdvGroup), |ui| {
+                                            ui.text(crate::t_str(MsgKey::HostsSettingsAdvHint))
                                                 .text_size(FS_META)
                                                 .text_color(p.text3);
                                             if ui
@@ -290,7 +290,7 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                                 .mono()
                                                 .small()
                                                 .w_fill()
-                                                .placeholder(t_pub(MsgKey::HostsSettingsPostCmdPh))
+                                                .placeholder(crate::t_str(MsgKey::HostsSettingsPostCmdPh))
                                                 .changed()
                                             {
                                                 cfg_changed = true;
@@ -305,7 +305,7 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                             .pt(10.0)
                             .justify_end()
                             .body(|ui| {
-                                if ui.button(t_pub(MsgKey::BtnClose)).primary().small().clicked() {
+                                if ui.button(crate::t_str(MsgKey::BtnClose)).primary().small().clicked() {
                                     request_close = true;
                                 }
                             });
@@ -376,7 +376,7 @@ pub fn render_history_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
             .body(|ui| {
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        if drawer_header(ui, p, &t_pub(MsgKey::HostsHistoryTitle)) {
+                        if drawer_header(ui, p, crate::t_str(MsgKey::HostsHistoryTitle)) {
                             request_close = true;
                         }
 
@@ -397,14 +397,14 @@ pub fn render_history_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                             ui.column().w_fill().gap(2.0).body(|ui| {
                                                 ui.row().w_fill().items_center().gap(6.0).body(
                                                     |ui| {
-                                                        ui.text(t_pub(MsgKey::HostsSystemBackup))
+                                                        ui.text(crate::t_str(MsgKey::HostsSystemBackup))
                                                             .text_size(FS_CTRL)
                                                             .font_semibold()
                                                             .text_color(p.text1);
                                                         pill_tag(
                                                             ui,
                                                             p,
-                                                            &t_pub(MsgKey::HostsHistoryPermanent),
+                                                            crate::t_str(MsgKey::HostsHistoryPermanent),
                                                             TagTone::Primary,
                                                         );
                                                     },
@@ -457,7 +457,7 @@ pub fn render_history_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
 
                                     if state.hosts.history.is_empty() {
                                         ui.column().w_fill().py(14.0).items_center().body(|ui| {
-                                            ui.text(t_pub(MsgKey::HostsHistoryEmpty))
+                                            ui.text(crate::t_str(MsgKey::HostsHistoryEmpty))
                                                 .text_size(FS_CTRL)
                                                 .text_color(p.text3);
                                         });
@@ -635,7 +635,7 @@ pub fn render_trash_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiStat
             .body(|ui| {
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        if drawer_header(ui, p, &t_pub(MsgKey::HostsTrashTitle)) {
+                        if drawer_header(ui, p, crate::t_str(MsgKey::HostsTrashTitle)) {
                             request_close = true;
                         }
 
@@ -648,7 +648,7 @@ pub fn render_trash_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiStat
                                 ui.column().w_fill().gap(10.0).body(|ui| {
                                     if state.hosts.trash.is_empty() {
                                         ui.column().w_fill().py(48.0).items_center().body(|ui| {
-                                            ui.text(t_pub(MsgKey::HostsTrashEmpty))
+                                            ui.text(crate::t_str(MsgKey::HostsTrashEmpty))
                                                 .text_size(FS_CTRL)
                                                 .text_color(p.text3);
                                         });
@@ -737,7 +737,7 @@ pub fn render_trash_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiStat
                             .items_center()
                             .gap(8.0)
                             .body(|ui| {
-                                ui.text(t_pub(MsgKey::HostsTrashHint))
+                                ui.text(crate::t_str(MsgKey::HostsTrashHint))
                                     .text_size(FS_META)
                                     .text_color(p.text3)
                                     .truncate();
@@ -854,19 +854,19 @@ pub fn render_preset_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                         ui.column().w_fill().gap(10.0).body(|ui| {
                                             // Name
                                             ui.column().w_fill().gap(4.0).body(|ui| {
-                                                ui.text(t_pub(MsgKey::HostsDrawerName))
+                                                ui.text(crate::t_str(MsgKey::HostsDrawerName))
                                                     .text_size(FS_SUB)
                                                     .text_color(p.text2);
                                                 ui.text_input(&mut d.title)
                                                     .small()
                                                     .w_fill()
-                                                    .placeholder(t_pub(MsgKey::HostsDrawerNamePh));
+                                                    .placeholder(crate::t_str(MsgKey::HostsDrawerNamePh));
                                             });
 
                                             // Source type (creation only)
                                             if !is_edit {
                                                 ui.column().w_fill().gap(4.0).body(|ui| {
-                                                    ui.text(t_pub(MsgKey::HostsDrawerSource))
+                                                    ui.text(crate::t_str(MsgKey::HostsDrawerSource))
                                                         .text_size(FS_SUB)
                                                         .text_color(p.text2);
                                                     let _ = segmented_choice(
@@ -896,7 +896,7 @@ pub fn render_preset_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             // Remote URL fields
                                             if d.source == HostsSourceKind::RemoteUrl {
                                                 ui.column().w_fill().gap(4.0).body(|ui| {
-                                                    ui.text(t_pub(MsgKey::HostsDrawerUrl))
+                                                    ui.text(crate::t_str(MsgKey::HostsDrawerUrl))
                                                         .text_size(FS_SUB)
                                                         .text_color(p.text2);
                                                     ui.text_input(&mut d.url)
@@ -930,7 +930,7 @@ pub fn render_preset_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 setting_row(
                                                     ui,
                                                     p,
-                                                    &t_pub(MsgKey::HostsDrawerInterval),
+                                                    crate::t_str(MsgKey::HostsDrawerInterval),
                                                     None,
                                                     false,
                                                     |ui| {
@@ -951,7 +951,7 @@ pub fn render_preset_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             // DoH domains list
                                             if d.source == HostsSourceKind::DohDomains {
                                                 ui.column().w_fill().gap(4.0).body(|ui| {
-                                                    ui.text(t_pub(MsgKey::HostsDrawerDomains))
+                                                    ui.text(crate::t_str(MsgKey::HostsDrawerDomains))
                                                         .text_size(FS_SUB)
                                                         .text_color(p.text2);
                                                     ui.textarea(&mut d.domains_text)
@@ -959,7 +959,7 @@ pub fn render_preset_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                         .multiline(4)
                                                         .w_fill()
                                                         .placeholder("github.com");
-                                                    ui.text(t_pub(MsgKey::HostsDrawerDomainsHint))
+                                                    ui.text(crate::t_str(MsgKey::HostsDrawerDomainsHint))
                                                         .text_size(FS_META)
                                                         .text_color(p.text3);
                                                 });
@@ -967,7 +967,7 @@ pub fn render_preset_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
 
                                             // Group selection
                                             ui.column().w_fill().gap(4.0).body(|ui| {
-                                                ui.text(t_pub(MsgKey::HostsDrawerGroup))
+                                                ui.text(crate::t_str(MsgKey::HostsDrawerGroup))
                                                     .text_size(FS_SUB)
                                                     .text_color(p.text2);
                                                 let _ = segmented_choice(
@@ -1190,7 +1190,7 @@ pub fn render_apply_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
 
     ui.dialog("hosts_apply_modal").body(|ui| {
         ui.column().w_fill().gap(12.0).body(|ui| {
-            ui.text(t_pub(MsgKey::HostsUacTitle))
+            ui.text(crate::t_str(MsgKey::HostsUacTitle))
                 .text_size(FS_MODAL)
                 .font_semibold()
                 .text_color(p.text1);
@@ -1216,7 +1216,7 @@ pub fn render_apply_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
                     &mut state.hosts.apply_grant_check,
                     t_pub(MsgKey::HostsUacGrantCheck),
                 );
-                ui.text(t_pub(MsgKey::HostsUacGrantHint))
+                ui.text(crate::t_str(MsgKey::HostsUacGrantHint))
                     .text_size(FS_META)
                     .text_color(p.text3);
             });
@@ -1270,11 +1270,11 @@ pub fn render_empty_trash_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
 
     ui.dialog("hosts_empty_trash_modal").body(|ui| {
         ui.column().w_fill().gap(12.0).body(|ui| {
-            ui.text(t_pub(MsgKey::HostsTrashEmptyBtn))
+            ui.text(crate::t_str(MsgKey::HostsTrashEmptyBtn))
                 .text_size(FS_MODAL)
                 .font_semibold()
                 .text_color(p.text1);
-            ui.text(t_pub(MsgKey::HostsTrashConfirmDesc))
+            ui.text(crate::t_str(MsgKey::HostsTrashConfirmDesc))
                 .text_size(FS_CTRL)
                 .text_color(p.text2);
             ui.row().w_fill().pt(2.0).justify_end().gap(8.0).body(|ui| {

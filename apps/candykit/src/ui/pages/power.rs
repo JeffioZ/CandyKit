@@ -19,7 +19,7 @@ use crate::ui::widgets::{
     MenuChoice, TagTone, int_input_gated, l1_card, menu_select, pill_tag, row_divider,
     section_label, section_label_first, setting_row, setting_switch_row,
 };
-use crate::{cfg_map, t_args, t_pub};
+use crate::{t_args, t_pub};
 
 pub fn render_topbar_pill(ui: &mut Ui<'_>, p: &CandyPalette) {
     let power = crate::effective_power_state();
@@ -41,22 +41,22 @@ pub fn render_topbar_pill(ui: &mut Ui<'_>, p: &CandyPalette) {
 }
 
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    let cfg = cfg_map(Clone::clone);
+    let cfg = crate::runtime::cfg_snapshot();
     let timed = crate::timed_nosleep_state();
     let awake = cfg.power.stay_awake || timed.is_some();
 
     // ---- Section 1: Stay Awake ---------------------------------------------
-    section_label_first(ui, p, &t_pub(MsgKey::SettingsPowerTitle));
+    section_label_first(ui, p, crate::t_str(MsgKey::SettingsPowerTitle));
     l1_card(ui, p, |ui| {
         let mut nosleep = cfg.power.stay_awake;
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::PowerEnableAwake),
-            Some(&t_pub(MsgKey::PowerEnableAwakeSub)),
+            crate::t_str(MsgKey::PowerEnableAwake),
+            Some(crate::t_str(MsgKey::PowerEnableAwakeSub)),
             false,
             &mut nosleep,
-            Some(&t_pub(MsgKey::TipNosleep)),
+            Some(crate::t_str(MsgKey::TipNosleep)),
         ) {
             toggle_nosleep(state, nosleep);
         }
@@ -66,7 +66,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::PowerKeepScreen),
+            crate::t_str(MsgKey::PowerKeepScreen),
             None,
             !awake,
             &mut keep_screen,
@@ -85,8 +85,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::PowerPauseLock),
-            Some(&t_pub(MsgKey::PowerPauseLockSub)),
+            crate::t_str(MsgKey::PowerPauseLock),
+            Some(crate::t_str(MsgKey::PowerPauseLockSub)),
             !awake,
             &mut pause_lock,
             None,
@@ -104,8 +104,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::SettingsBatteryAllowed),
-            Some(&t_pub(MsgKey::PowerBatterySub)),
+            crate::t_str(MsgKey::SettingsBatteryAllowed),
+            Some(crate::t_str(MsgKey::PowerBatterySub)),
             !awake,
             &mut on_battery,
             None,
@@ -124,8 +124,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::SettingsBatteryThreshold),
-            Some(&t_pub(MsgKey::PowerThresholdSub)),
+            crate::t_str(MsgKey::SettingsBatteryThreshold),
+            Some(crate::t_str(MsgKey::PowerThresholdSub)),
             threshold_disabled,
             |ui| {
                 if int_input_gated(
@@ -150,17 +150,17 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     });
 
     // ---- Section 2: Idle Monitoring ----------------------------------------
-    section_label(ui, p, &t_pub(MsgKey::SettingsIdleTitle));
+    section_label(ui, p, crate::t_str(MsgKey::SettingsIdleTitle));
     l1_card(ui, p, |ui| {
         let mut idle_on = cfg.idle.enabled;
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::PowerEnableIdle),
-            Some(&t_pub(MsgKey::PowerEnableIdleSub)),
+            crate::t_str(MsgKey::PowerEnableIdle),
+            Some(crate::t_str(MsgKey::PowerEnableIdleSub)),
             false,
             &mut idle_on,
-            Some(&t_pub(MsgKey::TipIdle)),
+            Some(crate::t_str(MsgKey::TipIdle)),
         ) {
             toggle_idle(state, idle_on);
         }
@@ -171,11 +171,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::MenuIdleEnhanced),
-            Some(&t_pub(MsgKey::PowerEnhancedSub)),
+            crate::t_str(MsgKey::MenuIdleEnhanced),
+            Some(crate::t_str(MsgKey::PowerEnhancedSub)),
             idle_disabled,
             &mut enhanced,
-            Some(&t_pub(MsgKey::TipIdleEnhanced)),
+            Some(crate::t_str(MsgKey::TipIdleEnhanced)),
         ) && let Err(err) = crate::edit_config(|c| c.idle.enhanced_monitor = enhanced)
         {
             state.toast(ToastKind::Error, err);
@@ -186,8 +186,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::SettingsIdlePauseFullscreen),
-            Some(&t_pub(MsgKey::PowerFullscreenSub)),
+            crate::t_str(MsgKey::SettingsIdlePauseFullscreen),
+            Some(crate::t_str(MsgKey::PowerFullscreenSub)),
             idle_disabled,
             &mut pause_fs,
             None,
@@ -204,7 +204,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::PowerIdleTimeoutLabel),
+            crate::t_str(MsgKey::PowerIdleTimeoutLabel),
             None,
             idle_disabled,
             |ui| {
@@ -224,7 +224,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::PowerIdleWarningLabel),
+            crate::t_str(MsgKey::PowerIdleWarningLabel),
             None,
             idle_disabled,
             |ui| {
@@ -234,7 +234,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     &mut warn_sec,
                     10,
                     3600,
-                    Some(&t_pub(MsgKey::TipIdleWarningSeconds)),
+                    Some(crate::t_str(MsgKey::TipIdleWarningSeconds)),
                     idle_disabled,
                 );
             },
@@ -280,7 +280,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::SettingsIdleAction),
+            crate::t_str(MsgKey::SettingsIdleAction),
             None,
             idle_disabled,
             |ui| {

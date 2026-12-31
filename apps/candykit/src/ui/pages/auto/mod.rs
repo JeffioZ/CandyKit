@@ -132,8 +132,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             if setting_switch_row(
                 ui,
                 p,
-                &t_pub(MsgKey::AutoEnableTitle),
-                Some(&t_pub(MsgKey::AutoEnableSub)),
+                crate::t_str(MsgKey::AutoEnableTitle),
+                Some(crate::t_str(MsgKey::AutoEnableSub)),
                 false,
                 &mut on,
                 None,
@@ -153,7 +153,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         "auto",
         p,
         !master_on,
-        &t_pub(MsgKey::AutomationManagerPaused),
+        crate::t_str(MsgKey::AutomationManagerPaused),
         state.reduced_motion,
     );
 
@@ -228,7 +228,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     .items_center()
                     .gap(10.0)
                     .body(|ui| {
-                        ui.empty(t_pub(MsgKey::AutomationEmptyTitle))
+                        ui.empty(crate::t_str(MsgKey::AutomationEmptyTitle))
                             .icon(IconName::Repeat)
                             .description(t_pub(MsgKey::AutomationEmptyBody));
                         if master_on {
@@ -267,10 +267,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
             if visible_indices.is_empty() {
                 let mut clear = false;
-                ui.empty(t_pub(MsgKey::AutoFilterEmpty))
+                ui.empty(crate::t_str(MsgKey::AutoFilterEmpty))
                     .icon(IconName::Repeat)
                     .body(|ui| {
-                        if ui.button(t_pub(MsgKey::BtnClearFilters)).small().clicked() {
+                        if ui.button(crate::t_str(MsgKey::BtnClearFilters)).small().clicked() {
                             clear = true;
                         }
                     });
@@ -332,7 +332,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     pill_tag(
                                         ui,
                                         p,
-                                        &t_pub(MsgKey::AutomationRuleInvalid),
+                                        crate::t_str(MsgKey::AutomationRuleInvalid),
                                         TagTone::Warning,
                                     );
                                 }
@@ -356,7 +356,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 ui,
                                 p,
                                 IconName::Copy,
-                                &t_pub(MsgKey::AutomationDuplicate),
+                                crate::t_str(MsgKey::AutomationDuplicate),
                                 false,
                                 false,
                             ) {
@@ -366,7 +366,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 ui,
                                 p,
                                 IconName::Trash,
-                                &t_pub(MsgKey::TipAutomationDelete),
+                                crate::t_str(MsgKey::TipAutomationDelete),
                                 true,
                                 false,
                             ) {

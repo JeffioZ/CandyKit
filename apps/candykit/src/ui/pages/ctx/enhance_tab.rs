@@ -26,14 +26,14 @@ pub(super) fn render_enhance_tab(
     }
 
     // ---- Card 1: Files & Text (4 items) ------------------------------------
-    section_label_first(ui, p, &t_pub(MsgKey::CtxEnhSecFiles));
+    section_label_first(ui, p, crate::t_str(MsgKey::CtxEnhSecFiles));
     l1_card(ui, p, |ui| {
         let mut copy_on = cfg.ctx.copy.enabled;
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::SettingsCtxCopy),
-            Some(&t_pub(MsgKey::CtxCopySub)),
+            crate::t_str(MsgKey::SettingsCtxCopy),
+            Some(crate::t_str(MsgKey::CtxCopySub)),
             master_disabled,
             &mut copy_on,
             None,
@@ -46,8 +46,8 @@ pub(super) fn render_enhance_tab(
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::CtxEnhCopyContentTitle),
-            Some(&t_pub(MsgKey::CtxEnhCopyContentSub)),
+            crate::t_str(MsgKey::CtxEnhCopyContentTitle),
+            Some(crate::t_str(MsgKey::CtxEnhCopyContentSub)),
             master_disabled,
             &mut copy_content,
             None,
@@ -60,8 +60,8 @@ pub(super) fn render_enhance_tab(
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::CtxEnhFileHashTitle),
-            Some(&t_pub(MsgKey::CtxEnhFileHashSub)),
+            crate::t_str(MsgKey::CtxEnhFileHashTitle),
+            Some(crate::t_str(MsgKey::CtxEnhFileHashSub)),
             master_disabled,
             &mut file_hash,
             None,
@@ -74,8 +74,8 @@ pub(super) fn render_enhance_tab(
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::CtxEnhPermDeleteTitle),
-            Some(&t_pub(MsgKey::CtxEnhPermDeleteSub)),
+            crate::t_str(MsgKey::CtxEnhPermDeleteTitle),
+            Some(crate::t_str(MsgKey::CtxEnhPermDeleteSub)),
             master_disabled,
             &mut perm_delete,
             None,
@@ -88,8 +88,8 @@ pub(super) fn render_enhance_tab(
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::CtxEnhUnblockTitle),
-            Some(&t_pub(MsgKey::CtxEnhUnblockSub)),
+            crate::t_str(MsgKey::CtxEnhUnblockTitle),
+            Some(crate::t_str(MsgKey::CtxEnhUnblockSub)),
             master_disabled,
             &mut unblock,
             None,
@@ -100,7 +100,7 @@ pub(super) fn render_enhance_tab(
 
     // ---- Sub-card: Copy Path Format (dims when Copy Path is off) -----------
     let copy_sub_disabled = master_disabled || !cfg.ctx.copy.enabled;
-    section_label(ui, p, &t_pub(MsgKey::CtxEnhSecCopyFmt));
+    section_label(ui, p, crate::t_str(MsgKey::CtxEnhSecCopyFmt));
     l1_card(ui, p, |ui| {
         const QUOTE_KEYS: [&str; 3] = ["auto", "always", "none"];
         let quote_labels = [
@@ -120,7 +120,7 @@ pub(super) fn render_enhance_tab(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::CtxQuoteLabel),
+            crate::t_str(MsgKey::CtxQuoteLabel),
             None,
             copy_sub_disabled,
             |ui| {
@@ -151,7 +151,7 @@ pub(super) fn render_enhance_tab(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::CtxSepLabel),
+            crate::t_str(MsgKey::CtxSepLabel),
             None,
             copy_sub_disabled,
             |ui| {
@@ -173,14 +173,14 @@ pub(super) fn render_enhance_tab(
     });
 
     // ---- Card 2: Folders & Terminal (2 items) ------------------------------
-    section_label(ui, p, &t_pub(MsgKey::CtxEnhSecTerminal));
+    section_label(ui, p, crate::t_str(MsgKey::CtxEnhSecTerminal));
     l1_card(ui, p, |ui| {
         let mut open_term = cfg.ctx.enhance.open_terminal;
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::CtxEnhOpenTerminalTitle),
-            Some(&t_pub(MsgKey::CtxEnhOpenTerminalSub)),
+            crate::t_str(MsgKey::CtxEnhOpenTerminalTitle),
+            Some(crate::t_str(MsgKey::CtxEnhOpenTerminalSub)),
             master_disabled,
             &mut open_term,
             None,
@@ -193,8 +193,8 @@ pub(super) fn render_enhance_tab(
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::CtxEnhOpenAdminTerminalTitle),
-            Some(&t_pub(MsgKey::CtxEnhOpenAdminTerminalSub)),
+            crate::t_str(MsgKey::CtxEnhOpenAdminTerminalTitle),
+            Some(crate::t_str(MsgKey::CtxEnhOpenAdminTerminalSub)),
             master_disabled,
             &mut open_admin,
             None,
@@ -207,8 +207,8 @@ pub(super) fn render_enhance_tab(
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::CtxEnhCopyTreeTitle),
-            Some(&t_pub(MsgKey::CtxEnhCopyTreeSub)),
+            crate::t_str(MsgKey::CtxEnhCopyTreeTitle),
+            Some(crate::t_str(MsgKey::CtxEnhCopyTreeSub)),
             master_disabled,
             &mut copy_tree,
             None,
@@ -219,7 +219,7 @@ pub(super) fn render_enhance_tab(
 
     // ---- Sub-card: Copy Directory Tree Options (dims when Copy Tree is off) -
     let tree_sub_disabled = master_disabled || !cfg.ctx.enhance.copy_tree;
-    section_label(ui, p, &t_pub(MsgKey::CtxEnhSecTreeOpts));
+    section_label(ui, p, crate::t_str(MsgKey::CtxEnhSecTreeOpts));
     l1_card(ui, p, |ui| {
         let scope_labels = [
             t_pub(MsgKey::CtxTreeScopeAll),
@@ -230,7 +230,7 @@ pub(super) fn render_enhance_tab(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::CtxTreeScopeLabel),
+            crate::t_str(MsgKey::CtxTreeScopeLabel),
             None,
             tree_sub_disabled,
             |ui| {
@@ -272,7 +272,7 @@ pub(super) fn render_enhance_tab(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::CtxTreeDepthLabel),
+            crate::t_str(MsgKey::CtxTreeDepthLabel),
             None,
             tree_sub_disabled,
             |ui| {
@@ -296,8 +296,8 @@ pub(super) fn render_enhance_tab(
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::CtxTreeIgnoreNoiseLabel),
-            Some(&t_pub(MsgKey::CtxTreeIgnoreNoiseSub)),
+            crate::t_str(MsgKey::CtxTreeIgnoreNoiseLabel),
+            Some(crate::t_str(MsgKey::CtxTreeIgnoreNoiseSub)),
             tree_sub_disabled,
             &mut ignore_noise,
             None,
@@ -309,14 +309,14 @@ pub(super) fn render_enhance_tab(
     });
 
     // ---- Card 3: System & Permissions (3 items) ----------------------------
-    section_label(ui, p, &t_pub(MsgKey::CtxEnhSecSystem));
+    section_label(ui, p, crate::t_str(MsgKey::CtxEnhSecSystem));
     l1_card(ui, p, |ui| {
         let mut take_own = cfg.ctx.enhance.take_ownership;
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::CtxEnhTakeOwnershipTitle),
-            Some(&t_pub(MsgKey::CtxEnhTakeOwnershipSub)),
+            crate::t_str(MsgKey::CtxEnhTakeOwnershipTitle),
+            Some(crate::t_str(MsgKey::CtxEnhTakeOwnershipSub)),
             master_disabled,
             &mut take_own,
             None,
@@ -329,8 +329,8 @@ pub(super) fn render_enhance_tab(
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::CtxEnhToggleHiddenTitle),
-            Some(&t_pub(MsgKey::CtxEnhToggleHiddenSub)),
+            crate::t_str(MsgKey::CtxEnhToggleHiddenTitle),
+            Some(crate::t_str(MsgKey::CtxEnhToggleHiddenSub)),
             master_disabled,
             &mut toggle_hid,
             None,
@@ -343,8 +343,8 @@ pub(super) fn render_enhance_tab(
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::CtxEnhRegDllTitle),
-            Some(&t_pub(MsgKey::CtxEnhRegDllSub)),
+            crate::t_str(MsgKey::CtxEnhRegDllTitle),
+            Some(crate::t_str(MsgKey::CtxEnhRegDllSub)),
             master_disabled,
             &mut reg_dll,
             None,
@@ -362,13 +362,13 @@ pub(super) fn render_options_tab(
     master_disabled: bool,
 ) {
     // ---- Card 1: CandyKit Context Menu -------------------------------------
-    sheet_list_card(ui, p, &t_pub(MsgKey::CtxOptCandySection), |ui| {
+    sheet_list_card(ui, p, crate::t_str(MsgKey::CtxOptCandySection), |ui| {
         let mut enabled = cfg.ctx.enabled;
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::CtxOptEnableCustom),
-            Some(&t_pub(MsgKey::CtxOptEnableCustomSub)),
+            crate::t_str(MsgKey::CtxOptEnableCustom),
+            Some(crate::t_str(MsgKey::CtxOptEnableCustomSub)),
             false,
             &mut enabled,
             None,
@@ -386,8 +386,8 @@ pub(super) fn render_options_tab(
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::CtxSubmenuLabel),
-            Some(&t_pub(MsgKey::CtxSubmenuSub)),
+            crate::t_str(MsgKey::CtxSubmenuLabel),
+            Some(crate::t_str(MsgKey::CtxSubmenuSub)),
             master_disabled,
             &mut grouped,
             None,
@@ -403,11 +403,11 @@ pub(super) fn render_options_tab(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::CtxOptRewriteTitle),
-            Some(&t_pub(MsgKey::CtxOptRewriteSub)),
+            crate::t_str(MsgKey::CtxOptRewriteTitle),
+            Some(crate::t_str(MsgKey::CtxOptRewriteSub)),
             master_disabled,
             |ui| {
-                if ui.button(t_pub(MsgKey::CtxOptRewriteBtn)).small().clicked() {
+                if ui.button(crate::t_str(MsgKey::CtxOptRewriteBtn)).small().clicked() {
                     crate::ctx::menu::sync("repair");
                     if crate::ctx::menu::registration_healthy() {
                         state.toast(ToastKind::Success, t_pub(MsgKey::ToastCtxRepaired));
@@ -420,7 +420,7 @@ pub(super) fn render_options_tab(
     });
 
     // ---- Card 2: System Context Menu Settings ------------------------------
-    sheet_list_card(ui, p, &t_pub(MsgKey::CtxOptSysSection), |ui| {
+    sheet_list_card(ui, p, crate::t_str(MsgKey::CtxOptSysSection), |ui| {
         if crate::system::is_windows_11() {
             let classic_state = crate::ctx::menu::classic_state();
             let mut classic_on = matches!(
@@ -436,11 +436,11 @@ pub(super) fn render_options_tab(
             if setting_switch_row(
                 ui,
                 p,
-                &t_pub(MsgKey::CtxWin11Switch),
+                crate::t_str(MsgKey::CtxWin11Switch),
                 Some(&sub),
                 busy,
                 &mut classic_on,
-                Some(&t_pub(MsgKey::TipCtxWin11)),
+                Some(crate::t_str(MsgKey::TipCtxWin11)),
             ) {
                 state.open_confirm(ConfirmModal::Win11ClassicToggle(classic_on));
             }
@@ -450,8 +450,8 @@ pub(super) fn render_options_tab(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::CtxOptRestartExplorer),
-            Some(&t_pub(MsgKey::CtxOptRestartExplorerSub)),
+            crate::t_str(MsgKey::CtxOptRestartExplorer),
+            Some(crate::t_str(MsgKey::CtxOptRestartExplorerSub)),
             false,
             |ui| {
                 if ui
@@ -475,7 +475,7 @@ pub fn render_options_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
         state.ctx_mgr.options_drawer_open = false;
         return;
     }
-    let cfg = cfg_map(Clone::clone);
+    let cfg = crate::runtime::cfg_snapshot();
     let master_disabled = !cfg.ctx.enabled;
     let mut close_req = false;
     let canvas_th = sheet_canvas_theme(ui, p);
@@ -488,7 +488,7 @@ pub fn render_options_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
             .body(|ui| {
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        if drawer_header(ui, p, &t_pub(MsgKey::FeatureSettings)) {
+                        if drawer_header(ui, p, crate::t_str(MsgKey::FeatureSettings)) {
                             close_req = true;
                         }
                         ui.scroll()

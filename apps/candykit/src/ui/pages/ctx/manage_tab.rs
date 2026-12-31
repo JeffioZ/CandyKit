@@ -256,7 +256,7 @@ pub(super) fn render_explorer_refresh_banner(
                 .px(12.0)
                 .py(7.0)
                 .body(|ui| {
-                    ui.text(t_pub(MsgKey::CtxmExplorerBanner))
+                    ui.text(crate::t_str(MsgKey::CtxmExplorerBanner))
                         .w(Sizing::FILL)
                         .text_size(FS_SUB)
                         .text_color(fg);
@@ -274,7 +274,7 @@ pub(super) fn render_explorer_refresh_banner(
                             ui,
                             p,
                             IconName::Close,
-                            &t_pub(MsgKey::BtnClose),
+                            crate::t_str(MsgKey::BtnClose),
                             false,
                             false,
                         ) {
@@ -437,13 +437,13 @@ pub(super) fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
             ui.text_input(&mut state.ctx_mgr.query)
                 .small()
                 .w(Sizing::FILL)
-                .placeholder(t_pub(MsgKey::CtxmSearchPlaceholder));
+                .placeholder(crate::t_str(MsgKey::CtxmSearchPlaceholder));
             if !state.ctx_mgr.query.is_empty()
                 && ghost_icon_btn(
                     ui,
                     p,
                     IconName::Close,
-                    &t_pub(MsgKey::CtxmClearSearch),
+                    crate::t_str(MsgKey::CtxmClearSearch),
                     false,
                     false,
                 )
@@ -464,8 +464,8 @@ pub(super) fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                 ui.text_input(&mut state.ctx_mgr.ext_query)
                     .small()
                     .w(Sizing::Fixed(116.0))
-                    .placeholder(t_pub(MsgKey::CtxmExtInputPh));
-                let mut scan_btn = ui.button(t_pub(MsgKey::CtxmExtScanBtn)).outline().small();
+                    .placeholder(crate::t_str(MsgKey::CtxmExtInputPh));
+                let mut scan_btn = ui.button(crate::t_str(MsgKey::CtxmExtScanBtn)).outline().small();
                 if state.ctx_mgr.ext_scanning || state.ctx_mgr.ext_query.trim().is_empty() {
                     scan_btn = scan_btn.disabled(true);
                 }
@@ -541,11 +541,11 @@ pub(super) fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
 
     l1_card(ui, p, |ui| {
         if is_by_ext && state.ctx_mgr.ext_scanning && state.ctx_mgr.ext_items.is_empty() {
-            loading_state(ui, p, &t_pub(MsgKey::CtxmScanning));
+            loading_state(ui, p, crate::t_str(MsgKey::CtxmScanning));
             return;
         }
         if !is_by_ext && state.ctx_mgr.scanning && state.ctx_mgr.items.is_empty() {
-            loading_state(ui, p, &t_pub(MsgKey::CtxmScanning));
+            loading_state(ui, p, crate::t_str(MsgKey::CtxmScanning));
             return;
         }
         if is_by_ext && state.ctx_mgr.ext_scanned_for.is_empty() {
@@ -697,7 +697,7 @@ pub(super) fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                         pill_tag(
                                             ui,
                                             p,
-                                            &t_pub(MsgKey::CtxmKindModern),
+                                            crate::t_str(MsgKey::CtxmKindModern),
                                             TagTone::Primary,
                                         );
                                     }
@@ -705,7 +705,7 @@ pub(super) fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                         pill_tag(
                                             ui,
                                             p,
-                                            &t_pub(MsgKey::CtxmBrokenBadge),
+                                            crate::t_str(MsgKey::CtxmBrokenBadge),
                                             TagTone::Warning,
                                         );
                                     }
@@ -713,7 +713,7 @@ pub(super) fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                         pill_tag(
                                             ui,
                                             p,
-                                            &t_pub(MsgKey::CtxmShiftBadge),
+                                            crate::t_str(MsgKey::CtxmShiftBadge),
                                             TagTone::Primary,
                                         );
                                     }
@@ -721,7 +721,7 @@ pub(super) fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                         pill_tag(
                                             ui,
                                             p,
-                                            &t_pub(MsgKey::CtxmQueuedBadge),
+                                            crate::t_str(MsgKey::CtxmQueuedBadge),
                                             TagTone::Warning,
                                         );
                                     }
@@ -841,7 +841,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                     pill_tag(
                                                         ui,
                                                         p,
-                                                        &t_pub(MsgKey::CtxmSystemBadge),
+                                                        crate::t_str(MsgKey::CtxmSystemBadge),
                                                         TagTone::Neutral,
                                                     );
                                                 }
@@ -852,7 +852,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                     ui,
                                     p,
                                     IconName::Close,
-                                    &t_pub(MsgKey::BtnClose),
+                                    crate::t_str(MsgKey::BtnClose),
                                     false,
                                     false,
                                 ) {
@@ -886,7 +886,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
 
                                 // Display Mode Card
                                 let op_busy = state.ctx_mgr.op_busy;
-                                sheet_card(ui, p, &t_pub(MsgKey::CtxmModeLabel), |ui| {
+                                sheet_card(ui, p, crate::t_str(MsgKey::CtxmModeLabel), |ui| {
                                     let mut mode_val = eff_mode;
                                     ui.row().w_fill().disabled(op_busy).body(|ui| {
                                         let opts_3 = [
@@ -925,7 +925,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                             .pt(6.0)
                                             .disabled(op_busy)
                                             .body(|ui| {
-                                                ui.text(t_pub(MsgKey::CtxmCustomName))
+                                                ui.text(crate::t_str(MsgKey::CtxmCustomName))
                                                     .text_size(FS_SUB)
                                                     .font_medium()
                                                     .text_color(p.text2);
@@ -951,11 +951,11 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                     },
                                                 );
                                                 if title_blank {
-                                                    ui.text(t_pub(MsgKey::CtxmRenameEmpty))
+                                                    ui.text(crate::t_str(MsgKey::CtxmRenameEmpty))
                                                         .text_size(FS_META)
                                                         .text_color(p.error);
                                                 } else if title_dirty {
-                                                    ui.text(t_pub(MsgKey::CtxmRenameUnsaved))
+                                                    ui.text(crate::t_str(MsgKey::CtxmRenameUnsaved))
                                                         .text_size(FS_META)
                                                         .text_color(p.warning);
                                                 }
@@ -970,12 +970,12 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                     .map(|&s| scene_label(s))
                                     .collect::<Vec<_>>()
                                     .join(" / ");
-                                sheet_card(ui, p, &t_pub(MsgKey::CtxmDetailInfo), |ui| {
+                                sheet_card(ui, p, crate::t_str(MsgKey::CtxmDetailInfo), |ui| {
                                     drawer_kv_group(ui, |ui| {
                                         drawer_kv_row(
                                             ui,
                                             p,
-                                            &t_pub(MsgKey::CtxmDetailPublisher),
+                                            crate::t_str(MsgKey::CtxmDetailPublisher),
                                             &entry.publisher,
                                         );
                                         if !entry.pkg_family.is_empty() {
@@ -983,7 +983,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::CtxmDetailAppId),
+                                                crate::t_str(MsgKey::CtxmDetailAppId),
                                                 &entry.pkg_family,
                                             );
                                         } else if !entry.raw_key.is_empty()
@@ -993,7 +993,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::CtxmDetailRawKey),
+                                                crate::t_str(MsgKey::CtxmDetailRawKey),
                                                 &entry.raw_key,
                                             );
                                         }
@@ -1002,7 +1002,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::CtxmDetailFileDesc),
+                                                crate::t_str(MsgKey::CtxmDetailFileDesc),
                                                 &entry.file_desc,
                                             );
                                         }
@@ -1010,7 +1010,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                         drawer_kv_row(
                                             ui,
                                             p,
-                                            &t_pub(MsgKey::CtxmDetailScene),
+                                            crate::t_str(MsgKey::CtxmDetailScene),
                                             &scenes_txt,
                                         );
                                         if !entry.clsid.is_empty() {
@@ -1027,7 +1027,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                         };
                                         ui.row().w_fill().justify_between().items_center().body(
                                             |ui| {
-                                                ui.text(t_pub(MsgKey::CtxmDetailPath))
+                                                ui.text(crate::t_str(MsgKey::CtxmDetailPath))
                                                     .text_size(FS_SUB)
                                                     .font_medium()
                                                     .text_color(p.text2);
@@ -1046,7 +1046,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                 .justify_between()
                                                 .items_center()
                                                 .body(|ui| {
-                                                    ui.text(t_pub(MsgKey::CtxmDetailTarget))
+                                                    ui.text(crate::t_str(MsgKey::CtxmDetailTarget))
                                                         .text_size(FS_SUB)
                                                         .font_medium()
                                                         .text_color(p.text2);
@@ -1054,7 +1054,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                                         && ghost_accent_btn(
                                                             ui,
                                                             p,
-                                                            &t_pub(MsgKey::CtxmOpenFileLoc),
+                                                            crate::t_str(MsgKey::CtxmOpenFileLoc),
                                                             None,
                                                         )
                                                     {
@@ -1074,7 +1074,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                             .items_center()
                                             .gap(8.0)
                                             .body(|ui| {
-                                                ui.text(t_pub(MsgKey::CtxmDeleteHint))
+                                                ui.text(crate::t_str(MsgKey::CtxmDeleteHint))
                                                     .text_size(FS_SUB)
                                                     .text_color(p.text2);
                                                 if ui
@@ -1106,7 +1106,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                             .pt(10.0)
                             .body(|ui| {
                                 let mut rbtn =
-                                    ui.button(t_pub(MsgKey::CtxmRestoreItem)).outline().small();
+                                    ui.button(crate::t_str(MsgKey::CtxmRestoreItem)).outline().small();
                                 if !can_restore {
                                     rbtn = rbtn.disabled(true);
                                 }

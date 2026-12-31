@@ -16,7 +16,7 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
         .mb(8.0)
         .body(|ui| {
             ui.text_input(&mut state.startup.task_query)
-                .placeholder(t_pub(MsgKey::StartupTasksSearchPh))
+                .placeholder(crate::t_str(MsgKey::StartupTasksSearchPh))
                 .small()
                 .w(Sizing::FILL);
             if let Some(next) = select_index(
@@ -149,10 +149,10 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
                 || state.startup.task_status_idx != 0
                 || state.startup.task_hide_ms;
             let mut clear = false;
-            ui.empty(t_pub(MsgKey::StartupTasksEmpty))
+            ui.empty(crate::t_str(MsgKey::StartupTasksEmpty))
                 .icon(IconName::Clock)
                 .body(|ui| {
-                    if has_flt && ui.button(t_pub(MsgKey::BtnClearFilters)).small().clicked() {
+                    if has_flt && ui.button(crate::t_str(MsgKey::BtnClearFilters)).small().clicked() {
                         clear = true;
                     }
                 });
@@ -261,7 +261,7 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
                                             pill_tag(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::StartupBadgeSystem),
+                                                crate::t_str(MsgKey::StartupBadgeSystem),
                                                 TagTone::Neutral,
                                             );
                                         }

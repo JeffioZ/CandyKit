@@ -139,14 +139,7 @@ pub(super) fn notify_ui(force: bool) {
         }
         *last = Some(Instant::now());
     }
-    unsafe {
-        let _ = PostMessageW(
-            Some(crate::hwnd(&crate::HIDDEN)),
-            crate::WM_REFRESH_UI,
-            WPARAM(0),
-            LPARAM(0),
-        );
-    }
+    crate::post_hidden(crate::WM_REFRESH_UI, WPARAM(0), LPARAM(0));
 }
 
 // ---- Network (shared transport in net.rs) -----------------------------------

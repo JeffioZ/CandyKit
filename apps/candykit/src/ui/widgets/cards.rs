@@ -779,3 +779,49 @@ pub fn animated_icon_badge(
             ui.icon(icon).size(16.0).text_color(fg);
         });
 }
+
+/// Renders single-line truncated text that automatically attaches a hover
+/// tooltip when its visual column width meets or exceeds `min_cols`.
+pub fn truncated_text(
+    ui: &mut Ui<'_>,
+    text: &str,
+    size: f32,
+    color: Color,
+    medium: bool,
+    min_cols: usize,
+) {
+    let mut el = ui.text(text).text_size(size).text_color(color).truncate();
+    if medium {
+        el = el.font_medium();
+    }
+    if super::text_display_cols(text) >= min_cols {
+        el = el.tooltip(text);
+    }
+    drop(el);
+}
+
+/// Standard `L1` empty-filter card with search icon and a "Clear Filters" button.
+/// Returns `true` if the user clicked the clear button.
+pub fn empty_filter_card(ui: &mut Ui<'_>, p: &CandyPalette, message: &str) -> bool {
+    let mut cleared = false;
+    l1_card(ui, p, |ui| {
+        ui.empty(message)
+            .icon(IconName::Search)
+            .body(|ui| {
+                if ui
+                    .button(crate::t_str(candykit_core::i18n::MsgKey::BtnClearFilters))
+                    .small()
+                    .clicked()
+                {
+                    cleared = true;
+                }
+            });
+    });
+    cleared
+}
+
+/// Current local wall-clock time as minutes since midnight (`0..1440`).
+pub fn local_now_minutes() -> i32 {
+    let now = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    i32::from(now.wHour) * 60 + i32::from(now.wMinute)
+}

@@ -5,17 +5,11 @@
 //! using the same private `elevated/` payload directory as Context Menu Manager.
 
 use candykit_core::i18n::MsgKey;
-use std::ffi::{OsStr, OsString};
-use std::os::windows::ffi::OsStrExt;
+use std::ffi::OsString;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use windows::Win32::Foundation::CloseHandle;
-use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
-use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::PCWSTR;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -98,12 +92,6 @@ impl ElevatedPayload {
     }
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    OsStr::new(s)
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect()
-}
 
 fn is_valid_sid(sid: &str) -> bool {
     sid.starts_with("S-1-")
@@ -254,65 +242,22 @@ fn write_direct(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 fn run_elevated_payload(payload: &ElevatedPayload) -> Result<(), String> {
-    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let nonce = {
-        use std::hash::{BuildHasher, Hasher};
-        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-        h.write_u64(seq);
-        h.write_u32(std::process::id());
-        h.write_u128(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0),
-        );
-        h.finish()
-    };
-
     let ops_dir = crate::paths::resolve().root().join("elevated");
-    std::fs::create_dir_all(&ops_dir).map_err(|e| e.to_string())?;
-    let payload_path = ops_dir.join(format!("candykit-hosts-op-{nonce:016x}.json"));
     let body = payload.to_json_bytes()?;
-    std::fs::write(&payload_path, body).map_err(|e| e.to_string())?;
-
-    let w_verb = wide("runas");
-    let w_exe = wide(&exe.to_string_lossy());
-    let w_params = wide(&format!(
-        "--hosts-elevated \"{}\"",
-        payload_path.to_string_lossy()
-    ));
-    let mut sei = SHELLEXECUTEINFOW {
-        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
-        fMask: SEE_MASK_NOCLOSEPROCESS,
-        lpVerb: PCWSTR(w_verb.as_ptr()),
-        lpFile: PCWSTR(w_exe.as_ptr()),
-        lpParameters: PCWSTR(w_params.as_ptr()),
-        nShow: SW_SHOWNORMAL.0,
-        ..Default::default()
-    };
-    let launched = unsafe { ShellExecuteExW(&mut sei).is_ok() };
-    if !launched {
-        let _ = std::fs::remove_file(&payload_path);
-        return Err(crate::t_pub(MsgKey::CtxmUacCancelled));
-    }
-
-    let mut exit_code = 1u32;
-    let proc_handle = sei.hProcess;
-    if !proc_handle.is_invalid() {
-        unsafe {
-            let _ = WaitForSingleObject(proc_handle, INFINITE);
-            let _ = GetExitCodeProcess(proc_handle, &mut exit_code);
-            let _ = CloseHandle(proc_handle);
+    match candykit_platform::elevated::run_self_elevated(
+        &ops_dir,
+        "candykit-hosts-op",
+        "--hosts-elevated",
+        &body,
+    ) {
+        Ok(()) => Ok(()),
+        Err(candykit_platform::elevated::ElevatedRunError::Io(e)) => Err(e),
+        Err(candykit_platform::elevated::ElevatedRunError::LaunchFailed) => {
+            Err(crate::t_pub(MsgKey::CtxmUacCancelled))
         }
-    }
-    let _ = std::fs::remove_file(&payload_path);
-
-    if exit_code == 0 {
-        Ok(())
-    } else {
-        Err(crate::t_pub(MsgKey::CtxmUacFailed))
+        Err(candykit_platform::elevated::ElevatedRunError::NonZeroExit(_)) => {
+            Err(crate::t_pub(MsgKey::CtxmUacFailed))
+        }
     }
 }
 

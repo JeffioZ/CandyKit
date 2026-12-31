@@ -26,10 +26,7 @@ fn fmt_mm_ss(secs: u64) -> String {
     format!("{mins:02}:{rem:02}")
 }
 
-fn local_now_minutes() -> i32 {
-    let now = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-    i32::from(now.wHour) * 60 + i32::from(now.wMinute)
-}
+use crate::ui::widgets::local_now_minutes;
 
 pub fn render_topbar_pill(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let threshold = cfg_map(|c| c.power.battery_threshold);
@@ -83,7 +80,7 @@ pub fn render_topbar_pill(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
 }
 
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    let cfg = cfg_map(Clone::clone);
+    let cfg = crate::runtime::cfg_snapshot();
     let power = crate::effective_power_state();
     let timed = crate::timed_nosleep_state();
     let timed_secs = timed.map(|(d, _)| d.as_secs()).unwrap_or(0);
@@ -140,7 +137,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     reduced,
                                 );
                                 ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
-                                    ui.text(t_pub(MsgKey::PowerNosleep))
+                                    ui.text(crate::t_str(MsgKey::PowerNosleep))
                                         .text_size(FS_CARD)
                                         .font_semibold()
                                         .text_color(p.text1);
@@ -175,7 +172,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         if ui
                             .switch(&mut on, "")
                             .min_h(28.0)
-                            .tooltip(t_pub(MsgKey::TipNosleep))
+                            .tooltip(crate::t_str(MsgKey::TipNosleep))
                             .changed()
                         {
                             toggle_nosleep(state, on);
@@ -186,7 +183,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 let timed_tip = t_pub(MsgKey::TipNosleepTimedPresets);
                 let armed_mins = crate::timed_armed_minutes();
                 ui.row().w_fill().items_center().gap(5.0).body(|ui| {
-                    ui.text(t_pub(MsgKey::HomeTimedPrefix))
+                    ui.text(crate::t_str(MsgKey::HomeTimedPrefix))
                         .text_size(FS_META)
                         .text_color(p.text3)
                         .mr(1.0);
@@ -258,7 +255,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                         if ghost_accent_btn(
                                             ui,
                                             p,
-                                            &t_pub(MsgKey::MenuNosleepTimedCancel),
+                                            crate::t_str(MsgKey::MenuNosleepTimedCancel),
                                             None,
                                         ) {
                                             crate::clear_timed_nosleep();
@@ -286,7 +283,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     .justify_between()
                                     .items_center()
                                     .body(|ui| {
-                                        ui.text(t_pub(MsgKey::HomePolicyLabel))
+                                        ui.text(crate::t_str(MsgKey::HomePolicyLabel))
                                             .text_size(FS_META)
                                             .text_color(p.text3);
                                         ui.text(&policy_val)
@@ -299,7 +296,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     .justify_between()
                                     .items_center()
                                     .body(|ui| {
-                                        ui.text(t_pub(MsgKey::HomeBatteryLabel))
+                                        ui.text(crate::t_str(MsgKey::HomeBatteryLabel))
                                             .text_size(FS_META)
                                             .text_color(p.text3);
                                         ui.text(&battery_val)
@@ -366,7 +363,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     reduced,
                                 );
                                 ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
-                                    ui.text(t_pub(MsgKey::MenuThemeSwitch))
+                                    ui.text(crate::t_str(MsgKey::MenuThemeSwitch))
                                         .text_size(FS_CARD)
                                         .font_semibold()
                                         .text_color(p.text1);
@@ -404,7 +401,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .button(switch_lbl)
                             .primary()
                             .small()
-                            .tooltip(t_pub(MsgKey::TipThemeSwitch))
+                            .tooltip(crate::t_str(MsgKey::TipThemeSwitch))
                             .clicked()
                         {
                             crate::theme::engine::manual_switch();
@@ -496,7 +493,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                         if ghost_accent_btn(
                                             ui,
                                             p,
-                                            &t_pub(MsgKey::BtnCancelSnooze),
+                                            crate::t_str(MsgKey::BtnCancelSnooze),
                                             None,
                                         ) {
                                             crate::clear_theme_snooze();
@@ -574,7 +571,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     }
 
     // ---- Section 1: Quick toggles (3 uniform split-rows with switches) -----
-    ui.text(t_pub(MsgKey::SectionQuickToggles))
+    ui.text(crate::t_str(MsgKey::SectionQuickToggles))
         .text_size(FS_CTRL)
         .font_semibold()
         .text_color(p.text3)
@@ -618,11 +615,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             p,
             "idle",
             IconName::Hourglass,
-            &t_pub(MsgKey::PowerIdle),
+            crate::t_str(MsgKey::PowerIdle),
             &idle_tag,
             idle_tone,
             &idle_sub,
-            &t_pub(MsgKey::TipIdle),
+            crate::t_str(MsgKey::TipIdle),
             cfg.idle.enabled,
             false,
             reduced,
@@ -679,7 +676,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             p,
             "auto",
             IconName::Repeat,
-            &t_pub(MsgKey::MenuAutomationSection),
+            crate::t_str(MsgKey::MenuAutomationSection),
             &auto_tag,
             auto_tone,
             &auto_sub,
@@ -747,11 +744,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             p,
             "ctx",
             IconName::Menu,
-            &t_pub(MsgKey::CtxManagerTitle),
+            crate::t_str(MsgKey::CtxManagerTitle),
             &ctx_tag,
             ctx_tone,
             &ctx_sub,
-            &t_pub(MsgKey::TipHomeCtxSwitch),
+            crate::t_str(MsgKey::TipHomeCtxSwitch),
             cfg.ctx.enabled,
             false,
             reduced,
@@ -770,7 +767,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     });
 
     // ---- Section 2: More tools (2x2 navigation cards) ----------------------
-    ui.text(t_pub(MsgKey::SectionMoreTools))
+    ui.text(crate::t_str(MsgKey::SectionMoreTools))
         .text_size(FS_CTRL)
         .font_semibold()
         .text_color(p.text3)
@@ -830,7 +827,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             p,
             "hud",
             IconName::Keyboard,
-            &t_pub(MsgKey::PageHud),
+            crate::t_str(MsgKey::PageHud),
             hud_tag.as_deref(),
             if any_hud_on {
                 TagTone::Primary
@@ -857,14 +854,14 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             p,
             "startup",
             IconName::Rocket,
-            &t_pub(MsgKey::PageStartup),
+            crate::t_str(MsgKey::PageStartup),
             startup_tag.as_deref(),
             if startup_pending > 0 {
                 TagTone::Warning
             } else {
                 TagTone::Neutral
             },
-            &t_pub(MsgKey::HomeStartupSub),
+            crate::t_str(MsgKey::HomeStartupSub),
             false,
             reduced,
         ) {
@@ -880,14 +877,14 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             p,
             "monitor",
             IconName::Download,
-            &t_pub(MsgKey::PageMonitor),
+            crate::t_str(MsgKey::PageMonitor),
             mon_tag.as_deref(),
             if mon_updatable > 0 {
                 TagTone::Primary
             } else {
                 TagTone::Neutral
             },
-            &t_pub(MsgKey::HomeMonitorSub),
+            crate::t_str(MsgKey::HomeMonitorSub),
             mon_updatable > 0,
             reduced,
         ) {
@@ -903,14 +900,14 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             p,
             "hosts",
             IconName::Globe,
-            &t_pub(MsgKey::PageHosts),
+            crate::t_str(MsgKey::PageHosts),
             hosts_tag.as_deref(),
             if hosts_pending > 0 {
                 TagTone::Warning
             } else {
                 TagTone::Neutral
             },
-            &t_pub(MsgKey::HomeHostsSub),
+            crate::t_str(MsgKey::HomeHostsSub),
             false,
             reduced,
         ) {
@@ -955,7 +952,7 @@ fn render_home_agents_card(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiStat
                     .active(|s| s.bg(p.row_active))
                     .body_with_response(|ui| {
                         ui.row().items_center().gap(6.0).body(|ui| {
-                            ui.text(t_pub(MsgKey::PageAgents))
+                            ui.text(crate::t_str(MsgKey::PageAgents))
                                 .text_size(FS_CTRL)
                                 .font_semibold()
                                 .text_color(p.text1);
@@ -966,7 +963,7 @@ fn render_home_agents_card(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiStat
                             }
                         });
                         ui.row().items_center().gap(3.0).body(|ui| {
-                            ui.text(t_pub(MsgKey::AgentsHomeViewAll))
+                            ui.text(crate::t_str(MsgKey::AgentsHomeViewAll))
                                 .text_size(FS_SUB)
                                 .font_medium()
                                 .text_color(p.primary_variant);

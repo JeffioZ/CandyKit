@@ -66,7 +66,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::StartupKvPublisher),
+                                                crate::t_str(MsgKey::StartupKvPublisher),
                                                 &item.publisher,
                                             );
                                             ui.separator();
@@ -82,14 +82,14 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::StartupKvLocation),
+                                                crate::t_str(MsgKey::StartupKvLocation),
                                                 &loc_s,
                                             );
                                             ui.separator();
                                             drawer_kv_pill_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::StartupKvSig),
+                                                crate::t_str(MsgKey::StartupKvSig),
                                                 &t_pub(if item.signed {
                                                     MsgKey::StartupSigned
                                                 } else {
@@ -121,13 +121,13 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             drawer_kv_pill_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::StartupKvState),
+                                                crate::t_str(MsgKey::StartupKvState),
                                                 &st_s,
                                                 st_tone,
                                             );
                                         });
                                     });
-                                    sheet_card(ui, p, &t_pub(MsgKey::StartupKvCmd), |ui| {
+                                    sheet_card(ui, p, crate::t_str(MsgKey::StartupKvCmd), |ui| {
                                         ui.column().w_fill().gap(8.0).body(|ui| {
                                             code_box(ui, p, &item.command);
                                             ui.row().w_fill().gap(6.0).body(|ui| {
@@ -136,7 +136,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                     && ghost_accent_btn(
                                                         ui,
                                                         p,
-                                                        &t_pub(MsgKey::CtxmOpenFileLoc),
+                                                        crate::t_str(MsgKey::CtxmOpenFileLoc),
                                                         None,
                                                     )
                                                 {
@@ -151,7 +151,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                     copy_req = Some(item.command.clone());
                                                 }
                                             });
-                                            ui.text(t_pub(MsgKey::StartupKvSource))
+                                            ui.text(crate::t_str(MsgKey::StartupKvSource))
                                                 .text_size(FS_SUB)
                                                 .font_medium()
                                                 .text_color(p.text2);
@@ -161,7 +161,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                     if ghost_accent_btn(
                                                         ui,
                                                         p,
-                                                        &t_pub(MsgKey::CtxmOpenReg),
+                                                        crate::t_str(MsgKey::CtxmOpenReg),
                                                         None,
                                                     ) {
                                                         open_reg_req =
@@ -235,14 +235,14 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::StartupTaskAuthor),
+                                                crate::t_str(MsgKey::StartupTaskAuthor),
                                                 &t.author,
                                             );
                                             ui.separator();
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::StartupTaskTrigger),
+                                                crate::t_str(MsgKey::StartupTaskTrigger),
                                                 &t.trigger_text,
                                             );
                                             ui.separator();
@@ -257,19 +257,19 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::StartupTaskLast),
+                                                crate::t_str(MsgKey::StartupTaskLast),
                                                 &res_s,
                                             );
                                             ui.separator();
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::StartupTaskNext),
+                                                crate::t_str(MsgKey::StartupTaskNext),
                                                 &t.next_run,
                                             );
                                         });
                                     });
-                                    sheet_card(ui, p, &t_pub(MsgKey::StartupTaskExec), |ui| {
+                                    sheet_card(ui, p, crate::t_str(MsgKey::StartupTaskExec), |ui| {
                                         ui.column().w_fill().gap(8.0).body(|ui| {
                                             let cmd_s = if t.command.is_empty() {
                                                 "—"
@@ -282,7 +282,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                     && ghost_accent_btn(
                                                         ui,
                                                         p,
-                                                        &t_pub(MsgKey::CtxmOpenFileLoc),
+                                                        crate::t_str(MsgKey::CtxmOpenFileLoc),
                                                         None,
                                                     )
                                                 {
@@ -301,13 +301,13 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 if ghost_accent_btn(
                                                     ui,
                                                     p,
-                                                    &t_pub(MsgKey::StartupOpenTaskschd),
+                                                    crate::t_str(MsgKey::StartupOpenTaskschd),
                                                     None,
                                                 ) {
                                                     open_sched_req = true;
                                                 }
                                             });
-                                            ui.text(t_pub(MsgKey::StartupTaskPath))
+                                            ui.text(crate::t_str(MsgKey::StartupTaskPath))
                                                 .text_size(FS_SUB)
                                                 .font_medium()
                                                 .text_color(p.text2);
@@ -395,7 +395,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::StartupSvcId),
+                                                crate::t_str(MsgKey::StartupSvcId),
                                                 &s.service_name,
                                             );
                                             ui.separator();
@@ -410,14 +410,14 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::StartupKvState),
+                                                crate::t_str(MsgKey::StartupKvState),
                                                 &run_s,
                                             );
                                             ui.separator();
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::StartupSvcAccount),
+                                                crate::t_str(MsgKey::StartupSvcAccount),
                                                 if s.account.is_empty() {
                                                     "—"
                                                 } else {
@@ -432,7 +432,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 .gap(12.0)
                                                 .py(6.0)
                                                 .body(|ui| {
-                                                    ui.text(t_pub(MsgKey::StartupSvcStartType))
+                                                    ui.text(crate::t_str(MsgKey::StartupSvcStartType))
                                                         .text_size(FS_CTRL)
                                                         .text_color(p.text3)
                                                         .truncate();
@@ -464,14 +464,14 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                         });
                                     });
 
-                                    sheet_card(ui, p, &t_pub(MsgKey::StartupSvcDescHdr), |ui| {
+                                    sheet_card(ui, p, crate::t_str(MsgKey::StartupSvcDescHdr), |ui| {
                                         ui.column().w_fill().gap(8.0).body(|ui| {
                                             if !s.description.is_empty() {
                                                 ui.text(&s.description)
                                                     .text_size(FS_SUB)
                                                     .text_color(p.text2);
                                             }
-                                            ui.text(t_pub(MsgKey::StartupSvcBin))
+                                            ui.text(crate::t_str(MsgKey::StartupSvcBin))
                                                 .text_size(FS_SUB)
                                                 .font_medium()
                                                 .text_color(p.text2);
@@ -481,7 +481,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                     && ghost_accent_btn(
                                                         ui,
                                                         p,
-                                                        &t_pub(MsgKey::CtxmOpenFileLoc),
+                                                        crate::t_str(MsgKey::CtxmOpenFileLoc),
                                                         None,
                                                     )
                                                 {
@@ -712,7 +712,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                 };
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        if drawer_header(ui, p, &t_pub(MsgKey::StartupAddTitle)) {
+                        if drawer_header(ui, p, crate::t_str(MsgKey::StartupAddTitle)) {
                             request_close = true;
                         }
 
@@ -725,13 +725,13 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                             .body(|ui| {
                                 sheet_card(ui, p, "", |ui| {
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub(MsgKey::StartupAddFieldName))
+                                        ui.text(crate::t_str(MsgKey::StartupAddFieldName))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
                                         if ui
                                             .text_input(&mut drawer.name)
-                                            .placeholder(t_pub(MsgKey::StartupAddNamePh))
+                                            .placeholder(crate::t_str(MsgKey::StartupAddNamePh))
                                             .small()
                                             .w_fill()
                                             .changed()
@@ -740,7 +740,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                         }
                                     });
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub(MsgKey::StartupAddFieldCmd))
+                                        ui.text(crate::t_str(MsgKey::StartupAddFieldCmd))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
@@ -754,14 +754,14 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                             {
                                                 drawer.error = None;
                                             }
-                                            if ui.button(t_pub(MsgKey::BtnBrowse)).small().clicked()
+                                            if ui.button(crate::t_str(MsgKey::BtnBrowse)).small().clicked()
                                             {
                                                 browse_req = true;
                                             }
                                         });
                                     });
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub(MsgKey::StartupAddFieldScope))
+                                        ui.text(crate::t_str(MsgKey::StartupAddFieldScope))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);

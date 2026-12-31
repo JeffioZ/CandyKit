@@ -3,9 +3,7 @@
 use std::collections::HashMap;
 
 use windows::Win32::Foundation::VARIANT_BOOL;
-use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
-};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::TaskScheduler::{
     IExecAction, IRegisteredTask, ITaskFolder, ITaskService, TASK_ACTION_EXEC, TASK_ACTION_TYPE,
     TASK_ENUM_HIDDEN, TASK_RUNLEVEL_HIGHEST, TASK_RUNLEVEL_TYPE, TASK_STATE_DISABLED,
@@ -21,18 +19,10 @@ use super::{
     extract_exe_path, inspect_binary, is_microsoft_string,
 };
 
-struct ComGuard(bool);
+struct ComGuard(#[allow(dead_code)] candykit_platform::com::ComGuard);
 impl ComGuard {
     fn init() -> Self {
-        let ok = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() };
-        Self(ok)
-    }
-}
-impl Drop for ComGuard {
-    fn drop(&mut self) {
-        if self.0 {
-            unsafe { CoUninitialize() };
-        }
+        Self(candykit_platform::com::ComGuard::mta())
     }
 }
 

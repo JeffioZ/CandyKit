@@ -54,6 +54,7 @@ fn make_logfont(face: &str, size_px: f32, weight: i32) -> windows::Win32::Graphi
 /// Tightly cropped 8-bit antialiased glyph coverage mask (`w × h`), plus
 /// `origin_y` (top ink coordinate in the scratch buffer) so callers can align
 /// mixed-case strings by cap-height baseline rather than descender extent.
+#[derive(Clone)]
 pub struct TextMask {
     pub w: i32,
     pub h: i32,
@@ -62,8 +63,14 @@ pub struct TextMask {
     pub alpha: Vec<u8>,
 }
 
+type GlyphCacheKey = (String, u32, i32, String);
+const GLYPH_CACHE_CAP: usize = 256;
+
+static GLYPH_CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<GlyphCacheKey, Option<TextMask>>>> =
+    OnceLock::new();
+
 /// Rasterizes `text` with GDI+ `TextRenderingHintAntiAliasGridFit` + `GenericTypographic`
-/// and returns its tightly cropped glyph ink mask.
+/// and returns its tightly cropped glyph ink mask (cached across calls).
 pub fn rasterize_aa_text(
     dc: HDC,
     face: &str,
@@ -74,6 +81,30 @@ pub fn rasterize_aa_text(
     if text.is_empty() || !ensure_gdiplus() {
         return None;
     }
+    let key: GlyphCacheKey = (face.to_string(), size_px.to_bits(), weight, text.to_string());
+    let cache = GLYPH_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Ok(guard) = cache.lock()
+        && let Some(hit) = guard.get(&key)
+    {
+        return hit.clone();
+    }
+    let rendered = rasterize_aa_text_uncached(dc, face, size_px, weight, text);
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() >= GLYPH_CACHE_CAP {
+            guard.clear();
+        }
+        guard.insert(key, rendered.clone());
+    }
+    rendered
+}
+
+fn rasterize_aa_text_uncached(
+    dc: HDC,
+    face: &str,
+    size_px: f32,
+    weight: i32,
+    text: &str,
+) -> Option<TextMask> {
     unsafe {
         let lf = make_logfont(face, size_px, weight);
         let mut font: *mut GpFont = std::ptr::null_mut();

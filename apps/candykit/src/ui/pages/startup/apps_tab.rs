@@ -17,7 +17,7 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
         .mb(8.0)
         .body(|ui| {
             ui.text_input(&mut state.startup.app_query)
-                .placeholder(t_pub(MsgKey::StartupAppsSearchPh))
+                .placeholder(crate::t_str(MsgKey::StartupAppsSearchPh))
                 .small()
                 .w(Sizing::FILL);
             if let Some(next) = select_index(
@@ -136,10 +136,10 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                 || state.startup.app_loc_idx != 0
                 || state.startup.app_status_idx != 0;
             let mut clear = false;
-            ui.empty(t_pub(MsgKey::StartupAppsEmpty))
+            ui.empty(crate::t_str(MsgKey::StartupAppsEmpty))
                 .icon(IconName::Rocket)
                 .body(|ui| {
-                    if has_flt && ui.button(t_pub(MsgKey::BtnClearFilters)).small().clicked() {
+                    if has_flt && ui.button(crate::t_str(MsgKey::BtnClearFilters)).small().clicked() {
                         clear = true;
                     }
                 });
@@ -252,7 +252,7 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                             pill_tag(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::StartupStatusBroken),
+                                                crate::t_str(MsgKey::StartupStatusBroken),
                                                 TagTone::Warning,
                                             );
                                         }
@@ -260,7 +260,7 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                             pill_tag(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::StagePendingDelete),
+                                                crate::t_str(MsgKey::StagePendingDelete),
                                                 TagTone::Warning,
                                             );
                                         } else if pending_toggle.is_some() {

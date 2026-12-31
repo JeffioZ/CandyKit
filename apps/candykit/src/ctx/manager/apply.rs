@@ -167,63 +167,21 @@ pub fn run_elevated_script(body: &str) -> Result<(), String> {
     if body.trim().is_empty() {
         return Ok(());
     }
-    static SCRIPT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let seq = SCRIPT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    // Write the op list into CandyKit's private data directory (not the shared
-    // `%TEMP%`) under an unpredictable name to shrink the pre-UAC tamper window.
-    let nonce = {
-        use std::hash::{BuildHasher, Hasher};
-        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-        h.write_u64(seq);
-        h.write_u32(std::process::id());
-        h.write_u128(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0),
-        );
-        h.finish()
-    };
     let ops_dir = crate::paths::resolve().root().join("elevated");
-    std::fs::create_dir_all(&ops_dir).map_err(|e| e.to_string())?;
-    let temp_path = ops_dir.join(format!("candykit-ctx-ops-{nonce:016x}.txt"));
-    std::fs::write(&temp_path, body).map_err(|e| e.to_string())?;
-
-    let w_verb = wide("runas");
-    let w_exe = wide(&exe.to_string_lossy());
-    let w_params = wide(&format!(
-        "--ctx-elevated \"{}\"",
-        temp_path.to_string_lossy()
-    ));
-    let mut sei = SHELLEXECUTEINFOW {
-        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
-        fMask: SEE_MASK_NOCLOSEPROCESS,
-        lpVerb: PCWSTR(w_verb.as_ptr()),
-        lpFile: PCWSTR(w_exe.as_ptr()),
-        lpParameters: PCWSTR(w_params.as_ptr()),
-        nShow: SW_SHOWNORMAL.0,
-        ..Default::default()
-    };
-    let launched = unsafe { ShellExecuteExW(&mut sei).is_ok() };
-    if !launched {
-        let _ = std::fs::remove_file(&temp_path);
-        return Err(crate::t_pub(MsgKey::CtxmUacCancelled));
-    }
-    let mut exit_code = 1u32;
-    let proc_handle = sei.hProcess;
-    if !proc_handle.is_invalid() {
-        unsafe {
-            let _ = WaitForSingleObject(proc_handle, INFINITE);
-            let _ = GetExitCodeProcess(proc_handle, &mut exit_code);
-            let _ = CloseHandle(proc_handle);
+    match candykit_platform::elevated::run_self_elevated(
+        &ops_dir,
+        "candykit-ctx-ops",
+        "--ctx-elevated",
+        body.as_bytes(),
+    ) {
+        Ok(()) => Ok(()),
+        Err(candykit_platform::elevated::ElevatedRunError::Io(e)) => Err(e),
+        Err(candykit_platform::elevated::ElevatedRunError::LaunchFailed) => {
+            Err(crate::t_pub(MsgKey::CtxmUacCancelled))
         }
-    }
-    let _ = std::fs::remove_file(&temp_path);
-    if exit_code == 0 {
-        Ok(())
-    } else {
-        Err(crate::t_pub(MsgKey::CtxmUacFailed))
+        Err(candykit_platform::elevated::ElevatedRunError::NonZeroExit(_)) => {
+            Err(crate::t_pub(MsgKey::CtxmUacFailed))
+        }
     }
 }
 

@@ -258,7 +258,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 if outline_icon_btn(
                     ui,
                     IconName::Settings,
-                    &t_pub(MsgKey::FeatureSettings),
+                    crate::t_str(MsgKey::FeatureSettings),
                     false,
                 ) {
                     state.ctx_mgr.options_drawer_open = true;
@@ -270,7 +270,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 if outline_icon_btn(
                     ui,
                     IconName::Refresh,
-                    &t_pub(MsgKey::CtxmRescan),
+                    crate::t_str(MsgKey::CtxmRescan),
                     refresh_disabled,
                 ) && !refresh_disabled
                 {
@@ -312,7 +312,7 @@ fn render_paused_banner(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) 
         .py(8.0)
         .mb(10.0)
         .body(|ui| {
-            ui.text(t_pub(MsgKey::CtxManagerDisabled))
+            ui.text(crate::t_str(MsgKey::CtxManagerDisabled))
                 .text_size(FS_SUB)
                 .text_color(fg);
             if ui
@@ -370,11 +370,11 @@ fn render_win11_classic_hint(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
         .py(7.0)
         .mb(10.0)
         .body(|ui| {
-            ui.text(t_pub(MsgKey::CtxWin11MoreOptionsHint))
+            ui.text(crate::t_str(MsgKey::CtxWin11MoreOptionsHint))
                 .w(Sizing::FILL)
                 .text_size(FS_SUB)
                 .text_color(fg);
-            if ghost_accent_btn(ui, p, &t_pub(MsgKey::CtxWin11OpenOptions), None) {
+            if ghost_accent_btn(ui, p, crate::t_str(MsgKey::CtxWin11OpenOptions), None) {
                 state.ctx_mgr.options_drawer_open = true;
                 state.open_dialog_queue.push("ctx_options_drawer");
             }
@@ -382,7 +382,7 @@ fn render_win11_classic_hint(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
 }
 
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    let cfg = cfg_map(Clone::clone);
+    let cfg = crate::runtime::cfg_snapshot();
     let master_disabled = !cfg.ctx.enabled;
 
     let mut root_col = ui.column().w_fill();

@@ -124,7 +124,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                             .body(|ui| {
                                 ui.column().w_fill().gap(12.0).body(|ui| {
                                     // Card 1: Local Target & Version Detection
-                                    sheet_card(ui, p, &t_pub(MsgKey::MonitorSecLocal), |ui| {
+                                    sheet_card(ui, p, crate::t_str(MsgKey::MonitorSecLocal), |ui| {
                                         ui.row().w_fill().justify_between().items_center().body(
                                             |ui| {
                                                 let _ = segmented_choice(
@@ -171,7 +171,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                                         if ghost_accent_btn(
                                                             ui,
                                                             p,
-                                                            &t_pub(MsgKey::MonitorScanAiLink),
+                                                            crate::t_str(MsgKey::MonitorScanAiLink),
                                                             None,
                                                         ) {
                                                             open_ai_scan = true;
@@ -219,7 +219,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                                     .py(8.0)
                                                     .gap(6.0)
                                                     .body(|ui| {
-                                                        ui.text(t_pub(MsgKey::MonitorPluginDataWarn))
+                                                        ui.text(crate::t_str(MsgKey::MonitorPluginDataWarn))
                                                             .text_size(FS_SUB)
                                                             .text_color(p.warning);
                                                         ui.row().body(|ui| {
@@ -318,7 +318,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                                                 }
                                                             });
                                                         } else {
-                                                            ui.text(t_pub(MsgKey::MonitorDetectNone))
+                                                            ui.text(crate::t_str(MsgKey::MonitorDetectNone))
                                                                 .text_size(FS_SUB)
                                                                 .text_color(p.text3);
                                                         }
@@ -352,7 +352,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
 
                                             if draft.manual_version_on {
                                                 ui.text_input(&mut draft.manual_version)
-                                                    .placeholder(t_pub(MsgKey::MonitorManualVerPh))
+                                                    .placeholder(crate::t_str(MsgKey::MonitorManualVerPh))
                                                     .small()
                                                     .w_fill();
                                             }
@@ -360,24 +360,24 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                     });
 
                                     // Card 2: GitHub Repository
-                                    sheet_card(ui, p, &t_pub(MsgKey::MonitorSecRepo), |ui| {
+                                    sheet_card(ui, p, crate::t_str(MsgKey::MonitorSecRepo), |ui| {
                                         ui.column().w_fill().gap(5.0).body(|ui| {
                                             ui.row()
                                                 .w_fill()
                                                 .justify_between()
                                                 .items_center()
                                                 .body(|ui| {
-                                                    ui.text(t_pub(MsgKey::MonitorRepoLabel))
+                                                    ui.text(crate::t_str(MsgKey::MonitorRepoLabel))
                                                         .text_size(FS_SUB)
                                                         .font_medium()
                                                         .text_color(p.text2);
-                                                    ui.text(t_pub(MsgKey::MonitorRepoHint))
+                                                    ui.text(crate::t_str(MsgKey::MonitorRepoHint))
                                                         .text_size(FS_META)
                                                         .text_color(p.text3);
                                                 });
                                             let before_repo = draft.repo_input.clone();
                                             ui.text_input(&mut draft.repo_input)
-                                                .placeholder(t_pub(MsgKey::MonitorRepoPh))
+                                                .placeholder(crate::t_str(MsgKey::MonitorRepoPh))
                                                 .small()
                                                 .w_fill();
                                             if draft.repo_input != before_repo {
@@ -392,14 +392,14 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                                     .pt(2.0)
                                                     .body(|ui| {
                                                         ui.spinner().size(12.0);
-                                                        ui.text(t_pub(MsgKey::MonitorSuggesting))
+                                                        ui.text(crate::t_str(MsgKey::MonitorSuggesting))
                                                             .text_size(FS_META)
                                                             .text_color(p.text3);
                                                     });
                                             } else if !draft.suggestions.is_empty() {
                                                 let mut picked_slug: Option<String> = None;
                                                 ui.column().w_fill().gap(4.0).pt(2.0).body(|ui| {
-                                                    ui.text(t_pub(MsgKey::MonitorSuggestLabel))
+                                                    ui.text(crate::t_str(MsgKey::MonitorSuggestLabel))
                                                         .text_size(FS_META)
                                                         .text_color(p.text3);
                                                     for sug in &draft.suggestions {
@@ -487,12 +487,12 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                         });
 
                                         ui.column().w_fill().gap(5.0).body(|ui| {
-                                            ui.text(t_pub(MsgKey::MonitorNameLabel))
+                                            ui.text(crate::t_str(MsgKey::MonitorNameLabel))
                                                 .text_size(FS_SUB)
                                                 .font_medium()
                                                 .text_color(p.text2);
                                             ui.text_input(&mut draft.note_name)
-                                                .placeholder(t_pub(MsgKey::MonitorNamePh))
+                                                .placeholder(crate::t_str(MsgKey::MonitorNamePh))
                                                 .small()
                                                 .w_fill();
                                         });
@@ -504,11 +504,11 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                             .gap(10.0)
                                             .body(|ui| {
                                                 ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
-                                                    ui.text(t_pub(MsgKey::MonitorPreTitle))
+                                                    ui.text(crate::t_str(MsgKey::MonitorPreTitle))
                                                         .text_size(FS_CTRL)
                                                         .font_medium()
                                                         .text_color(p.text1);
-                                                    ui.text(t_pub(MsgKey::MonitorPreSub))
+                                                    ui.text(crate::t_str(MsgKey::MonitorPreSub))
                                                         .text_size(FS_META)
                                                         .text_color(p.text3);
                                                 });
@@ -842,7 +842,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
                         // Header
-                        if drawer_header_with(ui, p, &t_pub(MsgKey::MonitorDetailTitle), |ui| {
+                        if drawer_header_with(ui, p, crate::t_str(MsgKey::MonitorDetailTitle), |ui| {
                             let pin_tip = t_pub(if repo.pinned_at.is_some() {
                                 MsgKey::MonitorBtnUnpin
                             } else {
@@ -933,7 +933,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::MonitorDetailLocalVer),
+                                                crate::t_str(MsgKey::MonitorDetailLocalVer),
                                                 &local_v,
                                             );
 
@@ -958,7 +958,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             drawer_kv_row(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::MonitorDetailRemoteVer),
+                                                crate::t_str(MsgKey::MonitorDetailRemoteVer),
                                                 &remote_v,
                                             );
 
@@ -972,7 +972,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 drawer_kv_row(
                                                     ui,
                                                     p,
-                                                    &t_pub(MsgKey::MonitorDetailPublished),
+                                                    crate::t_str(MsgKey::MonitorDetailPublished),
                                                     &format_date_short(date_str),
                                                 );
                                             }
@@ -981,7 +981,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                         if !repo.local_path.is_empty() {
                                             row_divider(ui, p);
                                             ui.column().w_fill().gap(6.0).body(|ui| {
-                                                ui.text(t_pub(MsgKey::MonitorDetailPath))
+                                                ui.text(crate::t_str(MsgKey::MonitorDetailPath))
                                                     .text_size(FS_SUB)
                                                     .font_medium()
                                                     .text_color(p.text2);
@@ -995,7 +995,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                     if ghost_accent_btn(
                                                         ui,
                                                         p,
-                                                        &t_pub(MsgKey::CtxmOpenFileLoc),
+                                                        crate::t_str(MsgKey::CtxmOpenFileLoc),
                                                         None,
                                                     ) {
                                                         open_local_path =
@@ -1023,7 +1023,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                         sheet_card(
                                             ui,
                                             p,
-                                            &t_pub(MsgKey::MonitorDetailAssets),
+                                            crate::t_str(MsgKey::MonitorDetailAssets),
                                             |ui| {
                                                 if let Some((ref node, ms)) = fastest_mirror {
                                                     ui.row()
@@ -1038,7 +1038,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                         });
                                                 }
                                                 if rel.assets.is_empty() {
-                                                    ui.text(t_pub(MsgKey::MonitorDetailAssetsEmpty))
+                                                    ui.text(crate::t_str(MsgKey::MonitorDetailAssetsEmpty))
                                                         .text_size(FS_SUB)
                                                         .text_color(p.text3);
                                                 } else {
@@ -1195,7 +1195,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                         );
 
                                         // Release notes card (Markdown rendered via native cpui::RichText)
-                                        sheet_card(ui, p, &t_pub(MsgKey::MonitorDetailNotes), |ui| {
+                                        sheet_card(ui, p, crate::t_str(MsgKey::MonitorDetailNotes), |ui| {
                                             let body_clean = rel.body.trim();
                                             ui.column()
                                                 .w_fill()
@@ -1206,7 +1206,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                 .py(8.0)
                                                 .body(|ui| {
                                                     if body_clean.is_empty() {
-                                                        ui.text(t_pub(MsgKey::MonitorDetailNoNotes))
+                                                        ui.text(crate::t_str(MsgKey::MonitorDetailNoNotes))
                                                             .text_size(FS_SUB)
                                                             .text_color(p.text3);
                                                     } else if let Some(clicked) =
@@ -1227,7 +1227,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                         sheet_card(
                                             ui,
                                             p,
-                                            &t_pub(MsgKey::MonitorDetailCommits),
+                                            crate::t_str(MsgKey::MonitorDetailCommits),
                                             |ui| {
                                                 for c in commits.iter().take(8) {
                                                     ui.column()
@@ -1333,7 +1333,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                             .gap(6.0)
                                             .body(|ui| {
                                                 ui.spinner().size(12.0);
-                                                ui.text(t_pub(MsgKey::MonitorChecking))
+                                                ui.text(crate::t_str(MsgKey::MonitorChecking))
                                                     .text_size(FS_CTRL)
                                                     .text_color(p.text2);
                                             });
@@ -1433,7 +1433,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                 .items_center()
                 .gap(8.0)
                 .body(|ui| {
-                    ui.text(t_pub(MsgKey::MonitorAiScanTitle))
+                    ui.text(crate::t_str(MsgKey::MonitorAiScanTitle))
                         .text_size(FS_MODAL)
                         .font_semibold()
                         .text_color(p.text1);
@@ -1441,7 +1441,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                         ui,
                         p,
                         IconName::Close,
-                        &t_pub(MsgKey::BtnClose),
+                        crate::t_str(MsgKey::BtnClose),
                         false,
                         false,
                     ) {
@@ -1458,7 +1458,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                     .gap(10.0)
                     .body(|ui| {
                         ui.spinner().size(20.0);
-                        ui.text(t_pub(MsgKey::MonitorAiScanScanning))
+                        ui.text(crate::t_str(MsgKey::MonitorAiScanScanning))
                             .text_size(FS_CTRL)
                             .text_color(p.text2);
                     });
@@ -1487,13 +1487,13 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                 // Search bar + Select All / Clear
                 ui.row().w_fill().items_center().gap(6.0).body(|ui| {
                     ui.text_input(&mut modal.query)
-                        .placeholder(t_pub(MsgKey::MonitorAiScanSearchPh))
+                        .placeholder(crate::t_str(MsgKey::MonitorAiScanSearchPh))
                         .small()
                         .w(Sizing::FILL);
-                    if ghost_accent_btn(ui, p, &t_pub(MsgKey::MonitorAiScanSelectAll), None) {
+                    if ghost_accent_btn(ui, p, crate::t_str(MsgKey::MonitorAiScanSelectAll), None) {
                         select_all_req = true;
                     }
-                    if ghost_accent_btn(ui, p, &t_pub(MsgKey::MonitorAiScanClearSel), None) {
+                    if ghost_accent_btn(ui, p, crate::t_str(MsgKey::MonitorAiScanClearSel), None) {
                         clear_sel_req = true;
                     }
                 });
@@ -1537,16 +1537,14 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
 
                         ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
                             ui.row().w_fill().items_center().gap(6.0).body(|ui| {
-                                let mut dn_el = ui
-                                    .text(display_name)
-                                    .text_size(FS_CTRL)
-                                    .font_medium()
-                                    .text_color(p.text1)
-                                    .truncate();
-                                if text_display_cols(display_name) >= 18 {
-                                    dn_el = dn_el.tooltip(display_name);
-                                }
-                                drop(dn_el);
+                                crate::ui::widgets::truncated_text(
+                                    ui,
+                                    display_name,
+                                    FS_CTRL,
+                                    p.text1,
+                                    true,
+                                    18,
+                                );
                                 if let Some(badge) = tool_badge {
                                     pill_tag(ui, p, badge, TagTone::Neutral);
                                 }
@@ -1559,17 +1557,11 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                             });
                             if let Some((o, r)) = github_slug {
                                 let slug = format!("{o}/{r}");
-                                let mut sl_el = ui
-                                    .text(&slug)
-                                    .text_size(FS_META)
-                                    .text_color(p.text3)
-                                    .truncate();
-                                if text_display_cols(&slug) >= 20 {
-                                    sl_el = sl_el.tooltip(&slug);
-                                }
-                                drop(sl_el);
+                                crate::ui::widgets::truncated_text(
+                                    ui, &slug, FS_META, p.text3, false, 20,
+                                );
                             } else {
-                                ui.text(t_pub(MsgKey::MonitorAiScanNoRepo))
+                                ui.text(crate::t_str(MsgKey::MonitorAiScanNoRepo))
                                     .text_size(FS_META)
                                     .text_color(p.warning);
                             }
@@ -1579,11 +1571,11 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                             pill_tag(
                                 ui,
                                 p,
-                                &t_pub(MsgKey::MonitorAiScanTracked),
+                                crate::t_str(MsgKey::MonitorAiScanTracked),
                                 TagTone::Neutral,
                             );
                         } else if github_slug.is_none()
-                            && ui.button(t_pub(MsgKey::MonitorAiScanPickOne)).small().clicked()
+                            && ui.button(crate::t_str(MsgKey::MonitorAiScanPickOne)).small().clicked()
                             && let Some(picked) = on_pick()
                         {
                             *pick_single = Some(picked);
@@ -1617,11 +1609,11 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                 .justify_center()
                                 .items_center()
                                 .body(|ui| {
-                                    ui.empty(t_pub(MsgKey::MonitorAiScanAppsEmpty))
+                                    ui.empty(crate::t_str(MsgKey::MonitorAiScanAppsEmpty))
                                         .icon(IconName::Search);
                                 });
                         } else {
-                            ui.text(t_pub(MsgKey::MonitorAiScanAppsHint))
+                            ui.text(crate::t_str(MsgKey::MonitorAiScanAppsHint))
                                 .text_size(FS_META)
                                 .text_color(p.text3);
                             let mut matched = 0usize;
@@ -1661,7 +1653,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                     }
                                     if matched == 0 {
                                         ui.column().w_fill().py(40.0).items_center().body(|ui| {
-                                            ui.empty(t_pub(MsgKey::MonitorNoMatch))
+                                            ui.empty(crate::t_str(MsgKey::MonitorNoMatch))
                                                 .icon(IconName::Search);
                                         });
                                     }
@@ -1677,7 +1669,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                 .justify_center()
                                 .items_center()
                                 .body(|ui| {
-                                    ui.empty(t_pub(MsgKey::MonitorAiScanEmpty))
+                                    ui.empty(crate::t_str(MsgKey::MonitorAiScanEmpty))
                                         .icon(IconName::Search);
                                 });
                         } else {
@@ -1713,7 +1705,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                     }
                                     if matched == 0 {
                                         ui.column().w_fill().py(40.0).items_center().body(|ui| {
-                                            ui.empty(t_pub(MsgKey::MonitorNoMatch))
+                                            ui.empty(crate::t_str(MsgKey::MonitorNoMatch))
                                                 .icon(IconName::Search);
                                         });
                                     }
@@ -1742,7 +1734,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                 .items_center()
                 .gap(8.0)
                 .body(|ui| {
-                    if ui.button(t_pub(MsgKey::CommonCancel)).small().clicked() {
+                    if ui.button(crate::t_str(MsgKey::CommonCancel)).small().clicked() {
                         close_req = true;
                     }
                     if ui

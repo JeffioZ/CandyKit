@@ -91,7 +91,7 @@ pub(super) fn render_inline_process_picker(
                 .max_length(128)
                 .icon(IconName::Search)
                 .clearable()
-                .placeholder(t_pub(MsgKey::ProcessPickerSearchHint));
+                .placeholder(crate::t_str(MsgKey::ProcessPickerSearchHint));
             let refresh_tip = t_pub(MsgKey::TipProcessRefresh);
             if outline_icon_btn(ui, IconName::Refresh, &refresh_tip, false) {
                 spawn_process_refresh(drawer);
@@ -100,7 +100,7 @@ pub(super) fn render_inline_process_picker(
                 .button(t_pub(MsgKey::ProcessPickerBrowse))
                 .outline()
                 .small()
-                .tooltip(t_pub(MsgKey::TipProcessBrowse))
+                .tooltip(crate::t_str(MsgKey::TipProcessBrowse))
                 .clicked()
             {
                 *want_browse_exe = true;
@@ -125,12 +125,12 @@ pub(super) fn render_inline_process_picker(
         .body(|ui| {
             l1_card(ui, p, |ui| {
                 if drawer.picker_loading && drawer.picker_items.is_empty() {
-                    loading_state(ui, p, &t_pub(MsgKey::ProcessPickerLoading));
+                    loading_state(ui, p, crate::t_str(MsgKey::ProcessPickerLoading));
                     return;
                 }
                 if drawer.picker_cached_indices.is_empty() {
                     ui.column().w_fill().py(20.0).body(|ui| {
-                        ui.empty(t_pub(MsgKey::ProcessPickerNoResultsTitle))
+                        ui.empty(crate::t_str(MsgKey::ProcessPickerNoResultsTitle))
                             .icon(IconName::Search)
                             .description(t_pub(MsgKey::ProcessPickerNoResultsSub));
                     });
@@ -244,7 +244,7 @@ pub(super) fn render_inline_process_picker(
                 .text_size(FS_SUB)
                 .tabular_nums(true)
                 .text_color(p.text2);
-                if sel_count > 0 && ghost_accent_btn(ui, p, &t_pub(MsgKey::BtnClearSelection), None)
+                if sel_count > 0 && ghost_accent_btn(ui, p, crate::t_str(MsgKey::BtnClearSelection), None)
                 {
                     drawer.draft.processes.clear();
                 }

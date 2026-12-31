@@ -23,7 +23,6 @@ use std::time::{Duration, Instant, SystemTime};
 
 use candypack::Value as Json;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 /// One update channel: a repository paired with its era's asset naming.
 /// Discovery tries the primary (the renamed home) first and falls back to
