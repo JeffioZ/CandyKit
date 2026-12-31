@@ -2,7 +2,6 @@
 //! for GitHub Open-Source Project Update Monitoring.
 
 use std::collections::{BTreeMap, HashSet};
-use std::io::Write;
 use std::path::Path;
 
 use candypack::CandyPack;
@@ -141,25 +140,51 @@ impl Default for GitHubAccelPrefs {
 }
 
 impl GitHubAccelPrefs {
-    /// Returns true if built-in nodes match factory defaults.
+    /// Returns true if built-in nodes match factory defaults (zero allocations).
     pub fn is_built_in_at_default(&self) -> bool {
-        let defaults = default_built_in_accel_nodes();
         let built_in_count = self
             .nodes
             .iter()
             .filter(|n| n.source == AccelNodeSource::BuiltIn)
             .count();
-        if built_in_count != defaults.len() {
+        if built_in_count != BUILT_IN_ACCEL_URLS.len() {
             return false;
         }
-        defaults.iter().all(|def| {
+        BUILT_IN_ACCEL_URLS.iter().enumerate().all(|(idx, &url)| {
             self.nodes.iter().any(|cur| {
-                cur.id == def.id
-                    && cur.url == def.url
-                    && cur.enabled == def.enabled
-                    && cur.source == AccelNodeSource::BuiltIn
+                cur.source == AccelNodeSource::BuiltIn
+                    && cur.enabled
+                    && cur.url == url
+                    && cur
+                        .id
+                        .strip_prefix("builtin_")
+                        .and_then(|n| n.parse::<usize>().ok())
+                        == Some(idx + 1)
             })
         })
+    }
+
+    fn rebuild_built_in_nodes(mut self, fresh_built_in: Vec<AccelNode>) -> Self {
+        let old_fixed_url = self
+            .nodes
+            .iter()
+            .find(|n| n.id == self.fixed_node)
+            .map(|n| n.url.clone());
+        let built_in_urls: HashSet<&str> = fresh_built_in.iter().map(|n| n.url.as_str()).collect();
+        let mut next_nodes: Vec<AccelNode> = self
+            .nodes
+            .iter()
+            .filter(|n| {
+                n.source != AccelNodeSource::BuiltIn && !built_in_urls.contains(n.url.as_str())
+            })
+            .cloned()
+            .collect();
+        drop(built_in_urls);
+        next_nodes.extend(fresh_built_in);
+        self.fixed_node = remap_fixed_node(&self.fixed_node, old_fixed_url.as_deref(), &next_nodes);
+        self.nodes = next_nodes;
+        self.built_in_revision = CURRENT_BUILTIN_ACCEL_REVISION;
+        self
     }
 
     /// Migrates older built-in node revisions while preserving user custom/subscription
@@ -179,66 +204,24 @@ impl GitHubAccelPrefs {
             .filter(|n| n.source == AccelNodeSource::BuiltIn)
             .map(|n| (n.url.clone(), n.enabled))
             .collect();
-        let old_fixed_url = self
-            .nodes
-            .iter()
-            .find(|n| n.id == self.fixed_node)
-            .map(|n| n.url.clone());
-        let non_built_in: Vec<AccelNode> = self
-            .nodes
-            .iter()
-            .filter(|n| n.source != AccelNodeSource::BuiltIn)
-            .cloned()
-            .collect();
         let fresh_built_in: Vec<AccelNode> = default_built_in_accel_nodes()
             .into_iter()
             .map(|mut def| {
                 let legacy_url = def.url.replace(".gh-proxy.org/", ".gh-proxy.com/");
-                let enabled = old_enabled
+                def.enabled = old_enabled
                     .get(&def.url)
                     .or_else(|| old_enabled.get(&legacy_url))
                     .copied()
                     .unwrap_or(true);
-                def.enabled = enabled;
                 def
             })
             .collect();
-        let built_in_urls: HashSet<&str> = fresh_built_in.iter().map(|n| n.url.as_str()).collect();
-        let mut next_nodes: Vec<AccelNode> = non_built_in
-            .into_iter()
-            .filter(|n| !built_in_urls.contains(n.url.as_str()))
-            .collect();
-        next_nodes.extend(fresh_built_in);
-        self.fixed_node = remap_fixed_node(&self.fixed_node, old_fixed_url.as_deref(), &next_nodes);
-        self.nodes = next_nodes;
-        self.built_in_revision = CURRENT_BUILTIN_ACCEL_REVISION;
-        self
+        self.rebuild_built_in_nodes(fresh_built_in)
     }
 
     /// Restores factory built-in nodes while preserving custom and subscription nodes.
-    pub fn with_restored_built_in_nodes(mut self) -> Self {
-        let old_fixed_url = self
-            .nodes
-            .iter()
-            .find(|n| n.id == self.fixed_node)
-            .map(|n| n.url.clone());
-        let non_built_in: Vec<AccelNode> = self
-            .nodes
-            .iter()
-            .filter(|n| n.source != AccelNodeSource::BuiltIn)
-            .cloned()
-            .collect();
-        let restored = default_built_in_accel_nodes();
-        let built_in_urls: HashSet<&str> = restored.iter().map(|n| n.url.as_str()).collect();
-        let mut next_nodes: Vec<AccelNode> = non_built_in
-            .into_iter()
-            .filter(|n| !built_in_urls.contains(n.url.as_str()))
-            .collect();
-        next_nodes.extend(restored);
-        self.fixed_node = remap_fixed_node(&self.fixed_node, old_fixed_url.as_deref(), &next_nodes);
-        self.nodes = next_nodes;
-        self.built_in_revision = CURRENT_BUILTIN_ACCEL_REVISION;
-        self
+    pub fn with_restored_built_in_nodes(self) -> Self {
+        self.rebuild_built_in_nodes(default_built_in_accel_nodes())
     }
 }
 
@@ -260,8 +243,20 @@ fn remap_fixed_node(current_id: &str, old_url: Option<&str>, next_nodes: &[Accel
         .unwrap_or_default()
 }
 
+fn is_private_or_reserved_ipv4(host: &str) -> bool {
+    let Ok(ip) = host.parse::<std::net::Ipv4Addr>() else {
+        return false;
+    };
+    let [a, b, _, _] = ip.octets();
+    ip.is_loopback()
+        || ip.is_private()
+        || ip.is_link_local()
+        || ip.is_unspecified()
+        || (a == 100 && (64..=127).contains(&b))
+}
+
 /// Validates and normalizes an acceleration mirror prefix URL:
-/// - Must be `https://` with a valid public hostname (no localhost / loopback / `.local`)
+/// - Must be `https://` with a valid public hostname (no localhost / loopback / private IP / `.local`)
 /// - Rejects credentials (`@`), query (`?`), and fragment (`#`)
 /// - Always ends with `/`
 pub fn normalize_accel_node_url(raw: &str) -> Option<String> {
@@ -301,12 +296,12 @@ pub fn normalize_accel_node_url(raw: &str) -> Option<String> {
     let host = host_raw.to_ascii_lowercase();
     if host.is_empty()
         || !host.contains('.')
+        || host.starts_with('.')
+        || host.ends_with('.')
+        || host.contains("..")
         || host == "localhost"
         || host.ends_with(".local")
-        || host == "127.0.0.1"
-        || host.starts_with("127.")
-        || host.starts_with("10.")
-        || host.starts_with("192.168.")
+        || is_private_or_reserved_ipv4(&host)
         || host.contains('[')
         || host.contains(']')
         || !host
@@ -655,23 +650,36 @@ impl ReleaseRecord {
 
     /// Effective timestamp for sorting parallel release lines and rolling tags.
     pub fn effective_time_unix(&self) -> Option<i64> {
-        if self.is_rolling_tag() && self.has_updated_assets() {
-            self.assets_updated_at().and_then(parse_iso8601_unix)
-        } else {
-            self.published_at.as_deref().and_then(parse_iso8601_unix)
+        let pub_ts = self.published_at.as_deref().and_then(parse_iso8601_unix);
+        if self.is_rolling_tag()
+            && let Some(updated) = self.assets_updated_at().and_then(parse_iso8601_unix)
+            && pub_ts.is_none_or(|p| updated > p + ROLLING_ASSET_LIFT_SECS)
+        {
+            return Some(updated);
         }
+        pub_ts
     }
 
     pub fn effective_time_str(&self) -> Option<&str> {
-        if self.is_rolling_tag() && self.has_updated_assets() {
-            self.assets_updated_at()
-        } else {
-            self.published_at.as_deref()
+        if self.is_rolling_tag()
+            && let Some(updated_str) = self.assets_updated_at()
+            && let Some(updated_ts) = parse_iso8601_unix(updated_str)
+            && self
+                .published_at
+                .as_deref()
+                .and_then(parse_iso8601_unix)
+                .is_none_or(|p| updated_ts > p + ROLLING_ASSET_LIFT_SECS)
+        {
+            return Some(updated_str);
         }
+        self.published_at.as_deref()
     }
 
     /// For rolling tags, conservatively resolves a comparable version from title or asset names.
     pub fn resolved_version(&self) -> Option<String> {
+        if version_compare::is_comparable_format(&self.tag_name) {
+            return None;
+        }
         let names: Vec<String> = self.assets.iter().map(|a| a.name.clone()).collect();
         version_compare::resolve_comparable_version(&self.tag_name, self.name.as_deref(), &names)
     }
@@ -713,26 +721,31 @@ impl RepoActivity {
         }
     }
 
-    pub fn mark_release_viewed(&mut self, tag: &str) {
-        self.unread_release_tags.retain(|t| t != tag);
-        if !self.recently_viewed_releases.iter().any(|t| t == tag) {
-            self.recently_viewed_releases.push(tag.to_string());
-            if self.recently_viewed_releases.len() > RECENTLY_VIEWED_CAP {
-                let excess = self.recently_viewed_releases.len() - RECENTLY_VIEWED_CAP;
-                self.recently_viewed_releases.drain(..excess);
+    fn mark_item_viewed(unread: &mut Vec<String>, viewed: &mut Vec<String>, item: &str) {
+        unread.retain(|t| t != item);
+        if !viewed.iter().any(|t| t == item) {
+            viewed.push(item.to_string());
+            if viewed.len() > RECENTLY_VIEWED_CAP {
+                let excess = viewed.len() - RECENTLY_VIEWED_CAP;
+                viewed.drain(..excess);
             }
         }
     }
 
+    pub fn mark_release_viewed(&mut self, tag: &str) {
+        Self::mark_item_viewed(
+            &mut self.unread_release_tags,
+            &mut self.recently_viewed_releases,
+            tag,
+        );
+    }
+
     pub fn mark_commit_viewed(&mut self, sha: &str) {
-        self.unread_commit_shas.retain(|s| s != sha);
-        if !self.recently_viewed_commits.iter().any(|s| s == sha) {
-            self.recently_viewed_commits.push(sha.to_string());
-            if self.recently_viewed_commits.len() > RECENTLY_VIEWED_CAP {
-                let excess = self.recently_viewed_commits.len() - RECENTLY_VIEWED_CAP;
-                self.recently_viewed_commits.drain(..excess);
-            }
-        }
+        Self::mark_item_viewed(
+            &mut self.unread_commit_shas,
+            &mut self.recently_viewed_commits,
+            sha,
+        );
     }
 }
 
@@ -890,10 +903,10 @@ pub fn group_and_sort(
     indices: &[usize],
     name_cmp: &dyn Fn(&str, &str) -> std::cmp::Ordering,
 ) -> Vec<(MonitorGroup, Vec<usize>)> {
-    let mut pinned = Vec::new();
-    let mut updates = Vec::new();
-    let mut attention = Vec::new();
-    let mut others = Vec::new();
+    let mut pinned: Vec<usize> = Vec::new();
+    let mut updates: Vec<(usize, Option<i64>)> = Vec::new();
+    let mut attention: Vec<(usize, u8)> = Vec::new();
+    let mut others: Vec<(usize, u8)> = Vec::new();
 
     for &idx in indices {
         let Some(repo) = repos.get(idx) else {
@@ -903,13 +916,23 @@ pub fn group_and_sort(
             pinned.push(idx);
             continue;
         }
-        let st = compute_status(repo, snapshots.get(&repo.id));
+        let snap = snapshots.get(&repo.id);
+        let st = compute_status(repo, snap);
         if st.is_updatable() {
-            updates.push(idx);
+            updates.push((idx, update_timestamp_unix(snap)));
         } else if st.is_error() {
-            attention.push(idx);
+            let rank = match st {
+                MonitorStatus::CheckFailed => 0u8,
+                MonitorStatus::Uncomparable => 1u8,
+                _ => 2u8,
+            };
+            attention.push((idx, rank));
         } else {
-            others.push(idx);
+            let rank = match st {
+                MonitorStatus::Unchecked => 0u8,
+                _ => 1u8,
+            };
+            others.push((idx, rank));
         }
     }
 
@@ -922,55 +945,49 @@ pub fn group_and_sort(
             .then_with(|| name_cmp(ra.display_name(), rb.display_name()))
     });
 
-    updates.sort_by(|&a, &b| {
-        let ra = &repos[a];
-        let rb = &repos[b];
-        let ta = update_timestamp_unix(snapshots.get(&ra.id));
-        let tb = update_timestamp_unix(snapshots.get(&rb.id));
+    updates.sort_by(|&(a, ta), &(b, tb)| {
         match (ta, tb) {
             (Some(a_ts), Some(b_ts)) => b_ts.cmp(&a_ts),
             (Some(_), None) => std::cmp::Ordering::Less,
             (None, Some(_)) => std::cmp::Ordering::Greater,
             (None, None) => std::cmp::Ordering::Equal,
         }
-        .then_with(|| name_cmp(ra.display_name(), rb.display_name()))
+        .then_with(|| name_cmp(repos[a].display_name(), repos[b].display_name()))
     });
 
-    attention.sort_by(|&a, &b| {
-        let ra = &repos[a];
-        let rb = &repos[b];
-        let rank = |r: &TrackedRepo| match compute_status(r, snapshots.get(&r.id)) {
-            MonitorStatus::CheckFailed => 0u8,
-            MonitorStatus::Uncomparable => 1u8,
-            _ => 2u8,
-        };
-        rank(ra)
-            .cmp(&rank(rb))
-            .then_with(|| name_cmp(ra.display_name(), rb.display_name()))
+    attention.sort_by(|&(a, rank_a), &(b, rank_b)| {
+        rank_a
+            .cmp(&rank_b)
+            .then_with(|| name_cmp(repos[a].display_name(), repos[b].display_name()))
     });
 
-    others.sort_by(|&a, &b| {
-        let ra = &repos[a];
-        let rb = &repos[b];
-        let rank = |r: &TrackedRepo| match compute_status(r, snapshots.get(&r.id)) {
-            MonitorStatus::Unchecked => 0u8,
-            _ => 1u8,
-        };
-        rank(ra)
-            .cmp(&rank(rb))
-            .then_with(|| name_cmp(ra.display_name(), rb.display_name()))
+    others.sort_by(|&(a, rank_a), &(b, rank_b)| {
+        rank_a
+            .cmp(&rank_b)
+            .then_with(|| name_cmp(repos[a].display_name(), repos[b].display_name()))
     });
 
     let mut out = Vec::with_capacity(4);
-    for (group, list) in [
-        (MonitorGroup::Pinned, pinned),
-        (MonitorGroup::Updates, updates),
-        (MonitorGroup::Attention, attention),
-        (MonitorGroup::Others, others),
-    ] {
-        if !list.is_empty() {
-            out.push((group, list));
-        }
+    if !pinned.is_empty() {
+        out.push((MonitorGroup::Pinned, pinned));
+    }
+    if !updates.is_empty() {
+        out.push((
+            MonitorGroup::Updates,
+            updates.into_iter().map(|(i, _)| i).collect(),
+        ));
+    }
+    if !attention.is_empty() {
+        out.push((
+            MonitorGroup::Attention,
+            attention.into_iter().map(|(i, _)| i).collect(),
+        ));
+    }
+    if !others.is_empty() {
+        out.push((
+            MonitorGroup::Others,
+            others.into_iter().map(|(i, _)| i).collect(),
+        ));
     }
     out
 }
@@ -1017,13 +1034,16 @@ pub fn compute_status(repo: &TrackedRepo, snap: Option<&RepoSnapshot>) -> Monito
     // No release found: if local is a Git repo and commit tracking is enabled, compare HEAD SHA.
     if repo.track_commits_fallback
         && let (Some(local_sha), Some(remote_sha)) = (
-            repo.detected_commit.as_deref(),
-            snap.last_commit_sha.as_deref(),
+            repo.detected_commit.as_deref().map(str::trim),
+            snap.last_commit_sha.as_deref().map(str::trim),
         )
+        && !local_sha.is_empty()
+        && !remote_sha.is_empty()
     {
-        let local_l = local_sha.to_ascii_lowercase();
-        let remote_l = remote_sha.to_ascii_lowercase();
-        if local_l == remote_l || remote_l.starts_with(&local_l) || local_l.starts_with(&remote_l) {
+        let min_len = local_sha.len().min(remote_sha.len());
+        if local_sha.as_bytes()[..min_len]
+            .eq_ignore_ascii_case(&remote_sha.as_bytes()[..min_len])
+        {
             return MonitorStatus::UpToDate;
         }
         return MonitorStatus::NewCommits;
@@ -1038,29 +1058,23 @@ pub fn compute_status(repo: &TrackedRepo, snap: Option<&RepoSnapshot>) -> Monito
 
 /// Selects the latest applicable release from a GitHub `/releases` page:
 /// filters out drafts, empty tags, and (when `!include_prerelease`) prereleases,
-/// then re-sorts by `effective_time_unix` descending so parallel release lines
-/// don't get hidden behind an older prerelease.
+/// then picks the newest by `effective_time_unix` in O(N) time (preserving first
+/// element on tie to match stable sort behavior).
 pub fn pick_latest_release(
     releases: &[ReleaseRecord],
     include_prerelease: bool,
 ) -> Option<ReleaseRecord> {
-    let mut candidates: Vec<&ReleaseRecord> = releases
-        .iter()
-        .filter(|r| !r.draft && !r.tag_name.trim().is_empty())
-        .filter(|r| include_prerelease || !r.prerelease)
-        .collect();
-
-    if candidates.is_empty() {
-        return None;
+    let mut best: Option<(i64, &ReleaseRecord)> = None;
+    for r in releases {
+        if r.draft || r.tag_name.trim().is_empty() || (!include_prerelease && r.prerelease) {
+            continue;
+        }
+        let ts = r.effective_time_unix().unwrap_or(i64::MIN);
+        if best.as_ref().is_none_or(|&(best_ts, _)| ts > best_ts) {
+            best = Some((ts, r));
+        }
     }
-
-    candidates.sort_by(|a, b| {
-        let ta = a.effective_time_unix().unwrap_or(i64::MIN);
-        let tb = b.effective_time_unix().unwrap_or(i64::MIN);
-        tb.cmp(&ta)
-    });
-
-    Some(candidates[0].clone())
+    best.map(|(_, r)| r.clone())
 }
 
 /// Sorts release assets to prioritize Windows installers/portables, matching
@@ -1070,6 +1084,9 @@ pub fn sort_windows_assets<'a>(
     preferred_pattern: Option<&str>,
     is_x64: bool,
 ) -> Vec<&'a ReleaseAsset> {
+    let preferred_lower = preferred_pattern
+        .filter(|p| !p.is_empty())
+        .map(str::to_ascii_lowercase);
     let mut scored: Vec<(i32, usize, &'a ReleaseAsset)> = assets
         .iter()
         .enumerate()
@@ -1128,9 +1145,8 @@ pub fn sort_windows_assets<'a>(
             }
 
             // Remembered user preference gets highest priority
-            if let Some(pat) = preferred_pattern
-                && !pat.is_empty()
-                && lower.contains(&pat.to_ascii_lowercase())
+            if let Some(pat) = preferred_lower.as_deref()
+                && lower.contains(pat)
             {
                 score += 60;
             }
@@ -1167,23 +1183,37 @@ pub fn parse_github_repo_slug(input: &str) -> Option<(String, String)> {
         s = rest;
     } else if let Some(rest) = s.strip_prefix("ssh://git@github.com/") {
         s = rest;
-    } else if let Some(idx) = s.to_ascii_lowercase().find("github.com/") {
-        s = &s[idx + "github.com/".len()..];
-    } else if s.contains("://") {
-        // Non-GitHub URL
-        return None;
+    } else if let Some(scheme_pos) = s.find("://") {
+        let after_scheme = &s[scheme_pos + 3..];
+        let (host, path) = after_scheme.split_once('/')?;
+        let host_no_user = host.rsplit_once('@').map_or(host, |(_, h)| h);
+        let host_no_port = host_no_user.split_once(':').map_or(host_no_user, |(h, _)| h);
+        if !host_no_port.eq_ignore_ascii_case("github.com")
+            && !host_no_port.eq_ignore_ascii_case("www.github.com")
+        {
+            return None;
+        }
+        s = path;
+    } else if let Some(rest) = s
+        .get(.."github.com/".len())
+        .filter(|p| p.eq_ignore_ascii_case("github.com/"))
+        .map(|_| &s["github.com/".len()..])
+    {
+        s = rest;
+    } else if let Some(rest) = s
+        .get(.."www.github.com/".len())
+        .filter(|p| p.eq_ignore_ascii_case("www.github.com/"))
+        .map(|_| &s["www.github.com/".len()..])
+    {
+        s = rest;
     }
 
     let s = s.trim_start_matches('/');
     let mut parts = s.split('/');
     let owner = parts.next()?.trim();
     let repo_raw = parts.next()?.trim();
-    let repo = repo_raw
-        .split(['?', '#'])
-        .next()
-        .unwrap_or(repo_raw)
-        .strip_suffix(".git")
-        .unwrap_or(repo_raw);
+    let repo_no_query = repo_raw.split(['?', '#']).next().unwrap_or(repo_raw);
+    let repo = repo_no_query.strip_suffix(".git").unwrap_or(repo_no_query);
 
     if is_valid_gh_segment(owner) && is_valid_gh_segment(repo) {
         Some((owner.to_string(), repo.to_string()))
@@ -1202,49 +1232,13 @@ fn is_valid_gh_segment(s: &str) -> bool {
 }
 
 // ============================================================================
-// Lightweight ISO-8601 UTC timestamp parser (zero external crate deps)
+// ISO-8601 timestamp parser (delegated to shared `crate::util`)
 // ============================================================================
 
 /// Parses an RFC 3339 / ISO-8601 timestamp (e.g. `2026-12-19T08:30:00Z`) to
 /// Unix epoch seconds.
 pub fn parse_iso8601_unix(s: &str) -> Option<i64> {
-    let s = s.trim();
-    if s.len() < 19 {
-        return None;
-    }
-    let b = s.as_bytes();
-    if b[4] != b'-'
-        || b[7] != b'-'
-        || (b[10] != b'T' && b[10] != b' ')
-        || b[13] != b':'
-        || b[16] != b':'
-    {
-        return None;
-    }
-    let year: i64 = s[0..4].parse().ok()?;
-    let month: u32 = s[5..7].parse().ok()?;
-    let day: u32 = s[8..10].parse().ok()?;
-    let hour: i64 = s[11..13].parse().ok()?;
-    let min: i64 = s[14..16].parse().ok()?;
-    let sec: i64 = s[17..19].parse().ok()?;
-
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || min > 59 || sec > 59 {
-        return None;
-    }
-    let days = days_from_civil(year, month, day);
-    Some(days * 86_400 + hour * 3600 + min * 60 + sec)
-}
-
-/// Howard Hinnant's civil-from-days inverse (days since 1970-01-01).
-fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = (y - era * 400) as u64;
-    let m = month as u64;
-    let d = day as u64;
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + (doe as i64) - 719_468
+    crate::util::parse_iso8601_unix(s)
 }
 
 // ============================================================================
@@ -1275,47 +1269,7 @@ pub fn load_monitor_store(path: &Path) -> Result<RepoMonitorStore, CoreError> {
 pub fn save_monitor_store(path: &Path, store: &RepoMonitorStore) -> Result<(), CoreError> {
     let content = candypack::json::to_string_pretty(store)
         .map_err(|e| CoreError::SerializeConfig(e.to_string()))?;
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent).map_err(|source| CoreError::Io {
-            path: parent.to_path_buf(),
-            source,
-        })?;
-    }
-    let tmp_name = format!(".repo_monitor-{}.tmp", std::process::id());
-    let tmp_path = path.with_file_name(tmp_name);
-    {
-        let mut file = std::fs::File::create(&tmp_path).map_err(|source| CoreError::Io {
-            path: tmp_path.clone(),
-            source,
-        })?;
-        file.write_all(content.as_bytes())
-            .map_err(|source| CoreError::Io {
-                path: tmp_path.clone(),
-                source,
-            })?;
-        file.sync_all().map_err(|source| CoreError::Io {
-            path: tmp_path.clone(),
-            source,
-        })?;
-    }
-    if let Err(err) = std::fs::rename(&tmp_path, path) {
-        if path.exists() {
-            let _ = std::fs::remove_file(path);
-            std::fs::rename(&tmp_path, path).map_err(|source| CoreError::Io {
-                path: path.to_path_buf(),
-                source,
-            })?;
-        } else {
-            let _ = std::fs::remove_file(&tmp_path);
-            return Err(CoreError::Io {
-                path: path.to_path_buf(),
-                source: err,
-            });
-        }
-    }
-    Ok(())
+    crate::util::atomic_write(path, content.as_bytes())
 }
 
 #[cfg(test)]

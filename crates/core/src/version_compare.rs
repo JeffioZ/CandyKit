@@ -131,7 +131,7 @@ pub fn clean_installed_name<'a>(
     auto_note_name: Option<&str>,
 ) -> &'a str {
     let name = raw.trim();
-    let Some(space) = name.rfind(char::is_whitespace) else {
+    let Some((space, ch)) = name.char_indices().rev().find(|&(_, c)| c.is_whitespace()) else {
         return name;
     };
     let prefix = name[..space].trim_end();
@@ -140,7 +140,7 @@ pub fn clean_installed_name<'a>(
     if !matches_repo && !matches_note {
         return name;
     }
-    let version = &name[space + 1..];
+    let version = &name[space + ch.len_utf8()..];
     if display_version(version)
         .chars()
         .next()
@@ -171,10 +171,14 @@ pub fn matches_tag(remote: &str, local: &str) -> bool {
 }
 
 /// Pre-comparison normalization: strip leading `v`/`V`, `_` -> `-`, drop `+build`.
-fn normalize(version: &str) -> String {
+fn normalize(version: &str) -> std::borrow::Cow<'_, str> {
     let base = display_version(version);
     let without_build = base.split('+').next().unwrap_or(base);
-    without_build.replace('_', "-")
+    if without_build.contains('_') {
+        std::borrow::Cow::Owned(without_build.replace('_', "-"))
+    } else {
+        std::borrow::Cow::Borrowed(without_build)
+    }
 }
 
 /// Returns true if the version has a prerelease suffix (e.g. `-alpha.1`, `-beta.2`, `-rc.5`).
@@ -182,8 +186,8 @@ pub fn is_prerelease(version: &str) -> bool {
     let normalized = normalize(version);
     let base = split_git_describe(&normalized)
         .map(|d| d.base)
-        .unwrap_or(normalized);
-    parse(&base, false).is_some_and(|(_, pre)| !pre.is_empty())
+        .unwrap_or(&normalized);
+    parse(base, false).is_some_and(|(_, pre)| !pre.is_empty())
 }
 
 /// Returns true if the string starts with a recognizable numeric version (including `git describe`).
@@ -194,8 +198,8 @@ pub fn is_comparable_format(raw: &str) -> bool {
     }
     let base = split_git_describe(&normalized)
         .map(|d| d.base)
-        .unwrap_or(normalized);
-    parse(&base, false).is_some()
+        .unwrap_or(&normalized);
+    parse(base, false).is_some()
 }
 
 /// Returns true for non-numeric rolling tags (e.g. `beta`, `nightly`, `canary`, `latest`).
@@ -204,7 +208,10 @@ pub fn is_rolling_tag(tag_name: &str, prerelease: bool) -> bool {
     if trimmed.is_empty() || is_comparable_format(trimmed) {
         return false;
     }
-    prerelease || ROLLING_TAG_NAMES.contains(&trimmed.to_ascii_lowercase().as_str())
+    prerelease
+        || ROLLING_TAG_NAMES
+            .iter()
+            .any(|&r| trimmed.eq_ignore_ascii_case(r))
 }
 
 /// When `tag_name` is a non-numeric rolling tag, conservatively extracts a real
@@ -225,32 +232,38 @@ pub fn resolve_comparable_version(
     }
     for asset in asset_names {
         let cleaned = strip_asset_decorations(asset);
-        if let Some(ver) = extract_version_from_text(&cleaned) {
+        if let Some(ver) = extract_version_from_text(cleaned) {
             return Some(ver);
         }
     }
     None
 }
 
-fn strip_asset_decorations(asset_name: &str) -> String {
-    let mut s = asset_name.trim().to_string();
-    let lower = s.to_ascii_lowercase();
+#[inline]
+fn ends_with_ignore_ascii_case(haystack: &str, suffix: &str) -> bool {
+    haystack.len() >= suffix.len()
+        && haystack
+            .as_bytes()
+            .get(haystack.len() - suffix.len()..)
+            .is_some_and(|tail| tail.eq_ignore_ascii_case(suffix.as_bytes()))
+}
+
+fn strip_asset_decorations(asset_name: &str) -> &str {
+    let mut s = asset_name.trim();
     for ext in ASSET_EXT_SUFFIXES {
-        if lower.ends_with(ext) {
-            let new_len = s.len().saturating_sub(ext.len());
-            s.truncate(new_len);
+        if ends_with_ignore_ascii_case(s, ext) {
+            s = &s[..s.len() - ext.len()];
             break;
         }
     }
     loop {
-        let lower_now = s.to_ascii_lowercase();
         let mut stripped = false;
         for qual in ASSET_TRAILING_QUALIFIERS {
             let needed = qual.len() + 1;
-            if lower_now.len() > needed && lower_now.ends_with(qual) {
-                let sep = lower_now.as_bytes()[lower_now.len() - needed];
+            if s.len() > needed && ends_with_ignore_ascii_case(s, qual) {
+                let sep = s.as_bytes()[s.len() - needed];
                 if sep == b'-' || sep == b'_' {
-                    s.truncate(s.len() - needed);
+                    s = &s[..s.len() - needed];
                     stripped = true;
                     break;
                 }
@@ -371,39 +384,38 @@ pub fn compare(remote: &str, local: &str) -> Option<i32> {
         return Some(0);
     }
     let normalized_remote = normalize(remote);
-    let normalized_local = strip_trailing_packaging_words(&normalize(local));
-    if normalized_remote == normalized_local {
+    let normalized_local_raw = normalize(local);
+    let normalized_local = strip_trailing_packaging_words(&normalized_local_raw);
+    if normalized_remote.as_ref() == normalized_local {
         return Some(0);
     }
 
     let remote_describe = split_git_describe(&normalized_remote);
-    let local_describe = split_git_describe(&normalized_local);
+    let local_describe = split_git_describe(normalized_local);
     if remote_describe.is_some() || local_describe.is_some() {
         let r_base = remote_describe
             .as_ref()
-            .map_or(normalized_remote.as_str(), |d| d.base.as_str());
-        let l_base = local_describe
-            .as_ref()
-            .map_or(normalized_local.as_str(), |d| d.base.as_str());
+            .map_or(normalized_remote.as_ref(), |d| d.base);
+        let l_base = local_describe.as_ref().map_or(normalized_local, |d| d.base);
         let base_cmp = compare_core(r_base, l_base)?;
         if base_cmp != 0 {
             return Some(base_cmp);
         }
-        let r_commits = remote_describe.as_ref().map_or("0", |d| d.commits.as_str());
-        let l_commits = local_describe.as_ref().map_or("0", |d| d.commits.as_str());
+        let r_commits = remote_describe.as_ref().map_or("0", |d| d.commits);
+        let l_commits = local_describe.as_ref().map_or("0", |d| d.commits);
         let commit_cmp = compare_numeric_strings(r_commits, l_commits);
         if commit_cmp != 0 {
             return Some(commit_cmp);
         }
         if let (Some(rd), Some(ld)) = (&remote_describe, &local_describe)
-            && rd.hash != ld.hash
+            && !rd.hash.eq_ignore_ascii_case(ld.hash)
         {
             return None;
         }
         return Some(0);
     }
 
-    compare_core(&normalized_remote, &normalized_local)
+    compare_core(&normalized_remote, normalized_local)
 }
 
 /// Compares `remote` against an installed `local` version, additionally allowing
@@ -421,22 +433,27 @@ pub fn compare_installed(remote: &str, local: &str) -> Option<i32> {
 /// or `git describe` with identical base and commit count), returns
 /// `Some((remote_hash, local_hash))` for GitHub Compare API resolution.
 pub fn comparable_commit_hashes(remote: &str, local: &str) -> Option<(String, String)> {
-    if compare(remote, local).is_some() {
+    if matches_tag(remote, local) {
         return None;
     }
     let normalized_remote = normalize(remote);
-    let normalized_local = strip_trailing_packaging_words(&normalize(local));
+    let normalized_local_raw = normalize(local);
+    let normalized_local = strip_trailing_packaging_words(&normalized_local_raw);
+    if normalized_remote.as_ref() == normalized_local {
+        return None;
+    }
+
     let remote_describe = split_git_describe(&normalized_remote);
-    let local_describe = split_git_describe(&normalized_local);
+    let local_describe = split_git_describe(normalized_local);
 
     if let (Some(rd), Some(ld)) = (&remote_describe, &local_describe) {
-        if compare_core(&rd.base, &ld.base) == Some(0)
-            && compare_numeric_strings(&rd.commits, &ld.commits) == 0
-            && rd.hash != ld.hash
-            && is_git_sha(&rd.hash)
-            && is_git_sha(&ld.hash)
+        if compare_core(rd.base, ld.base) == Some(0)
+            && compare_numeric_strings(rd.commits, ld.commits) == 0
+            && !rd.hash.eq_ignore_ascii_case(ld.hash)
+            && is_git_sha_ignore_case(rd.hash)
+            && is_git_sha_ignore_case(ld.hash)
         {
-            return Some((rd.hash.clone(), ld.hash.clone()));
+            return Some((rd.hash.to_ascii_lowercase(), ld.hash.to_ascii_lowercase()));
         }
         return None;
     }
@@ -445,7 +462,7 @@ pub fn comparable_commit_hashes(remote: &str, local: &str) -> Option<(String, St
     }
 
     let (r_main, r_pre) = parse(&normalized_remote, false)?;
-    let (l_main, l_pre) = parse(&normalized_local, true)?;
+    let (l_main, l_pre) = parse(normalized_local, true)?;
     if !different_commit_hashes(&r_main, &l_main) {
         return None;
     }
@@ -454,10 +471,18 @@ pub fn comparable_commit_hashes(remote: &str, local: &str) -> Option<(String, St
     if r_hash == l_hash || !is_git_sha(&r_hash) || !is_git_sha(&l_hash) {
         return None;
     }
-    if r_pre != l_pre {
+    if !slice_eq_ignore_ascii_case(&r_pre, &l_pre) {
         return None;
     }
     Some((r_hash, l_hash))
+}
+
+#[inline]
+fn slice_eq_ignore_ascii_case(a: &[&str], b: &[&str]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b.iter())
+            .all(|(x, y)| x.eq_ignore_ascii_case(y))
 }
 
 fn compare_core(normalized_remote: &str, normalized_local: &str) -> Option<i32> {
@@ -473,7 +498,9 @@ fn compare_core(normalized_remote: &str, normalized_local: &str) -> Option<i32> 
     if main_cmp != 0 {
         return Some(main_cmp);
     }
-    if (is_opaque_channel(&r_pre) || is_opaque_channel(&l_pre)) && r_pre != l_pre {
+    if (is_opaque_channel(&r_pre) || is_opaque_channel(&l_pre))
+        && !slice_eq_ignore_ascii_case(&r_pre, &l_pre)
+    {
         return None;
     }
     match (r_pre.is_empty(), l_pre.is_empty()) {
@@ -484,13 +511,13 @@ fn compare_core(normalized_remote: &str, normalized_local: &str) -> Option<i32> 
     }
 }
 
-struct GitDescribe {
-    base: String,
-    commits: String,
-    hash: String,
+struct GitDescribe<'a> {
+    base: &'a str,
+    commits: &'a str,
+    hash: &'a str,
 }
 
-fn split_git_describe(normalized: &str) -> Option<GitDescribe> {
+fn split_git_describe(normalized: &str) -> Option<GitDescribe<'_>> {
     // Pattern: ^(.+)-(\d+)-g([0-9a-fA-F]{7,40})$
     let g_idx = normalized.rfind("-g")?;
     let hash_raw = &normalized[g_idx + 2..];
@@ -511,18 +538,36 @@ fn split_git_describe(normalized: &str) -> Option<GitDescribe> {
     let commits = commits_raw.trim_start_matches('0');
     let commits = if commits.is_empty() { "0" } else { commits };
     Some(GitDescribe {
-        base: base.to_string(),
-        commits: commits.to_string(),
-        hash: hash_raw.to_ascii_lowercase(),
+        base,
+        commits,
+        hash: hash_raw,
     })
 }
 
+#[inline]
 fn is_packaging_word(word: &str) -> bool {
-    let lower = word.to_ascii_lowercase();
-    PACKAGING_WORDS.contains(&lower.as_str())
+    PACKAGING_WORDS.iter().any(|&w| word.eq_ignore_ascii_case(w))
 }
 
-fn strip_trailing_packaging_words(version: &str) -> String {
+fn strip_whitespace_packaging_words(version: &str) -> &str {
+    if !version.chars().any(char::is_whitespace) {
+        return version;
+    }
+    let mut parts = version.split_whitespace();
+    let Some(first) = parts.next() else {
+        return version;
+    };
+    let mut has_tail = false;
+    for p in parts {
+        has_tail = true;
+        if !is_packaging_word(p) {
+            return version;
+        }
+    }
+    if has_tail { first } else { version }
+}
+
+fn strip_trailing_packaging_words(version: &str) -> &str {
     // Strip trailing parenthesized build/commit notes like `2.8.5 (e57fb9d7d)` (e.g. MPC-HC).
     let version = if let Some(open) = version.find(" (")
         && version.ends_with(')')
@@ -532,16 +577,7 @@ fn strip_trailing_packaging_words(version: &str) -> String {
         version
     };
 
-    let mut token = if version.chars().any(char::is_whitespace) {
-        let parts: Vec<&str> = version.split_whitespace().collect();
-        if parts.len() > 1 && parts[1..].iter().all(|p| is_packaging_word(p)) {
-            parts[0].to_string()
-        } else {
-            version.to_string()
-        }
-    } else {
-        version.to_string()
-    };
+    let mut token = strip_whitespace_packaging_words(version);
 
     while let Some(dash) = token.rfind('-') {
         if dash == 0 {
@@ -549,7 +585,7 @@ fn strip_trailing_packaging_words(version: &str) -> String {
         }
         let tail = &token[dash + 1..];
         if is_packaging_word(tail) {
-            token.truncate(dash);
+            token = &token[..dash];
         } else {
             break;
         }
@@ -585,10 +621,12 @@ fn strip_leading_channel_label(raw: &str) -> Option<&str> {
 }
 
 fn is_prerelease_stage(segment: &str) -> bool {
-    let lower = segment.to_ascii_lowercase();
+    let bytes = segment.as_bytes();
     for stage in PRERELEASE_STAGES {
-        if let Some(rem) = lower.strip_prefix(stage)
-            && rem.bytes().all(|b| b.is_ascii_digit())
+        let sb = stage.as_bytes();
+        if bytes.len() >= sb.len()
+            && bytes[..sb.len()].eq_ignore_ascii_case(sb)
+            && bytes[sb.len()..].iter().all(u8::is_ascii_digit)
         {
             return true;
         }
@@ -610,7 +648,12 @@ fn is_git_sha(s: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn different_commit_hashes(remote: &[String], local: &[String]) -> bool {
+fn is_git_sha_ignore_case(s: &str) -> bool {
+    let len = s.len();
+    (7..=40).contains(&len) && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn different_commit_hashes(remote: &[&str], local: &[&str]) -> bool {
     let r = drop_trailing_hashes(remote);
     let l = drop_trailing_hashes(local);
     if r.len() == remote.len() || l.len() == local.len() || r.is_empty() || l.is_empty() {
@@ -619,27 +662,25 @@ fn different_commit_hashes(remote: &[String], local: &[String]) -> bool {
     if r.len() != l.len() {
         return false;
     }
-    r.iter()
-        .zip(l.iter())
-        .all(|(a, b)| compare_segment(a, b) == 0)
+    if !r.iter().zip(l.iter()).all(|(a, b)| compare_segment(a, b) == 0) {
+        return false;
+    }
+    let r_tail = &remote[r.len()..];
+    let l_tail = &local[l.len()..];
+    !slice_eq_ignore_ascii_case(r_tail, l_tail)
 }
 
-fn drop_trailing_hashes(segments: &[String]) -> &[String] {
+fn drop_trailing_hashes<'a>(segments: &'a [&'a str]) -> &'a [&'a str] {
     let mut end = segments.len();
-    while end > 0 && is_commit_hash_segment(&segments[end - 1]) {
+    while end > 0 && is_commit_hash_segment(segments[end - 1]) {
         end -= 1;
     }
     &segments[..end]
 }
 
-fn parse(version: &str, drop_packaging: bool) -> Option<(Vec<String>, Vec<String>)> {
-    let token: &str = if drop_packaging && version.chars().any(char::is_whitespace) {
-        let parts: Vec<&str> = version.split_whitespace().collect();
-        if parts.len() > 1 && parts[1..].iter().all(|p| is_packaging_word(p)) {
-            parts[0]
-        } else {
-            version
-        }
+fn parse(version: &str, drop_packaging: bool) -> Option<(Vec<&str>, Vec<&str>)> {
+    let token: &str = if drop_packaging {
+        strip_whitespace_packaging_words(version)
     } else {
         version
     };
@@ -655,27 +696,22 @@ fn parse(version: &str, drop_packaging: bool) -> Option<(Vec<String>, Vec<String
         return None;
     }
     let pre = pre_raw.trim_matches(|c: char| c == '.' || c == ' ');
-    let main_parts: Vec<String> = main
-        .split('.')
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-        .collect();
+    let main_parts: Vec<&str> = main.split('.').filter(|s| !s.is_empty()).collect();
     if main_parts.is_empty() {
         return None;
     }
-    let pre_parts: Vec<String> = if pre.is_empty() {
+    let pre_parts: Vec<&str> = if pre.is_empty() {
         Vec::new()
     } else {
         pre.split('.')
             .filter(|s| !s.is_empty())
             .filter(|s| !drop_packaging || !is_packaging_word(s))
-            .map(ToString::to_string)
             .collect()
     };
     Some((main_parts, pre_parts))
 }
 
-fn is_opaque_channel(pre: &[String]) -> bool {
+fn is_opaque_channel(pre: &[&str]) -> bool {
     let Some(first) = pre.first() else {
         return false;
     };
@@ -696,11 +732,11 @@ fn compare_numeric_strings(a: &str, b: &str) -> i32 {
     }
 }
 
-fn compare_lists(a: &[String], b: &[String], pad_zero: bool) -> i32 {
+fn compare_lists(a: &[&str], b: &[&str], pad_zero: bool) -> i32 {
     let size = a.len().max(b.len());
     for i in 0..size {
-        let x = a.get(i).map(String::as_str);
-        let y = b.get(i).map(String::as_str);
+        let x = a.get(i).copied();
+        let y = b.get(i).copied();
         if !pad_zero && (x.is_none() || y.is_none()) {
             return match a.len().cmp(&b.len()) {
                 std::cmp::Ordering::Less => -1,
@@ -724,7 +760,7 @@ enum Token<'a> {
 
 fn tokenize(segment: &str) -> Vec<Token<'_>> {
     let bytes = segment.as_bytes();
-    let mut tokens = Vec::new();
+    let mut tokens = Vec::with_capacity(2);
     let mut i = 0;
     while i < bytes.len() {
         let digit = bytes[i].is_ascii_digit();
@@ -746,9 +782,24 @@ fn tokenize(segment: &str) -> Vec<Token<'_>> {
     tokens
 }
 
+#[inline]
+fn cmp_ignore_ascii_case(a: &str, b: &str) -> std::cmp::Ordering {
+    a.bytes()
+        .map(|c| c.to_ascii_lowercase())
+        .cmp(b.bytes().map(|c| c.to_ascii_lowercase()))
+}
+
 fn compare_segment(x: &str, y: &str) -> i32 {
     if x.eq_ignore_ascii_case(y) {
         return 0;
+    }
+    // Fast path for pure ASCII numeric segments (the vast majority of SemVer/CalVer parts).
+    if !x.is_empty()
+        && !y.is_empty()
+        && x.bytes().all(|b| b.is_ascii_digit())
+        && y.bytes().all(|b| b.is_ascii_digit())
+    {
+        return compare_numeric_strings(x, y);
     }
     let xt = tokenize(x);
     let yt = tokenize(y);
@@ -785,7 +836,7 @@ fn compare_segment(x: &str, y: &str) -> i32 {
                 }
             }
             (Some(Token::Alpha(av)), Some(Token::Alpha(bv))) => {
-                let cmp = av.to_ascii_lowercase().cmp(&bv.to_ascii_lowercase());
+                let cmp = cmp_ignore_ascii_case(av, bv);
                 if cmp != std::cmp::Ordering::Equal {
                     return if cmp == std::cmp::Ordering::Less {
                         -1

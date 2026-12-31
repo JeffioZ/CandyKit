@@ -125,19 +125,16 @@ fn trigger_check(force_all: bool) {
     if !store::manifest_path().exists() {
         return;
     }
-    if RUNNING
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
+    let Some(guard) = crate::app::tasks::RunningGuard::try_acquire(&RUNNING) else {
         return;
-    }
+    };
 
     let cfg = crate::cfg_map(|c| c.hosts.clone());
     AppRuntime::global()
         .tasks()
         .spawn_latest(SLOT_HOSTS_BG_REFRESH, move |_token| {
+            let _guard = guard;
             run_bg_refresh(&cfg, force_all);
-            RUNNING.store(false, Ordering::SeqCst);
         });
 }
 

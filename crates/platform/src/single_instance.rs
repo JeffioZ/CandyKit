@@ -2,7 +2,8 @@
 //! compatibility removed in v4).
 
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, GetLastError, HANDLE,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, GetLastError,
+    HANDLE,
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
@@ -53,6 +54,8 @@ fn running_named(name: &str) -> Result<bool, String> {
             Ok(true)
         }
         Err(err) if err.code() == ERROR_FILE_NOT_FOUND.to_hresult() => Ok(false),
+        // Mutex exists in an elevated instance; non-elevated callers receive ACCESS_DENIED.
+        Err(err) if err.code() == ERROR_ACCESS_DENIED.to_hresult() => Ok(true),
         Err(err) => Err(err.to_string()),
     }
 }

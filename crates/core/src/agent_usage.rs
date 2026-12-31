@@ -245,7 +245,14 @@ pub struct AgentUsageStore {
 impl AgentUsageStore {
     /// Returns the most recently updated snapshot for `id`.
     pub fn get(&self, id: AgentProviderId) -> Option<&ProviderSnapshot> {
-        self.snapshots_for(id).into_iter().next()
+        self.snapshots
+            .values()
+            .filter(|s| s.id == id)
+            .max_by(|a, b| {
+                a.updated_at_unix
+                    .cmp(&b.updated_at_unix)
+                    .then_with(|| b.account.cmp(&a.account))
+            })
     }
 
     /// Returns all cached account snapshots for `id`, newest updated first.
@@ -283,17 +290,22 @@ impl AgentUsageStore {
         enabled: &[AgentProviderId],
         limit: usize,
     ) -> Vec<&ProviderSnapshot> {
-        let mut list: Vec<(u8, usize, &ProviderSnapshot)> = Vec::new();
+        let mut list: Vec<(u8, usize, i64, &ProviderSnapshot)> = Vec::new();
         for (ord, &id) in enabled.iter().enumerate() {
             if id.is_probe_only() {
                 continue;
             }
-            for snap in self.snapshots_for(id) {
-                list.push((snap.primary_remain_pct(), ord, snap));
+            for snap in self.snapshots.values().filter(|s| s.id == id) {
+                list.push((snap.primary_remain_pct(), ord, snap.updated_at_unix, snap));
             }
         }
-        list.sort_by_key(|(pct, ord, _)| (*pct, *ord));
-        list.into_iter().take(limit).map(|(_, _, s)| s).collect()
+        list.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| a.1.cmp(&b.1))
+                .then_with(|| b.2.cmp(&a.2))
+                .then_with(|| a.3.account.cmp(&b.3.account))
+        });
+        list.into_iter().take(limit).map(|(_, _, _, s)| s).collect()
     }
 
     /// Returns up to `limit` enabled providers ordered by lowest remaining percentage first.
@@ -316,15 +328,15 @@ impl AgentUsageStore {
         list.into_iter().take(limit).map(|(_, _, id)| id).collect()
     }
 
-    /// Aggregates USD-denominated local/API usage across enabled providers.
+    /// Aggregates USD-denominated local/API usage across all accounts of enabled providers.
     pub fn aggregate_usd_usage(&self, enabled: &[AgentProviderId], week: bool) -> (u64, f64) {
         let mut tokens = 0u64;
         let mut cost = 0.0f64;
-        for &id in enabled {
-            if let Some(snap) = self.get(id)
-                && snap.currency_usd
-                && let Some(u) = &snap.usage
-            {
+        for snap in self.snapshots.values() {
+            if !enabled.contains(&snap.id) || !snap.currency_usd {
+                continue;
+            }
+            if let Some(u) = &snap.usage {
                 if week {
                     tokens = tokens.saturating_add(u.week_tokens);
                     cost += u.week_cost_usd;
@@ -339,10 +351,9 @@ impl AgentUsageStore {
 
     /// Count of cached snapshots across enabled providers currently flagged as `Low`.
     pub fn low_count(&self, enabled: &[AgentProviderId]) -> usize {
-        enabled
-            .iter()
-            .flat_map(|&id| self.snapshots_for(id))
-            .filter(|s| s.status == ProviderStatus::Low)
+        self.snapshots
+            .values()
+            .filter(|s| s.status == ProviderStatus::Low && enabled.contains(&s.id))
             .count()
     }
 }
@@ -391,14 +402,14 @@ pub fn format_usd(cost: f64) -> String {
 
 /// Compact countdown formatting (`1h 12m`, `45m`, `3d`, `<1m`).
 pub fn format_countdown(reset_at_unix: i64, now_unix: i64) -> String {
-    let diff = reset_at_unix - now_unix;
+    let diff = reset_at_unix.saturating_sub(now_unix);
     if diff <= 0 {
         return "0m".to_string();
     }
     if diff < 60 {
         return "<1m".to_string();
     }
-    let mins = (diff + 59) / 60;
+    let mins = diff.saturating_add(59) / 60;
     if mins < 60 {
         format!("{mins}m")
     } else if mins < 24 * 60 {
@@ -410,65 +421,14 @@ pub fn format_countdown(reset_at_unix: i64, now_unix: i64) -> String {
             format!("{h}h {m}m")
         }
     } else {
-        let d = (mins + 12 * 60) / (24 * 60);
+        let d = mins.saturating_add(12 * 60) / (24 * 60);
         format!("{d}d")
     }
 }
 
-/// Minimal RFC-3339 / ISO-8601 UTC timestamp parser (`YYYY-MM-DDTHH:MM:SS(.fff)?(Z|+00:00)`).
+/// RFC-3339 / ISO-8601 timestamp parser (`YYYY-MM-DDTHH:MM:SS(.fff)?(Z|+HH:MM)`).
 pub fn parse_iso8601_unix(s: &str) -> Option<i64> {
-    let s = s.trim();
-    if s.len() < 19 {
-        return None;
-    }
-    let b = s.as_bytes();
-    if b[4] != b'-'
-        || b[7] != b'-'
-        || (b[10] != b'T' && b[10] != b' ')
-        || b[13] != b':'
-        || b[16] != b':'
-    {
-        return None;
-    }
-    let year: i64 = s[0..4].parse().ok()?;
-    let month: i64 = s[5..7].parse().ok()?;
-    let day: i64 = s[8..10].parse().ok()?;
-    let hour: i64 = s[11..13].parse().ok()?;
-    let min: i64 = s[14..16].parse().ok()?;
-    let sec: i64 = s[17..19].parse().ok()?;
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || min > 59 || sec > 60 {
-        return None;
-    }
-    // Howard Hinnant's civil-to-days algorithm.
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y.rem_euclid(400);
-    let m = month;
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146097 + doe - 719468;
-    let mut unix = days * 86400 + hour * 3600 + min * 60 + sec;
-
-    // Optional timezone offset after seconds/fractional seconds (e.g. +08:00 / -05:00).
-    let rest = &s[19..];
-    let tz_start = rest.find(['Z', 'z', '+', '-']);
-    if let Some(idx) = tz_start {
-        let tz = &rest[idx..];
-        let tb = tz.as_bytes();
-        if (tb[0] == b'+' || tb[0] == b'-')
-            && tz.len() >= 6
-            && tb[3] == b':'
-            && let (Ok(th), Ok(tm)) = (tz[1..3].parse::<i64>(), tz[4..6].parse::<i64>())
-        {
-            let offset = (th * 3600) + (tm * 60);
-            if tb[0] == b'+' {
-                unix -= offset;
-            } else {
-                unix += offset;
-            }
-        }
-    }
-    Some(unix)
+    crate::util::parse_iso8601_unix(s)
 }
 
 /// Decodes a Base64URL string (with or without padding) into raw bytes.
@@ -858,7 +818,8 @@ pub fn parse_deepseek_balance_json(body: &str) -> Result<Vec<QuotaWindow>, Strin
 
     let currency = json_str(info, "currency").unwrap_or("CNY");
     let total_str = json_str(info, "total_balance").unwrap_or("0");
-    let total: f64 = total_str.parse().unwrap_or(0.0);
+    let parsed: f64 = total_str.parse().unwrap_or(0.0);
+    let total = if parsed.is_finite() { parsed } else { 0.0 };
     let symbol = if currency == "USD" { "$" } else { "¥" };
     let remain_pct = if total <= 0.0 {
         0
@@ -878,6 +839,14 @@ pub fn parse_deepseek_balance_json(body: &str) -> Result<Vec<QuotaWindow>, Strin
     }])
 }
 
+#[inline]
+fn contains_ascii_ci(haystack: &str, needle: &[u8]) -> bool {
+    haystack
+        .as_bytes()
+        .windows(needle.len())
+        .any(|w| w.eq_ignore_ascii_case(needle))
+}
+
 /// Conservative USD cost estimate for local JSONL token usage.
 pub fn estimate_model_cost_usd(
     model: &str,
@@ -886,17 +855,19 @@ pub fn estimate_model_cost_usd(
     cache_read_tokens: u64,
     cache_create_tokens: u64,
 ) -> f64 {
-    let m = model.to_ascii_lowercase();
     // (input $/1M, output $/1M, cache_read $/1M, cache_create $/1M)
-    let (in_p, out_p, cr_p, cc_p) = if m.contains("opus") {
+    let (in_p, out_p, cr_p, cc_p) = if contains_ascii_ci(model, b"opus") {
         (15.0, 75.0, 1.5, 18.75)
-    } else if m.contains("haiku") {
+    } else if contains_ascii_ci(model, b"haiku") {
         (0.8, 4.0, 0.08, 1.0)
-    } else if m.contains("claude") || m.contains("sonnet") {
+    } else if contains_ascii_ci(model, b"claude") || contains_ascii_ci(model, b"sonnet") {
         (3.0, 15.0, 0.3, 3.75)
-    } else if m.contains("o4-mini") || m.contains("mini") {
+    } else if contains_ascii_ci(model, b"o4-mini") || contains_ascii_ci(model, b"mini") {
         (1.1, 4.4, 0.275, 1.1)
-    } else if m.contains("codex") || m.contains("gpt-5") || m.contains("gpt-4") {
+    } else if contains_ascii_ci(model, b"codex")
+        || contains_ascii_ci(model, b"gpt-5")
+        || contains_ascii_ci(model, b"gpt-4")
+    {
         (2.5, 10.0, 0.625, 2.5)
     } else {
         (2.0, 8.0, 0.2, 2.0)

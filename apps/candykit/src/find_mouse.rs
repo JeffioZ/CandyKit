@@ -255,6 +255,8 @@ pub fn create() {
         .spawn(move || overlay_thread_main(HANDLE(ev_raw as *mut _)))
         .is_err()
     {
+        WAKE_EVENT.store(0, Ordering::Release);
+        let _ = unsafe { windows::Win32::Foundation::CloseHandle(event) };
         WORKER_STARTED.store(false, Ordering::SeqCst);
     }
 }
@@ -314,6 +316,9 @@ fn wait_vsync() {
 
 fn overlay_thread_main(wake_event: HANDLE) {
     let Some(hwnd) = create_overlay_hwnd() else {
+        WAKE_EVENT.store(0, Ordering::Release);
+        let _ = unsafe { windows::Win32::Foundation::CloseHandle(wake_event) };
+        WORKER_STARTED.store(false, Ordering::SeqCst);
         return;
     };
     let mut rstate = RenderState::default();

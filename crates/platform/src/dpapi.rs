@@ -3,7 +3,6 @@
 //!
 //! Plaintext secrets are never written to `config.toml` or logs.
 
-use std::io::Write;
 use std::path::Path;
 
 use windows::Win32::Foundation::{HLOCAL, LocalFree};
@@ -98,8 +97,11 @@ pub fn unprotect_bytes(ciphertext: &[u8], entropy: Option<&[u8]>) -> Result<Vec<
         }
         let slice = std::slice::from_raw_parts(output.pbData, output.cbData as usize);
         let result = slice.to_vec();
-        // Zero out plaintext buffer before freeing.
-        std::ptr::write_bytes(output.pbData, 0, output.cbData as usize);
+        // Volatile byte zeroing + compiler fence prevents LLVM dead-store elimination.
+        for i in 0..(output.cbData as usize) {
+            std::ptr::write_volatile(output.pbData.add(i), 0);
+        }
+        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
         let _ = LocalFree(Some(HLOCAL(output.pbData.cast())));
         Ok(result)
     }
@@ -116,30 +118,8 @@ pub fn save_dpapi_secret(path: &Path, secret: &str, entropy: Option<&[u8]>) -> R
         return Ok(());
     }
     let encrypted = protect_bytes(trimmed.as_bytes(), entropy)?;
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent).map_err(|e| format!("create dir failed: {e}"))?;
-    }
-    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = path.with_file_name(format!(".token-{}-{seq}.tmp", std::process::id()));
-    {
-        let mut f = std::fs::File::create(&tmp).map_err(|e| format!("create temp failed: {e}"))?;
-        f.write_all(&encrypted)
-            .map_err(|e| format!("write temp failed: {e}"))?;
-        let _ = f.sync_all();
-    }
-    if let Err(err) = std::fs::rename(&tmp, path) {
-        if path.exists() {
-            let _ = std::fs::remove_file(path);
-            std::fs::rename(&tmp, path).map_err(|e| format!("rename secret failed: {e}"))?;
-        } else {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(format!("rename secret failed: {err}"));
-        }
-    }
-    Ok(())
+    candykit_core::util::atomic_write(path, &encrypted)
+        .map_err(|e| format!("save secret failed: {e}"))
 }
 
 /// Loads and decrypts a DPAPI-encrypted UTF-8 secret from `path`.

@@ -85,11 +85,15 @@ impl TaskRunner {
         let bus = Arc::clone(&self.bus);
         let thread_name = format!("ck-task-{slot_name}");
 
-        let _ = std::thread::Builder::new()
+        let spawn_res = std::thread::Builder::new()
             .name(thread_name)
             .spawn(move || {
-                let result = work(worker_token.clone());
-                if !worker_token.is_cancelled() {
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    work(worker_token.clone())
+                }));
+                if let Ok(result) = result
+                    && !worker_token.is_cancelled()
+                {
                     bus.publish(AppEvent::TaskFinished {
                         slot: slot_name,
                         generation,
@@ -97,7 +101,30 @@ impl TaskRunner {
                     });
                 }
             });
+        if spawn_res.is_err() {
+            // Invalidate this generation so callers never wait on a dead thread.
+            token.current.fetch_add(1, Ordering::Relaxed);
+        }
 
         token
+    }
+}
+
+/// RAII guard that resets a static scheduler `RUNNING` flag even if the worker
+/// closure panics or returns early (and also on thread-spawn failure if moved
+/// into the closure).
+pub struct RunningGuard(&'static std::sync::atomic::AtomicBool);
+
+impl RunningGuard {
+    pub fn try_acquire(flag: &'static std::sync::atomic::AtomicBool) -> Option<Self> {
+        flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok()
+            .map(|_| Self(flag))
+    }
+}
+
+impl Drop for RunningGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
     }
 }

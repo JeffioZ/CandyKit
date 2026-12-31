@@ -47,16 +47,7 @@ pub fn preset_file_path(id: &str) -> PathBuf {
 }
 
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-    if let Err(err) = std::fs::rename(&tmp, path) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(err.to_string());
-    }
-    Ok(())
+    candykit_core::util::atomic_write(path, bytes).map_err(|e| e.to_string())
 }
 
 /// Loads presets, baseline backup, history, and trash from `<data_dir>/hosts/`.

@@ -265,6 +265,7 @@ struct UiaWorker {
     state: Mutex<UiaProbeState>,
     wake_worker: Condvar,
     wake_caller: Condvar,
+    spawned: std::sync::atomic::AtomicBool,
 }
 
 static UIA_WORKER: OnceLock<std::sync::Arc<UiaWorker>> = OnceLock::new();
@@ -281,9 +282,10 @@ fn uia_worker() -> &'static std::sync::Arc<UiaWorker> {
             }),
             wake_worker: Condvar::new(),
             wake_caller: Condvar::new(),
+            spawned: std::sync::atomic::AtomicBool::new(false),
         });
         let bg = std::sync::Arc::clone(&worker);
-        let _ = std::thread::Builder::new()
+        if std::thread::Builder::new()
             .name("uia-pw-probe".into())
             .spawn(move || {
                 unsafe {
@@ -315,7 +317,13 @@ fn uia_worker() -> &'static std::sync::Arc<UiaWorker> {
                     }
                     bg.wake_caller.notify_all();
                 }
-            });
+            })
+            .is_ok()
+        {
+            worker
+                .spawned
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
         worker
     })
 }
@@ -325,6 +333,9 @@ fn uia_worker() -> &'static std::sync::Arc<UiaWorker> {
 /// hidden STA UI thread or trigger re-entrant `RefCell` panics.
 fn uia_focused_is_password(fg_raw: isize, force_refresh: bool) -> bool {
     let w = uia_worker();
+    if !w.spawned.load(std::sync::atomic::Ordering::Acquire) {
+        return false;
+    }
     let mut st = w.state.lock().unwrap_or_else(|p| p.into_inner());
     let fresh = !force_refresh
         && st.last_fg == fg_raw

@@ -270,30 +270,8 @@ pub fn substitute_args(args: &str, path: &str) -> String {
 /// `%*` must occupy a whole argument; optional surrounding quotes are accepted.
 fn selection_args(args: &str, paths: &[String]) -> Option<String> {
     let first = paths.first()?;
-    let all = paths
-        .iter()
-        .map(|path| {
-            let mut quoted = String::from("\"");
-            let mut slashes = 0;
-            for ch in path.chars() {
-                if ch == '\\' {
-                    slashes += 1;
-                    continue;
-                }
-                quoted.extend(std::iter::repeat_n(
-                    '\\',
-                    if ch == '"' { slashes * 2 + 1 } else { slashes },
-                ));
-                quoted.push(ch);
-                slashes = 0;
-            }
-            quoted.extend(std::iter::repeat_n('\\', slashes * 2));
-            quoted.push('"');
-            quoted
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
-    let mut output = String::new();
+    let mut all_cache: Option<String> = None;
+    let mut output = String::with_capacity(args.len() + first.len());
     let mut rest = args;
     let mut boundary = true;
     let mut in_quotes = false;
@@ -311,7 +289,32 @@ fn selection_args(args: &str, paths: &[String]) -> Option<String> {
             if in_quotes || !boundary || tail.chars().next().is_some_and(|ch| !ch.is_whitespace()) {
                 return None;
             }
-            output.push_str(&all);
+            let all = all_cache.get_or_insert_with(|| {
+                let mut joined = String::new();
+                for (i, path) in paths.iter().enumerate() {
+                    if i > 0 {
+                        joined.push(' ');
+                    }
+                    joined.push('"');
+                    let mut bs = 0usize;
+                    for ch in path.chars() {
+                        if ch == '\\' {
+                            bs += 1;
+                            continue;
+                        }
+                        joined.extend(std::iter::repeat_n(
+                            '\\',
+                            if ch == '"' { bs * 2 + 1 } else { bs },
+                        ));
+                        joined.push(ch);
+                        bs = 0;
+                    }
+                    joined.extend(std::iter::repeat_n('\\', bs * 2));
+                    joined.push('"');
+                }
+                joined
+            });
+            output.push_str(all);
             rest = tail;
             boundary = false;
             slashes = 0;
@@ -351,24 +354,47 @@ pub fn rule_selection_args(rule: &CtxRule, paths: &[String]) -> Option<String> {
     selection_args(&rule.args, paths)
 }
 
-/// Slugs a rule id into a registry-key-safe fragment.
+/// Slugs a rule id into a registry-key-safe ASCII fragment capped at `MAX_ID_LEN`.
 fn slug(id: &str) -> String {
-    let cleaned: String = id
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '-'
+    let mut out = String::with_capacity(id.len().min(MAX_ID_LEN));
+    let mut pending_dashes = 0usize;
+    for c in id.chars() {
+        let mapped = if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+            c
+        } else {
+            '-'
+        };
+        if mapped == '-' {
+            if !out.is_empty() {
+                pending_dashes += 1;
             }
-        })
-        .collect();
-    let cleaned = cleaned.trim_matches('-').to_string();
-    if cleaned.is_empty() {
-        String::new()
-    } else {
-        cleaned.chars().take(MAX_ID_LEN).collect()
+            continue;
+        }
+        if pending_dashes > 0 {
+            let take = pending_dashes.min(MAX_ID_LEN.saturating_sub(out.len()));
+            for _ in 0..take {
+                out.push('-');
+            }
+            pending_dashes = 0;
+        }
+        if out.len() >= MAX_ID_LEN {
+            break;
+        }
+        out.push(mapped);
     }
+    out
+}
+
+/// Truncates `seed` so `format!("{seed}-{suffix}")` never exceeds `MAX_ID_LEN`.
+fn suffixed_id(seed: &str, suffix: usize) -> String {
+    let suffix_str = format!("-{suffix}");
+    let max_seed = MAX_ID_LEN.saturating_sub(suffix_str.len());
+    let truncated = if seed.len() > max_seed {
+        seed[..max_seed].trim_end_matches('-')
+    } else {
+        seed
+    };
+    format!("{truncated}{suffix_str}")
 }
 
 /// Trims fields, repairs scopes and ids, and enforces the rule cap and
@@ -377,12 +403,13 @@ fn slug(id: &str) -> String {
 pub fn prepare_rules(rules: Vec<CtxRule>) -> (Vec<CtxRule>, Vec<CtxIssue>) {
     let mut issues = Vec::new();
     let mut prepared = Vec::with_capacity(rules.len());
-    let reserved_ids: Vec<String> = rules
+    let reserved_ids: std::collections::HashSet<String> = rules
         .iter()
-        .map(|r| slug(&r.id))
+        .map(|r| slug(&r.id).to_ascii_lowercase())
         .filter(|id| !id.is_empty())
         .collect();
-    let mut used_ids: Vec<String> = Vec::new();
+    let mut used_ids: std::collections::HashSet<String> =
+        std::collections::HashSet::with_capacity(rules.len());
     for (index, mut rule) in rules.into_iter().enumerate() {
         rule.title = rule.title.trim().to_string();
         rule.command = rule.command.trim().to_string();
@@ -399,29 +426,28 @@ pub fn prepare_rules(rules: Vec<CtxRule>) -> (Vec<CtxRule>, Vec<CtxIssue>) {
         } else {
             base.clone()
         };
-        let collides = |candidate: &str, used: &[String]| {
-            used.iter().any(|u| u.eq_ignore_ascii_case(candidate))
-                || reserved_ids
-                    .iter()
-                    .any(|r| r.eq_ignore_ascii_case(candidate))
+        let collides = |candidate: &str, used: &std::collections::HashSet<String>| {
+            let low = candidate.to_ascii_lowercase();
+            used.contains(&low) || reserved_ids.contains(&low)
         };
-        if base.is_empty() && collides(&id, &used_ids)
-            || !base.is_empty() && used_ids.iter().any(|u| u.eq_ignore_ascii_case(&id))
+        let id_low = id.to_ascii_lowercase();
+        if (base.is_empty() && (used_ids.contains(&id_low) || reserved_ids.contains(&id_low)))
+            || (!base.is_empty() && used_ids.contains(&id_low))
         {
             let seed = if base.is_empty() {
                 format!("rule{}", index + 1)
             } else {
                 base.clone()
             };
-            let mut suffix = 2;
-            id = format!("{seed}-{suffix}");
+            let mut suffix = 2usize;
+            id = suffixed_id(&seed, suffix);
             while collides(&id, &used_ids) {
                 suffix += 1;
-                id = format!("{seed}-{suffix}");
+                id = suffixed_id(&seed, suffix);
             }
         }
-        rule.id = id.clone();
-        used_ids.push(id);
+        used_ids.insert(id.to_ascii_lowercase());
+        rule.id = id;
         if !rule.separator {
             if rule_selection_args(&rule, &[String::from("sample")]).is_none() {
                 issues.push(CtxIssue {

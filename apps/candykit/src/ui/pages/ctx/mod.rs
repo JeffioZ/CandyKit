@@ -83,12 +83,13 @@ pub(crate) fn on_scan_finished(state: &mut UiState, items: Vec<ManagedEntry>, sh
     let count = items.len();
     state.ctx_mgr.items = items;
     // Prune stale queued HKLM patches if the entry vanished externally or
-    // already matches the target state on disk.
+    // already matches the target state on disk (check both main and by-extension lists).
     state.ctx_mgr.pending_hklm.retain(|patch| {
         state
             .ctx_mgr
             .items
             .iter()
+            .chain(state.ctx_mgr.ext_items.iter())
             .find(|e| e.id == patch.id)
             .is_some_and(|e| e.mode != patch.mode || e.title != patch.title)
     });

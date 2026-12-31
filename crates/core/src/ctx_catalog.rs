@@ -239,44 +239,46 @@ pub fn lookup_clsid(clsid: &str) -> Option<&'static KnownClsid> {
         .find(|entry| entry.clsid.eq_ignore_ascii_case(norm))
 }
 
+const BUILTIN_VERBS: &[&str] = &[
+    "open",
+    "opennew",
+    "opennewwindow",
+    "opennewprocess",
+    "edit",
+    "print",
+    "printto",
+    "find",
+    "explore",
+    "runas",
+    "runasuser",
+    "properties",
+    "cmd",
+    "powershell",
+    "pintohome",
+    "pintostartscreen",
+    "windows.modernshare",
+    "windows.powershell",
+    "updateencryption",
+    "manage",
+    "mount",
+    "eject",
+    "format",
+    "bitlocker",
+    "preview",
+    "setdesktopwallpaper",
+];
+
 /// Returns true if a registry key/verb name belongs to CandyKit (or legacy IdleTrigger)
 /// and must be excluded from System Context Menu Manager to avoid self-conflict.
 pub fn is_candykit_owned_key(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    lower.starts_with("candykit") || lower.starts_with("idletrigger")
+    let b = name.as_bytes();
+    (b.len() >= 8 && b[..8].eq_ignore_ascii_case(b"candykit"))
+        || (b.len() >= 11 && b[..11].eq_ignore_ascii_case(b"idletrigger"))
 }
 
 /// Returns true if a static verb name is a well-known Windows built-in verb.
 pub fn is_builtin_verb(verb: &str) -> bool {
-    matches!(
-        verb.to_ascii_lowercase().as_str(),
-        "open"
-            | "opennew"
-            | "opennewwindow"
-            | "opennewprocess"
-            | "edit"
-            | "print"
-            | "printto"
-            | "find"
-            | "explore"
-            | "runas"
-            | "runasuser"
-            | "properties"
-            | "cmd"
-            | "powershell"
-            | "pintohome"
-            | "pintostartscreen"
-            | "windows.modernshare"
-            | "windows.powershell"
-            | "updateencryption"
-            | "manage"
-            | "mount"
-            | "eject"
-            | "format"
-            | "bitlocker"
-            | "preview"
-            | "setdesktopwallpaper"
-    )
+    BUILTIN_VERBS.iter().any(|&v| verb.eq_ignore_ascii_case(v))
 }
 
 /// Classic shell scene roots scanned under `HKCU\Software\Classes` and
@@ -382,7 +384,7 @@ pub const COMMON_ALIASES: &[FriendlyAlias] = &[
         publisher_en: "Notepad++",
     },
     FriendlyAlias {
-        needle: "nppShell",
+        needle: "nppshell",
         title_zh: "使用 Notepad++ 编辑",
         title_en: "Edit with Notepad++",
         publisher_zh: "Notepad++",
@@ -432,16 +434,22 @@ pub const COMMON_ALIASES: &[FriendlyAlias] = &[
     },
 ];
 
+#[inline]
+fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
+    let nb = needle.as_bytes();
+    haystack
+        .as_bytes()
+        .windows(nb.len())
+        .any(|w| w.eq_ignore_ascii_case(nb))
+}
+
 pub fn lookup_alias(
     raw_key: &str,
     target_path: &str,
     lang: crate::i18n::Lang,
 ) -> Option<(&'static str, &'static str)> {
-    let k_low = raw_key.to_ascii_lowercase();
-    let p_low = target_path.to_ascii_lowercase();
     for item in COMMON_ALIASES {
-        let needle = item.needle.to_ascii_lowercase();
-        if k_low.contains(&needle) || p_low.contains(&needle) {
+        if contains_ascii_ci(raw_key, item.needle) || contains_ascii_ci(target_path, item.needle) {
             return Some(match lang {
                 crate::i18n::Lang::ZhCn => (item.title_zh, item.publisher_zh),
                 _ => (item.title_en, item.publisher_en),

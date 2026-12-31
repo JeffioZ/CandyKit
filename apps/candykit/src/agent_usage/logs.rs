@@ -88,44 +88,54 @@ fn scan_jsonl_tree(root: &Path, line_parser: LineParser) -> Option<TokenUsageSum
     }
 
     let mut total = TokenUsageSummary::default();
-    let mut cache = LOG_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-
-    for (path, mtime_secs, len) in files {
-        if let Some(hit) = cache.get(&path)
-            && hit.mtime_secs == mtime_secs
-            && hit.len == len
-            && hit.day_bucket == day_bucket
-        {
-            total.today_tokens = total.today_tokens.saturating_add(hit.today_tokens);
-            total.today_cost_usd += hit.today_cost;
-            total.week_tokens = total.week_tokens.saturating_add(hit.week_tokens);
-            total.week_cost_usd += hit.week_cost;
-            continue;
+    let mut uncached: Vec<(PathBuf, i64, u64)> = Vec::new();
+    {
+        let cache = LOG_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        for (path, mtime_secs, len) in files {
+            if let Some(hit) = cache.get(&path)
+                && hit.mtime_secs == mtime_secs
+                && hit.len == len
+                && hit.day_bucket == day_bucket
+            {
+                total.today_tokens = total.today_tokens.saturating_add(hit.today_tokens);
+                total.today_cost_usd += hit.today_cost;
+                total.week_tokens = total.week_tokens.saturating_add(hit.week_tokens);
+                total.week_cost_usd += hit.week_cost;
+            } else {
+                uncached.push((path, mtime_secs, len));
+            }
         }
-
-        let stats = parse_file(&path, today_start, week_start, line_parser);
-        total.today_tokens = total.today_tokens.saturating_add(stats.0);
-        total.today_cost_usd += stats.1;
-        total.week_tokens = total.week_tokens.saturating_add(stats.2);
-        total.week_cost_usd += stats.3;
-
-        cache.insert(
-            path,
-            CachedFileStats {
-                mtime_secs,
-                len,
-                day_bucket,
-                today_tokens: stats.0,
-                today_cost: stats.1,
-                week_tokens: stats.2,
-                week_cost: stats.3,
-            },
-        );
     }
 
-    // Bound memory cache size.
-    if cache.len() > 1024 {
-        cache.retain(|_, v| v.day_bucket == day_bucket);
+    if !uncached.is_empty() {
+        let mut fresh_entries = Vec::with_capacity(uncached.len());
+        for (path, mtime_secs, len) in uncached {
+            let stats = parse_file(&path, today_start, week_start, line_parser);
+            total.today_tokens = total.today_tokens.saturating_add(stats.0);
+            total.today_cost_usd += stats.1;
+            total.week_tokens = total.week_tokens.saturating_add(stats.2);
+            total.week_cost_usd += stats.3;
+            fresh_entries.push((
+                path,
+                CachedFileStats {
+                    mtime_secs,
+                    len,
+                    day_bucket,
+                    today_tokens: stats.0,
+                    today_cost: stats.1,
+                    week_tokens: stats.2,
+                    week_cost: stats.3,
+                },
+            ));
+        }
+        let mut cache = LOG_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        for (path, entry) in fresh_entries {
+            cache.insert(path, entry);
+        }
+        // Bound memory cache size.
+        if cache.len() > 1024 {
+            cache.retain(|_, v| v.day_bucket == day_bucket);
+        }
     }
 
     Some(total)
@@ -145,9 +155,20 @@ fn collect_recent_jsonl(
     };
     for entry in rd.flatten() {
         let path = entry.path();
-        let Ok(meta) = entry.metadata() else {
+        let Ok(meta) = fs::symlink_metadata(&path) else {
             continue;
         };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+            if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+                continue;
+            }
+        }
         if meta.is_dir() {
             collect_recent_jsonl(&path, min_mtime, depth + 1, out);
             continue;
