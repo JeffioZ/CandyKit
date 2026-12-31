@@ -1,4 +1,88 @@
+use std::cell::RefCell;
+
 use super::*;
+
+#[derive(Default)]
+struct TasksFilterCache {
+    valid: bool,
+    version: u64,
+    query: String,
+    hide_ms: bool,
+    trigger_idx: usize,
+    status_idx: usize,
+    total_cnt: usize,
+    run_cnt: usize,
+    ready_cnt: usize,
+    dis_cnt: usize,
+    filtered: Vec<usize>,
+}
+
+thread_local! {
+    static TASKS_FILTER_CACHE: RefCell<TasksFilterCache> = RefCell::new(TasksFilterCache::default());
+}
+
+fn ensure_tasks_cache(state: &UiState, cache: &mut TasksFilterCache) {
+    if cache.valid
+        && cache.version == state.startup.snapshot_version
+        && cache.hide_ms == state.startup.task_hide_ms
+        && cache.trigger_idx == state.startup.task_trigger_idx
+        && cache.status_idx == state.startup.task_status_idx
+        && cache.query == state.startup.task_query
+    {
+        return;
+    }
+    let q_low = state.startup.task_query.trim().to_lowercase();
+    let mut total_cnt = 0usize;
+    let mut run_cnt = 0usize;
+    let mut ready_cnt = 0usize;
+    let mut dis_cnt = 0usize;
+    cache.filtered.clear();
+    for (i, t) in state.startup.snapshot.tasks.iter().enumerate() {
+        if state.startup.task_hide_ms && t.is_microsoft {
+            continue;
+        }
+        match state.startup.task_trigger_idx {
+            1 if t.trigger_kind != TaskTriggerKind::Logon => continue,
+            2 if t.trigger_kind != TaskTriggerKind::Boot => continue,
+            3 if t.trigger_kind != TaskTriggerKind::Schedule => continue,
+            _ => {}
+        }
+        if !q_low.is_empty() {
+            let hit = t.name.to_lowercase().contains(&q_low)
+                || t.folder.to_lowercase().contains(&q_low)
+                || t.author.to_lowercase().contains(&q_low)
+                || t.command.to_lowercase().contains(&q_low);
+            if !hit {
+                continue;
+            }
+        }
+        total_cnt += 1;
+        match t.state {
+            TaskRunState::Running => run_cnt += 1,
+            TaskRunState::Ready => ready_cnt += 1,
+            TaskRunState::Disabled => dis_cnt += 1,
+        }
+        let status_ok = match state.startup.task_status_idx {
+            1 => t.state == TaskRunState::Running,
+            2 => t.state == TaskRunState::Ready,
+            3 => t.state == TaskRunState::Disabled,
+            _ => true,
+        };
+        if status_ok {
+            cache.filtered.push(i);
+        }
+    }
+    cache.version = state.startup.snapshot_version;
+    cache.query.clone_from(&state.startup.task_query);
+    cache.hide_ms = state.startup.task_hide_ms;
+    cache.trigger_idx = state.startup.task_trigger_idx;
+    cache.status_idx = state.startup.task_status_idx;
+    cache.total_cnt = total_cnt;
+    cache.run_cnt = run_cnt;
+    cache.ready_cnt = ready_cnt;
+    cache.dis_cnt = dis_cnt;
+    cache.valid = true;
+}
 
 pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let trig_labels = [
@@ -31,50 +115,11 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
             }
         });
 
-    let q_low = state.startup.task_query.trim().to_lowercase();
-    let scoped: Vec<usize> = state
-        .startup
-        .snapshot
-        .tasks
-        .iter()
-        .enumerate()
-        .filter(|(_, t)| {
-            if state.startup.task_hide_ms && t.is_microsoft {
-                return false;
-            }
-            match state.startup.task_trigger_idx {
-                1 if t.trigger_kind != TaskTriggerKind::Logon => return false,
-                2 if t.trigger_kind != TaskTriggerKind::Boot => return false,
-                3 if t.trigger_kind != TaskTriggerKind::Schedule => return false,
-                _ => {}
-            }
-            if !q_low.is_empty() {
-                let hit = t.name.to_lowercase().contains(&q_low)
-                    || t.folder.to_lowercase().contains(&q_low)
-                    || t.author.to_lowercase().contains(&q_low)
-                    || t.command.to_lowercase().contains(&q_low);
-                if !hit {
-                    return false;
-                }
-            }
-            true
-        })
-        .map(|(i, _)| i)
-        .collect();
-
-    let total_cnt = scoped.len();
-    let run_cnt = scoped
-        .iter()
-        .filter(|&&i| state.startup.snapshot.tasks[i].state == TaskRunState::Running)
-        .count();
-    let ready_cnt = scoped
-        .iter()
-        .filter(|&&i| state.startup.snapshot.tasks[i].state == TaskRunState::Ready)
-        .count();
-    let dis_cnt = scoped
-        .iter()
-        .filter(|&&i| state.startup.snapshot.tasks[i].state == TaskRunState::Disabled)
-        .count();
+    let (total_cnt, run_cnt, ready_cnt, dis_cnt) = TASKS_FILTER_CACHE.with(|c| {
+        let mut cache = c.borrow_mut();
+        ensure_tasks_cache(state, &mut cache);
+        (cache.total_cnt, cache.run_cnt, cache.ready_cnt, cache.dis_cnt)
+    });
 
     ui.row()
         .w_fill()
@@ -87,22 +132,22 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
                 let chips = [
                     (
                         0usize,
-                        format!("{} {total_cnt}", t_pub(MsgKey::CtxmFilterAll)),
+                        format!("{} {total_cnt}", crate::t_str(MsgKey::CtxmFilterAll)),
                         true,
                     ),
                     (
                         1,
-                        format!("{} {run_cnt}", t_pub(MsgKey::StartupStateRunning)),
+                        format!("{} {run_cnt}", crate::t_str(MsgKey::StartupStateRunning)),
                         run_cnt > 0 || state.startup.task_status_idx == 1,
                     ),
                     (
                         2,
-                        format!("{} {ready_cnt}", t_pub(MsgKey::StartupStateReady)),
+                        format!("{} {ready_cnt}", crate::t_str(MsgKey::StartupStateReady)),
                         true,
                     ),
                     (
                         3,
-                        format!("{} {dis_cnt}", t_pub(MsgKey::StartupStatusDisabled)),
+                        format!("{} {dis_cnt}", crate::t_str(MsgKey::StartupStatusDisabled)),
                         dis_cnt > 0 || state.startup.task_status_idx == 3,
                     ),
                 ];
@@ -125,44 +170,34 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
             });
             ui.checkbox(
                 &mut state.startup.task_hide_ms,
-                t_pub(MsgKey::StartupHideMsTasks),
+                crate::t_str(MsgKey::StartupHideMsTasks),
             );
         });
 
-    let filtered: Vec<usize> = scoped
-        .into_iter()
-        .filter(|&i| {
-            let t = &state.startup.snapshot.tasks[i];
-            match state.startup.task_status_idx {
-                1 => t.state == TaskRunState::Running,
-                2 => t.state == TaskRunState::Ready,
-                3 => t.state == TaskRunState::Disabled,
-                _ => true,
-            }
-        })
-        .collect();
+    let filtered: Vec<usize> = TASKS_FILTER_CACHE.with(|c| {
+        let mut cache = c.borrow_mut();
+        ensure_tasks_cache(state, &mut cache);
+        cache.filtered.clone()
+    });
 
     if filtered.is_empty() {
-        l1_card(ui, p, |ui| {
-            let has_flt = !state.startup.task_query.is_empty()
-                || state.startup.task_trigger_idx != 0
-                || state.startup.task_status_idx != 0
-                || state.startup.task_hide_ms;
-            let mut clear = false;
-            ui.empty(crate::t_str(MsgKey::StartupTasksEmpty))
-                .icon(IconName::Clock)
-                .body(|ui| {
-                    if has_flt && ui.button(crate::t_str(MsgKey::BtnClearFilters)).small().clicked() {
-                        clear = true;
-                    }
-                });
-            if clear {
-                state.startup.task_query.clear();
-                state.startup.task_trigger_idx = 0;
-                state.startup.task_status_idx = 0;
-                state.startup.task_hide_ms = false;
-            }
-        });
+        let has_flt = !state.startup.task_query.is_empty()
+            || state.startup.task_trigger_idx != 0
+            || state.startup.task_status_idx != 0
+            || state.startup.task_hide_ms;
+        if empty_filter_card(
+            ui,
+            p,
+            IconName::Clock,
+            crate::t_str(MsgKey::StartupTasksEmpty),
+            has_flt,
+            crate::t_str(MsgKey::BtnClearFilters),
+        ) {
+            state.startup.task_query.clear();
+            state.startup.task_trigger_idx = 0;
+            state.startup.task_status_idx = 0;
+            state.startup.task_hide_ms = false;
+        }
         return;
     }
 
@@ -233,16 +268,7 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
                                 }
                                 text_col.body(|ui| {
                                     ui.row().w_fill().items_center().gap(6.0).body(|ui| {
-                                        let mut n_el = ui
-                                            .text(&t.name)
-                                            .text_size(FS_BODY)
-                                            .font_medium()
-                                            .text_color(p.text1)
-                                            .truncate();
-                                        if text_display_cols(&t.name) >= 18 {
-                                            n_el = n_el.tooltip(&t.name);
-                                        }
-                                        drop(n_el);
+                                        crate::ui::widgets::truncated_text(ui, &t.name, FS_BODY, p.text1, true, false, 18);
                                         let (st_lbl, st_tone) = match t.state {
                                             TaskRunState::Running => (
                                                 t_pub(MsgKey::StartupStateRunning),
@@ -329,6 +355,8 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
                     } else {
                         TaskRunState::Disabled
                     };
+                    state.startup.snapshot_version =
+                        state.startup.snapshot_version.wrapping_add(1);
                 }
                 Err(err) => {
                     state.toast(crate::ui::state::ToastKind::Error, err);

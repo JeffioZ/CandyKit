@@ -25,7 +25,7 @@ use candykit_core::repo_monitor::{
     RepoSnapshot, TargetKind, TrackedRepo, VersionSource,
 };
 use candykit_core::version_compare;
-use cpui::{FileDialog, IconName, Side, Sizing, Ui};
+use cpui::{FileDialog, IconName, Sizing, Ui};
 
 use crate::github::accel::AccelRuntimeState;
 use crate::github::api::TokenValidation;
@@ -37,10 +37,9 @@ use crate::ui::state::{
 };
 use crate::ui::tokens::{CandyPalette, FS_BODY, FS_CTRL, FS_META, FS_MODAL, FS_SUB, R_CTRL, R_ROW};
 use crate::ui::widgets::{
-    AppIconStyle, ContainerDynExt, DialogDynExt, SheetDynExt, TagTone, UiDynExt,
-    ghost_accent_btn, ghost_icon_btn, l1_card, outline_icon_btn, pill_tag, render_app_icon,
-    row_divider, section_label, section_label_first, segmented_choice, sheet_canvas_theme,
-    sheet_card, sheet_inner_theme,
+    AppIconStyle, ContainerDynExt, DialogDynExt, TagTone, UiDynExt, ghost_accent_btn,
+    ghost_icon_btn, l1_card, outline_icon_btn, pill_tag, render_app_icon, row_divider,
+    section_label, section_label_first, segmented_choice, sheet_card,
 };
 use crate::{t_args, t_pub};
 
@@ -797,7 +796,14 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
     if indices.is_empty() {
         state.monitor.frozen_order = None;
-        if crate::ui::widgets::empty_filter_card(ui, p, crate::t_str(MsgKey::MonitorNoMatch)) {
+        if crate::ui::widgets::empty_filter_card(
+            ui,
+            p,
+            IconName::Search,
+            crate::t_str(MsgKey::MonitorNoMatch),
+            true,
+            crate::t_str(MsgKey::BtnClearFilters),
+        ) {
             state.monitor.query.clear();
             state.monitor.filter = MonitorFilter::All;
         }
@@ -999,25 +1005,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             // Middle 2-line metadata
                             ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
                                 ui.row().w_fill().items_center().gap(6.0).body(|ui| {
-                                    let mut dn_el = ui
-                                        .text(&display_name)
-                                        .text_size(FS_BODY)
-                                        .font_medium()
-                                        .text_color(p.text1)
-                                        .truncate();
-                                    if crate::ui::widgets::text_display_cols(&display_name) >= 18 {
-                                        dn_el = dn_el.tooltip(&display_name);
-                                    }
-                                    drop(dn_el);
-                                    let mut sl_el = ui
-                                        .text(&repo_slug)
-                                        .text_size(FS_SUB)
-                                        .text_color(p.text3)
-                                        .truncate();
-                                    if crate::ui::widgets::text_display_cols(&repo_slug) >= 18 {
-                                        sl_el = sl_el.tooltip(&repo_slug);
-                                    }
-                                    drop(sl_el);
+                                    crate::ui::widgets::truncated_text(ui, &display_name, FS_BODY, p.text1, true, false, 18);
+                                    crate::ui::widgets::truncated_text(ui, &repo_slug, FS_SUB, p.text3, false, false, 18);
                                     if is_pinned {
                                         pill_tag(
                                             ui,

@@ -144,26 +144,23 @@ pub(super) fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
     let filtered = state.startup.svc_cache.filtered.clone();
 
     if filtered.is_empty() {
-        l1_card(ui, p, |ui| {
-            let has_flt = !state.startup.svc_query.is_empty()
-                || state.startup.svc_state_idx != 0
-                || state.startup.svc_start_type_idx != 0
-                || state.startup.svc_hide_ms;
-            let mut clear = false;
-            ui.empty(crate::t_str(MsgKey::StartupSvcEmpty))
-                .icon(IconName::Server)
-                .body(|ui| {
-                    if has_flt && ui.button(crate::t_str(MsgKey::BtnClearFilters)).small().clicked() {
-                        clear = true;
-                    }
-                });
-            if clear {
-                state.startup.svc_query.clear();
-                state.startup.svc_state_idx = 0;
-                state.startup.svc_start_type_idx = 0;
-                state.startup.svc_hide_ms = false;
-            }
-        });
+        let has_flt = !state.startup.svc_query.is_empty()
+            || state.startup.svc_state_idx != 0
+            || state.startup.svc_start_type_idx != 0
+            || state.startup.svc_hide_ms;
+        if empty_filter_card(
+            ui,
+            p,
+            IconName::Server,
+            crate::t_str(MsgKey::StartupSvcEmpty),
+            has_flt,
+            crate::t_str(MsgKey::BtnClearFilters),
+        ) {
+            state.startup.svc_query.clear();
+            state.startup.svc_state_idx = 0;
+            state.startup.svc_start_type_idx = 0;
+            state.startup.svc_hide_ms = false;
+        }
         return;
     }
 
@@ -218,16 +215,7 @@ pub(super) fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
 
                                 ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
                                     ui.row().w_fill().items_center().gap(6.0).body(|ui| {
-                                        let mut n_el = ui
-                                            .text(&s.display_name)
-                                            .text_size(FS_BODY)
-                                            .font_medium()
-                                            .text_color(p.text1)
-                                            .truncate();
-                                        if text_display_cols(&s.display_name) >= 18 {
-                                            n_el = n_el.tooltip(&s.display_name);
-                                        }
-                                        drop(n_el);
+                                        crate::ui::widgets::truncated_text(ui, &s.display_name, FS_BODY, p.text1, true, false, 18);
                                         if s.is_protected {
                                             pill_tag(
                                                 ui,

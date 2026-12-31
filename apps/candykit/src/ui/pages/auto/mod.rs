@@ -23,12 +23,11 @@ use crate::ui::tokens::{
     CandyPalette, FS_BODY, FS_CTRL, FS_MODAL, FS_SUB, R_ROW, R_SHEET_CARD, W_CTRL_SM, decel,
 };
 use crate::ui::widgets::{
-    AppIconStyle, ContainerDynExt, DropdownMenuDynExt, EmptyDynExt, MenuChoice, SheetDynExt,
-    TagTone, UiDynExt, animated_paused_banner, chip_button, day_chip, format_cpui_date,
-    ghost_accent_btn, ghost_icon_btn, int_input, l1_card, loading_state, menu_select,
-    outline_icon_btn, parse_cpui_date, pill_tag, render_app_icon, row_divider, select_index,
-    setting_switch_row, sheet_canvas_theme, sheet_card, sheet_inner_theme, time_hhmm_input,
-    vertical_row_divider,
+    AppIconStyle, ContainerDynExt, DropdownMenuDynExt, EmptyDynExt, MenuChoice, TagTone,
+    animated_paused_banner, chip_button, day_chip, format_cpui_date, ghost_accent_btn,
+    ghost_icon_btn, int_input, l1_card, loading_state, menu_select, outline_icon_btn,
+    parse_cpui_date, pill_tag, render_app_icon, row_divider, select_index, setting_switch_row,
+    sheet_card, time_hhmm_input, vertical_row_divider,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -318,16 +317,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         }
                         let info_resp = info_col.body_with_response(|ui| {
                             ui.row().items_center().gap(7.0).body(|ui| {
-                                let mut t_el = ui
-                                    .text(&title)
-                                    .text_size(FS_BODY)
-                                    .font_medium()
-                                    .text_color(p.text1)
-                                    .truncate();
-                                if crate::ui::widgets::text_display_cols(&title) >= 18 {
-                                    t_el = t_el.tooltip(&title);
-                                }
-                                drop(t_el);
+                                crate::ui::widgets::truncated_text(ui, &title, FS_BODY, p.text1, true, false, 18);
                                 if invalid {
                                     pill_tag(
                                         ui,
@@ -337,15 +327,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     );
                                 }
                             });
-                            let mut s_el = ui
-                                .text(&summary)
-                                .text_size(FS_SUB)
-                                .text_color(p.text2)
-                                .truncate();
-                            if crate::ui::widgets::text_display_cols(&summary) >= 24 {
-                                s_el = s_el.tooltip(&summary);
-                            }
-                            drop(s_el);
+                            crate::ui::widgets::truncated_text(ui, &summary, FS_SUB, p.text2, false, false, 24);
                         });
                         if master_on && info_resp.clicked() {
                             to_edit = Some(rule.clone());

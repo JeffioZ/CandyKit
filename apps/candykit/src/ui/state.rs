@@ -1,7 +1,7 @@
 //! Shared UI state, navigation pages, drawers, dialogs, and toast queue.
 
 use std::collections::BTreeMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use candykit_core::agent_usage as core_agents;
 use candykit_core::automation as auto;
@@ -129,6 +129,7 @@ pub struct CtxManagerState {
     pub op_busy: bool,
     pub pending_close_drawer: bool,
     pub items: Vec<crate::ctx::manager::ManagedEntry>,
+    pub items_version: u64,
     pub scene: candykit_core::ctx_catalog::SceneFilter,
     pub view_filter: CtxViewFilter,
     pub query: String,
@@ -174,6 +175,7 @@ impl Default for CtxManagerState {
             op_busy: false,
             pending_close_drawer: false,
             items: Vec::new(),
+            items_version: 0,
             scene: candykit_core::ctx_catalog::SceneFilter::All,
             view_filter: CtxViewFilter::All,
             query: String::new(),
@@ -975,8 +977,8 @@ pub struct UiState {
     pub lang: candykit_core::i18n::Lang,
     /// Pending toasts emitted by pages or backend notifications.
     pub toasts: Vec<PendingToast>,
-    /// Last undoable deletion payload and creation time for `AppAction::Undo` / `Ctrl+Z`.
-    pub last_undo: Option<(UndoPayload, Instant)>,
+    /// Stack of undoable deletion payloads and creation times for `AppAction::Undo` / `Ctrl+Z`.
+    pub undo_stack: Vec<(UndoPayload, Instant)>,
     /// Active automation drawer.
     pub auto_drawer: Option<AutoDrawer>,
     pub auto_filter_idx: usize,
@@ -1082,7 +1084,7 @@ impl UiState {
             reduced_motion: !crate::popups::client_area_animations(),
             lang: crate::current_lang(),
             toasts: Vec::new(),
-            last_undo: None,
+            undo_stack: Vec::new(),
             auto_drawer: None,
             auto_filter_idx: 0,
             ctx_drawer: None,
@@ -1242,13 +1244,21 @@ impl UiState {
         self.force_navigate_to(next);
     }
 
+    /// Pops the newest undo payload that is still within `max_age`, discarding expired entries.
+    pub fn pop_fresh_undo(&mut self, max_age: Duration) -> Option<UndoPayload> {
+        let now = Instant::now();
+        self.undo_stack
+            .retain(|(_, created)| now.saturating_duration_since(*created) <= max_age);
+        self.undo_stack.pop().map(|(payload, _)| payload)
+    }
+
     /// Unconditionally switches active page and dismisses any open drawers.
     pub fn force_navigate_to(&mut self, next: Page) {
         if self.page == next {
             return;
         }
         self.pending_nav = None;
-        self.last_undo = None;
+        self.undo_stack.clear();
         self.page = next;
         self.reset_scroll = true;
         self.page_scrolled = false;
@@ -1370,7 +1380,8 @@ impl UiState {
         self.cursor_schemes_loaded = false;
         self.autostart_enabled = None;
         self.pending_nav = None;
-        self.last_undo = None;
+        self.undo_stack.clear();
+        self.undo_stack.shrink_to_fit();
         self.toasts.clear();
         self.toasts.shrink_to_fit();
         self.auto_drawer = None;
@@ -1389,6 +1400,7 @@ impl UiState {
         if self.ctx_mgr.pending_hklm.is_empty() {
             self.ctx_mgr.items.clear();
             self.ctx_mgr.items.shrink_to_fit();
+            self.ctx_mgr.items_version = self.ctx_mgr.items_version.wrapping_add(1);
             self.ctx_mgr.loaded = false;
             self.ctx_mgr.scanning = false;
             let tasks = crate::app::AppRuntime::global().tasks();

@@ -1,4 +1,88 @@
+use std::cell::RefCell;
+
 use super::*;
+
+#[derive(Default)]
+struct SendtoFilterCache {
+    valid: bool,
+    version: u64,
+    query: String,
+    filter: Option<NewMenuFilter>,
+    total_cnt: usize,
+    sys_cnt: usize,
+    custom_cnt: usize,
+    dis_cnt: usize,
+    broken_cnt: usize,
+    filtered: Vec<usize>,
+}
+
+thread_local! {
+    static SENDTO_FILTER_CACHE: RefCell<SendtoFilterCache> = RefCell::new(SendtoFilterCache::default());
+}
+
+fn ensure_sendto_cache(state: &UiState, cache: &mut SendtoFilterCache) {
+    if cache.valid
+        && cache.version == state.ctx_mgr.items_version
+        && cache.filter == Some(state.ctx_mgr.sendto_filter)
+        && cache.query == state.ctx_mgr.sendto_query
+    {
+        return;
+    }
+    let q_low = state.ctx_mgr.sendto_query.trim().to_lowercase();
+    let mut total_cnt = 0usize;
+    let mut sys_cnt = 0usize;
+    let mut custom_cnt = 0usize;
+    let mut dis_cnt = 0usize;
+    let mut broken_cnt = 0usize;
+    cache.filtered.clear();
+    for (i, it) in state.ctx_mgr.items.iter().enumerate() {
+        if it.kind != EntryKind::SendTo {
+            continue;
+        }
+        total_cnt += 1;
+        if it.is_builtin {
+            sys_cnt += 1;
+        }
+        if it.is_custom_sendto() {
+            custom_cnt += 1;
+        }
+        if it.mode == DisplayMode::Disabled {
+            dis_cnt += 1;
+        }
+        if it.broken {
+            broken_cnt += 1;
+        }
+        match state.ctx_mgr.sendto_filter {
+            NewMenuFilter::All => {}
+            NewMenuFilter::System if !it.is_builtin => continue,
+            NewMenuFilter::ThirdParty if it.is_builtin || it.is_custom_sendto() => continue,
+            NewMenuFilter::Custom if !it.is_custom_sendto() => continue,
+            NewMenuFilter::Disabled if it.mode != DisplayMode::Disabled => continue,
+            NewMenuFilter::Broken if !it.broken => continue,
+            _ => {}
+        }
+        if !q_low.is_empty() {
+            let hit = it.title.to_lowercase().contains(&q_low)
+                || it.raw_key.to_lowercase().contains(&q_low)
+                || it.publisher.to_lowercase().contains(&q_low)
+                || it.file_desc.to_lowercase().contains(&q_low)
+                || it.target_path.to_lowercase().contains(&q_low);
+            if !hit {
+                continue;
+            }
+        }
+        cache.filtered.push(i);
+    }
+    cache.version = state.ctx_mgr.items_version;
+    cache.query.clone_from(&state.ctx_mgr.sendto_query);
+    cache.filter = Some(state.ctx_mgr.sendto_filter);
+    cache.total_cnt = total_cnt;
+    cache.sys_cnt = sys_cnt;
+    cache.custom_cnt = custom_cnt;
+    cache.dis_cnt = dis_cnt;
+    cache.broken_cnt = broken_cnt;
+    cache.valid = true;
+}
 
 pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     if !state.ctx_mgr.loaded && !state.ctx_mgr.scanning {
@@ -17,7 +101,7 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                 .small()
                 .w(Sizing::FILL);
             let mut restore_btn = ui
-                .button(t_pub(MsgKey::CtxNewRestoreDefaultBtn))
+                .button(crate::t_str(MsgKey::CtxNewRestoreDefaultBtn))
                 .outline()
                 .small();
             if state.ctx_mgr.op_busy || state.ctx_mgr.scanning {
@@ -29,31 +113,18 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
             }
         });
 
-    let all_sendto: Vec<usize> = state
-        .ctx_mgr
-        .items
-        .iter()
-        .enumerate()
-        .filter(|(_, it)| it.kind == EntryKind::SendTo)
-        .map(|(i, _)| i)
-        .collect();
-    let sys_cnt = all_sendto
-        .iter()
-        .filter(|&&i| state.ctx_mgr.items[i].is_builtin)
-        .count();
-    let custom_cnt = all_sendto
-        .iter()
-        .filter(|&&i| state.ctx_mgr.items[i].is_custom_sendto())
-        .count();
-    let third_cnt = all_sendto.len().saturating_sub(sys_cnt + custom_cnt);
-    let dis_cnt = all_sendto
-        .iter()
-        .filter(|&&i| state.ctx_mgr.items[i].mode == DisplayMode::Disabled)
-        .count();
-    let broken_cnt = all_sendto
-        .iter()
-        .filter(|&&i| state.ctx_mgr.items[i].broken)
-        .count();
+    let (total_cnt, sys_cnt, custom_cnt, dis_cnt, broken_cnt) = SENDTO_FILTER_CACHE.with(|c| {
+        let mut cache = c.borrow_mut();
+        ensure_sendto_cache(state, &mut cache);
+        (
+            cache.total_cnt,
+            cache.sys_cnt,
+            cache.custom_cnt,
+            cache.dis_cnt,
+            cache.broken_cnt,
+        )
+    });
+    let third_cnt = total_cnt.saturating_sub(sys_cnt + custom_cnt);
 
     // Status & category breakdown chips + instant-apply note
     ui.row()
@@ -67,32 +138,32 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                 for (flt, label, show) in [
                     (
                         NewMenuFilter::All,
-                        format!("{} {}", t_pub(MsgKey::CtxmFilterAll), all_sendto.len()),
+                        format!("{} {total_cnt}", crate::t_str(MsgKey::CtxmFilterAll)),
                         true,
                     ),
                     (
                         NewMenuFilter::System,
-                        format!("{} {sys_cnt}", t_pub(MsgKey::CtxNewFilterSystem)),
+                        format!("{} {sys_cnt}", crate::t_str(MsgKey::CtxNewFilterSystem)),
                         true,
                     ),
                     (
                         NewMenuFilter::ThirdParty,
-                        format!("{} {third_cnt}", t_pub(MsgKey::CtxNewFilterThird)),
+                        format!("{} {third_cnt}", crate::t_str(MsgKey::CtxNewFilterThird)),
                         true,
                     ),
                     (
                         NewMenuFilter::Custom,
-                        format!("{} {custom_cnt}", t_pub(MsgKey::CtxNewFilterCustom)),
+                        format!("{} {custom_cnt}", crate::t_str(MsgKey::CtxNewFilterCustom)),
                         custom_cnt > 0 || state.ctx_mgr.sendto_filter == NewMenuFilter::Custom,
                     ),
                     (
                         NewMenuFilter::Disabled,
-                        format!("{} {dis_cnt}", t_pub(MsgKey::CtxmFilterDisabled)),
+                        format!("{} {dis_cnt}", crate::t_str(MsgKey::CtxmFilterDisabled)),
                         dis_cnt > 0 || state.ctx_mgr.sendto_filter == NewMenuFilter::Disabled,
                     ),
                     (
                         NewMenuFilter::Broken,
-                        format!("{} {broken_cnt}", t_pub(MsgKey::CtxmFilterBroken)),
+                        format!("{} {broken_cnt}", crate::t_str(MsgKey::CtxmFilterBroken)),
                         broken_cnt > 0 || state.ctx_mgr.sendto_filter == NewMenuFilter::Broken,
                     ),
                 ] {
@@ -125,53 +196,26 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
         return;
     }
 
-    let q_low = state.ctx_mgr.sendto_query.trim().to_lowercase();
-    let filtered: Vec<usize> = all_sendto
-        .into_iter()
-        .filter(|&i| {
-            let it = &state.ctx_mgr.items[i];
-            match state.ctx_mgr.sendto_filter {
-                NewMenuFilter::All => {}
-                NewMenuFilter::System if !it.is_builtin => return false,
-                NewMenuFilter::ThirdParty if it.is_builtin || it.is_custom_sendto() => {
-                    return false;
-                }
-                NewMenuFilter::Custom if !it.is_custom_sendto() => return false,
-                NewMenuFilter::Disabled if it.mode != DisplayMode::Disabled => return false,
-                NewMenuFilter::Broken if !it.broken => return false,
-                _ => {}
-            }
-            if !q_low.is_empty() {
-                let hit = it.title.to_lowercase().contains(&q_low)
-                    || it.raw_key.to_lowercase().contains(&q_low)
-                    || it.publisher.to_lowercase().contains(&q_low)
-                    || it.file_desc.to_lowercase().contains(&q_low)
-                    || it.target_path.to_lowercase().contains(&q_low);
-                if !hit {
-                    return false;
-                }
-            }
-            true
-        })
-        .collect();
+    let filtered: Vec<usize> = SENDTO_FILTER_CACHE.with(|c| {
+        let mut cache = c.borrow_mut();
+        ensure_sendto_cache(state, &mut cache);
+        cache.filtered.clone()
+    });
 
     if filtered.is_empty() {
-        l1_card(ui, p, |ui| {
-            let has_flt = !state.ctx_mgr.sendto_query.is_empty()
-                || state.ctx_mgr.sendto_filter != NewMenuFilter::All;
-            let mut clear = false;
-            ui.empty(crate::t_str(MsgKey::CtxSendtoEmpty))
-                .icon(IconName::Send)
-                .body(|ui| {
-                    if has_flt && ui.button(crate::t_str(MsgKey::BtnClearFilters)).small().clicked() {
-                        clear = true;
-                    }
-                });
-            if clear {
-                state.ctx_mgr.sendto_query.clear();
-                state.ctx_mgr.sendto_filter = NewMenuFilter::All;
-            }
-        });
+        let has_flt = !state.ctx_mgr.sendto_query.is_empty()
+            || state.ctx_mgr.sendto_filter != NewMenuFilter::All;
+        if empty_filter_card(
+            ui,
+            p,
+            IconName::Send,
+            crate::t_str(MsgKey::CtxSendtoEmpty),
+            has_flt,
+            crate::t_str(MsgKey::BtnClearFilters),
+        ) {
+            state.ctx_mgr.sendto_query.clear();
+            state.ctx_mgr.sendto_filter = NewMenuFilter::All;
+        }
         return;
     }
 
@@ -222,16 +266,7 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                 }
                                 text_col.body(|ui| {
                                     ui.row().w_fill().items_center().gap(6.0).body(|ui| {
-                                        let mut t_el = ui
-                                            .text(&item.title)
-                                            .text_size(FS_BODY)
-                                            .font_medium()
-                                            .text_color(p.text1)
-                                            .truncate();
-                                        if text_display_cols(&item.title) >= 18 {
-                                            t_el = t_el.tooltip(&item.title);
-                                        }
-                                        drop(t_el);
+                                        crate::ui::widgets::truncated_text(ui, &item.title, FS_BODY, p.text1, true, false, 18);
                                         let (src_lbl, src_tone) = if item.is_builtin {
                                             (t_pub(MsgKey::CtxNewFilterSystem), TagTone::Neutral)
                                         } else if is_custom {
@@ -254,15 +289,7 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                     } else {
                                         item.publisher.clone()
                                     };
-                                    let mut s_el = ui
-                                        .text(&sub)
-                                        .text_size(FS_SUB)
-                                        .text_color(p.text3)
-                                        .truncate();
-                                    if text_display_cols(&sub) >= 24 {
-                                        s_el = s_el.tooltip(&sub);
-                                    }
-                                    drop(s_el);
+                                    crate::ui::widgets::truncated_text(ui, &sub, FS_SUB, p.text3, false, false, 24);
                                 });
                             });
                         if row_resp.clicked() {

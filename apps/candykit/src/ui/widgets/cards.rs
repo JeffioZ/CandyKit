@@ -780,6 +780,45 @@ pub fn animated_icon_badge(
         });
 }
 
+/// Standard right-side `cpui::Sheet` shell (`canvas_theme` + `Side::Right` + `size` +
+/// `inner_theme` + `ui.column().fill()`). Returns whether the sheet body was drawn.
+#[inline]
+pub fn right_drawer(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    id: &str,
+    width: f32,
+    body: impl FnOnce(&mut Ui<'_>),
+) -> bool {
+    let mut slot = Some(body);
+    right_drawer_inner(ui, p, id, width, &mut |ui| {
+        if let Some(f) = slot.take() {
+            f(ui);
+        }
+    })
+}
+
+#[inline(never)]
+fn right_drawer_inner(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    id: &str,
+    width: f32,
+    body: &mut dyn FnMut(&mut Ui<'_>),
+) -> bool {
+    let canvas_th = sheet_canvas_theme(ui, p);
+    let inner_th = sheet_inner_theme(ui, p);
+    let mut drawn = false;
+    ui.with_theme_body(canvas_th, |ui| {
+        drawn = ui.sheet(id).side(Side::Right).size(width).body(|ui| {
+            ui.with_theme_body(inner_th, |ui| {
+                ui.column().fill().body(|ui| body(ui));
+            });
+        });
+    });
+    drawn
+}
+
 /// Renders single-line truncated text that automatically attaches a hover
 /// tooltip when its visual column width meets or exceeds `min_cols`.
 pub fn truncated_text(
@@ -788,34 +827,39 @@ pub fn truncated_text(
     size: f32,
     color: Color,
     medium: bool,
+    mono: bool,
     min_cols: usize,
 ) {
     let mut el = ui.text(text).text_size(size).text_color(color).truncate();
     if medium {
         el = el.font_medium();
     }
-    if super::text_display_cols(text) >= min_cols {
+    if mono {
+        el = el.mono();
+    }
+    if text_display_cols(text) >= min_cols {
         el = el.tooltip(text);
     }
     drop(el);
 }
 
-/// Standard `L1` empty-filter card with search icon and a "Clear Filters" button.
+/// Standard `L1` empty-filter card with an icon and optional "Clear Filters" button.
 /// Returns `true` if the user clicked the clear button.
-pub fn empty_filter_card(ui: &mut Ui<'_>, p: &CandyPalette, message: &str) -> bool {
+pub fn empty_filter_card(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    icon: IconName,
+    message: &str,
+    show_clear: bool,
+    clear_label: &str,
+) -> bool {
     let mut cleared = false;
     l1_card(ui, p, |ui| {
-        ui.empty(message)
-            .icon(IconName::Search)
-            .body(|ui| {
-                if ui
-                    .button(crate::t_str(candykit_core::i18n::MsgKey::BtnClearFilters))
-                    .small()
-                    .clicked()
-                {
-                    cleared = true;
-                }
-            });
+        ui.empty(message).icon(icon).body(|ui| {
+            if show_clear && ui.button(clear_label).small().clicked() {
+                cleared = true;
+            }
+        });
     });
     cleared
 }

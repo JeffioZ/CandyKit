@@ -169,19 +169,7 @@ pub(super) fn render_inline_process_picker(
                                     ui.column().w(Sizing::FILL).justify_center().gap(1.0).body(
                                         |ui| {
                                             ui.row().items_center().gap(6.0).body(|ui| {
-                                                let mut nm_el = ui
-                                                    .text(&item.name)
-                                                    .mono()
-                                                    .text_size(FS_CTRL)
-                                                    .font_medium()
-                                                    .text_color(p.text1)
-                                                    .truncate();
-                                                if crate::ui::widgets::text_display_cols(&item.name)
-                                                    >= 14
-                                                {
-                                                    nm_el = nm_el.tooltip(&item.name);
-                                                }
-                                                drop(nm_el);
+                                                crate::ui::widgets::truncated_text(ui, &item.name, FS_CTRL, p.text1, true, true, 14);
                                                 if item.count > 0 {
                                                     pill_tag(
                                                         ui,
