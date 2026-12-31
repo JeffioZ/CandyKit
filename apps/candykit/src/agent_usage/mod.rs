@@ -337,7 +337,8 @@ fn fetch_antigravity(
         .stderr(Stdio::piped())
         .creation_flags(CREATE_NO_WINDOW);
 
-    match cmd.output() {
+    const AGY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+    match run_command_with_timeout(&mut cmd, AGY_TIMEOUT) {
         Ok(out) if out.status.success() => {
             let stdout = String::from_utf8_lossy(&out.stdout);
             match parse_antigravity_usage_json(&stdout) {
@@ -361,11 +362,59 @@ fn fetch_antigravity(
             let first = stderr.lines().next().unwrap_or("agy usage failed").trim();
             snap.error_message = Some(first.to_string());
         }
-        Err(err) => snap.error_message = Some(err.to_string()),
+        Err(err) => snap.error_message = Some(err),
     }
 
     snap.recompute_status(now);
     snap
+}
+
+/// Runs `cmd` with a hard wall-clock timeout, draining stdout/stderr on helper
+/// threads so full pipe buffers never deadlock the child process.
+fn run_command_with_timeout(
+    cmd: &mut Command,
+    timeout: std::time::Duration,
+) -> Result<std::process::Output, String> {
+    use std::io::Read;
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    let mut stdout_pipe = child.stdout.take();
+    let mut stderr_pipe = child.stderr.take();
+    let out_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut r) = stdout_pipe.take() {
+            let _ = r.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let err_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut r) = stderr_pipe.take() {
+            let _ = r.read_to_end(&mut buf);
+        }
+        buf
+    });
+
+    let deadline = std::time::Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait().map_err(|e| e.to_string())? {
+            Some(st) => break st,
+            None if std::time::Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = out_handle.join();
+                let _ = err_handle.join();
+                return Err(format!("agy usage timed out after {}s", timeout.as_secs()));
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(25)),
+        }
+    };
+    let stdout = out_handle.join().unwrap_or_default();
+    let stderr = err_handle.join().unwrap_or_default();
+    Ok(std::process::Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 fn fetch_claude(prev: Option<ProviderSnapshot>, skip_remote: bool, now: i64) -> ProviderSnapshot {

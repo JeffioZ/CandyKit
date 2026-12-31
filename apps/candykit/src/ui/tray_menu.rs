@@ -299,7 +299,7 @@ pub fn render(
         loop_ctx.row(
             ui,
             p,
-            MenuRow::new(&t_pub(MsgKey::MenuOpenPanel), TrayAction::OpenPanel).bold(),
+            MenuRow::new(crate::t_str(MsgKey::MenuOpenPanel), TrayAction::OpenPanel).bold(),
         );
 
         menu_sep(ui, dark);
@@ -308,7 +308,7 @@ pub fn render(
         loop_ctx.row(
             ui,
             p,
-            MenuRow::new(&t_pub(MsgKey::PowerNosleep), TrayAction::ToggleNoSleep)
+            MenuRow::new(crate::t_str(MsgKey::PowerNosleep), TrayAction::ToggleNoSleep)
                 .checked(nosleep_on),
         );
 
@@ -503,7 +503,7 @@ pub fn render(
         loop_ctx.row(
             ui,
             p,
-            MenuRow::new(&t_pub(MsgKey::PowerIdle), TrayAction::ToggleIdle).checked(idle_on),
+            MenuRow::new(crate::t_str(MsgKey::PowerIdle), TrayAction::ToggleIdle).checked(idle_on),
         );
 
         // Switch to Dark / Light (grouped with quick toggles)
@@ -518,14 +518,14 @@ pub fn render(
             loop_ctx.row(
                 ui,
                 p,
-                MenuRow::new(&t_pub(MsgKey::PageHosts), TrayAction::EnterHosts).submenu(),
+                MenuRow::new(crate::t_str(MsgKey::PageHosts), TrayAction::EnterHosts).submenu(),
             );
         }
         if has_agents {
             loop_ctx.row(
                 ui,
                 p,
-                MenuRow::new(&t_pub(MsgKey::PageAgents), TrayAction::EnterAgents).submenu(),
+                MenuRow::new(crate::t_str(MsgKey::PageAgents), TrayAction::EnterAgents).submenu(),
             );
         }
 
@@ -535,14 +535,14 @@ pub fn render(
         loop_ctx.row(
             ui,
             p,
-            MenuRow::new(&t_pub(MsgKey::PageSettings), TrayAction::OpenSettings),
+            MenuRow::new(crate::t_str(MsgKey::PageSettings), TrayAction::OpenSettings),
         );
 
         // Check for Updates
         loop_ctx.row(
             ui,
             p,
-            MenuRow::new(&t_pub(MsgKey::MenuCheckUpdates), TrayAction::CheckUpdates),
+            MenuRow::new(crate::t_str(MsgKey::MenuCheckUpdates), TrayAction::CheckUpdates),
         );
 
         menu_sep(ui, dark);
@@ -551,7 +551,7 @@ pub fn render(
         loop_ctx.row(
             ui,
             p,
-            MenuRow::new(&t_pub(MsgKey::MenuExit), TrayAction::Exit).danger(),
+            MenuRow::new(crate::t_str(MsgKey::MenuExit), TrayAction::Exit).danger(),
         );
     });
 
@@ -905,7 +905,7 @@ fn render_hosts_subview(
                 ui.icon(IconName::ChevronLeft)
                     .size(12.0)
                     .text_color(p.text2);
-                ui.text(t_pub(MsgKey::HostsTrayBack))
+                ui.text(crate::t_str(MsgKey::HostsTrayBack))
                     .text_size(FS_CTRL)
                     .font_semibold()
                     .text_color(p.text1)
@@ -998,7 +998,7 @@ fn render_hosts_subview(
                 .active(|s| s.bg(p.menu_active))
                 .body_with_response(|ui| {
                     ui.row().w(14.0).h(14.0).body(|_| {});
-                    ui.text(t_pub(MsgKey::HostsTrayOpen))
+                    ui.text(crate::t_str(MsgKey::HostsTrayOpen))
                         .text_size(FS_CTRL)
                         .text_color(p.text2)
                         .truncate();
@@ -1086,7 +1086,7 @@ fn render_agents_subview(
                 ui.icon(IconName::ChevronLeft)
                     .size(12.0)
                     .text_color(p.text3);
-                ui.text(t_pub(MsgKey::AgentsTrayBack))
+                ui.text(crate::t_str(MsgKey::AgentsTrayBack))
                     .text_size(FS_CTRL)
                     .font_semibold()
                     .text_color(p.text1)
@@ -1183,7 +1183,7 @@ fn render_agents_subview(
             .hover(|s| s.bg(p.menu_hover))
             .active(|s| s.bg(p.menu_active))
             .body_with_response(|ui| {
-                ui.text(t_pub(MsgKey::AgentsTrayOpen))
+                ui.text(crate::t_str(MsgKey::AgentsTrayOpen))
                     .text_size(FS_CTRL)
                     .font_medium()
                     .text_color(p.primary_variant)

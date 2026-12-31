@@ -13,7 +13,7 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
         .mb(8.0)
         .body(|ui| {
             ui.text_input(&mut state.ctx_mgr.sendto_query)
-                .placeholder(t_pub(MsgKey::CtxSendtoSearchPh))
+                .placeholder(crate::t_str(MsgKey::CtxSendtoSearchPh))
                 .small()
                 .w(Sizing::FILL);
             let mut restore_btn = ui
@@ -112,7 +112,7 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                     }
                 }
             });
-            ui.text(t_pub(MsgKey::CtxSendtoInstantNote))
+            ui.text(crate::t_str(MsgKey::CtxSendtoInstantNote))
                 .text_size(FS_META)
                 .text_color(p.text3)
                 .truncate();
@@ -120,7 +120,7 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
 
     if state.ctx_mgr.scanning && !state.ctx_mgr.loaded {
         l1_card(ui, p, |ui| {
-            loading_state(ui, p, &t_pub(MsgKey::CtxmScanning));
+            loading_state(ui, p, crate::t_str(MsgKey::CtxmScanning));
         });
         return;
     }
@@ -160,10 +160,10 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
             let has_flt = !state.ctx_mgr.sendto_query.is_empty()
                 || state.ctx_mgr.sendto_filter != NewMenuFilter::All;
             let mut clear = false;
-            ui.empty(t_pub(MsgKey::CtxSendtoEmpty))
+            ui.empty(crate::t_str(MsgKey::CtxSendtoEmpty))
                 .icon(IconName::Send)
                 .body(|ui| {
-                    if has_flt && ui.button(t_pub(MsgKey::BtnClearFilters)).small().clicked() {
+                    if has_flt && ui.button(crate::t_str(MsgKey::BtnClearFilters)).small().clicked() {
                         clear = true;
                     }
                 });
@@ -244,7 +244,7 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                             pill_tag(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::CtxmBrokenBadge),
+                                                crate::t_str(MsgKey::CtxmBrokenBadge),
                                                 TagTone::Warning,
                                             );
                                         }
@@ -275,7 +275,7 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                     ui,
                                     p,
                                     IconName::Trash,
-                                    &t_pub(MsgKey::CtxSendtoDelCustomTip),
+                                    crate::t_str(MsgKey::CtxSendtoDelCustomTip),
                                     true,
                                     state.ctx_mgr.op_busy,
                                 )
@@ -374,7 +374,7 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                 };
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        if drawer_header(ui, p, &t_pub(MsgKey::CtxSendtoAddTitle)) {
+                        if drawer_header(ui, p, crate::t_str(MsgKey::CtxSendtoAddTitle)) {
                             request_close = true;
                         }
 
@@ -386,7 +386,7 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                             .gap(12.0)
                             .body(|ui| {
                                 // Quick presets card
-                                sheet_card(ui, p, &t_pub(MsgKey::CtxSendtoPresetsLabel), |ui| {
+                                sheet_card(ui, p, crate::t_str(MsgKey::CtxSendtoPresetsLabel), |ui| {
                                     let presets = [
                                         (
                                             "notepad",
@@ -442,7 +442,7 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                 // Form card
                                 sheet_card(ui, p, "", |ui| {
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub(MsgKey::CtxSendtoFieldType))
+                                        ui.text(crate::t_str(MsgKey::CtxSendtoFieldType))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
@@ -463,7 +463,7 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                         }
                                     });
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub(MsgKey::CtxSendtoFieldTarget))
+                                        ui.text(crate::t_str(MsgKey::CtxSendtoFieldTarget))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
@@ -482,20 +482,20 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                             {
                                                 drawer.error = None;
                                             }
-                                            if ui.button(t_pub(MsgKey::BtnBrowse)).small().clicked()
+                                            if ui.button(crate::t_str(MsgKey::BtnBrowse)).small().clicked()
                                             {
                                                 browse_req = Some(drawer.is_folder);
                                             }
                                         });
                                     });
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub(MsgKey::CtxSendtoFieldName))
+                                        ui.text(crate::t_str(MsgKey::CtxSendtoFieldName))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
                                         if ui
                                             .text_input(&mut drawer.name)
-                                            .placeholder(t_pub(MsgKey::CtxSendtoFieldNamePh))
+                                            .placeholder(crate::t_str(MsgKey::CtxSendtoFieldNamePh))
                                             .small()
                                             .w_fill()
                                             .changed()
@@ -505,13 +505,13 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                                     });
                                     if !drawer.is_folder {
                                         ui.column().w_fill().gap(4.0).body(|ui| {
-                                            ui.text(t_pub(MsgKey::CtxSendtoFieldArgs))
+                                            ui.text(crate::t_str(MsgKey::CtxSendtoFieldArgs))
                                                 .text_size(FS_SUB)
                                                 .font_medium()
                                                 .text_color(p.text2);
                                             if ui
                                                 .text_input(&mut drawer.args)
-                                                .placeholder(t_pub(MsgKey::CtxSendtoFieldArgsPh))
+                                                .placeholder(crate::t_str(MsgKey::CtxSendtoFieldArgsPh))
                                                 .small()
                                                 .w_fill()
                                                 .changed()

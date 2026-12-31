@@ -61,7 +61,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     .small()
                     .disabled(repairing)
                     .focusable_when_disabled(true)
-                    .tooltip(t_pub(MsgKey::TipThemeRepair))
+                    .tooltip(crate::t_str(MsgKey::TipThemeRepair))
                     .clicked()
                 {
                     crate::theme::engine::repair();
@@ -75,7 +75,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     .button(switch_lbl)
                     .primary()
                     .small()
-                    .tooltip(t_pub(MsgKey::TipThemeSwitch))
+                    .tooltip(crate::t_str(MsgKey::TipThemeSwitch))
                     .clicked()
                 {
                     crate::theme::engine::manual_switch();
@@ -85,7 +85,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 }
 
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    let cfg = cfg_map(Clone::clone);
+    let cfg = crate::runtime::cfg_snapshot();
 
     // Handle async FileDialog results for wallpaper browse & cursor .inf install
     if let Some([path]) = ui.file_dialog_result("browse_wallpaper") {
@@ -129,8 +129,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 if setting_switch_row(
                     ui,
                     p,
-                    &t_pub(MsgKey::ThemeEnableTitle),
-                    Some(&t_pub(MsgKey::ThemeEnableSub)),
+                    crate::t_str(MsgKey::ThemeEnableTitle),
+                    Some(crate::t_str(MsgKey::ThemeEnableSub)),
                     false,
                     &mut enabled,
                     None,
@@ -286,13 +286,13 @@ fn render_schedule(
     });
 
     // ---- Auto-switch Settings Card -----------------------------------------
-    section_label(ui, p, &t_pub(MsgKey::SectionAutoSwitch));
+    section_label(ui, p, crate::t_str(MsgKey::SectionAutoSwitch));
     l1_card(ui, p, |ui| {
         let mut mode_idx: u8 = if is_sunrise { 0 } else { 1 };
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::SettingsThemeMode),
+            crate::t_str(MsgKey::SettingsThemeMode),
             None,
             disabled,
             |ui| {
@@ -328,8 +328,8 @@ fn render_schedule(
             setting_row(
                 ui,
                 p,
-                &t_pub(MsgKey::SettingsLocationSource),
-                Some(&t_pub(MsgKey::SettingsThemeHint)),
+                crate::t_str(MsgKey::SettingsLocationSource),
+                Some(crate::t_str(MsgKey::SettingsThemeHint)),
                 disabled,
                 |ui| {
                     if let Some(next) = select_index(
@@ -338,7 +338,7 @@ fn render_schedule(
                         &loc_refs,
                         Sizing::Fixed(W_CTRL_SM),
                         false,
-                        Some(&t_pub(MsgKey::TipThemeLocationSource)),
+                        Some(crate::t_str(MsgKey::TipThemeLocationSource)),
                     ) {
                         let ip_on = next == 1;
                         if let Err(err) = crate::edit_config(|c| c.theme.ip_location = ip_on) {
@@ -358,7 +358,7 @@ fn render_schedule(
             setting_row(
                 ui,
                 p,
-                &t_pub(MsgKey::ThemeFixedTimes),
+                crate::t_str(MsgKey::ThemeFixedTimes),
                 None,
                 disabled,
                 |ui| {
@@ -388,11 +388,11 @@ fn render_schedule(
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::MenuThemeBatteryDark),
+            crate::t_str(MsgKey::MenuThemeBatteryDark),
             None,
             disabled,
             &mut dark_bat,
-            Some(&t_pub(MsgKey::TipBatteryTheme)),
+            Some(crate::t_str(MsgKey::TipBatteryTheme)),
         ) && let Err(err) = crate::edit_config(|c| c.theme.dark_on_battery = dark_bat)
         {
             state.toast(ToastKind::Error, err);
@@ -403,7 +403,7 @@ fn render_schedule(
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::MenuThemeSkipFullscreen),
+            crate::t_str(MsgKey::MenuThemeSkipFullscreen),
             None,
             disabled,
             &mut skip_fs,
@@ -495,7 +495,7 @@ fn render_appearance(
             .py(8.0)
             .mb(10.0)
             .body(|ui| {
-                ui.text(t_pub(MsgKey::ThemeAppearanceOffHint))
+                ui.text(crate::t_str(MsgKey::ThemeAppearanceOffHint))
                     .w(Sizing::FILL)
                     .text_size(FS_SUB)
                     .text_color(fg);
@@ -508,7 +508,7 @@ fn render_appearance(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::ThemeLightWall),
+            crate::t_str(MsgKey::ThemeLightWall),
             None,
             disabled,
             |ui| {
@@ -543,7 +543,7 @@ fn render_appearance(
         row_divider(ui, p);
         // Dark wallpaper
         let cur_dw = cfg.theme.dark_wallpaper.clone();
-        setting_row(ui, p, &t_pub(MsgKey::ThemeDarkWall), None, disabled, |ui| {
+        setting_row(ui, p, crate::t_str(MsgKey::ThemeDarkWall), None, disabled, |ui| {
             if let Some(picked) = menu_select(
                 ui,
                 p,
@@ -577,7 +577,7 @@ fn render_appearance(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::ThemeLightCursor),
+            crate::t_str(MsgKey::ThemeLightCursor),
             None,
             disabled,
             |ui| {
@@ -612,7 +612,7 @@ fn render_appearance(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::ThemeDarkCursor),
+            crate::t_str(MsgKey::ThemeDarkCursor),
             None,
             disabled,
             |ui| {
@@ -643,14 +643,14 @@ fn render_appearance(
     });
 
     // ---- Appearance Restore Card -------------------------------------------
-    section_label(ui, p, &t_pub(MsgKey::SectionAppearanceRestore));
+    section_label(ui, p, crate::t_str(MsgKey::SectionAppearanceRestore));
     let restore_busy = crate::theme::engine::restore_running();
     l1_card(ui, p, |ui| {
         let has_snap = crate::appearance::has_restore_snapshot();
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::ThemeRestorePrevTitle),
+            crate::t_str(MsgKey::ThemeRestorePrevTitle),
             Some(&t_pub(if has_snap {
                 MsgKey::ThemeRestorePrevSub
             } else {
@@ -663,7 +663,7 @@ fn render_appearance(
                     .small()
                     .disabled(restore_busy || !has_snap)
                     .focusable_when_disabled(true)
-                    .tooltip(t_pub(MsgKey::TipThemeRestorePrev))
+                    .tooltip(crate::t_str(MsgKey::TipThemeRestorePrev))
                     .clicked()
                     && crate::theme::engine::restore_appearance(false, 1)
                 {
@@ -676,8 +676,8 @@ fn render_appearance(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::ThemeRestoreDefTitle),
-            Some(&t_pub(MsgKey::ThemeRestoreDefSub)),
+            crate::t_str(MsgKey::ThemeRestoreDefTitle),
+            Some(crate::t_str(MsgKey::ThemeRestoreDefSub)),
             false,
             |ui| {
                 if ui

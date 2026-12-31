@@ -13,7 +13,7 @@ use crate::ui::widgets::{
     row_divider, section_label, section_label_first, select_index, setting_row, setting_switch_row,
     sheet_canvas_theme, sheet_inner_theme,
 };
-use crate::{cfg_map, t_args, t_pub};
+use crate::{t_args, t_pub};
 
 const REPO_URL: &str = "https://github.com/JeffioZ/CandyKit";
 const DOCS_URL: &str = "https://github.com/JeffioZ/CandyKit/blob/master/docs/README.md";
@@ -88,10 +88,10 @@ const CORE_DEPS: &[OpenSourceDep] = &[
 ];
 
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    let cfg = cfg_map(Clone::clone);
+    let cfg = crate::runtime::cfg_snapshot();
 
     // ---- Section 1: General (pure text-first alignment, no stray icons) ----
-    section_label_first(ui, p, &t_pub(MsgKey::SettingsAppGeneralGroup));
+    section_label_first(ui, p, crate::t_str(MsgKey::SettingsAppGeneralGroup));
     l1_card(ui, p, |ui| {
         // Interface language
         const LANG_KEYS: [&str; 6] = ["auto", "zh-CN", "zh-TW", "ja", "ko", "en"];
@@ -115,7 +115,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             .iter()
             .position(|k| *k == cfg.app.language.as_str())
             .unwrap_or(0);
-        setting_row(ui, p, &t_pub(MsgKey::SettingsLanguage), None, false, |ui| {
+        setting_row(ui, p, crate::t_str(MsgKey::SettingsLanguage), None, false, |ui| {
             if let Some(next) = select_index(
                 ui,
                 lang_idx,
@@ -142,11 +142,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::MenuHotkeys),
-            Some(&t_pub(MsgKey::SettingsHotkeysSub)),
+            crate::t_str(MsgKey::MenuHotkeys),
+            Some(crate::t_str(MsgKey::SettingsHotkeysSub)),
             false,
             &mut hotkeys,
-            Some(&t_pub(MsgKey::TipHotkeys)),
+            Some(crate::t_str(MsgKey::TipHotkeys)),
         ) {
             if let Err(err) = crate::edit_config(|c| c.app.hotkeys_enabled = hotkeys) {
                 state.toast(ToastKind::Error, err);
@@ -227,8 +227,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::MenuAutostart),
-            Some(&t_pub(MsgKey::SettingsAutostartSub)),
+            crate::t_str(MsgKey::MenuAutostart),
+            Some(crate::t_str(MsgKey::SettingsAutostartSub)),
             false,
             &mut autostart,
             None,
@@ -261,11 +261,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::MenuLogging),
-            Some(&t_pub(MsgKey::SettingsLoggingSub)),
+            crate::t_str(MsgKey::MenuLogging),
+            Some(crate::t_str(MsgKey::SettingsLoggingSub)),
             false,
             &mut logging,
-            Some(&t_pub(MsgKey::TipLogging)),
+            Some(crate::t_str(MsgKey::TipLogging)),
         ) && let Err(err) = crate::edit_config(|c| c.app.logging = logging)
         {
             state.toast(ToastKind::Error, err);
@@ -276,8 +276,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::SectionDataDir),
-            Some(&t_pub(MsgKey::DataDirSub)),
+            crate::t_str(MsgKey::SectionDataDir),
+            Some(crate::t_str(MsgKey::DataDirSub)),
             false,
             |ui| {
                 if ui
@@ -297,11 +297,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::SettingsResetTitle),
-            Some(&t_pub(MsgKey::SettingsResetSub)),
+            crate::t_str(MsgKey::SettingsResetTitle),
+            Some(crate::t_str(MsgKey::SettingsResetSub)),
             false,
             |ui| {
-                if ui.button(t_pub(MsgKey::SettingsResetBtn)).small().clicked() {
+                if ui.button(crate::t_str(MsgKey::SettingsResetBtn)).small().clicked() {
                     state.open_confirm(ConfirmModal::ResetSettings);
                 }
             },
@@ -312,11 +312,11 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::SettingsExitTitle),
-            Some(&t_pub(MsgKey::SettingsExitSub)),
+            crate::t_str(MsgKey::SettingsExitTitle),
+            Some(crate::t_str(MsgKey::SettingsExitSub)),
             false,
             |ui| {
-                if ui.button(t_pub(MsgKey::SettingsExitBtn)).small().clicked() {
+                if ui.button(crate::t_str(MsgKey::SettingsExitBtn)).small().clicked() {
                     crate::ui::request_quit();
                 }
             },
@@ -324,7 +324,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     });
 
     // ---- Section 2: About & Updates (unified Candy-family card) ------------
-    section_label(ui, p, &t_pub(MsgKey::SettingsAboutUpdatesGroup));
+    section_label(ui, p, crate::t_str(MsgKey::SettingsAboutUpdatesGroup));
     l1_card(ui, p, |ui| {
         let phase = crate::selfupdate::phase();
         let ver_arch = crate::version_with_arch();
@@ -345,7 +345,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::SettingsVersionUpdates),
+            crate::t_str(MsgKey::SettingsVersionUpdates),
             Some(&upd_sub),
             false,
             |ui| {
@@ -360,8 +360,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::SettingsUpdateAutoStable),
-            Some(&t_pub(MsgKey::SettingsUpdateAutoSub)),
+            crate::t_str(MsgKey::SettingsUpdateAutoStable),
+            Some(crate::t_str(MsgKey::SettingsUpdateAutoSub)),
             false,
             &mut auto_upd,
             None,
@@ -374,8 +374,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if settings_nav_row(
             ui,
             p,
-            &t_pub(MsgKey::SettingsDocsLink),
-            &t_pub(MsgKey::SettingsDocsSub),
+            crate::t_str(MsgKey::SettingsDocsLink),
+            crate::t_str(MsgKey::SettingsDocsSub),
             None,
             IconName::ArrowUpRight,
         ) {
@@ -386,7 +386,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if settings_nav_row(
             ui,
             p,
-            &t_pub(MsgKey::SettingsGithubRepo),
+            crate::t_str(MsgKey::SettingsGithubRepo),
             "JeffioZ/CandyKit",
             None,
             IconName::ArrowUpRight,
@@ -398,8 +398,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if settings_nav_row(
             ui,
             p,
-            &t_pub(MsgKey::SettingsLicenses),
-            &t_pub(MsgKey::SettingsLicensesSub),
+            crate::t_str(MsgKey::SettingsLicenses),
+            crate::t_str(MsgKey::SettingsLicensesSub),
             None,
             IconName::ChevronRight,
         ) {
@@ -443,7 +443,7 @@ pub fn render_licenses_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
             .body(|ui| {
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        if crate::ui::widgets::drawer_header(ui, p, &t_pub(MsgKey::LicensesTitle)) {
+                        if crate::ui::widgets::drawer_header(ui, p, crate::t_str(MsgKey::LicensesTitle)) {
                             close_now = true;
                         }
 
@@ -477,7 +477,7 @@ pub fn render_licenses_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                                             .text_color(p.text1);
                                                         pill_tag(ui, p, "MIT", TagTone::Neutral);
                                                     });
-                                                    ui.text(t_pub(MsgKey::LicensesSelfSub))
+                                                    ui.text(crate::t_str(MsgKey::LicensesSelfSub))
                                                         .text_size(FS_SUB)
                                                         .text_color(p.text2);
                                                 });
@@ -494,7 +494,7 @@ pub fn render_licenses_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
 
                                 // Core runtime dependencies list (A-Z, 2-line clean layout)
                                 ui.column().w_fill().gap(6.0).body(|ui| {
-                                    ui.text(t_pub(MsgKey::LicensesCoreGroup))
+                                    ui.text(crate::t_str(MsgKey::LicensesCoreGroup))
                                         .text_size(FS_META)
                                         .font_semibold()
                                         .text_color(p.text3)

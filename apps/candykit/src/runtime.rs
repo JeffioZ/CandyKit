@@ -11,6 +11,7 @@ use candykit_core::schema::{self, AppConfig};
 mod config_state {
     use super::*;
     pub(crate) static CONFIG_APP: Mutex<Option<AppConfig>> = Mutex::new(None);
+    pub(crate) static CONFIG_SNAPSHOT: Mutex<Option<std::sync::Arc<AppConfig>>> = Mutex::new(None);
     pub(crate) static CONFIG_WRITER: Mutex<()> = Mutex::new(());
     pub(crate) static CONFIG_SOURCE: Mutex<Option<String>> = Mutex::new(None);
     pub(crate) static CONFIG_LOAD_FAILED: AtomicBool = AtomicBool::new(false);
@@ -24,6 +25,11 @@ pub(crate) use config_state::*;
 pub(crate) static CONFIG_TEST_LOCK: Mutex<()> = Mutex::new(());
 pub(crate) static CTX_SYNC_BLOCKED: AtomicBool = AtomicBool::new(false);
 pub(crate) static LOG_FILE: Mutex<Option<std::fs::File>> = Mutex::new(None);
+
+fn publish_config_app(app: AppConfig) {
+    *lock(&CONFIG_SNAPSHOT) = Some(std::sync::Arc::new(app.clone()));
+    *lock(&CONFIG_APP) = Some(app);
+}
 
 /// Serializes consumers that must not run across a configuration publication.
 /// Do not hold this guard while calling edit_config/commit_config.
@@ -59,7 +65,7 @@ pub(crate) fn initialize_config(
 ) {
     let _writer = config_writer();
     *lock(&CONFIG_PATH) = Some(path);
-    *lock(&CONFIG_APP) = Some(app);
+    publish_config_app(app);
     *lock(&CONFIG_SOURCE) = source_text;
     CONFIG_LOAD_FAILED.store(load_failed, Ordering::SeqCst);
     CTX_SYNC_BLOCKED.store(load_failed, Ordering::SeqCst);
@@ -99,6 +105,31 @@ pub(crate) fn catch_and_log(_name: &str, body: impl FnOnce()) -> bool {
     false
 }
 
+/// Returns an O(1) reference-counted snapshot of the active `AppConfig`,
+/// avoiding per-frame deep clones on UI render paths and keystroke hooks.
+pub(crate) fn cfg_snapshot() -> std::sync::Arc<AppConfig> {
+    #[cfg(feature = "devtools")]
+    if crate::devtools::ENABLED.load(Ordering::SeqCst) {
+        let mut runtime = lock(&CONFIG_APP)
+            .as_ref()
+            .expect("config initialized")
+            .clone();
+        crate::devtools::apply_idle_test(&mut runtime);
+        crate::devtools::apply_config_overrides(&mut runtime);
+        return std::sync::Arc::new(runtime);
+    }
+    if let Some(arc) = lock(&CONFIG_SNAPSHOT).as_ref() {
+        return std::sync::Arc::clone(arc);
+    }
+    let cloned = lock(&CONFIG_APP)
+        .as_ref()
+        .expect("config initialized")
+        .clone();
+    let arc = std::sync::Arc::new(cloned);
+    *lock(&CONFIG_SNAPSHOT) = Some(std::sync::Arc::clone(&arc));
+    arc
+}
+
 pub(crate) fn cfg_map<T>(f: impl FnOnce(&AppConfig) -> T) -> T {
     let guard = lock(&CONFIG_APP);
     #[cfg(feature = "devtools")]
@@ -115,7 +146,11 @@ pub(crate) fn cfg_map<T>(f: impl FnOnce(&AppConfig) -> T) -> T {
 #[cfg(test)]
 pub(crate) fn cfg_edit<T>(f: impl FnOnce(&mut AppConfig) -> T) -> T {
     let mut guard = lock(&CONFIG_APP);
-    f(guard.as_mut().expect("config initialized"))
+    let out = f(guard.as_mut().expect("config initialized"));
+    if let Some(app) = guard.as_ref() {
+        *lock(&CONFIG_SNAPSHOT) = Some(std::sync::Arc::new(app.clone()));
+    }
+    out
 }
 
 pub(crate) fn log_line(msg: &str) {
@@ -241,7 +276,7 @@ pub(crate) fn commit_config(
     let written = schema::save_config(&path, &app_cfg)
         .map_err(|e| crate::t_args(MsgKey::MsgConfigSaveFailed, &[&e.to_string()]))?;
     *lock(&CONFIG_SOURCE) = Some(written);
-    *lock(&CONFIG_APP) = Some(app_cfg);
+    publish_config_app(app_cfg);
     CTX_SYNC_BLOCKED.store(false, Ordering::SeqCst);
     crate::automation::reload_rules();
     crate::ctx::exec::reload_rules();
@@ -300,7 +335,7 @@ pub(crate) fn reset_settings() -> Result<(), String> {
     let written = schema::save_config(&path, &next_app)
         .map_err(|e| crate::t_args(MsgKey::MsgConfigSaveFailed, &[&e.to_string()]))?;
     *lock(&CONFIG_SOURCE) = Some(written);
-    *lock(&CONFIG_APP) = Some(next_app);
+    publish_config_app(next_app);
     *lock(&LAST_RELOAD_ERROR) = None;
     CONFIG_LOAD_FAILED.store(false, Ordering::SeqCst);
     CTX_SYNC_BLOCKED.store(false, Ordering::SeqCst);
@@ -407,7 +442,7 @@ pub(crate) fn reload_config() -> Result<(AppConfig, bool), String> {
     let nosleep_was_on = lock(&CONFIG_APP)
         .as_ref()
         .is_some_and(|c| c.power.stay_awake);
-    *lock(&CONFIG_APP) = Some(loaded.config.clone());
+    publish_config_app(loaded.config.clone());
     *lock(&CONFIG_SOURCE) = loaded.source_text;
     *lock(&LAST_RELOAD_ERROR) = None;
     CONFIG_LOAD_FAILED.store(false, Ordering::SeqCst);

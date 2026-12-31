@@ -20,7 +20,7 @@ use crate::ui::widgets::{
     ContainerDynExt, TagTone, chip_button, int_input_gated, l1_card, pill_tag, row_divider,
     section_label, segmented_choice, select_index, setting_row, setting_switch_row,
 };
-use crate::{cfg_map, t_pub};
+use crate::t_pub;
 
 const ANCHOR_LIST: [(&str, MsgKey); 9] = [
     (core_kh::ANCHOR_TL, MsgKey::HudAnchorTl),
@@ -100,7 +100,7 @@ fn fire_sample_key(cfg: &candykit_core::schema::AppConfig, keys: &[(&str, bool)]
 }
 
 pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    let cfg = cfg_map(Clone::clone);
+    let cfg = crate::runtime::cfg_snapshot();
     ui.row()
         .w_fill()
         .justify_between()
@@ -149,7 +149,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 }
 
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    let cfg = cfg_map(Clone::clone);
+    let cfg = crate::runtime::cfg_snapshot();
     match state.hud_tab {
         HudSubTab::Keyboard => render_keyboard_tab(ui, p, state, &cfg),
         HudSubTab::Mouse => render_mouse_tab(ui, p, state, &cfg),
@@ -206,7 +206,7 @@ fn render_mouse_tab(
             .items_center()
             .gap(8.0)
             .body(|ui| {
-                ui.text(t_pub(MsgKey::FmmStageHint))
+                ui.text(crate::t_str(MsgKey::FmmStageHint))
                     .text_size(FS_META)
                     .text_color(p.text3);
                 ui.row().items_center().gap(6.0).body(|ui| {
@@ -214,7 +214,7 @@ fn render_mouse_tab(
                         pill_tag(
                             ui,
                             p,
-                            &t_pub(MsgKey::HudPreviewInactiveTag),
+                            crate::t_str(MsgKey::HudPreviewInactiveTag),
                             TagTone::Neutral,
                         );
                     }
@@ -226,14 +226,14 @@ fn render_mouse_tab(
             });
     });
 
-    section_label(ui, p, &t_pub(MsgKey::FmmSection));
+    section_label(ui, p, crate::t_str(MsgKey::FmmSection));
     l1_card(ui, p, |ui| {
         let mut fmm_on = cfg.hud.find_mouse.enabled;
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::FmmEnable),
-            Some(&t_pub(MsgKey::FmmEnableSub)),
+            crate::t_str(MsgKey::FmmEnable),
+            Some(crate::t_str(MsgKey::FmmEnableSub)),
             false,
             &mut fmm_on,
             None,
@@ -267,8 +267,8 @@ fn render_mouse_tab(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::FmmTrigger),
-            Some(&t_pub(MsgKey::FmmTriggerSub)),
+            crate::t_str(MsgKey::FmmTrigger),
+            Some(crate::t_str(MsgKey::FmmTriggerSub)),
             fmm_disabled,
             |ui| {
                 if let Some(next) = select_index(
@@ -297,8 +297,8 @@ fn render_mouse_tab(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::FmmSize),
-            Some(&t_pub(MsgKey::FmmSizeSub)),
+            crate::t_str(MsgKey::FmmSize),
+            Some(crate::t_str(MsgKey::FmmSizeSub)),
             fmm_disabled,
             |ui| {
                 ui.row().gap(5.0).body(|ui| {
@@ -332,8 +332,8 @@ fn render_mouse_tab(
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::SettingsNotificationFullscreen),
-            Some(&t_pub(MsgKey::FmmFullscreenSub)),
+            crate::t_str(MsgKey::SettingsNotificationFullscreen),
+            Some(crate::t_str(MsgKey::FmmFullscreenSub)),
             fmm_disabled,
             &mut skip_fs,
             None,
@@ -498,15 +498,15 @@ fn render_keyboard_tab(
     });
 
     // ---- Card 1: Lock Key Notice (2 crisp rows) ----------------------------
-    section_label(ui, p, &t_pub(MsgKey::HudSectionLock));
+    section_label(ui, p, crate::t_str(MsgKey::HudSectionLock));
     let lock_disabled = !cfg.hud.lock_keys.enabled;
     l1_card(ui, p, |ui| {
         let mut lock_on = cfg.hud.lock_keys.enabled;
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::HudLockEnable),
-            Some(&t_pub(MsgKey::HudLockEnableSub)),
+            crate::t_str(MsgKey::HudLockEnable),
+            Some(crate::t_str(MsgKey::HudLockEnableSub)),
             false,
             &mut lock_on,
             None,
@@ -525,8 +525,8 @@ fn render_keyboard_tab(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::HudKeysLabel),
-            Some(&t_pub(MsgKey::HudLockKeysSub)),
+            crate::t_str(MsgKey::HudKeysLabel),
+            Some(crate::t_str(MsgKey::HudLockKeysSub)),
             lock_disabled,
             |ui| {
                 ui.row().gap(5.0).body(|ui| {
@@ -573,15 +573,15 @@ fn render_keyboard_tab(
     });
 
     // ---- Card 2: Keystroke HUD (Toggle → Trigger → Content → Timing → Privacy → Hotkey)
-    section_label(ui, p, &t_pub(MsgKey::HudSectionKey));
+    section_label(ui, p, crate::t_str(MsgKey::HudSectionKey));
     let key_disabled = !cfg.hud.key_cast.enabled;
     l1_card(ui, p, |ui| {
         let mut kh_on = cfg.hud.key_cast.enabled;
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::HudKeyEnable),
-            Some(&t_pub(MsgKey::HudKeyEnableSub)),
+            crate::t_str(MsgKey::HudKeyEnable),
+            Some(crate::t_str(MsgKey::HudKeyEnableSub)),
             false,
             &mut kh_on,
             None,
@@ -610,8 +610,8 @@ fn render_keyboard_tab(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::HudKeyFilter),
-            Some(&t_pub(MsgKey::HudKeyFilterSub)),
+            crate::t_str(MsgKey::HudKeyFilter),
+            Some(crate::t_str(MsgKey::HudKeyFilterSub)),
             key_disabled,
             |ui| {
                 if let Some(next) = select_index(
@@ -634,8 +634,8 @@ fn render_keyboard_tab(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::HudKeyContent),
-            Some(&t_pub(MsgKey::HudKeyContentSub)),
+            crate::t_str(MsgKey::HudKeyContent),
+            Some(crate::t_str(MsgKey::HudKeyContentSub)),
             key_disabled,
             |ui| {
                 ui.row().gap(5.0).body(|ui| {
@@ -643,7 +643,7 @@ fn render_keyboard_tab(
                         ui,
                         "kh_mod_accent",
                         p,
-                        &t_pub(MsgKey::HudChipModAccent),
+                        crate::t_str(MsgKey::HudChipModAccent),
                         cfg.hud.key_cast.mod_accent,
                         None,
                         false,
@@ -660,7 +660,7 @@ fn render_keyboard_tab(
                         ui,
                         "kh_icon_sym",
                         p,
-                        &t_pub(MsgKey::HudChipIconSym),
+                        crate::t_str(MsgKey::HudChipIconSym),
                         cfg.hud.key_cast.icon_symbols,
                         None,
                         false,
@@ -678,7 +678,7 @@ fn render_keyboard_tab(
                         ui,
                         "kh_mouse_combo",
                         p,
-                        &t_pub(MsgKey::HudChipMouse),
+                        crate::t_str(MsgKey::HudChipMouse),
                         cfg.hud.key_cast.mouse_combo,
                         None,
                         false,
@@ -701,8 +701,8 @@ fn render_keyboard_tab(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::HudKeyHistory),
-            Some(&t_pub(MsgKey::HudKeyHistorySub)),
+            crate::t_str(MsgKey::HudKeyHistory),
+            Some(crate::t_str(MsgKey::HudKeyHistorySub)),
             key_disabled,
             |ui| {
                 if int_input_gated(
@@ -734,8 +734,8 @@ fn render_keyboard_tab(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::HudKeyDuration),
-            Some(&t_pub(MsgKey::HudKeyDurationSub)),
+            crate::t_str(MsgKey::HudKeyDuration),
+            Some(crate::t_str(MsgKey::HudKeyDurationSub)),
             key_disabled,
             |ui| {
                 if segmented_choice(ui, p, &mut dur_preset, &DUR_PRESETS)
@@ -753,8 +753,8 @@ fn render_keyboard_tab(
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::HudKeyPassword),
-            Some(&t_pub(MsgKey::HudKeyPasswordSub)),
+            crate::t_str(MsgKey::HudKeyPassword),
+            Some(crate::t_str(MsgKey::HudKeyPasswordSub)),
             key_disabled,
             &mut pwd_safe,
             None,
@@ -779,8 +779,8 @@ fn render_keyboard_tab(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::HudKeyHotkey),
-            Some(&t_pub(MsgKey::HudKeyHotkeySub)),
+            crate::t_str(MsgKey::HudKeyHotkey),
+            Some(crate::t_str(MsgKey::HudKeyHotkeySub)),
             false,
             |ui| {
                 if let Some(next) = select_index(
@@ -804,7 +804,7 @@ fn render_keyboard_tab(
     });
 
     // ---- Card 3: Shared Appearance & General -------------------------------
-    section_label(ui, p, &t_pub(MsgKey::HudSectionCommon));
+    section_label(ui, p, crate::t_str(MsgKey::HudSectionCommon));
     let common_disabled = !cfg.hud.lock_keys.enabled && !cfg.hud.key_cast.enabled;
     l1_card(ui, p, |ui| {
         // Style
@@ -833,8 +833,8 @@ fn render_keyboard_tab(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::HudStyle),
-            Some(&t_pub(MsgKey::HudStyleSub)),
+            crate::t_str(MsgKey::HudStyle),
+            Some(crate::t_str(MsgKey::HudStyleSub)),
             common_disabled,
             |ui| {
                 if let Some(next) = select_index(
@@ -872,8 +872,8 @@ fn render_keyboard_tab(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::HudAnim),
-            Some(&t_pub(MsgKey::HudAnimSub)),
+            crate::t_str(MsgKey::HudAnim),
+            Some(crate::t_str(MsgKey::HudAnimSub)),
             common_disabled,
             |ui| {
                 if let Some(next) = select_index(
@@ -897,8 +897,8 @@ fn render_keyboard_tab(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::HudSize),
-            Some(&t_pub(MsgKey::HudSizeSub)),
+            crate::t_str(MsgKey::HudSize),
+            Some(crate::t_str(MsgKey::HudSizeSub)),
             common_disabled,
             |ui| {
                 ui.row().gap(5.0).body(|ui| {
@@ -931,8 +931,8 @@ fn render_keyboard_tab(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::HudAnchor),
-            Some(&t_pub(MsgKey::HudAnchorSub)),
+            crate::t_str(MsgKey::HudAnchor),
+            Some(crate::t_str(MsgKey::HudAnchorSub)),
             common_disabled,
             |ui| {
                 ui.row().items_center().gap(10.0).body(|ui| {
@@ -1015,8 +1015,8 @@ fn render_keyboard_tab(
         setting_row(
             ui,
             p,
-            &t_pub(MsgKey::HudMonitor),
-            Some(&t_pub(MsgKey::HudMonitorSub)),
+            crate::t_str(MsgKey::HudMonitor),
+            Some(crate::t_str(MsgKey::HudMonitorSub)),
             common_disabled,
             |ui| {
                 if let Some(next) = select_index(
@@ -1041,8 +1041,8 @@ fn render_keyboard_tab(
         if setting_switch_row(
             ui,
             p,
-            &t_pub(MsgKey::SettingsNotificationFullscreen),
-            Some(&t_pub(MsgKey::HudFullscreenCommonSub)),
+            crate::t_str(MsgKey::SettingsNotificationFullscreen),
+            Some(crate::t_str(MsgKey::HudFullscreenCommonSub)),
             !any_on,
             &mut skip_fs,
             None,
@@ -1447,7 +1447,7 @@ fn render_find_mouse_specimen(
                 ui.container(Style::default().w(8.0).h(8.0).rounded(99.0).bg(dot_bg));
             });
             ui.column().gap(2.0).body(|ui| {
-                ui.text(t_pub(MsgKey::FmmSection))
+                ui.text(crate::t_str(MsgKey::FmmSection))
                     .text_size(FS_SUB)
                     .font_semibold()
                     .text_color(title_fg);

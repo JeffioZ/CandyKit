@@ -190,7 +190,7 @@ pub(super) fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
             );
             if is_shared_custom {
                 desc.push_str("\n\n");
-                desc.push_str(&t_pub(MsgKey::MonitorNetDlClearCustomWarn));
+                desc.push_str(crate::t_str(MsgKey::MonitorNetDlClearCustomWarn));
             }
             (
                 t_pub(MsgKey::MonitorNetDlClearTitle),
@@ -693,7 +693,7 @@ pub(super) fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                 .items_center()
                 .gap(8.0)
                 .body(|ui| {
-                    ui.text(t_pub(MsgKey::UpdateDialogTitle))
+                    ui.text(crate::t_str(MsgKey::UpdateDialogTitle))
                         .text_size(FS_MODAL)
                         .font_semibold()
                         .text_color(p.text1);
@@ -780,7 +780,7 @@ pub(super) fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                     if ghost_accent_btn(
                         ui,
                         p,
-                        &t_pub(MsgKey::UpdateViewNotes),
+                        crate::t_str(MsgKey::UpdateViewNotes),
                         Some(IconName::ArrowUpRight),
                     ) {
                         let url = format!(

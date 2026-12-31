@@ -76,7 +76,7 @@ pub(super) fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
         .mb(8.0)
         .body(|ui| {
             ui.text_input(&mut state.startup.svc_query)
-                .placeholder(t_pub(MsgKey::StartupSvcSearchPh))
+                .placeholder(crate::t_str(MsgKey::StartupSvcSearchPh))
                 .small()
                 .w(Sizing::FILL);
             if let Some(next) = select_index(
@@ -150,10 +150,10 @@ pub(super) fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                 || state.startup.svc_start_type_idx != 0
                 || state.startup.svc_hide_ms;
             let mut clear = false;
-            ui.empty(t_pub(MsgKey::StartupSvcEmpty))
+            ui.empty(crate::t_str(MsgKey::StartupSvcEmpty))
                 .icon(IconName::Server)
                 .body(|ui| {
-                    if has_flt && ui.button(t_pub(MsgKey::BtnClearFilters)).small().clicked() {
+                    if has_flt && ui.button(crate::t_str(MsgKey::BtnClearFilters)).small().clicked() {
                         clear = true;
                     }
                 });
@@ -232,14 +232,14 @@ pub(super) fn render_services_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                             pill_tag(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::StartupBadgeProtected),
+                                                crate::t_str(MsgKey::StartupBadgeProtected),
                                                 TagTone::Warning,
                                             );
                                         } else if s.is_microsoft {
                                             pill_tag(
                                                 ui,
                                                 p,
-                                                &t_pub(MsgKey::StartupBadgeSystem),
+                                                crate::t_str(MsgKey::StartupBadgeSystem),
                                                 TagTone::Neutral,
                                             );
                                         }

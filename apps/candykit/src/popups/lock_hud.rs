@@ -127,28 +127,32 @@ pub fn lock_create() {
 }
 
 pub(super) fn system_ui_face() -> String {
-    unsafe {
-        let mut metrics = NONCLIENTMETRICSW {
-            cbSize: std::mem::size_of::<NONCLIENTMETRICSW>() as u32,
-            ..Default::default()
-        };
-        if SystemParametersInfoW(
-            SPI_GETNONCLIENTMETRICS,
-            metrics.cbSize,
-            Some(&mut metrics as *mut _ as *mut core::ffi::c_void),
-            Default::default(),
-        )
-        .is_ok()
-        {
-            let raw = &metrics.lfMessageFont.lfFaceName;
-            let len = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
-            let name = String::from_utf16_lossy(&raw[..len]);
-            if !name.trim().is_empty() {
-                return name;
+    static FACE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    FACE.get_or_init(|| {
+        unsafe {
+            let mut metrics = NONCLIENTMETRICSW {
+                cbSize: std::mem::size_of::<NONCLIENTMETRICSW>() as u32,
+                ..Default::default()
+            };
+            if SystemParametersInfoW(
+                SPI_GETNONCLIENTMETRICS,
+                metrics.cbSize,
+                Some(&mut metrics as *mut _ as *mut core::ffi::c_void),
+                Default::default(),
+            )
+            .is_ok()
+            {
+                let raw = &metrics.lfMessageFont.lfFaceName;
+                let len = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
+                let name = String::from_utf16_lossy(&raw[..len]);
+                if !name.trim().is_empty() {
+                    return name;
+                }
             }
         }
-    }
-    "Segoe UI".to_string()
+        "Segoe UI".to_string()
+    })
+    .clone()
 }
 
 /// Signed distance to an axis-aligned rounded rectangle centered at `(cx, cy)`
@@ -583,6 +587,8 @@ impl Surface {
 
     /// Presents the surface scaled around its visual center (used by `ANIM_POP`).
     /// Falls back directly to zero-copy `present()` when `scale ≈ 1.0`.
+    /// Reuses a thread-local scratch `LayeredSurface` across frames to avoid
+    /// allocating/destroying a GDI DIB every 15ms animation tick.
     pub(super) unsafe fn present_scaled(
         &self,
         hwnd: HWND,
@@ -593,71 +599,94 @@ impl Surface {
         if (scale - 1.0).abs() < 0.002 || self.w <= 0 || self.h <= 0 {
             return self.present(hwnd, position, alpha);
         }
-        let Some(mut scaled) = LayeredSurface::new(self.w, self.h) else {
-            return self.present(hwnd, position, alpha);
-        };
-        let (w, h) = (self.w as usize, self.h as usize);
-        let src = self.raw.bytes();
-        let dst = scaled.bytes_mut();
-        dst.fill(0);
 
-        let cx = w as f64 * 0.5;
-        let cy = h as f64 * 0.5;
-        let inv_s = 1.0 / scale;
-        let max_x = (w - 1) as isize;
-        let max_y = (h - 1) as isize;
-        for y in 0..h {
-            let sy = (y as f64 + 0.5 - cy) * inv_s + cy - 0.5;
-            let y0 = sy.floor() as isize;
-            let y1 = y0 + 1;
-            if y1 < 0 || y0 > max_y {
-                continue;
-            }
-            let fy = sy - y0 as f64;
-            let cy0 = y0.clamp(0, max_y) as usize;
-            let cy1 = y1.clamp(0, max_y) as usize;
-            for x in 0..w {
-                let sx = (x as f64 + 0.5 - cx) * inv_s + cx - 0.5;
-                let x0 = sx.floor() as isize;
-                let x1 = x0 + 1;
-                if x1 < 0 || x0 > max_x {
-                    continue;
-                }
-                let fx = sx - x0 as f64;
-                let cx0 = x0.clamp(0, max_x) as usize;
-                let cx1 = x1.clamp(0, max_x) as usize;
-                let i00 = (cy0 * w + cx0) * 4;
-                let i10 = (cy0 * w + cx1) * 4;
-                let i01 = (cy1 * w + cx0) * 4;
-                let i11 = (cy1 * w + cx1) * 4;
-                let w00 = (1.0 - fx) * (1.0 - fy);
-                let w10 = fx * (1.0 - fy);
-                let w01 = (1.0 - fx) * fy;
-                let w11 = fx * fy;
-                let di = (y * w + x) * 4;
-                let a_val = (src[i00 + 3] as f64 * w00
-                    + src[i10 + 3] as f64 * w10
-                    + src[i01 + 3] as f64 * w01
-                    + src[i11 + 3] as f64 * w11)
-                    .round()
-                    .clamp(0.0, 255.0) as u8;
-                if a_val == 0 {
-                    continue;
-                }
-                for c in 0..3 {
-                    let v = (src[i00 + c] as f64 * w00
-                        + src[i10 + c] as f64 * w10
-                        + src[i01 + c] as f64 * w01
-                        + src[i11 + c] as f64 * w11)
-                        .round()
-                        .clamp(0.0, 255.0) as u8;
-                    dst[di + c] = v.min(a_val);
-                }
-                dst[di + 3] = a_val;
-            }
+        thread_local! {
+            static SCRATCH: std::cell::RefCell<Option<(i32, i32, LayeredSurface)>> =
+                const { std::cell::RefCell::new(None) };
         }
 
-        scaled.present(hwnd, position.0, position.1, alpha)
+        let (sw, sh) = (self.w, self.h);
+        let (w, h) = (sw as usize, sh as usize);
+        let src = self.raw.bytes();
+
+        SCRATCH.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            let needs_alloc = slot
+                .as_ref()
+                .is_none_or(|(cw, ch, _)| *cw != sw || *ch != sh);
+            if needs_alloc {
+                let Some(fresh) = LayeredSurface::new(sw, sh) else {
+                    return self.present(hwnd, position, alpha);
+                };
+                *slot = Some((sw, sh, fresh));
+            }
+            let (_, _, scaled) = slot.as_mut().unwrap();
+            let dst = scaled.bytes_mut();
+            dst.fill(0);
+
+            let cx = w as f32 * 0.5;
+            let cy = h as f32 * 0.5;
+            let inv_s = (1.0 / scale) as f32;
+            let max_x = (w - 1) as isize;
+            let max_y = (h - 1) as isize;
+            for y in 0..h {
+                let sy = (y as f32 + 0.5 - cy) * inv_s + cy - 0.5;
+                let y0 = sy.floor() as isize;
+                let y1 = y0 + 1;
+                if y1 < 0 || y0 > max_y {
+                    continue;
+                }
+                let fy = sy - y0 as f32;
+                let cy0 = y0.clamp(0, max_y) as usize;
+                let cy1 = y1.clamp(0, max_y) as usize;
+                let row0 = cy0 * w;
+                let row1 = cy1 * w;
+                let dst_row = y * w;
+                for x in 0..w {
+                    let sx = (x as f32 + 0.5 - cx) * inv_s + cx - 0.5;
+                    let x0 = sx.floor() as isize;
+                    let x1 = x0 + 1;
+                    if x1 < 0 || x0 > max_x {
+                        continue;
+                    }
+                    let fx = sx - x0 as f32;
+                    let cx0 = x0.clamp(0, max_x) as usize;
+                    let cx1 = x1.clamp(0, max_x) as usize;
+                    let i00 = (row0 + cx0) * 4;
+                    let i10 = (row0 + cx1) * 4;
+                    let i01 = (row1 + cx0) * 4;
+                    let i11 = (row1 + cx1) * 4;
+                    let om_fx = 1.0 - fx;
+                    let om_fy = 1.0 - fy;
+                    let w00 = om_fx * om_fy;
+                    let w10 = fx * om_fy;
+                    let w01 = om_fx * fy;
+                    let w11 = fx * fy;
+                    let a_val = (src[i00 + 3] as f32 * w00
+                        + src[i10 + 3] as f32 * w10
+                        + src[i01 + 3] as f32 * w01
+                        + src[i11 + 3] as f32 * w11)
+                        .round()
+                        .clamp(0.0, 255.0) as u8;
+                    if a_val == 0 {
+                        continue;
+                    }
+                    let di = (dst_row + x) * 4;
+                    for c in 0..3 {
+                        let v = (src[i00 + c] as f32 * w00
+                            + src[i10 + c] as f32 * w10
+                            + src[i01 + c] as f32 * w01
+                            + src[i11 + c] as f32 * w11)
+                            .round()
+                            .clamp(0.0, 255.0) as u8;
+                        dst[di + c] = v.min(a_val);
+                    }
+                    dst[di + 3] = a_val;
+                }
+            }
+
+            scaled.present(hwnd, position.0, position.1, alpha)
+        })
     }
 }
 
@@ -1013,14 +1042,11 @@ pub fn poll() {
             }
             #[cfg(feature = "devtools")]
             crate::devtools::trace_input("lock-key state changed");
-            unsafe {
-                let _ = PostMessageW(
-                    Some(crate::hwnd(&crate::HIDDEN)),
-                    crate::WM_LOCK_NOTIFY,
-                    WPARAM(*vk as usize),
-                    LPARAM(isize::from(now != 0)),
-                );
-            }
+            crate::post_hidden(
+                crate::WM_LOCK_NOTIFY,
+                WPARAM(*vk as usize),
+                LPARAM(isize::from(now != 0)),
+            );
         }
     }
 }

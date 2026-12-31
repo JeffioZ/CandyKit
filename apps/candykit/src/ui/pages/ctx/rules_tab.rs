@@ -120,10 +120,10 @@ pub(super) fn render_rules_list(
 
         if visible_indices.is_empty() {
             let mut clear = false;
-            ui.empty(t_pub(MsgKey::CtxRulesFilterEmpty))
+            ui.empty(crate::t_str(MsgKey::CtxRulesFilterEmpty))
                 .icon(IconName::Menu)
                 .body(|ui| {
-                    if ui.button(t_pub(MsgKey::BtnClearFilters)).small().clicked() {
+                    if ui.button(crate::t_str(MsgKey::BtnClearFilters)).small().clicked() {
                         clear = true;
                     }
                 });
@@ -157,7 +157,7 @@ pub(super) fn render_rules_list(
                         ui.row().w(Sizing::FILL).body(|ui| {
                             ui.separator();
                         });
-                        pill_tag(ui, p, &t_pub(MsgKey::CtxSepBadge), TagTone::Neutral);
+                        pill_tag(ui, p, crate::t_str(MsgKey::CtxSepBadge), TagTone::Neutral);
                         ui.row().w(Sizing::FILL).body(|ui| {
                             ui.separator();
                         });
@@ -166,7 +166,7 @@ pub(super) fn render_rules_list(
                                 ui,
                                 p,
                                 IconName::ChevronUp,
-                                &t_pub(MsgKey::CtxUpShort),
+                                crate::t_str(MsgKey::CtxUpShort),
                                 false,
                                 is_first && !master_disabled,
                             ) {
@@ -176,7 +176,7 @@ pub(super) fn render_rules_list(
                                 ui,
                                 p,
                                 IconName::ChevronDown,
-                                &t_pub(MsgKey::CtxDownShort),
+                                crate::t_str(MsgKey::CtxDownShort),
                                 false,
                                 is_last && !master_disabled,
                             ) {
@@ -186,7 +186,7 @@ pub(super) fn render_rules_list(
                                 ui,
                                 p,
                                 IconName::Trash,
-                                &t_pub(MsgKey::CtxDelete),
+                                crate::t_str(MsgKey::CtxDelete),
                                 true,
                                 false,
                             ) {
@@ -278,7 +278,7 @@ pub(super) fn render_rules_list(
                                 ui,
                                 p,
                                 IconName::ChevronUp,
-                                &t_pub(MsgKey::CtxUpShort),
+                                crate::t_str(MsgKey::CtxUpShort),
                                 false,
                                 is_first && !master_disabled,
                             ) {
@@ -288,7 +288,7 @@ pub(super) fn render_rules_list(
                                 ui,
                                 p,
                                 IconName::ChevronDown,
-                                &t_pub(MsgKey::CtxDownShort),
+                                crate::t_str(MsgKey::CtxDownShort),
                                 false,
                                 is_last && !master_disabled,
                             ) {
@@ -298,7 +298,7 @@ pub(super) fn render_rules_list(
                                 ui,
                                 p,
                                 IconName::Trash,
-                                &t_pub(MsgKey::CtxDelete),
+                                crate::t_str(MsgKey::CtxDelete),
                                 true,
                                 false,
                             ) {
@@ -451,9 +451,9 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .gap(12.0)
                             .body(|ui| {
                                 // ---- Basic Config Card -------------------------
-                                sheet_card(ui, p, &t_pub(MsgKey::CtxFormTitle), |ui| {
+                                sheet_card(ui, p, crate::t_str(MsgKey::CtxFormTitle), |ui| {
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub(MsgKey::CtxFieldTitle))
+                                        ui.text(crate::t_str(MsgKey::CtxFieldTitle))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
@@ -462,7 +462,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                             .small()
                                             .w_fill()
                                             .max_length(64)
-                                            .placeholder(t_pub(MsgKey::CtxTitlePlaceholder))
+                                            .placeholder(crate::t_str(MsgKey::CtxTitlePlaceholder))
                                             .changed()
                                         {
                                             drawer.error = None;
@@ -470,7 +470,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     });
 
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub(MsgKey::CtxFieldProgram))
+                                        ui.text(crate::t_str(MsgKey::CtxFieldProgram))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
@@ -481,7 +481,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                 .mono()
                                                 .w(Sizing::FILL)
                                                 .max_length(512)
-                                                .placeholder(t_pub(MsgKey::CtxProgramPlaceholder))
+                                                .placeholder(crate::t_str(MsgKey::CtxProgramPlaceholder))
                                                 .changed()
                                             {
                                                 drawer.error = None;
@@ -500,7 +500,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
                                     ui.grid_cols(2).w_fill().gap(8.0).body(|ui| {
                                         ui.column().w_fill().gap(4.0).body(|ui| {
-                                            ui.text(t_pub(MsgKey::CtxFieldArgs))
+                                            ui.text(crate::t_str(MsgKey::CtxFieldArgs))
                                                 .text_size(FS_SUB)
                                                 .font_medium()
                                                 .text_color(p.text2);
@@ -510,15 +510,15 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                 .mono()
                                                 .w_fill()
                                                 .max_length(512)
-                                                .placeholder(t_pub(MsgKey::CtxCueArgs))
-                                                .tooltip(t_pub(MsgKey::TipCtxFArgs))
+                                                .placeholder(crate::t_str(MsgKey::CtxCueArgs))
+                                                .tooltip(crate::t_str(MsgKey::TipCtxFArgs))
                                                 .changed()
                                             {
                                                 drawer.error = None;
                                             }
                                         });
                                         ui.column().w_fill().gap(4.0).body(|ui| {
-                                            ui.text(t_pub(MsgKey::CtxFieldScope))
+                                            ui.text(crate::t_str(MsgKey::CtxFieldScope))
                                                 .text_size(FS_SUB)
                                                 .font_medium()
                                                 .text_color(p.text2);
@@ -587,7 +587,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                         sheet_card(ui, p, "", |ui| {
                                             ui.grid_cols(2).w_fill().gap(8.0).body(|ui| {
                                                 ui.column().w_fill().gap(4.0).body(|ui| {
-                                                    ui.text(t_pub(MsgKey::CtxFieldMatch))
+                                                    ui.text(crate::t_str(MsgKey::CtxFieldMatch))
                                                         .text_size(FS_SUB)
                                                         .font_medium()
                                                         .text_color(p.text2);
@@ -597,8 +597,8 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                         .mono()
                                                         .w_fill()
                                                         .max_length(256)
-                                                        .placeholder(t_pub(MsgKey::CtxCueMatch))
-                                                        .tooltip(t_pub(MsgKey::TipCtxFMatch))
+                                                        .placeholder(crate::t_str(MsgKey::CtxCueMatch))
+                                                        .tooltip(crate::t_str(MsgKey::TipCtxFMatch))
                                                         .changed()
                                                     {
                                                         drawer.match_text.retain(|c| {
@@ -617,7 +617,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                     }
                                                 });
                                                 ui.column().w_fill().gap(4.0).body(|ui| {
-                                                    ui.text(t_pub(MsgKey::CtxSelectionMode))
+                                                    ui.text(crate::t_str(MsgKey::CtxSelectionMode))
                                                         .text_size(FS_SUB)
                                                         .font_medium()
                                                         .text_color(p.text2);
@@ -633,7 +633,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                         &sel_refs,
                                                         Sizing::FILL,
                                                         false,
-                                                        Some(&t_pub(MsgKey::TipCtxSelection)),
+                                                        Some(crate::t_str(MsgKey::TipCtxSelection)),
                                                     ) {
                                                         drawer.draft.selection_mode =
                                                             SEL_MODES[next];
@@ -675,7 +675,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                     .px(10.0)
                                                     .py(6.0)
                                                     .body(|ui| {
-                                                        ui.text(t_pub(MsgKey::CtxTogetherArgsHint))
+                                                        ui.text(crate::t_str(MsgKey::CtxTogetherArgsHint))
                                                             .text_size(FS_SUB)
                                                             .text_color(p.warning);
                                                         if ui
@@ -723,7 +723,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                             }
 
                                             ui.column().w_fill().gap(4.0).body(|ui| {
-                                                ui.text(t_pub(MsgKey::CtxFieldIcon))
+                                                ui.text(crate::t_str(MsgKey::CtxFieldIcon))
                                                     .text_size(FS_SUB)
                                                     .font_medium()
                                                     .text_color(p.text2);
@@ -752,7 +752,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                             });
 
                                             ui.column().w_fill().gap(4.0).body(|ui| {
-                                                ui.text(t_pub(MsgKey::CtxWorkingDir))
+                                                ui.text(crate::t_str(MsgKey::CtxWorkingDir))
                                                     .text_size(FS_SUB)
                                                     .font_medium()
                                                     .text_color(p.text2);
@@ -787,13 +787,13 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                 .justify_between()
                                                 .items_center()
                                                 .body(|ui| {
-                                                    ui.text(t_pub(MsgKey::CtxConsoleLabel))
+                                                    ui.text(crate::t_str(MsgKey::CtxConsoleLabel))
                                                         .text_size(FS_CTRL)
                                                         .font_medium()
                                                         .text_color(p.text1);
                                                     ui.switch(&mut drawer.draft.hidden_console, "")
                                                         .min_h(28.0)
-                                                        .tooltip(t_pub(MsgKey::TipCtxFConsole));
+                                                        .tooltip(crate::t_str(MsgKey::TipCtxFConsole));
                                                 });
                                         });
                                     }

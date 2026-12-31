@@ -234,14 +234,11 @@ fn handle_request(request: &str) -> String {
 }
 
 fn refresh_ui() {
-    unsafe {
-        let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
-            Some(crate::hwnd(&crate::HIDDEN)),
-            crate::WM_REFRESH_UI,
-            windows::Win32::Foundation::WPARAM(0),
-            windows::Win32::Foundation::LPARAM(0),
-        );
-    }
+    crate::post_hidden(
+        crate::WM_REFRESH_UI,
+        windows::Win32::Foundation::WPARAM(0),
+        windows::Win32::Foundation::LPARAM(0),
+    );
 }
 
 /// Sends one request to the running instance and returns the reply. Returns

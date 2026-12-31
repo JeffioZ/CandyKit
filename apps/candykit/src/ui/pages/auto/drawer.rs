@@ -161,7 +161,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                         ui,
                                         p,
                                         IconName::Close,
-                                        &t_pub(MsgKey::BtnClose),
+                                        crate::t_str(MsgKey::BtnClose),
                                         false,
                                         false,
                                     )
@@ -302,9 +302,9 @@ fn render_auto_form(
         .gap(12.0)
         .body(|ui| {
             // ---- Card 1: Basic Settings ------------------------------------
-            sheet_card(ui, p, &t_pub(MsgKey::AutomationBasics), |ui| {
+            sheet_card(ui, p, crate::t_str(MsgKey::AutomationBasics), |ui| {
                 ui.column().w_fill().gap(4.0).body(|ui| {
-                    ui.text(t_pub(MsgKey::AutomationName))
+                    ui.text(crate::t_str(MsgKey::AutomationName))
                         .text_size(FS_SUB)
                         .font_medium()
                         .text_color(p.text2);
@@ -312,7 +312,7 @@ fn render_auto_form(
                         .small()
                         .w_fill()
                         .max_length(80)
-                        .placeholder(t_pub(MsgKey::AutomationNamePlaceholder));
+                        .placeholder(crate::t_str(MsgKey::AutomationNamePlaceholder));
                 });
 
                 let mut action_choices = Vec::new();
@@ -354,7 +354,7 @@ fn render_auto_form(
 
                 ui.grid_cols(2).w_fill().gap(8.0).body(|ui| {
                     ui.column().w_fill().gap(4.0).body(|ui| {
-                        ui.text(t_pub(MsgKey::AutomationAction))
+                        ui.text(crate::t_str(MsgKey::AutomationAction))
                             .text_size(FS_SUB)
                             .font_medium()
                             .text_color(p.text2);
@@ -367,7 +367,7 @@ fn render_auto_form(
                             &action_choices,
                             Sizing::FILL,
                             false,
-                            Some(&t_pub(MsgKey::TipAutomationAction)),
+                            Some(crate::t_str(MsgKey::TipAutomationAction)),
                         ) {
                             drawer.draft.action = picked;
                             let valid = rules::trigger_keys_for(&drawer.draft.action);
@@ -378,7 +378,7 @@ fn render_auto_form(
                         }
                     });
                     ui.column().w_fill().gap(4.0).body(|ui| {
-                        ui.text(t_pub(MsgKey::AutomationTrigger))
+                        ui.text(crate::t_str(MsgKey::AutomationTrigger))
                             .text_size(FS_SUB)
                             .font_medium()
                             .text_color(p.text2);
@@ -421,7 +421,7 @@ fn render_auto_form(
             if has_trigger_fields {
                 let d = &mut drawer.draft;
                 let err_slot = &mut drawer.error;
-                sheet_card(ui, p, &t_pub(MsgKey::AutomationTriggerConditions), |ui| {
+                sheet_card(ui, p, crate::t_str(MsgKey::AutomationTriggerConditions), |ui| {
                     if is_once {
                         ui.row()
                             .w_fill()
@@ -429,7 +429,7 @@ fn render_auto_form(
                             .items_center()
                             .gap(6.0)
                             .body(|ui| {
-                                ui.text(t_pub(MsgKey::AutoDateTime))
+                                ui.text(crate::t_str(MsgKey::AutoDateTime))
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
@@ -454,7 +454,7 @@ fn render_auto_form(
                             .justify_between()
                             .items_center()
                             .body(|ui| {
-                                ui.text(t_pub(MsgKey::AutoExecTime24))
+                                ui.text(crate::t_str(MsgKey::AutoExecTime24))
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
@@ -470,7 +470,7 @@ fn render_auto_form(
                             .justify_between()
                             .items_center()
                             .body(|ui| {
-                                ui.text(t_pub(MsgKey::AutoActiveWindow))
+                                ui.text(crate::t_str(MsgKey::AutoActiveWindow))
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
@@ -489,7 +489,7 @@ fn render_auto_form(
                                 .justify_between()
                                 .items_center()
                                 .body(|ui| {
-                                    ui.text(t_pub(MsgKey::AutoWeekdays))
+                                    ui.text(crate::t_str(MsgKey::AutoWeekdays))
                                         .text_size(FS_SUB)
                                         .font_medium()
                                         .text_color(p.text2);
@@ -497,7 +497,7 @@ fn render_auto_form(
                                         if ghost_accent_btn(
                                             ui,
                                             p,
-                                            &t_pub(MsgKey::AutomationDaysWorkdays),
+                                            crate::t_str(MsgKey::AutomationDaysWorkdays),
                                             None,
                                         ) {
                                             d.days = vec![
@@ -511,7 +511,7 @@ fn render_auto_form(
                                         if ghost_accent_btn(
                                             ui,
                                             p,
-                                            &t_pub(MsgKey::AutomationDaysEveryday),
+                                            crate::t_str(MsgKey::AutomationDaysEveryday),
                                             None,
                                         ) {
                                             d.days = WEEKDAYS
@@ -544,7 +544,7 @@ fn render_auto_form(
                             .justify_between()
                             .items_center()
                             .body(|ui| {
-                                ui.text(t_pub(MsgKey::AutomationBatteryLevel))
+                                ui.text(crate::t_str(MsgKey::AutomationBatteryLevel))
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
@@ -572,7 +572,7 @@ fn render_auto_form(
                             .justify_between()
                             .items_center()
                             .body(|ui| {
-                                ui.text(t_pub(MsgKey::AutoMatchLogic))
+                                ui.text(crate::t_str(MsgKey::AutoMatchLogic))
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
@@ -582,7 +582,7 @@ fn render_auto_form(
                                     &logic_refs,
                                     Sizing::Fixed(W_CTRL_SM),
                                     false,
-                                    Some(&t_pub(MsgKey::TipProcessLogic)),
+                                    Some(crate::t_str(MsgKey::TipProcessLogic)),
                                 ) {
                                     d.process_logic = logic_keys[next].into();
                                 }
@@ -637,14 +637,14 @@ fn render_auto_form(
             // ---- Card 3: Action Options ------------------------------------
             if has_options {
                 let d = &mut drawer.draft;
-                sheet_card(ui, p, &t_pub(MsgKey::AutomationActionOptions), |ui| {
+                sheet_card(ui, p, crate::t_str(MsgKey::AutomationActionOptions), |ui| {
                     if d.action == auto::ACTION_STAY_AWAKE {
                         ui.row()
                             .w_fill()
                             .justify_between()
                             .items_center()
                             .body(|ui| {
-                                ui.text(t_pub(MsgKey::AutomationKeepScreen))
+                                ui.text(crate::t_str(MsgKey::AutomationKeepScreen))
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
@@ -662,7 +662,7 @@ fn render_auto_form(
                             .justify_between()
                             .items_center()
                             .body(|ui| {
-                                ui.text(t_pub(MsgKey::AutomationIdleMinutes))
+                                ui.text(crate::t_str(MsgKey::AutomationIdleMinutes))
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
@@ -685,7 +685,7 @@ fn render_auto_form(
                             .justify_between()
                             .items_center()
                             .body(|ui| {
-                                ui.text(t_pub(MsgKey::AutomationWarningSeconds))
+                                ui.text(crate::t_str(MsgKey::AutomationWarningSeconds))
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
@@ -695,7 +695,7 @@ fn render_auto_form(
                                     &mut warn,
                                     auto::MIN_WARNING_SECONDS,
                                     3600,
-                                    Some(&t_pub(MsgKey::TipWarningSeconds)),
+                                    Some(crate::t_str(MsgKey::TipWarningSeconds)),
                                 ) {
                                     d.warning_seconds = warn;
                                 }
@@ -710,7 +710,7 @@ fn render_auto_form(
                                     .items_center()
                                     .gap(8.0)
                                     .body(|ui| {
-                                        ui.text(t_pub(MsgKey::AutomationOptionalProcess))
+                                        ui.text(crate::t_str(MsgKey::AutomationOptionalProcess))
                                             .text_size(FS_CTRL)
                                             .font_medium()
                                             .text_color(p.text1);
@@ -720,7 +720,7 @@ fn render_auto_form(
                                                     ui,
                                                     p,
                                                     IconName::Close,
-                                                    &t_pub(MsgKey::TipClearProcesses),
+                                                    crate::t_str(MsgKey::TipClearProcesses),
                                                     true,
                                                     false,
                                                 )
@@ -730,7 +730,7 @@ fn render_auto_form(
                                             if ui
                                                 .button(t_pub(MsgKey::AutomationChooseProcesses))
                                                 .small()
-                                                .tooltip(t_pub(MsgKey::TipChooseProcesses))
+                                                .tooltip(crate::t_str(MsgKey::TipChooseProcesses))
                                                 .clicked()
                                             {
                                                 want_open_picker = true;
@@ -756,7 +756,7 @@ fn render_auto_form(
                                         .justify_between()
                                         .items_center()
                                         .body(|ui| {
-                                            ui.text(t_pub(MsgKey::AutoMatchLogic))
+                                            ui.text(crate::t_str(MsgKey::AutoMatchLogic))
                                                 .text_size(FS_CTRL)
                                                 .font_medium()
                                                 .text_color(p.text1);
@@ -766,7 +766,7 @@ fn render_auto_form(
                                                 &logic_refs,
                                                 Sizing::Fixed(W_CTRL_SM),
                                                 false,
-                                                Some(&t_pub(MsgKey::TipProcessLogic)),
+                                                Some(crate::t_str(MsgKey::TipProcessLogic)),
                                             ) {
                                                 d.process_logic = logic_keys[next].into();
                                             }
@@ -796,7 +796,7 @@ fn render_auto_form(
                                 .justify_between()
                                 .items_center()
                                 .body(|ui| {
-                                    ui.text(t_pub(MsgKey::AutomationBlockedPolicy))
+                                    ui.text(crate::t_str(MsgKey::AutomationBlockedPolicy))
                                         .text_size(FS_CTRL)
                                         .font_medium()
                                         .text_color(p.text1);
@@ -806,7 +806,7 @@ fn render_auto_form(
                                         &blocked_refs,
                                         Sizing::Fixed(W_CTRL_SM),
                                         false,
-                                        Some(&t_pub(MsgKey::TipBlockedPolicy)),
+                                        Some(crate::t_str(MsgKey::TipBlockedPolicy)),
                                     ) {
                                         d.blocked_policy = blocked_keys[next].into();
                                     }
@@ -823,7 +823,7 @@ fn render_auto_form(
                                     .justify_between()
                                     .items_center()
                                     .body(|ui| {
-                                        ui.text(t_pub(MsgKey::AutomationMaxWait))
+                                        ui.text(crate::t_str(MsgKey::AutomationMaxWait))
                                             .text_size(FS_CTRL)
                                             .font_medium()
                                             .text_color(p.text1);

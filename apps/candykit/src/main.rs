@@ -231,6 +231,16 @@ pub(crate) fn hwnd(slot: &AtomicIsize) -> HWND {
     HWND(slot.load(Ordering::SeqCst) as *mut core::ffi::c_void)
 }
 
+/// Posts a Win32 message to the hidden message window, silently no-oping when
+/// `HIDDEN` is null/invalid so `PostMessageW(NULL, ...)` never posts to the
+/// calling background thread's queue.
+pub(crate) fn post_hidden(msg: u32, wparam: WPARAM, lparam: LPARAM) {
+    let target = hwnd(&HIDDEN);
+    if !target.is_invalid() {
+        let _ = unsafe { PostMessageW(Some(target), msg, wparam, lparam) };
+    }
+}
+
 pub(crate) use candykit_platform::wide;
 
 fn parse_startup_args(raw_args: &[std::ffi::OsString]) -> (bool, u64, Vec<String>) {

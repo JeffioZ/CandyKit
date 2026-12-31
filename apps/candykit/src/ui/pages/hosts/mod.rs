@@ -638,7 +638,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 if outline_icon_btn(
                     ui,
                     IconName::Settings,
-                    &t_pub(MsgKey::FeatureSettings),
+                    crate::t_str(MsgKey::FeatureSettings),
                     false,
                 ) {
                     state.hosts.settings_drawer_open = true;
@@ -702,7 +702,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     if outline_icon_btn(
                         ui,
                         IconName::Refresh,
-                        &t_pub(MsgKey::HostsBtnRefreshAll),
+                        crate::t_str(MsgKey::HostsBtnRefreshAll),
                         disabled,
                     ) && !disabled
                     {
@@ -842,7 +842,7 @@ fn render_left_list(
                         p.primary
                     });
                 ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
-                    ui.text(t_pub(MsgKey::HostsCurrentNav))
+                    ui.text(crate::t_str(MsgKey::HostsCurrentNav))
                         .text_size(FS_BODY)
                         .font_semibold()
                         .text_color(if is_merged_sel {
@@ -1007,7 +1007,7 @@ fn render_left_list(
                     .py(28.0)
                     .items_center()
                     .body(|ui| {
-                        ui.text(t_pub(MsgKey::HostsListEmpty))
+                        ui.text(crate::t_str(MsgKey::HostsListEmpty))
                             .text_size(FS_META)
                             .text_color(p.text3);
                     });
@@ -1067,7 +1067,7 @@ fn render_merged_pane(
                     pill_tag(ui, p, &dup_lbl, TagTone::Warning);
                 }
             });
-            if ui.button(t_pub(MsgKey::HostsCopyAll)).small().clicked() {
+            if ui.button(crate::t_str(MsgKey::HostsCopyAll)).small().clicked() {
                 crate::startup::copy_text_to_clipboard(&merged.managed_text);
                 state.toast(ToastKind::Info, t_pub(MsgKey::HostsCopied));
             }
@@ -1127,11 +1127,11 @@ fn render_merged_pane(
                 .items_center()
                 .gap(6.0)
                 .body(|ui| {
-                    ui.text(t_pub(MsgKey::HostsEmptyTitle))
+                    ui.text(crate::t_str(MsgKey::HostsEmptyTitle))
                         .text_size(FS_BODY)
                         .font_semibold()
                         .text_color(p.text1);
-                    ui.text(t_pub(MsgKey::HostsEmptyDesc))
+                    ui.text(crate::t_str(MsgKey::HostsEmptyDesc))
                         .text_size(FS_SUB)
                         .text_color(p.text3);
                     ui.row().pt(4.0).gap(8.0).body(|ui| {
@@ -1271,7 +1271,7 @@ fn render_preset_pane(
                         }
                     }
                     HostsSourceKind::Local => {
-                        if ui.button(t_pub(MsgKey::HostsBtnExtEdit)).small().clicked() {
+                        if ui.button(crate::t_str(MsgKey::HostsBtnExtEdit)).small().clicked() {
                             do_ext_edit = true;
                         }
                     }
@@ -1285,7 +1285,7 @@ fn render_preset_pane(
                         .small()
                         .icon(IconName::ChevronUp)
                         .icon_only()
-                        .tooltip(t_pub(MsgKey::HostsBtnMoveUp))
+                        .tooltip(crate::t_str(MsgKey::HostsBtnMoveUp))
                         .disabled(!can_up)
                         .clicked()
                         && can_up
@@ -1299,7 +1299,7 @@ fn render_preset_pane(
                         .small()
                         .icon(IconName::ChevronDown)
                         .icon_only()
-                        .tooltip(t_pub(MsgKey::HostsBtnMoveDown))
+                        .tooltip(crate::t_str(MsgKey::HostsBtnMoveDown))
                         .disabled(!can_down)
                         .clicked()
                         && can_down
@@ -1313,7 +1313,7 @@ fn render_preset_pane(
                         .small()
                         .icon(IconName::Edit)
                         .icon_only()
-                        .tooltip(t_pub(MsgKey::HostsBtnEditInfo))
+                        .tooltip(crate::t_str(MsgKey::HostsBtnEditInfo))
                         .clicked()
                     {
                         do_edit = true;
@@ -1325,7 +1325,7 @@ fn render_preset_pane(
                         .small()
                         .icon(IconName::Trash)
                         .icon_only()
-                        .tooltip(t_pub(MsgKey::HostsBtnDelete))
+                        .tooltip(crate::t_str(MsgKey::HostsBtnDelete))
                         .clicked()
                     {
                         do_delete = true;
@@ -1587,56 +1587,88 @@ fn collect_hosts_highlights(
 
 fn render_readonly_lines(ui: &mut Ui<'_>, p: &CandyPalette, content: &str) {
     let err_bg = err_highlight_bg(p);
+    let push_line = |t: &mut cpui::RichTextUi<'_, '_, ()>, raw_line: &str| {
+        let line = raw_line.trim_end_matches('\r');
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        if trimmed.starts_with("# ===") && trimmed.ends_with("===") {
+            t.bold(line).mono().text_color(p.text2);
+        } else if trimmed.starts_with("# repeated:") {
+            t.text(line).mono().text_color(p.warning);
+        } else if trimmed.starts_with('#') {
+            t.text(line).mono().text_color(p.text3);
+        } else {
+            let (before_hash, hash_part) = match line.find('#') {
+                Some(pos) => (&line[..pos], Some(&line[pos..])),
+                None => (line, None),
+            };
+            let lead_len = before_hash.len() - before_hash.trim_start().len();
+            let after_lead = &before_hash[lead_len..];
+            let mut parts = after_lead.split_whitespace();
+            let valid_ip_len = parts.next().and_then(|ip| {
+                let has_host = parts.next().is_some();
+                (has_host && core_hosts::parse_ip_version(ip).is_some()).then_some(ip.len())
+            });
+            if let Some(ip_len) = valid_ip_len {
+                if lead_len > 0 {
+                    t.text(&before_hash[..lead_len]).mono().text_color(p.text1);
+                }
+                let ip_slice = &after_lead[..ip_len];
+                let hosts_slice = &after_lead[ip_len..];
+                t.text(ip_slice).mono().text_color(p.primary_variant);
+                if !hosts_slice.is_empty() {
+                    t.text(hosts_slice).mono().text_color(p.text1);
+                }
+                if let Some(comment) = hash_part {
+                    t.text(comment).mono().text_color(p.text3);
+                }
+            } else {
+                t.text(line).mono().text_color(p.error).bg(err_bg);
+            }
+        }
+    };
+
+    // Virtualize large hosts files (e.g. 10k+ line adblock/GitHub lists) so only
+    // the ~25 visible rows are highlighted per frame.
+    const VIRTUAL_LINE_THRESHOLD: usize = 400;
+    let lines_vec: Vec<&str> = content.lines().collect();
+    if lines_vec.len() > VIRTUAL_LINE_THRESHOLD {
+        ui.column()
+            .w_fill()
+            .h(Sizing::FILL)
+            .px(14.0)
+            .py(6.0)
+            .body(|ui| {
+                ui.list(lines_vec.len())
+                    .row_height(19.0)
+                    .h_fill()
+                    .show(|ui, idx| {
+                        let raw_line = lines_vec[idx];
+                        ui.row().w_fill().h(19.0).items_center().body(|ui| {
+                            ui.rich_text::<()>(|t| push_line(t, raw_line))
+                                .text_size(FS_SUB)
+                                .line_height(19.0)
+                                .tabular_nums(true)
+                                .w_fill()
+                                .selectable();
+                        });
+                    });
+            });
+        return;
+    }
+
     ui.scroll().w_fill().h(Sizing::FILL).body(|ui| {
         ui.column().w_fill().px(14.0).py(10.0).body(|ui| {
             ui.rich_text::<()>(|t| {
                 let mut first = true;
-                for raw_line in content.lines() {
+                for raw_line in &lines_vec {
                     if !first {
                         t.text("\n").mono();
                     }
                     first = false;
-                    let line = raw_line.trim_end_matches('\r');
-                    let trimmed = line.trim();
-                    if trimmed.is_empty() {
-                        continue;
-                    }
-                    if trimmed.starts_with("# ===") && trimmed.ends_with("===") {
-                        t.bold(line).mono().text_color(p.text2);
-                    } else if trimmed.starts_with("# repeated:") {
-                        t.text(line).mono().text_color(p.warning);
-                    } else if trimmed.starts_with('#') {
-                        t.text(line).mono().text_color(p.text3);
-                    } else {
-                        let (before_hash, hash_part) = match line.find('#') {
-                            Some(pos) => (&line[..pos], Some(&line[pos..])),
-                            None => (line, None),
-                        };
-                        let lead_len = before_hash.len() - before_hash.trim_start().len();
-                        let after_lead = &before_hash[lead_len..];
-                        let mut parts = after_lead.split_whitespace();
-                        let valid_ip_len = parts.next().and_then(|ip| {
-                            let has_host = parts.next().is_some();
-                            (has_host && core_hosts::parse_ip_version(ip).is_some())
-                                .then_some(ip.len())
-                        });
-                        if let Some(ip_len) = valid_ip_len {
-                            if lead_len > 0 {
-                                t.text(&before_hash[..lead_len]).mono().text_color(p.text1);
-                            }
-                            let ip_slice = &after_lead[..ip_len];
-                            let hosts_slice = &after_lead[ip_len..];
-                            t.text(ip_slice).mono().text_color(p.primary_variant);
-                            if !hosts_slice.is_empty() {
-                                t.text(hosts_slice).mono().text_color(p.text1);
-                            }
-                            if let Some(comment) = hash_part {
-                                t.text(comment).mono().text_color(p.text3);
-                            }
-                        } else {
-                            t.text(line).mono().text_color(p.error).bg(err_bg);
-                        }
-                    }
+                    push_line(t, raw_line);
                 }
             })
             .text_size(FS_SUB)

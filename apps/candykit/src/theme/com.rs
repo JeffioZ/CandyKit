@@ -10,7 +10,7 @@
 //! that error pattern appears.
 use std::ffi::c_void;
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+    CLSCTX_ALL, CoCreateInstance,
 };
 use windows::core::{BSTR, GUID, HRESULT, IUnknown_Vtbl, Interface};
 
@@ -41,27 +41,15 @@ pub const IGNORE_MUTABLE_SECTIONS: u32 = 1 | 2 | 4 | 16 | 32;
 /// `ThemePackFlags::Silent`: hides progress UI and sounds.
 pub const PACK_SILENT: u32 = 1 << 2;
 
-struct Apartment;
-impl Drop for Apartment {
-    fn drop(&mut self) {
-        unsafe {
-            CoUninitialize();
-        }
-    }
-}
-
 pub struct Session {
     manager: ThemeManager,
     original: i32,
-    _apartment: Apartment,
+    _apartment: candykit_platform::com::ComGuard,
 }
 impl Session {
     pub fn new() -> std::io::Result<Self> {
+        let apartment = candykit_platform::com::ComGuard::try_sta()?;
         unsafe {
-            CoInitializeEx(None, COINIT_APARTMENTTHREADED)
-                .ok()
-                .map_err(|error| std::io::Error::other(error.to_string()))?;
-            let apartment = Apartment;
             // COM error details may themselves own interfaces. Convert errors
             // while the apartment is alive, just as we release the managers.
             let result = (|| -> windows::core::Result<_> {

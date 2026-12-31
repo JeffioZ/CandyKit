@@ -64,14 +64,7 @@ pub(crate) fn start_classic_toggle(enable: bool) -> Result<(), String> {
             #[cfg(not(panic = "unwind"))]
             let result = menu::restart_explorer().map(|()| enable);
             *crate::runtime::lock(&CLASSIC_RESULT) = Some(result);
-            unsafe {
-                let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
-                    Some(crate::hwnd(&crate::HIDDEN)),
-                    crate::WM_REFRESH_UI,
-                    WPARAM(0),
-                    LPARAM(0),
-                );
-            }
+            crate::post_hidden(crate::WM_REFRESH_UI, WPARAM(0), LPARAM(0));
         });
     match worker {
         Ok(worker) => {

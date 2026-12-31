@@ -15,7 +15,7 @@ pub(super) fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
         .mb(8.0)
         .body(|ui| {
             ui.text_input(&mut state.ctx_mgr.new_query)
-                .placeholder(t_pub(MsgKey::CtxNewSearchPh))
+                .placeholder(crate::t_str(MsgKey::CtxNewSearchPh))
                 .small()
                 .w(Sizing::FILL);
             let mut restore_btn = ui
@@ -109,7 +109,7 @@ pub(super) fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                     }
                 }
             });
-            ui.text(t_pub(MsgKey::CtxNewFolderNote))
+            ui.text(crate::t_str(MsgKey::CtxNewFolderNote))
                 .text_size(FS_META)
                 .text_color(p.text3)
                 .truncate();
@@ -117,7 +117,7 @@ pub(super) fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
 
     if state.ctx_mgr.scanning && !state.ctx_mgr.loaded {
         l1_card(ui, p, |ui| {
-            loading_state(ui, p, &t_pub(MsgKey::CtxmScanning));
+            loading_state(ui, p, crate::t_str(MsgKey::CtxmScanning));
         });
         return;
     }
@@ -160,10 +160,10 @@ pub(super) fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
             let has_flt = !state.ctx_mgr.new_query.is_empty()
                 || state.ctx_mgr.new_filter != NewMenuFilter::All;
             let mut clear = false;
-            ui.empty(t_pub(MsgKey::CtxNewEmpty))
+            ui.empty(crate::t_str(MsgKey::CtxNewEmpty))
                 .icon(IconName::FilePlus)
                 .body(|ui| {
-                    if has_flt && ui.button(t_pub(MsgKey::BtnClearFilters)).small().clicked() {
+                    if has_flt && ui.button(crate::t_str(MsgKey::BtnClearFilters)).small().clicked() {
                         clear = true;
                     }
                 });
@@ -274,7 +274,7 @@ pub(super) fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                     ui,
                                     p,
                                     IconName::Trash,
-                                    &t_pub(MsgKey::CtxNewDelCustomTip),
+                                    crate::t_str(MsgKey::CtxNewDelCustomTip),
                                     true,
                                     state.ctx_mgr.op_busy,
                                 )
@@ -364,7 +364,7 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                 };
                 ui.with_theme_body(inner_th, |ui| {
                     ui.column().fill().body(|ui| {
-                        if drawer_header(ui, p, &t_pub(MsgKey::CtxNewAddTitle)) {
+                        if drawer_header(ui, p, crate::t_str(MsgKey::CtxNewAddTitle)) {
                             request_close = true;
                         }
 
@@ -376,7 +376,7 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                             .gap(12.0)
                             .body(|ui| {
                                 // Quick presets card
-                                sheet_card(ui, p, &t_pub(MsgKey::CtxNewPresetsLabel), |ui| {
+                                sheet_card(ui, p, crate::t_str(MsgKey::CtxNewPresetsLabel), |ui| {
                                     ui.flow().w_fill().gap(6.0).body(|ui| {
                                         for (ext, name_key) in [
                                             (".md", MsgKey::CtxmNewPresetMd),
@@ -406,7 +406,7 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                 // Form card
                                 sheet_card(ui, p, "", |ui| {
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub(MsgKey::CtxNewFieldExt))
+                                        ui.text(crate::t_str(MsgKey::CtxNewFieldExt))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
@@ -421,13 +421,13 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                         }
                                     });
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub(MsgKey::CtxNewFieldName))
+                                        ui.text(crate::t_str(MsgKey::CtxNewFieldName))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
                                         if ui
                                             .text_input(&mut drawer.name)
-                                            .placeholder(t_pub(MsgKey::CtxNewFieldNamePh))
+                                            .placeholder(crate::t_str(MsgKey::CtxNewFieldNamePh))
                                             .small()
                                             .w_fill()
                                             .changed()
@@ -436,7 +436,7 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                         }
                                     });
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(t_pub(MsgKey::CtxNewFieldMode))
+                                        ui.text(crate::t_str(MsgKey::CtxNewFieldMode))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
@@ -455,14 +455,14 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                     });
                                     if drawer.use_template {
                                         ui.column().w_fill().gap(4.0).body(|ui| {
-                                            ui.text(t_pub(MsgKey::CtxNewFieldTpl))
+                                            ui.text(crate::t_str(MsgKey::CtxNewFieldTpl))
                                                 .text_size(FS_SUB)
                                                 .font_medium()
                                                 .text_color(p.text2);
                                             ui.row().w_fill().gap(6.0).body(|ui| {
                                                 if ui
                                                     .text_input(&mut drawer.template_path)
-                                                    .placeholder(t_pub(MsgKey::CtxNewFieldTplPh))
+                                                    .placeholder(crate::t_str(MsgKey::CtxNewFieldTplPh))
                                                     .small()
                                                     .w(Sizing::FILL)
                                                     .changed()
@@ -503,7 +503,7 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
                                     request_close = true;
                                 }
                                 let mut save_btn =
-                                    ui.button(t_pub(MsgKey::CtxNewAddSubmit)).primary().small();
+                                    ui.button(crate::t_str(MsgKey::CtxNewAddSubmit)).primary().small();
                                 if state.ctx_mgr.op_busy {
                                     save_btn = save_btn.disabled(true);
                                 }

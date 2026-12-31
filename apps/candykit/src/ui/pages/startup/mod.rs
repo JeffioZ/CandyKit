@@ -151,7 +151,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 if outline_icon_btn(
                     ui,
                     IconName::Refresh,
-                    &t_pub(MsgKey::CtxmRescan),
+                    crate::t_str(MsgKey::CtxmRescan),
                     refresh_disabled,
                 ) && !refresh_disabled
                 {
@@ -164,7 +164,7 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     if state.startup.scanning && !state.startup.loaded {
         l1_card(ui, p, |ui| {
-            loading_state(ui, p, &t_pub(MsgKey::StartupScanning));
+            loading_state(ui, p, crate::t_str(MsgKey::StartupScanning));
         });
         return;
     }

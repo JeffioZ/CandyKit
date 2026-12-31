@@ -135,7 +135,7 @@ pub(crate) fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) -> 
                     crate::automation::save_window_pinned(state.pinned);
                 }
 
-                if crate::ui::widgets::window_close_btn(ui, p, &t_pub(MsgKey::TipCloseTray)) {
+                if crate::ui::widgets::window_close_btn(ui, p, crate::t_str(MsgKey::TipCloseTray)) {
                     hide_requested = true;
                 }
             });

@@ -305,7 +305,11 @@ fn render_key_hud_surface(
     let mut rows = Vec::with_capacity(entries.len());
     let mut max_row_w = scale(64);
     for entry in entries {
-        let plus_mask = overlay_text::rasterize_aa_text(dc, &face, plus_fs, 500, "+");
+        let plus_mask = if entry.chips.len() > 1 {
+            overlay_text::rasterize_aa_text(dc, &face, plus_fs, 500, "+")
+        } else {
+            None
+        };
         let plus_w = plus_mask.as_ref().map_or(scale(8), |m| m.w);
         let mut chips = Vec::with_capacity(entry.chips.len());
         let is_single_capsule = is_capsule && entry.chips.len() == 1 && entry.count <= 1;
@@ -706,7 +710,7 @@ pub fn show_key_hud(entries: &[crate::key_hud::KeyEntry]) {
         hide_key_hud();
         return;
     }
-    let cfg = crate::cfg_map(Clone::clone);
+    let cfg = crate::runtime::cfg_snapshot();
     let Some((monitor, info)) = resolve_hud_monitor(cfg.hud.monitor.as_str()) else {
         return;
     };
