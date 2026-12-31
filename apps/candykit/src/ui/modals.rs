@@ -863,7 +863,10 @@ pub(super) fn flush_toasts(ui: &mut Ui<'_>, state: &mut UiState) {
             ToastKind::Error => toast.danger().icon(IconName::Error),
         };
         if let Some(undo) = item.undo {
-            state.last_undo = Some((undo, Instant::now()));
+            if state.undo_stack.len() >= 8 {
+                state.undo_stack.remove(0);
+            }
+            state.undo_stack.push((undo, Instant::now()));
             toast = toast
                 .action(t_pub(MsgKey::BtnUndo), AppAction::Undo)
                 .duration(Duration::from_millis(4500));

@@ -46,11 +46,11 @@ use crate::ui::tokens::{
 use crate::ui::widgets::{
     AppIconStyle, ContainerDynExt, DialogDynExt, DropdownMenuDynExt, EmptyDynExt, SheetDynExt,
     TagTone, UiDynExt, chip_button, drawer_error_dock, drawer_header, drawer_kv_group,
-    drawer_kv_row, ghost_accent_btn, ghost_icon_btn, l1_card, l1_virtual_list, loading_state,
-    outline_icon_btn, pill_tag, render_app_icon, render_mono_path_box, row_divider, section_label,
-    section_label_first, segmented_choice, select_index, setting_row, setting_switch_row,
-    sheet_canvas_theme, sheet_card, sheet_inner_theme, sheet_list_card, text_display_cols,
-    vertical_row_divider,
+    drawer_kv_row, empty_filter_card, ghost_accent_btn, ghost_icon_btn, l1_card, l1_virtual_list,
+    loading_state, outline_icon_btn, pill_tag, render_app_icon, render_mono_path_box, row_divider,
+    section_label, section_label_first, segmented_choice, select_index, setting_row,
+    setting_switch_row, sheet_canvas_theme, sheet_card, sheet_inner_theme, sheet_list_card,
+    text_display_cols, truncated_text, vertical_row_divider,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -82,6 +82,7 @@ pub(crate) fn start_async_scan(state: &mut UiState, show_toast: bool) {
 pub(crate) fn on_scan_finished(state: &mut UiState, items: Vec<ManagedEntry>, show_toast: bool) {
     let count = items.len();
     state.ctx_mgr.items = items;
+    state.ctx_mgr.items_version = state.ctx_mgr.items_version.wrapping_add(1);
     // Prune stale queued HKLM patches if the entry vanished externally or
     // already matches the target state on disk (check both main and by-extension lists).
     state.ctx_mgr.pending_hklm.retain(|patch| {

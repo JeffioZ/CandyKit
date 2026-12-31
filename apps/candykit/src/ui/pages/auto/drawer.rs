@@ -82,133 +82,119 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let mut force_close = false;
     let mut save_now = false;
     let mut want_browse_exe = false;
-    let mut drawn = false;
+    let drawn = crate::ui::widgets::right_drawer(ui, p, "auto_drawer", 404.0, |ui| {
+            let Some(drawer) = state.auto_drawer.as_mut() else {
+                return;
+            };
 
-    let sheet_th = sheet_canvas_theme(ui, p);
-    let inner_th = sheet_inner_theme(ui, p);
-    ui.with_theme_body(sheet_th, |ui| {
-        ui.sheet("auto_drawer")
-            .side(Side::Right)
-            .size(404.0)
-            .body(|ui| {
-                drawn = true;
-                ui.with_theme_body(inner_th, |ui| {
-                    ui.column().fill().body(|ui| {
-                        let Some(drawer) = state.auto_drawer.as_mut() else {
-                            return;
-                        };
-
-                        // ---- Drawer Header ---------------------------------
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .gap(8.0)
-                            .pb(10.0)
-                            .body(|ui| {
-                                ui.row().w(Sizing::FILL).items_center().gap(6.0).body(|ui| {
-                                    if drawer.picker_open {
-                                        let back_tip = t_pub(MsgKey::BtnBackEdit);
-                                        if ghost_icon_btn(
-                                            ui,
-                                            p,
-                                            IconName::ChevronLeft,
-                                            &back_tip,
-                                            false,
-                                            false,
-                                        ) {
-                                            drawer.draft.processes = drawer.picker_backup.clone();
-                                            drawer.picker_open = false;
-                                            drawer.picker_flip = !drawer.picker_flip;
-                                            crate::app::AppRuntime::global()
-                                                .tasks()
-                                                .cancel(SLOT_AUTO_PICKER);
-                                        }
-                                        let title = t_pub(MsgKey::ProcessPickerHeading);
-                                        let mut t_el = ui
-                                            .text(&title)
-                                            .w(Sizing::FILL)
-                                            .text_size(FS_MODAL)
-                                            .font_semibold()
-                                            .text_color(p.text1)
-                                            .truncate();
-                                        if crate::ui::widgets::text_display_cols(&title) >= 14 {
-                                            t_el = t_el.tooltip(&title);
-                                        }
-                                        drop(t_el);
-                                    } else {
-                                        let title = if drawer.editing_id.is_some() {
-                                            t_pub(MsgKey::AutomationEditTitle)
-                                        } else {
-                                            t_pub(MsgKey::AutomationNewTitle)
-                                        };
-                                        let mut t_el = ui
-                                            .text(&title)
-                                            .w(Sizing::FILL)
-                                            .text_size(FS_MODAL)
-                                            .font_semibold()
-                                            .text_color(p.text1)
-                                            .truncate();
-                                        if crate::ui::widgets::text_display_cols(&title) >= 14 {
-                                            t_el = t_el.tooltip(&title);
-                                        }
-                                        drop(t_el);
-                                    }
-                                });
-
-                                if !drawer.picker_open
-                                    && ghost_icon_btn(
-                                        ui,
-                                        p,
-                                        IconName::Close,
-                                        crate::t_str(MsgKey::BtnClose),
-                                        false,
-                                        false,
-                                    )
-                                {
-                                    request_close = true;
-                                }
-                            });
-
-                        ui.separator();
-
-                        let raw_sub = ui.animate_with(
-                            "auto_picker_subview",
-                            if drawer.picker_flip { 1.0 } else { 0.0 },
-                            decel(0.14, state.reduced_motion),
-                        );
-                        let sub_t = if drawer.picker_flip {
-                            raw_sub
+            // ---- Drawer Header ---------------------------------
+            ui.row()
+                .w_fill()
+                .justify_between()
+                .items_center()
+                .gap(8.0)
+                .pb(10.0)
+                .body(|ui| {
+                    ui.row().w(Sizing::FILL).items_center().gap(6.0).body(|ui| {
+                        if drawer.picker_open {
+                            let back_tip = t_pub(MsgKey::BtnBackEdit);
+                            if ghost_icon_btn(
+                                ui,
+                                p,
+                                IconName::ChevronLeft,
+                                &back_tip,
+                                false,
+                                false,
+                            ) {
+                                drawer.draft.processes = drawer.picker_backup.clone();
+                                drawer.picker_open = false;
+                                drawer.picker_flip = !drawer.picker_flip;
+                                crate::app::AppRuntime::global()
+                                    .tasks()
+                                    .cancel(SLOT_AUTO_PICKER);
+                            }
+                            let title = t_pub(MsgKey::ProcessPickerHeading);
+                            let mut t_el = ui
+                                .text(&title)
+                                .w(Sizing::FILL)
+                                .text_size(FS_MODAL)
+                                .font_semibold()
+                                .text_color(p.text1)
+                                .truncate();
+                            if crate::ui::widgets::text_display_cols(&title) >= 14 {
+                                t_el = t_el.tooltip(&title);
+                            }
+                            drop(t_el);
                         } else {
-                            1.0 - raw_sub
-                        };
-                        let sub_opacity = (0.40 + 0.60 * sub_t).clamp(0.0, 1.0);
-                        ui.column()
-                            .w_fill()
-                            .h(Sizing::FILL)
-                            .opacity(sub_opacity)
-                            .body(|ui| {
-                                if drawer.picker_open {
-                                    render_inline_process_picker(
-                                        ui,
-                                        p,
-                                        drawer,
-                                        &mut want_browse_exe,
-                                    );
-                                } else {
-                                    render_auto_form(
-                                        ui,
-                                        p,
-                                        drawer,
-                                        &mut request_close,
-                                        &mut save_now,
-                                    );
-                                }
-                            });
+                            let title = if drawer.editing_id.is_some() {
+                                t_pub(MsgKey::AutomationEditTitle)
+                            } else {
+                                t_pub(MsgKey::AutomationNewTitle)
+                            };
+                            let mut t_el = ui
+                                .text(&title)
+                                .w(Sizing::FILL)
+                                .text_size(FS_MODAL)
+                                .font_semibold()
+                                .text_color(p.text1)
+                                .truncate();
+                            if crate::ui::widgets::text_display_cols(&title) >= 14 {
+                                t_el = t_el.tooltip(&title);
+                            }
+                            drop(t_el);
+                        }
                     });
+
+                    if !drawer.picker_open
+                        && ghost_icon_btn(
+                            ui,
+                            p,
+                            IconName::Close,
+                            crate::t_str(MsgKey::BtnClose),
+                            false,
+                            false,
+                        )
+                    {
+                        request_close = true;
+                    }
+                });
+
+            ui.separator();
+
+            let raw_sub = ui.animate_with(
+                "auto_picker_subview",
+                if drawer.picker_flip { 1.0 } else { 0.0 },
+                decel(0.14, state.reduced_motion),
+            );
+            let sub_t = if drawer.picker_flip {
+                raw_sub
+            } else {
+                1.0 - raw_sub
+            };
+            let sub_opacity = (0.40 + 0.60 * sub_t).clamp(0.0, 1.0);
+            ui.column()
+                .w_fill()
+                .h(Sizing::FILL)
+                .opacity(sub_opacity)
+                .body(|ui| {
+                    if drawer.picker_open {
+                        render_inline_process_picker(
+                            ui,
+                            p,
+                            drawer,
+                            &mut want_browse_exe,
+                        );
+                    } else {
+                        render_auto_form(
+                            ui,
+                            p,
+                            drawer,
+                            &mut request_close,
+                            &mut save_now,
+                        );
+                    }
                 });
             });
-    });
 
     if want_browse_exe {
         crate::ui::prepare_file_dialog(ui, state);
@@ -594,15 +580,15 @@ fn render_auto_form(
                                 .items_center()
                                 .gap(8.0)
                                 .body(|ui| {
-                                    let empty_proc = t_pub(MsgKey::AutomationNoProcesses);
+                                    let empty_proc = crate::t_str(MsgKey::AutomationNoProcesses);
                                     let mut ep_el = ui
-                                        .text(&empty_proc)
+                                        .text(empty_proc)
                                         .text_size(FS_SUB)
                                         .text_color(p.text2)
                                         .w(Sizing::FILL)
                                         .truncate();
-                                    if crate::ui::widgets::text_display_cols(&empty_proc) >= 16 {
-                                        ep_el = ep_el.tooltip(&empty_proc);
+                                    if crate::ui::widgets::text_display_cols(empty_proc) >= 16 {
+                                        ep_el = ep_el.tooltip(empty_proc);
                                     }
                                     drop(ep_el);
                                     if ui

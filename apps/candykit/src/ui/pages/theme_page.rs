@@ -9,20 +9,15 @@ use crate::theme::AppearanceChanges;
 use crate::ui::state::{ConfirmModal, ThemeSubTab, ToastKind, UiState, UndoPayload};
 use crate::ui::tokens::{CandyPalette, FS_CARD, FS_SUB, R_ROW, W_CTRL_LG, W_CTRL_SM, decel};
 use crate::ui::widgets::{
-    ContainerDynExt, MenuChoice, chip_button, draw_solar_timeline, l1_card, menu_select,
-    row_divider, section_label, segmented_choice, select_index, setting_row, setting_switch_row,
-    time_hhmm_input,
+    ContainerDynExt, MenuChoice, chip_button, draw_solar_timeline, l1_card, local_now_minutes,
+    menu_select, row_divider, section_label, segmented_choice, select_index, setting_row,
+    setting_switch_row, time_hhmm_input,
 };
 use crate::{cfg_map, t_args, t_pub};
 
 const ACTION_BROWSE_WALL: &str = "__action_browse_wall__";
 const ACTION_REMOVE_WALL: &str = "__action_remove_wall__";
 const ACTION_INSTALL_INF: &str = "__action_install_inf__";
-
-fn local_now_minutes() -> i32 {
-    let st = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-    st.wHour as i32 * 60 + st.wMinute as i32
-}
 
 pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     // ---- Sub-toolbar: Segmented tabs + Repair & Switch Now actions ---------

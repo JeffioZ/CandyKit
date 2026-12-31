@@ -105,7 +105,6 @@ pub(super) fn render_rules_list(
             return;
         }
 
-        let last = rules.len().saturating_sub(1);
         let visible_indices: Vec<usize> = rules
             .iter()
             .enumerate()
@@ -133,18 +132,20 @@ pub(super) fn render_rules_list(
             return;
         }
 
-        let mut to_move: Option<(usize, isize)> = None;
+        let mut to_move: Option<(usize, usize)> = None;
         let mut to_del: Option<usize> = None;
         let mut to_toggle: Option<(usize, bool)> = None;
         let mut to_edit: Option<core_ctx::CtxRule> = None;
 
-        for (pos, idx) in visible_indices.into_iter().enumerate() {
+        for (pos, &idx) in visible_indices.iter().enumerate() {
             let rule = &rules[idx];
             if pos > 0 {
                 row_divider(ui, p);
             }
-            let is_first = idx == 0;
-            let is_last = idx == last;
+            let prev_visible = pos.checked_sub(1).map(|i| visible_indices[i]);
+            let next_visible = visible_indices.get(pos + 1).copied();
+            let is_first = prev_visible.is_none();
+            let is_last = next_visible.is_none();
 
             if rule.separator {
                 ui.row()
@@ -169,8 +170,9 @@ pub(super) fn render_rules_list(
                                 crate::t_str(MsgKey::CtxUpShort),
                                 false,
                                 is_first && !master_disabled,
-                            ) {
-                                to_move = Some((idx, -1));
+                            ) && let Some(target) = prev_visible
+                            {
+                                to_move = Some((idx, target));
                             }
                             if ghost_icon_btn(
                                 ui,
@@ -179,8 +181,9 @@ pub(super) fn render_rules_list(
                                 crate::t_str(MsgKey::CtxDownShort),
                                 false,
                                 is_last && !master_disabled,
-                            ) {
-                                to_move = Some((idx, 1));
+                            ) && let Some(target) = next_visible
+                            {
+                                to_move = Some((idx, target));
                             }
                             if ghost_icon_btn(
                                 ui,
@@ -244,29 +247,11 @@ pub(super) fn render_rules_list(
                             );
                             ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
                                 ui.row().items_center().gap(7.0).body(|ui| {
-                                    let mut t_el = ui
-                                        .text(&rule.title)
-                                        .text_size(FS_BODY)
-                                        .font_medium()
-                                        .text_color(p.text1)
-                                        .truncate();
-                                    if text_display_cols(&rule.title) >= 18 {
-                                        t_el = t_el.tooltip(&rule.title);
-                                    }
-                                    drop(t_el);
+                                    crate::ui::widgets::truncated_text(ui, &rule.title, FS_BODY, p.text1, true, false, 18);
                                     pill_tag(ui, p, &scope_label(&rule.scope), TagTone::Neutral);
                                 });
                                 let cmd_trimmed = cmd_line.trim();
-                                let mut c_el = ui
-                                    .text(cmd_trimmed)
-                                    .mono()
-                                    .text_size(FS_SUB)
-                                    .text_color(p.text2)
-                                    .truncate();
-                                if text_display_cols(cmd_trimmed) >= 24 {
-                                    c_el = c_el.tooltip(cmd_trimmed);
-                                }
-                                drop(c_el);
+                                crate::ui::widgets::truncated_text(ui, cmd_trimmed, FS_SUB, p.text2, false, true, 24);
                             });
                         });
                         if !master_disabled && info_resp.clicked() {
@@ -281,8 +266,9 @@ pub(super) fn render_rules_list(
                                 crate::t_str(MsgKey::CtxUpShort),
                                 false,
                                 is_first && !master_disabled,
-                            ) {
-                                to_move = Some((idx, -1));
+                            ) && let Some(target) = prev_visible
+                            {
+                                to_move = Some((idx, target));
                             }
                             if ghost_icon_btn(
                                 ui,
@@ -291,8 +277,9 @@ pub(super) fn render_rules_list(
                                 crate::t_str(MsgKey::CtxDownShort),
                                 false,
                                 is_last && !master_disabled,
-                            ) {
-                                to_move = Some((idx, 1));
+                            ) && let Some(target) = next_visible
+                            {
+                                to_move = Some((idx, target));
                             }
                             if ghost_icon_btn(
                                 ui,
@@ -319,8 +306,7 @@ pub(super) fn render_rules_list(
         if let Some(rule) = to_edit {
             let id = rule.id.clone();
             state.open_ctx_drawer(Some(id), rule);
-        } else if let Some((idx, delta)) = to_move {
-            let target = (idx as isize + delta) as usize;
+        } else if let Some((idx, target)) = to_move {
             let mut next = rules.clone();
             let item = next.remove(idx);
             next.insert(target, item);
@@ -397,444 +383,430 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let mut force_close = false;
     let mut save_now = false;
     let mut pending_dialog: Option<u8> = None;
-    let mut drawn = false;
+    let drawn = crate::ui::widgets::right_drawer(ui, p, "ctx_drawer", 404.0, |ui| {
+            let Some(drawer) = state.ctx_drawer.as_mut() else {
+                return;
+            };
 
-    let sheet_th = sheet_canvas_theme(ui, p);
-    let inner_th = sheet_inner_theme(ui, p);
-    ui.with_theme_body(sheet_th, |ui| {
-        ui.sheet("ctx_drawer")
-            .side(Side::Right)
-            .size(404.0)
-            .body(|ui| {
-                drawn = true;
-                ui.with_theme_body(inner_th, |ui| {
-                    ui.column().fill().body(|ui| {
-                        let Some(drawer) = state.ctx_drawer.as_mut() else {
-                            return;
-                        };
+            // Header
+            let title = if drawer.editing_id.is_some() {
+                t_pub(MsgKey::CtxFormSavedTitle)
+            } else {
+                t_pub(MsgKey::CtxFormNewTitle)
+            };
+            if drawer_header(ui, p, &title) {
+                request_close = true;
+            }
 
-                        // Header
-                        let title = if drawer.editing_id.is_some() {
-                            t_pub(MsgKey::CtxFormSavedTitle)
-                        } else {
-                            t_pub(MsgKey::CtxFormNewTitle)
-                        };
-                        if drawer_header(ui, p, &title) {
-                            request_close = true;
-                        }
+            let scope_labels: Vec<String> =
+                SCOPES.iter().map(|(_, lk)| t_pub(*lk)).collect();
+            let scope_refs: Vec<&str> =
+                scope_labels.iter().map(String::as_str).collect();
+            const SEL_MODES: [core_ctx::SelectionMode; 3] = [
+                core_ctx::SelectionMode::Single,
+                core_ctx::SelectionMode::Each,
+                core_ctx::SelectionMode::Together,
+            ];
+            let sel_labels = [
+                t_pub(MsgKey::CtxSelectionSingle),
+                t_pub(MsgKey::CtxSelectionEach),
+                t_pub(MsgKey::CtxSelectionTogether),
+            ];
+            let sel_refs = [
+                sel_labels[0].as_str(),
+                sel_labels[1].as_str(),
+                sel_labels[2].as_str(),
+            ];
 
-                        let scope_labels: Vec<String> =
-                            SCOPES.iter().map(|(_, lk)| t_pub(*lk)).collect();
-                        let scope_refs: Vec<&str> =
-                            scope_labels.iter().map(String::as_str).collect();
-                        const SEL_MODES: [core_ctx::SelectionMode; 3] = [
-                            core_ctx::SelectionMode::Single,
-                            core_ctx::SelectionMode::Each,
-                            core_ctx::SelectionMode::Together,
-                        ];
-                        let sel_labels = [
-                            t_pub(MsgKey::CtxSelectionSingle),
-                            t_pub(MsgKey::CtxSelectionEach),
-                            t_pub(MsgKey::CtxSelectionTogether),
-                        ];
-                        let sel_refs = [
-                            sel_labels[0].as_str(),
-                            sel_labels[1].as_str(),
-                            sel_labels[2].as_str(),
-                        ];
+            ui.scroll()
+                .w_fill()
+                .h(Sizing::FILL)
+                .py(12.0)
+                .pr(10.0)
+                .gap(12.0)
+                .body(|ui| {
+                    // ---- Basic Config Card -------------------------
+                    sheet_card(ui, p, crate::t_str(MsgKey::CtxFormTitle), |ui| {
+                        ui.column().w_fill().gap(4.0).body(|ui| {
+                            ui.text(crate::t_str(MsgKey::CtxFieldTitle))
+                                .text_size(FS_SUB)
+                                .font_medium()
+                                .text_color(p.text2);
+                            if ui
+                                .text_input(&mut drawer.draft.title)
+                                .small()
+                                .w_fill()
+                                .max_length(64)
+                                .placeholder(crate::t_str(MsgKey::CtxTitlePlaceholder))
+                                .changed()
+                            {
+                                drawer.error = None;
+                            }
+                        });
 
-                        ui.scroll()
+                        ui.column().w_fill().gap(4.0).body(|ui| {
+                            ui.text(crate::t_str(MsgKey::CtxFieldProgram))
+                                .text_size(FS_SUB)
+                                .font_medium()
+                                .text_color(p.text2);
+                            ui.row().w_fill().items_center().gap(6.0).body(|ui| {
+                                if ui
+                                    .text_input(&mut drawer.draft.command)
+                                    .small()
+                                    .mono()
+                                    .w(Sizing::FILL)
+                                    .max_length(512)
+                                    .placeholder(crate::t_str(MsgKey::CtxProgramPlaceholder))
+                                    .changed()
+                                {
+                                    drawer.error = None;
+                                }
+                                let browse_prog_tip = t_pub(MsgKey::CtxBrowseTitle);
+                                if outline_icon_btn(
+                                    ui,
+                                    IconName::Folder,
+                                    &browse_prog_tip,
+                                    false,
+                                ) {
+                                    pending_dialog = Some(1);
+                                }
+                            });
+                        });
+
+                        ui.grid_cols(2).w_fill().gap(8.0).body(|ui| {
+                            ui.column().w_fill().gap(4.0).body(|ui| {
+                                ui.text(crate::t_str(MsgKey::CtxFieldArgs))
+                                    .text_size(FS_SUB)
+                                    .font_medium()
+                                    .text_color(p.text2);
+                                if ui
+                                    .text_input(&mut drawer.draft.args)
+                                    .small()
+                                    .mono()
+                                    .w_fill()
+                                    .max_length(512)
+                                    .placeholder(crate::t_str(MsgKey::CtxCueArgs))
+                                    .tooltip(crate::t_str(MsgKey::TipCtxFArgs))
+                                    .changed()
+                                {
+                                    drawer.error = None;
+                                }
+                            });
+                            ui.column().w_fill().gap(4.0).body(|ui| {
+                                ui.text(crate::t_str(MsgKey::CtxFieldScope))
+                                    .text_size(FS_SUB)
+                                    .font_medium()
+                                    .text_color(p.text2);
+                                let scope_idx = SCOPES
+                                    .iter()
+                                    .position(|(k, _)| *k == drawer.draft.scope)
+                                    .unwrap_or(0);
+                                if let Some(next) = select_index(
+                                    ui,
+                                    scope_idx,
+                                    &scope_refs,
+                                    Sizing::FILL,
+                                    false,
+                                    None,
+                                ) {
+                                    drawer.draft.scope = SCOPES[next].0.to_string();
+                                }
+                            });
+                        });
+                    });
+
+                    // ---- Command Preview Box -----------------------
+                    let preview = t_args(
+                        MsgKey::CtxLivePreviewLine,
+                        &[&crate::ctx::preview_command(&drawer.draft)],
+                    );
+                    render_mono_path_box(ui, p, &preview, R_SHEET_CARD);
+
+                    // ---- Collapsible Advanced Options --------------
+                    ui.column().w_fill().gap(6.0).body(|ui| {
+                        let toggle_clicked = ui
+                            .row()
                             .w_fill()
-                            .h(Sizing::FILL)
-                            .py(12.0)
-                            .pr(10.0)
-                            .gap(12.0)
-                            .body(|ui| {
-                                // ---- Basic Config Card -------------------------
-                                sheet_card(ui, p, crate::t_str(MsgKey::CtxFormTitle), |ui| {
+                            .items_center()
+                            .gap(6.0)
+                            .px(8.0)
+                            .py(5.0)
+                            .rounded(R_ROW)
+                            .row_interactive(p)
+                            .body_with_response(|ui| {
+                                ui.icon(if drawer.advanced_open {
+                                    IconName::ChevronDown
+                                } else {
+                                    IconName::ChevronRight
+                                })
+                                .size(13.0)
+                                .text_color(p.text3);
+                                let adv_lbl = t_pub(MsgKey::CtxAdvSummary);
+                                let mut lbl_el = ui
+                                    .text(&adv_lbl)
+                                    .w(Sizing::FILL)
+                                    .text_size(FS_CTRL)
+                                    .font_medium()
+                                    .text_color(p.text2)
+                                    .truncate();
+                                if text_display_cols(&adv_lbl) >= 18 {
+                                    lbl_el = lbl_el.tooltip(&adv_lbl);
+                                }
+                                drop(lbl_el);
+                            })
+                            .clicked();
+                        if toggle_clicked {
+                            drawer.advanced_open = !drawer.advanced_open;
+                        }
+                        if drawer.advanced_open {
+                            sheet_card(ui, p, "", |ui| {
+                                ui.grid_cols(2).w_fill().gap(8.0).body(|ui| {
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(crate::t_str(MsgKey::CtxFieldTitle))
+                                        ui.text(crate::t_str(MsgKey::CtxFieldMatch))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
                                         if ui
-                                            .text_input(&mut drawer.draft.title)
+                                            .text_input(&mut drawer.match_text)
                                             .small()
+                                            .mono()
                                             .w_fill()
-                                            .max_length(64)
-                                            .placeholder(crate::t_str(MsgKey::CtxTitlePlaceholder))
+                                            .max_length(256)
+                                            .placeholder(crate::t_str(MsgKey::CtxCueMatch))
+                                            .tooltip(crate::t_str(MsgKey::TipCtxFMatch))
                                             .changed()
                                         {
+                                            drawer.match_text.retain(|c| {
+                                                c.is_ascii_alphanumeric()
+                                                    || matches!(
+                                                        c,
+                                                        '*' | '.'
+                                                            | ';'
+                                                            | ','
+                                                            | '_'
+                                                            | '-'
+                                                            | ' '
+                                                    )
+                                            });
                                             drawer.error = None;
                                         }
                                     });
-
                                     ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(crate::t_str(MsgKey::CtxFieldProgram))
+                                        ui.text(crate::t_str(MsgKey::CtxSelectionMode))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
-                                        ui.row().w_fill().items_center().gap(6.0).body(|ui| {
+                                        let sel_idx = SEL_MODES
+                                            .iter()
+                                            .position(|m| {
+                                                *m == drawer.draft.selection_mode
+                                            })
+                                            .unwrap_or(0);
+                                        if let Some(next) = select_index(
+                                            ui,
+                                            sel_idx,
+                                            &sel_refs,
+                                            Sizing::FILL,
+                                            false,
+                                            Some(crate::t_str(MsgKey::TipCtxSelection)),
+                                        ) {
+                                            drawer.draft.selection_mode =
+                                                SEL_MODES[next];
+                                        }
+                                    });
+                                });
+
+                                let batch_args_missing = drawer.draft.selection_mode
+                                    == core_ctx::SelectionMode::Together
+                                    && drawer.draft.scope != core_ctx::SCOPE_BACKGROUND
+                                    && core_ctx::rule_selection_args(
+                                        &drawer.draft,
+                                        &["a".into()],
+                                    )
+                                    .is_none();
+                                if batch_args_missing {
+                                    let hc = crate::theme::contrast::active();
+                                    let (warn_bg, warn_border) = if hc {
+                                        (p.l0, p.primary)
+                                    } else if p.dark {
+                                        (
+                                            p.l1.mix(p.warning, 0.14),
+                                            p.l1.mix(p.warning, 0.34),
+                                        )
+                                    } else {
+                                        (
+                                            p.warning_bg,
+                                            p.warning_bg.mix(p.warning, 0.24),
+                                        )
+                                    };
+                                    ui.row()
+                                        .w_fill()
+                                        .justify_between()
+                                        .items_center()
+                                        .gap(8.0)
+                                        .bg(warn_bg)
+                                        .border(1.0, warn_border)
+                                        .rounded(R_ROW)
+                                        .px(10.0)
+                                        .py(6.0)
+                                        .body(|ui| {
+                                            ui.text(crate::t_str(MsgKey::CtxTogetherArgsHint))
+                                                .text_size(FS_SUB)
+                                                .text_color(p.warning);
                                             if ui
-                                                .text_input(&mut drawer.draft.command)
+                                                .button(t_pub(MsgKey::CtxUseBatchArgs))
+                                                .small()
+                                                .clicked()
+                                            {
+                                                let replaced = if drawer
+                                                    .draft
+                                                    .args
+                                                    .contains("\"%1\"")
+                                                {
+                                                    drawer
+                                                        .draft
+                                                        .args
+                                                        .replace("\"%1\"", "%*")
+                                                } else if drawer
+                                                    .draft
+                                                    .args
+                                                    .contains("%1")
+                                                {
+                                                    drawer
+                                                        .draft
+                                                        .args
+                                                        .replace("%1", "%*")
+                                                } else {
+                                                    "%*".to_string()
+                                                };
+                                                let mut probe = drawer.draft.clone();
+                                                probe.args = replaced.clone();
+                                                drawer.draft.args =
+                                                    if core_ctx::rule_selection_args(
+                                                        &probe,
+                                                        &["a".into()],
+                                                    )
+                                                    .is_some()
+                                                    {
+                                                        replaced
+                                                    } else {
+                                                        "%*".to_string()
+                                                    };
+                                                drawer.error = None;
+                                            }
+                                        });
+                                }
+
+                                ui.column().w_fill().gap(4.0).body(|ui| {
+                                    ui.text(crate::t_str(MsgKey::CtxFieldIcon))
+                                        .text_size(FS_SUB)
+                                        .font_medium()
+                                        .text_color(p.text2);
+                                    ui.row().w_fill().items_center().gap(6.0).body(
+                                        |ui| {
+                                            ui.text_input(&mut drawer.draft.icon)
                                                 .small()
                                                 .mono()
                                                 .w(Sizing::FILL)
                                                 .max_length(512)
-                                                .placeholder(crate::t_str(MsgKey::CtxProgramPlaceholder))
-                                                .changed()
-                                            {
-                                                drawer.error = None;
-                                            }
-                                            let browse_prog_tip = t_pub(MsgKey::CtxBrowseTitle);
+                                                .placeholder(t_pub(
+                                                    MsgKey::CtxIconPlaceholder,
+                                                ));
+                                            let browse_icon_tip =
+                                                t_pub(MsgKey::CtxBrowseIconTitle);
                                             if outline_icon_btn(
                                                 ui,
                                                 IconName::Folder,
-                                                &browse_prog_tip,
+                                                &browse_icon_tip,
                                                 false,
                                             ) {
-                                                pending_dialog = Some(1);
+                                                pending_dialog = Some(2);
                                             }
-                                        });
-                                    });
+                                        },
+                                    );
+                                });
 
-                                    ui.grid_cols(2).w_fill().gap(8.0).body(|ui| {
-                                        ui.column().w_fill().gap(4.0).body(|ui| {
-                                            ui.text(crate::t_str(MsgKey::CtxFieldArgs))
-                                                .text_size(FS_SUB)
-                                                .font_medium()
-                                                .text_color(p.text2);
-                                            if ui
-                                                .text_input(&mut drawer.draft.args)
-                                                .small()
-                                                .mono()
-                                                .w_fill()
-                                                .max_length(512)
-                                                .placeholder(crate::t_str(MsgKey::CtxCueArgs))
-                                                .tooltip(crate::t_str(MsgKey::TipCtxFArgs))
-                                                .changed()
-                                            {
-                                                drawer.error = None;
-                                            }
-                                        });
-                                        ui.column().w_fill().gap(4.0).body(|ui| {
-                                            ui.text(crate::t_str(MsgKey::CtxFieldScope))
-                                                .text_size(FS_SUB)
-                                                .font_medium()
-                                                .text_color(p.text2);
-                                            let scope_idx = SCOPES
-                                                .iter()
-                                                .position(|(k, _)| *k == drawer.draft.scope)
-                                                .unwrap_or(0);
-                                            if let Some(next) = select_index(
+                                ui.column().w_fill().gap(4.0).body(|ui| {
+                                    ui.text(crate::t_str(MsgKey::CtxWorkingDir))
+                                        .text_size(FS_SUB)
+                                        .font_medium()
+                                        .text_color(p.text2);
+                                    ui.row().w_fill().items_center().gap(6.0).body(
+                                        |ui| {
+                                            ui.text_input(
+                                                &mut drawer.draft.working_dir,
+                                            )
+                                            .small()
+                                            .mono()
+                                            .w(Sizing::FILL)
+                                            .max_length(512)
+                                            .placeholder(t_pub(
+                                                MsgKey::CtxWorkdirPlaceholder,
+                                            ));
+                                            let browse_work_tip =
+                                                t_pub(MsgKey::CtxBrowseWorkTitle);
+                                            if outline_icon_btn(
                                                 ui,
-                                                scope_idx,
-                                                &scope_refs,
-                                                Sizing::FILL,
+                                                IconName::Folder,
+                                                &browse_work_tip,
                                                 false,
-                                                None,
                                             ) {
-                                                drawer.draft.scope = SCOPES[next].0.to_string();
+                                                pending_dialog = Some(3);
                                             }
-                                        });
+                                        },
+                                    );
+                                });
+
+                                ui.row()
+                                    .w_fill()
+                                    .justify_between()
+                                    .items_center()
+                                    .body(|ui| {
+                                        ui.text(crate::t_str(MsgKey::CtxConsoleLabel))
+                                            .text_size(FS_CTRL)
+                                            .font_medium()
+                                            .text_color(p.text1);
+                                        ui.switch(&mut drawer.draft.hidden_console, "")
+                                            .min_h(28.0)
+                                            .tooltip(crate::t_str(MsgKey::TipCtxFConsole));
                                     });
-                                });
-
-                                // ---- Command Preview Box -----------------------
-                                let preview = t_args(
-                                    MsgKey::CtxLivePreviewLine,
-                                    &[&crate::ctx::preview_command(&drawer.draft)],
-                                );
-                                render_mono_path_box(ui, p, &preview, R_SHEET_CARD);
-
-                                // ---- Collapsible Advanced Options --------------
-                                ui.column().w_fill().gap(6.0).body(|ui| {
-                                    let toggle_clicked = ui
-                                        .row()
-                                        .w_fill()
-                                        .items_center()
-                                        .gap(6.0)
-                                        .px(8.0)
-                                        .py(5.0)
-                                        .rounded(R_ROW)
-                                        .row_interactive(p)
-                                        .body_with_response(|ui| {
-                                            ui.icon(if drawer.advanced_open {
-                                                IconName::ChevronDown
-                                            } else {
-                                                IconName::ChevronRight
-                                            })
-                                            .size(13.0)
-                                            .text_color(p.text3);
-                                            let adv_lbl = t_pub(MsgKey::CtxAdvSummary);
-                                            let mut lbl_el = ui
-                                                .text(&adv_lbl)
-                                                .w(Sizing::FILL)
-                                                .text_size(FS_CTRL)
-                                                .font_medium()
-                                                .text_color(p.text2)
-                                                .truncate();
-                                            if text_display_cols(&adv_lbl) >= 18 {
-                                                lbl_el = lbl_el.tooltip(&adv_lbl);
-                                            }
-                                            drop(lbl_el);
-                                        })
-                                        .clicked();
-                                    if toggle_clicked {
-                                        drawer.advanced_open = !drawer.advanced_open;
-                                    }
-                                    if drawer.advanced_open {
-                                        sheet_card(ui, p, "", |ui| {
-                                            ui.grid_cols(2).w_fill().gap(8.0).body(|ui| {
-                                                ui.column().w_fill().gap(4.0).body(|ui| {
-                                                    ui.text(crate::t_str(MsgKey::CtxFieldMatch))
-                                                        .text_size(FS_SUB)
-                                                        .font_medium()
-                                                        .text_color(p.text2);
-                                                    if ui
-                                                        .text_input(&mut drawer.match_text)
-                                                        .small()
-                                                        .mono()
-                                                        .w_fill()
-                                                        .max_length(256)
-                                                        .placeholder(crate::t_str(MsgKey::CtxCueMatch))
-                                                        .tooltip(crate::t_str(MsgKey::TipCtxFMatch))
-                                                        .changed()
-                                                    {
-                                                        drawer.match_text.retain(|c| {
-                                                            c.is_ascii_alphanumeric()
-                                                                || matches!(
-                                                                    c,
-                                                                    '*' | '.'
-                                                                        | ';'
-                                                                        | ','
-                                                                        | '_'
-                                                                        | '-'
-                                                                        | ' '
-                                                                )
-                                                        });
-                                                        drawer.error = None;
-                                                    }
-                                                });
-                                                ui.column().w_fill().gap(4.0).body(|ui| {
-                                                    ui.text(crate::t_str(MsgKey::CtxSelectionMode))
-                                                        .text_size(FS_SUB)
-                                                        .font_medium()
-                                                        .text_color(p.text2);
-                                                    let sel_idx = SEL_MODES
-                                                        .iter()
-                                                        .position(|m| {
-                                                            *m == drawer.draft.selection_mode
-                                                        })
-                                                        .unwrap_or(0);
-                                                    if let Some(next) = select_index(
-                                                        ui,
-                                                        sel_idx,
-                                                        &sel_refs,
-                                                        Sizing::FILL,
-                                                        false,
-                                                        Some(crate::t_str(MsgKey::TipCtxSelection)),
-                                                    ) {
-                                                        drawer.draft.selection_mode =
-                                                            SEL_MODES[next];
-                                                    }
-                                                });
-                                            });
-
-                                            let batch_args_missing = drawer.draft.selection_mode
-                                                == core_ctx::SelectionMode::Together
-                                                && drawer.draft.scope != core_ctx::SCOPE_BACKGROUND
-                                                && core_ctx::rule_selection_args(
-                                                    &drawer.draft,
-                                                    &["a".into()],
-                                                )
-                                                .is_none();
-                                            if batch_args_missing {
-                                                let hc = crate::theme::contrast::active();
-                                                let (warn_bg, warn_border) = if hc {
-                                                    (p.l0, p.primary)
-                                                } else if p.dark {
-                                                    (
-                                                        p.l1.mix(p.warning, 0.14),
-                                                        p.l1.mix(p.warning, 0.34),
-                                                    )
-                                                } else {
-                                                    (
-                                                        p.warning_bg,
-                                                        p.warning_bg.mix(p.warning, 0.24),
-                                                    )
-                                                };
-                                                ui.row()
-                                                    .w_fill()
-                                                    .justify_between()
-                                                    .items_center()
-                                                    .gap(8.0)
-                                                    .bg(warn_bg)
-                                                    .border(1.0, warn_border)
-                                                    .rounded(R_ROW)
-                                                    .px(10.0)
-                                                    .py(6.0)
-                                                    .body(|ui| {
-                                                        ui.text(crate::t_str(MsgKey::CtxTogetherArgsHint))
-                                                            .text_size(FS_SUB)
-                                                            .text_color(p.warning);
-                                                        if ui
-                                                            .button(t_pub(MsgKey::CtxUseBatchArgs))
-                                                            .small()
-                                                            .clicked()
-                                                        {
-                                                            let replaced = if drawer
-                                                                .draft
-                                                                .args
-                                                                .contains("\"%1\"")
-                                                            {
-                                                                drawer
-                                                                    .draft
-                                                                    .args
-                                                                    .replace("\"%1\"", "%*")
-                                                            } else if drawer
-                                                                .draft
-                                                                .args
-                                                                .contains("%1")
-                                                            {
-                                                                drawer
-                                                                    .draft
-                                                                    .args
-                                                                    .replace("%1", "%*")
-                                                            } else {
-                                                                "%*".to_string()
-                                                            };
-                                                            let mut probe = drawer.draft.clone();
-                                                            probe.args = replaced.clone();
-                                                            drawer.draft.args =
-                                                                if core_ctx::rule_selection_args(
-                                                                    &probe,
-                                                                    &["a".into()],
-                                                                )
-                                                                .is_some()
-                                                                {
-                                                                    replaced
-                                                                } else {
-                                                                    "%*".to_string()
-                                                                };
-                                                            drawer.error = None;
-                                                        }
-                                                    });
-                                            }
-
-                                            ui.column().w_fill().gap(4.0).body(|ui| {
-                                                ui.text(crate::t_str(MsgKey::CtxFieldIcon))
-                                                    .text_size(FS_SUB)
-                                                    .font_medium()
-                                                    .text_color(p.text2);
-                                                ui.row().w_fill().items_center().gap(6.0).body(
-                                                    |ui| {
-                                                        ui.text_input(&mut drawer.draft.icon)
-                                                            .small()
-                                                            .mono()
-                                                            .w(Sizing::FILL)
-                                                            .max_length(512)
-                                                            .placeholder(t_pub(
-                                                                MsgKey::CtxIconPlaceholder,
-                                                            ));
-                                                        let browse_icon_tip =
-                                                            t_pub(MsgKey::CtxBrowseIconTitle);
-                                                        if outline_icon_btn(
-                                                            ui,
-                                                            IconName::Folder,
-                                                            &browse_icon_tip,
-                                                            false,
-                                                        ) {
-                                                            pending_dialog = Some(2);
-                                                        }
-                                                    },
-                                                );
-                                            });
-
-                                            ui.column().w_fill().gap(4.0).body(|ui| {
-                                                ui.text(crate::t_str(MsgKey::CtxWorkingDir))
-                                                    .text_size(FS_SUB)
-                                                    .font_medium()
-                                                    .text_color(p.text2);
-                                                ui.row().w_fill().items_center().gap(6.0).body(
-                                                    |ui| {
-                                                        ui.text_input(
-                                                            &mut drawer.draft.working_dir,
-                                                        )
-                                                        .small()
-                                                        .mono()
-                                                        .w(Sizing::FILL)
-                                                        .max_length(512)
-                                                        .placeholder(t_pub(
-                                                            MsgKey::CtxWorkdirPlaceholder,
-                                                        ));
-                                                        let browse_work_tip =
-                                                            t_pub(MsgKey::CtxBrowseWorkTitle);
-                                                        if outline_icon_btn(
-                                                            ui,
-                                                            IconName::Folder,
-                                                            &browse_work_tip,
-                                                            false,
-                                                        ) {
-                                                            pending_dialog = Some(3);
-                                                        }
-                                                    },
-                                                );
-                                            });
-
-                                            ui.row()
-                                                .w_fill()
-                                                .justify_between()
-                                                .items_center()
-                                                .body(|ui| {
-                                                    ui.text(crate::t_str(MsgKey::CtxConsoleLabel))
-                                                        .text_size(FS_CTRL)
-                                                        .font_medium()
-                                                        .text_color(p.text1);
-                                                    ui.switch(&mut drawer.draft.hidden_console, "")
-                                                        .min_h(28.0)
-                                                        .tooltip(crate::t_str(MsgKey::TipCtxFConsole));
-                                                });
-                                        });
-                                    }
-                                });
                             });
-
-                        // Validation error docked ABOVE the fixed footer!
-                        if let Some(err) = &drawer.error {
-                            drawer_error_dock(ui, err);
                         }
-
-                        ui.separator();
-
-                        ui.row()
-                            .w_fill()
-                            .justify_end()
-                            .items_center()
-                            .gap(8.0)
-                            .pt(10.0)
-                            .body(|ui| {
-                                if ui
-                                    .button(t_pub(MsgKey::CommonCancel))
-                                    .outline()
-                                    .small()
-                                    .clicked()
-                                {
-                                    request_close = true;
-                                }
-                                if ui
-                                    .button(t_pub(MsgKey::CommonSave))
-                                    .primary()
-                                    .small()
-                                    .clicked()
-                                {
-                                    save_now = true;
-                                }
-                            });
                     });
                 });
+
+            // Validation error docked ABOVE the fixed footer!
+            if let Some(err) = &drawer.error {
+                drawer_error_dock(ui, err);
+            }
+
+            ui.separator();
+
+            ui.row()
+                .w_fill()
+                .justify_end()
+                .items_center()
+                .gap(8.0)
+                .pt(10.0)
+                .body(|ui| {
+                    if ui
+                        .button(t_pub(MsgKey::CommonCancel))
+                        .outline()
+                        .small()
+                        .clicked()
+                    {
+                        request_close = true;
+                    }
+                    if ui
+                        .button(t_pub(MsgKey::CommonSave))
+                        .primary()
+                        .small()
+                        .clicked()
+                    {
+                        save_now = true;
+                    }
+                });
             });
-    });
 
     if let Some(kind) = pending_dialog {
         crate::ui::prepare_file_dialog(ui, state);

@@ -25,7 +25,7 @@ use crate::hosts as svc;
 use crate::ui::state::{HostsPresetDrawer, ToastKind, UiState, UndoPayload};
 use crate::ui::tokens::{CandyPalette, FS_BODY, FS_CARD, FS_CTRL, FS_META, FS_SUB, R_CTRL, R_ROW};
 use crate::ui::widgets::{
-    ContainerDynExt, TagTone, UiDynExt, l1_card_fill, outline_icon_btn, pill_tag, row_divider,
+    ContainerDynExt, TagTone, l1_card_fill, outline_icon_btn, pill_tag, row_divider,
     segmented_choice,
 };
 use crate::{cfg_map, t_args, t_pub};

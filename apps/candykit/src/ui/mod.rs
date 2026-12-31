@@ -737,7 +737,7 @@ impl App for CandyKitApp {
         flush_toasts(ui, &mut self.state);
 
         if ui.action(AppAction::Undo)
-            && let Some((payload, _)) = self.state.last_undo.take()
+            && let Some(payload) = self.state.pop_fresh_undo(Duration::from_secs(10))
         {
             execute_undo(&mut self.state, payload);
         }
@@ -764,19 +764,19 @@ impl App for CandyKitApp {
                     break;
                 }
             }
-            if ui.shortcut_pressed(Shortcut::command('z')) {
-                let undo_fresh = self
-                    .state
-                    .last_undo
-                    .as_ref()
-                    .is_some_and(|(_, at)| at.elapsed() <= Duration::from_secs(6));
-                if undo_fresh {
-                    if let Some((payload, _)) = self.state.last_undo.take() {
-                        execute_undo(&mut self.state, payload);
-                    }
-                } else {
-                    self.state.last_undo = None;
-                }
+            // Do not hijack Ctrl+Z while the Hosts local text editor is active.
+            let in_hosts_editor = self.state.page == Page::Hosts
+                && self.state.hosts.selected_id.as_deref().is_some_and(|id| {
+                    self.state.hosts.draft.iter().any(|p| {
+                        p.meta.id == id
+                            && p.meta.source == candykit_core::hosts::HostsSourceKind::Local
+                    })
+                });
+            if !in_hosts_editor
+                && ui.shortcut_pressed(Shortcut::command('z'))
+                && let Some(payload) = self.state.pop_fresh_undo(Duration::from_secs(6))
+            {
+                execute_undo(&mut self.state, payload);
             }
         }
 

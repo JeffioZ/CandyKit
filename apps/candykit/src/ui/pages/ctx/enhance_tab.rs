@@ -478,43 +478,31 @@ pub fn render_options_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
     let cfg = crate::runtime::cfg_snapshot();
     let master_disabled = !cfg.ctx.enabled;
     let mut close_req = false;
-    let canvas_th = sheet_canvas_theme(ui, p);
-    let inner_th = sheet_inner_theme(ui, p);
-
-    ui.with_theme_body(canvas_th, |ui| {
-        ui.sheet("ctx_options_drawer")
-            .side(Side::Right)
-            .size(404.0)
-            .body(|ui| {
-                ui.with_theme_body(inner_th, |ui| {
-                    ui.column().fill().body(|ui| {
-                        if drawer_header(ui, p, crate::t_str(MsgKey::FeatureSettings)) {
-                            close_req = true;
-                        }
-                        ui.scroll()
-                            .w_fill()
-                            .h(Sizing::FILL)
-                            .py(12.0)
-                            .pr(10.0)
-                            .gap(12.0)
-                            .body(|ui| {
-                                render_options_tab(ui, p, state, &cfg, master_disabled);
-                            });
-                        ui.separator();
-                        ui.row().w_fill().justify_end().pt(10.0).body(|ui| {
-                            if ui
-                                .button(t_pub(MsgKey::BtnClose))
-                                .outline()
-                                .small()
-                                .clicked()
-                            {
-                                close_req = true;
-                            }
-                        });
-                    });
+    crate::ui::widgets::right_drawer(ui, p, "ctx_options_drawer", 404.0, |ui| {
+            if drawer_header(ui, p, crate::t_str(MsgKey::FeatureSettings)) {
+                close_req = true;
+            }
+            ui.scroll()
+                .w_fill()
+                .h(Sizing::FILL)
+                .py(12.0)
+                .pr(10.0)
+                .gap(12.0)
+                .body(|ui| {
+                    render_options_tab(ui, p, state, &cfg, master_disabled);
                 });
+            ui.separator();
+            ui.row().w_fill().justify_end().pt(10.0).body(|ui| {
+                if ui
+                    .button(t_pub(MsgKey::BtnClose))
+                    .outline()
+                    .small()
+                    .clicked()
+                {
+                    close_req = true;
+                }
             });
-    });
+            });
 
     if close_req {
         state.ctx_mgr.options_drawer_open = false;

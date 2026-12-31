@@ -1,4 +1,80 @@
+use std::cell::RefCell;
+
 use super::*;
+
+#[derive(Default)]
+struct AppsFilterCache {
+    valid: bool,
+    version: u64,
+    query: String,
+    loc_idx: usize,
+    status_idx: usize,
+    total_cnt: usize,
+    enabled_cnt: usize,
+    broken_cnt: usize,
+    filtered: Vec<usize>,
+}
+
+thread_local! {
+    static APPS_FILTER_CACHE: RefCell<AppsFilterCache> = RefCell::new(AppsFilterCache::default());
+}
+
+fn ensure_apps_cache(state: &UiState, cache: &mut AppsFilterCache) {
+    if cache.valid
+        && cache.version == state.startup.snapshot_version
+        && cache.loc_idx == state.startup.app_loc_idx
+        && cache.status_idx == state.startup.app_status_idx
+        && cache.query == state.startup.app_query
+    {
+        return;
+    }
+    let q_low = state.startup.app_query.trim().to_lowercase();
+    let mut total_cnt = 0usize;
+    let mut enabled_cnt = 0usize;
+    let mut broken_cnt = 0usize;
+    cache.filtered.clear();
+    for (i, item) in state.startup.snapshot.apps.iter().enumerate() {
+        match state.startup.app_loc_idx {
+            1 if item.location != StartupLocation::HkcuRun => continue,
+            2 if item.location != StartupLocation::HklmRun => continue,
+            3 if item.location != StartupLocation::StartupFolder => continue,
+            4 if item.location != StartupLocation::Uwp => continue,
+            _ => {}
+        }
+        if !q_low.is_empty() {
+            let hit = item.name.to_lowercase().contains(&q_low)
+                || item.publisher.to_lowercase().contains(&q_low)
+                || item.command.to_lowercase().contains(&q_low);
+            if !hit {
+                continue;
+            }
+        }
+        total_cnt += 1;
+        if item.enabled {
+            enabled_cnt += 1;
+        }
+        if item.broken {
+            broken_cnt += 1;
+        }
+        let status_ok = match state.startup.app_status_idx {
+            1 => item.enabled,
+            2 => !item.enabled,
+            3 => item.broken,
+            _ => true,
+        };
+        if status_ok {
+            cache.filtered.push(i);
+        }
+    }
+    cache.version = state.startup.snapshot_version;
+    cache.query.clone_from(&state.startup.app_query);
+    cache.loc_idx = state.startup.app_loc_idx;
+    cache.status_idx = state.startup.app_status_idx;
+    cache.total_cnt = total_cnt;
+    cache.enabled_cnt = enabled_cnt;
+    cache.broken_cnt = broken_cnt;
+    cache.valid = true;
+}
 
 pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let loc_labels = [
@@ -32,44 +108,12 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
             }
         });
 
-    let q_low = state.startup.app_query.trim().to_lowercase();
-    let scoped: Vec<usize> = state
-        .startup
-        .snapshot
-        .apps
-        .iter()
-        .enumerate()
-        .filter(|(_, item)| {
-            match state.startup.app_loc_idx {
-                1 if item.location != StartupLocation::HkcuRun => return false,
-                2 if item.location != StartupLocation::HklmRun => return false,
-                3 if item.location != StartupLocation::StartupFolder => return false,
-                4 if item.location != StartupLocation::Uwp => return false,
-                _ => {}
-            }
-            if !q_low.is_empty() {
-                let hit = item.name.to_lowercase().contains(&q_low)
-                    || item.publisher.to_lowercase().contains(&q_low)
-                    || item.command.to_lowercase().contains(&q_low);
-                if !hit {
-                    return false;
-                }
-            }
-            true
-        })
-        .map(|(i, _)| i)
-        .collect();
-
-    let total_cnt = scoped.len();
-    let enabled_cnt = scoped
-        .iter()
-        .filter(|&&i| state.startup.snapshot.apps[i].enabled)
-        .count();
+    let (total_cnt, enabled_cnt, broken_cnt) = APPS_FILTER_CACHE.with(|c| {
+        let mut cache = c.borrow_mut();
+        ensure_apps_cache(state, &mut cache);
+        (cache.total_cnt, cache.enabled_cnt, cache.broken_cnt)
+    });
     let disabled_cnt = total_cnt.saturating_sub(enabled_cnt);
-    let broken_cnt = scoped
-        .iter()
-        .filter(|&&i| state.startup.snapshot.apps[i].broken)
-        .count();
 
     ui.row()
         .w_fill()
@@ -80,22 +124,28 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
             let chips = [
                 (
                     0usize,
-                    format!("{} {total_cnt}", t_pub(MsgKey::CtxmFilterAll)),
+                    format!("{} {total_cnt}", crate::t_str(MsgKey::CtxmFilterAll)),
                     true,
                 ),
                 (
                     1,
-                    format!("{} {enabled_cnt}", t_pub(MsgKey::StartupStatusEnabled)),
+                    format!(
+                        "{} {enabled_cnt}",
+                        crate::t_str(MsgKey::StartupStatusEnabled)
+                    ),
                     true,
                 ),
                 (
                     2,
-                    format!("{} {disabled_cnt}", t_pub(MsgKey::StartupStatusDisabled)),
+                    format!(
+                        "{} {disabled_cnt}",
+                        crate::t_str(MsgKey::StartupStatusDisabled)
+                    ),
                     true,
                 ),
                 (
                     3,
-                    format!("{} {broken_cnt}", t_pub(MsgKey::StartupStatusBroken)),
+                    format!("{} {broken_cnt}", crate::t_str(MsgKey::StartupStatusBroken)),
                     broken_cnt > 0 || state.startup.app_status_idx == 3,
                 ),
             ];
@@ -117,38 +167,28 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
             }
         });
 
-    let filtered: Vec<usize> = scoped
-        .into_iter()
-        .filter(|&i| {
-            let item = &state.startup.snapshot.apps[i];
-            match state.startup.app_status_idx {
-                1 => item.enabled,
-                2 => !item.enabled,
-                3 => item.broken,
-                _ => true,
-            }
-        })
-        .collect();
+    let filtered: Vec<usize> = APPS_FILTER_CACHE.with(|c| {
+        let mut cache = c.borrow_mut();
+        ensure_apps_cache(state, &mut cache);
+        cache.filtered.clone()
+    });
 
     if filtered.is_empty() {
-        l1_card(ui, p, |ui| {
-            let has_flt = !state.startup.app_query.is_empty()
-                || state.startup.app_loc_idx != 0
-                || state.startup.app_status_idx != 0;
-            let mut clear = false;
-            ui.empty(crate::t_str(MsgKey::StartupAppsEmpty))
-                .icon(IconName::Rocket)
-                .body(|ui| {
-                    if has_flt && ui.button(crate::t_str(MsgKey::BtnClearFilters)).small().clicked() {
-                        clear = true;
-                    }
-                });
-            if clear {
-                state.startup.app_query.clear();
-                state.startup.app_loc_idx = 0;
-                state.startup.app_status_idx = 0;
-            }
-        });
+        let has_flt = !state.startup.app_query.is_empty()
+            || state.startup.app_loc_idx != 0
+            || state.startup.app_status_idx != 0;
+        if empty_filter_card(
+            ui,
+            p,
+            IconName::Rocket,
+            crate::t_str(MsgKey::StartupAppsEmpty),
+            has_flt,
+            crate::t_str(MsgKey::BtnClearFilters),
+        ) {
+            state.startup.app_query.clear();
+            state.startup.app_loc_idx = 0;
+            state.startup.app_status_idx = 0;
+        }
         return;
     }
 
@@ -232,16 +272,7 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                 }
                                 text_col.body(|ui| {
                                     ui.row().w_fill().items_center().gap(6.0).body(|ui| {
-                                        let mut n_el = ui
-                                            .text(&item.name)
-                                            .text_size(FS_BODY)
-                                            .font_medium()
-                                            .text_color(p.text1)
-                                            .truncate();
-                                        if text_display_cols(&item.name) >= 18 {
-                                            n_el = n_el.tooltip(&item.name);
-                                        }
-                                        drop(n_el);
+                                        crate::ui::widgets::truncated_text(ui, &item.name, FS_BODY, p.text1, true, false, 18);
                                         pill_tag(
                                             ui,
                                             p,
@@ -273,15 +304,7 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                         }
                                     });
                                     let sub = format!("{} · {}", item.publisher, item.command);
-                                    let mut s_el = ui
-                                        .text(&sub)
-                                        .text_size(FS_SUB)
-                                        .text_color(p.text3)
-                                        .truncate();
-                                    if text_display_cols(&sub) >= 24 {
-                                        s_el = s_el.tooltip(&sub);
-                                    }
-                                    drop(s_el);
+                                    crate::ui::widgets::truncated_text(ui, &sub, FS_SUB, p.text3, false, false, 24);
                                 });
                             });
                         if row_resp.clicked() {
@@ -321,6 +344,8 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
             ) {
                 Ok(()) => {
                     state.startup.snapshot.apps[idx].enabled = next;
+                    state.startup.snapshot_version =
+                        state.startup.snapshot_version.wrapping_add(1);
                 }
                 Err(err) => {
                     state.toast(ToastKind::Error, err);

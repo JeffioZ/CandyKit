@@ -97,493 +97,479 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
     let mut apply_plugin_fix = false;
     let mut submit_req = false;
 
-    let canvas_th = sheet_canvas_theme(ui, p);
-    let inner_th = sheet_inner_theme(ui, p);
+    let drawn = crate::ui::widgets::right_drawer(ui, p, "monitor_add_drawer", 404.0, |ui| {
+            // Drawer header
+            if drawer_header(ui, p, &title) {
+                request_close = true;
+            }
 
-    let mut drawn = false;
-    ui.with_theme_body(canvas_th, |ui| {
-        drawn = ui
-            .sheet("monitor_add_drawer")
-            .side(Side::Right)
-            .size(404.0)
-            .body(|ui| {
-                ui.with_theme_body(inner_th, |ui| {
-                    ui.column().fill().body(|ui| {
-                        // Drawer header
-                        if drawer_header(ui, p, &title) {
-                            request_close = true;
-                        }
+            // Scrollable cards
+            ui.scroll()
+                .w_fill()
+                .h(Sizing::FILL)
+                .py(12.0)
+                .pr(10.0)
+                .gap(12.0)
+                .body(|ui| {
+                    ui.column().w_fill().gap(12.0).body(|ui| {
+                        // Card 1: Local Target & Version Detection
+                        sheet_card(ui, p, crate::t_str(MsgKey::MonitorSecLocal), |ui| {
+                            ui.row().w_fill().justify_between().items_center().body(
+                                |ui| {
+                                    let _ = segmented_choice(
+                                        ui,
+                                        p,
+                                        &mut draft.target_kind,
+                                        &[
+                                            (
+                                                TargetKind::Exe,
+                                                crate::t_str(MsgKey::MonitorModeExe),
+                                            ),
+                                            (
+                                                TargetKind::Directory,
+                                                crate::t_str(MsgKey::MonitorModeDir),
+                                            ),
+                                            (
+                                                TargetKind::WatchOnly,
+                                                crate::t_str(MsgKey::MonitorModeWatch),
+                                            ),
+                                        ],
+                                    );
+                                },
+                            );
 
-                        // Scrollable cards
-                        ui.scroll()
-                            .w_fill()
-                            .h(Sizing::FILL)
-                            .py(12.0)
-                            .pr(10.0)
-                            .gap(12.0)
-                            .body(|ui| {
-                                ui.column().w_fill().gap(12.0).body(|ui| {
-                                    // Card 1: Local Target & Version Detection
-                                    sheet_card(ui, p, crate::t_str(MsgKey::MonitorSecLocal), |ui| {
-                                        ui.row().w_fill().justify_between().items_center().body(
-                                            |ui| {
-                                                let _ = segmented_choice(
-                                                    ui,
-                                                    p,
-                                                    &mut draft.target_kind,
-                                                    &[
-                                                        (
-                                                            TargetKind::Exe,
-                                                            crate::t_str(MsgKey::MonitorModeExe),
-                                                        ),
-                                                        (
-                                                            TargetKind::Directory,
-                                                            crate::t_str(MsgKey::MonitorModeDir),
-                                                        ),
-                                                        (
-                                                            TargetKind::WatchOnly,
-                                                            crate::t_str(MsgKey::MonitorModeWatch),
-                                                        ),
-                                                    ],
-                                                );
-                                            },
-                                        );
+                            if draft.target_kind != TargetKind::WatchOnly {
+                                ui.column().w_fill().gap(5.0).body(|ui| {
+                                    ui.row()
+                                        .w_fill()
+                                        .justify_between()
+                                        .items_center()
+                                        .body(|ui| {
+                                            ui.text(t_pub(
+                                                if draft.target_kind == TargetKind::Exe
+                                                {
+                                                    MsgKey::MonitorPathExeLabel
+                                                } else {
+                                                    MsgKey::MonitorPathDirLabel
+                                                },
+                                            ))
+                                            .text_size(FS_SUB)
+                                            .font_medium()
+                                            .text_color(p.text2);
 
-                                        if draft.target_kind != TargetKind::WatchOnly {
-                                            ui.column().w_fill().gap(5.0).body(|ui| {
-                                                ui.row()
-                                                    .w_fill()
-                                                    .justify_between()
-                                                    .items_center()
-                                                    .body(|ui| {
-                                                        ui.text(t_pub(
-                                                            if draft.target_kind == TargetKind::Exe
-                                                            {
-                                                                MsgKey::MonitorPathExeLabel
-                                                            } else {
-                                                                MsgKey::MonitorPathDirLabel
-                                                            },
-                                                        ))
-                                                        .text_size(FS_SUB)
-                                                        .font_medium()
-                                                        .text_color(p.text2);
+                                            if ghost_accent_btn(
+                                                ui,
+                                                p,
+                                                crate::t_str(MsgKey::MonitorScanAiLink),
+                                                None,
+                                            ) {
+                                                open_ai_scan = true;
+                                            }
+                                        });
 
-                                                        if ghost_accent_btn(
-                                                            ui,
-                                                            p,
-                                                            crate::t_str(MsgKey::MonitorScanAiLink),
-                                                            None,
-                                                        ) {
-                                                            open_ai_scan = true;
-                                                        }
-                                                    });
-
-                                                ui.row().w_fill().items_center().gap(6.0).body(
-                                                    |ui| {
-                                                        ui.text_input(&mut draft.local_path)
-                                                            .placeholder(t_pub(
-                                                                if draft.target_kind
-                                                                    == TargetKind::Exe
-                                                                {
-                                                                    MsgKey::MonitorPathExePh
-                                                                } else {
-                                                                    MsgKey::MonitorPathDirPh
-                                                                },
-                                                            ))
-                                                            .small()
-                                                            .w(Sizing::FILL);
-                                                        if ui
-                                                            .button(t_pub(MsgKey::BtnBrowse))
-                                                            .small()
-                                                            .clicked()
-                                                        {
-                                                            if draft.target_kind == TargetKind::Exe
-                                                            {
-                                                                browse_exe = true;
-                                                            } else {
-                                                                browse_dir = true;
-                                                            }
-                                                        }
+                                    ui.row().w_fill().items_center().gap(6.0).body(
+                                        |ui| {
+                                            ui.text_input(&mut draft.local_path)
+                                                .placeholder(t_pub(
+                                                    if draft.target_kind
+                                                        == TargetKind::Exe
+                                                    {
+                                                        MsgKey::MonitorPathExePh
+                                                    } else {
+                                                        MsgKey::MonitorPathDirPh
                                                     },
-                                                );
-                                            });
-
-                                            // AGY plugin_data mis-selection correction alert
-                                            if draft.detected.plugin_data_correction.is_some() {
-                                                ui.column()
-                                                    .w_fill()
-                                                    .bg(p.warning_bg)
-                                                    .border(1.0, p.warning.alpha(0.35))
-                                                    .rounded(R_ROW)
-                                                    .px(10.0)
-                                                    .py(8.0)
-                                                    .gap(6.0)
-                                                    .body(|ui| {
-                                                        ui.text(crate::t_str(MsgKey::MonitorPluginDataWarn))
-                                                            .text_size(FS_SUB)
-                                                            .text_color(p.warning);
-                                                        ui.row().body(|ui| {
-                                                            if ui
-                                                                .button(t_pub(
-                                                                    MsgKey::MonitorPluginDataFix,
-                                                                ))
-                                                                .small()
-                                                                .clicked()
-                                                            {
-                                                                apply_plugin_fix = true;
-                                                            }
-                                                        });
-                                                    });
-                                            }
-
-                                            // Live detection preview box
-                                            if !draft.local_path.trim().is_empty() {
-                                                let has_det = draft.detected.version.is_some()
-                                                    || draft.detected.git_commit.is_some();
-                                                ui.column()
-                                                    .w_fill()
-                                                    .bg(p.l0)
-                                                    .border(1.0, p.outline)
-                                                    .rounded(R_ROW)
-                                                    .px(10.0)
-                                                    .py(8.0)
-                                                    .gap(4.0)
-                                                    .body(|ui| {
-                                                        ui.row()
-                                                            .w_fill()
-                                                            .justify_between()
-                                                            .items_center()
-                                                            .body(|ui| {
-                                                                ui.text(t_pub(
-                                                                    MsgKey::MonitorDetectTitle,
-                                                                ))
-                                                                .text_size(FS_SUB)
-                                                                .font_medium()
-                                                                .text_color(p.text2);
-                                                                if let Some(src) =
-                                                                    version_source_label(
-                                                                        draft.detected.source,
-                                                                    )
-                                                                {
-                                                                    pill_tag(
-                                                                        ui,
-                                                                        p,
-                                                                        &src,
-                                                                        TagTone::Success,
-                                                                    );
-                                                                }
-                                                            });
-                                                        if has_det {
-                                                            drawer_kv_group(ui, |ui| {
-                                                                let mut prev = false;
-                                                                if let Some(ver) =
-                                                                    &draft.detected.version
-                                                                {
-                                                                    drawer_kv_row(
-                                                                        ui,
-                                                                        p,
-                                                                        &t_pub(
-                                                                            MsgKey::MonitorDetectVer,
-                                                                        ),
-                                                                        ver,
-                                                                    );
-                                                                    prev = true;
-                                                                }
-                                                                if let Some(br) =
-                                                                    &draft.detected.git_branch
-                                                                {
-                                                                    if prev {
-                                                                        ui.separator();
-                                                                    }
-                                                                    let val = match &draft
-                                                                        .detected
-                                                                        .git_commit
-                                                                    {
-                                                                        Some(sha) => format!(
-                                                                            "{br} ({})",
-                                                                            sha.chars()
-                                                                                .take(7)
-                                                                                .collect::<String>()
-                                                                        ),
-                                                                        None => br.clone(),
-                                                                    };
-                                                                    drawer_kv_row(
-                                                                        ui,
-                                                                        p,
-                                                                        &t_pub(
-                                                                            MsgKey::MonitorDetectBranch,
-                                                                        ),
-                                                                        &val,
-                                                                    );
-                                                                }
-                                                            });
-                                                        } else {
-                                                            ui.text(crate::t_str(MsgKey::MonitorDetectNone))
-                                                                .text_size(FS_SUB)
-                                                                .text_color(p.text3);
-                                                        }
-                                                    });
-                                            }
-
-                                            // Manual version override switch
-                                            ui.row()
-                                                .w_fill()
-                                                .justify_between()
-                                                .items_center()
-                                                .gap(10.0)
-                                                .body(|ui| {
-                                                    ui.column().w(Sizing::FILL).gap(1.0).body(
-                                                        |ui| {
-                                                            ui.text(t_pub(
-                                                                MsgKey::MonitorManualVerTitle,
-                                                            ))
-                                                            .text_size(FS_CTRL)
-                                                            .font_medium()
-                                                            .text_color(p.text1);
-                                                            ui.text(t_pub(
-                                                                MsgKey::MonitorManualVerSub,
-                                                            ))
-                                                            .text_size(FS_META)
-                                                            .text_color(p.text3);
-                                                        },
-                                                    );
-                                                    ui.switch(&mut draft.manual_version_on, "");
-                                                });
-
-                                            if draft.manual_version_on {
-                                                ui.text_input(&mut draft.manual_version)
-                                                    .placeholder(crate::t_str(MsgKey::MonitorManualVerPh))
-                                                    .small()
-                                                    .w_fill();
-                                            }
-                                        }
-                                    });
-
-                                    // Card 2: GitHub Repository
-                                    sheet_card(ui, p, crate::t_str(MsgKey::MonitorSecRepo), |ui| {
-                                        ui.column().w_fill().gap(5.0).body(|ui| {
-                                            ui.row()
-                                                .w_fill()
-                                                .justify_between()
-                                                .items_center()
-                                                .body(|ui| {
-                                                    ui.text(crate::t_str(MsgKey::MonitorRepoLabel))
-                                                        .text_size(FS_SUB)
-                                                        .font_medium()
-                                                        .text_color(p.text2);
-                                                    ui.text(crate::t_str(MsgKey::MonitorRepoHint))
-                                                        .text_size(FS_META)
-                                                        .text_color(p.text3);
-                                                });
-                                            let before_repo = draft.repo_input.clone();
-                                            ui.text_input(&mut draft.repo_input)
-                                                .placeholder(crate::t_str(MsgKey::MonitorRepoPh))
+                                                ))
                                                 .small()
-                                                .w_fill();
-                                            if draft.repo_input != before_repo {
-                                                draft.repo_auto_filled = false;
-                                            }
-
-                                            if draft.suggesting {
-                                                ui.row()
-                                                    .w_fill()
-                                                    .items_center()
-                                                    .gap(6.0)
-                                                    .pt(2.0)
-                                                    .body(|ui| {
-                                                        ui.spinner().size(12.0);
-                                                        ui.text(crate::t_str(MsgKey::MonitorSuggesting))
-                                                            .text_size(FS_META)
-                                                            .text_color(p.text3);
-                                                    });
-                                            } else if !draft.suggestions.is_empty() {
-                                                let mut picked_slug: Option<String> = None;
-                                                ui.column().w_fill().gap(4.0).pt(2.0).body(|ui| {
-                                                    ui.text(crate::t_str(MsgKey::MonitorSuggestLabel))
-                                                        .text_size(FS_META)
-                                                        .text_color(p.text3);
-                                                    for sug in &draft.suggestions {
-                                                        let is_cur = draft
-                                                            .repo_input
-                                                            .trim()
-                                                            .eq_ignore_ascii_case(&sug.full_name);
-                                                        let border_col = if is_cur {
-                                                            p.primary
-                                                        } else {
-                                                            p.outline
-                                                        };
-                                                        let bg_col = if is_cur {
-                                                            p.primary_container
-                                                        } else {
-                                                            p.l0
-                                                        };
-                                                        let resp = ui
-                                                            .column()
-                                                            .w_fill()
-                                                            .gap(1.0)
-                                                            .bg(bg_col)
-                                                            .border(1.0, border_col)
-                                                            .rounded(R_CTRL)
-                                                            .px(8.0)
-                                                            .py(5.0)
-                                                            .hover(|s| s.bg(p.row_hover))
-                                                            .active(|s| s.bg(p.row_active))
-                                                            .body_with_response(|ui| {
-                                                                ui.row()
-                                                                    .w_fill()
-                                                                    .justify_between()
-                                                                    .items_center()
-                                                                    .gap(6.0)
-                                                                    .body(|ui| {
-                                                                        let mut n_el = ui
-                                                                            .text(&sug.full_name)
-                                                                            .w(Sizing::FILL)
-                                                                            .text_size(FS_SUB)
-                                                                            .font_medium()
-                                                                            .text_color(p.text1)
-                                                                            .truncate();
-                                                                        if text_display_cols(
-                                                                            &sug.full_name,
-                                                                        ) >= 16
-                                                                        {
-                                                                            n_el = n_el.tooltip(
-                                                                                &sug.full_name,
-                                                                            );
-                                                                        }
-                                                                        drop(n_el);
-                                                                        ui.text(format_stars(
-                                                                            sug.stars,
-                                                                        ))
-                                                                        .text_size(FS_META)
-                                                                        .tabular_nums(true)
-                                                                        .text_color(p.text3);
-                                                                    });
-                                                                if let Some(desc) = &sug.description
-                                                                {
-                                                                    let mut d_el = ui
-                                                                        .text(desc)
-                                                                        .w_fill()
-                                                                        .text_size(FS_META)
-                                                                        .text_color(p.text3)
-                                                                        .truncate();
-                                                                    if text_display_cols(desc) >= 20
-                                                                    {
-                                                                        d_el = d_el.tooltip(desc);
-                                                                    }
-                                                                    drop(d_el);
-                                                                }
-                                                            });
-                                                        if resp.clicked() {
-                                                            picked_slug =
-                                                                Some(sug.full_name.clone());
-                                                        }
-                                                    }
-                                                });
-                                                if let Some(slug) = picked_slug {
-                                                    draft.repo_input = slug;
-                                                    draft.error = None;
+                                                .w(Sizing::FILL);
+                                            if ui
+                                                .button(t_pub(MsgKey::BtnBrowse))
+                                                .small()
+                                                .clicked()
+                                            {
+                                                if draft.target_kind == TargetKind::Exe
+                                                {
+                                                    browse_exe = true;
+                                                } else {
+                                                    browse_dir = true;
                                                 }
                                             }
-                                        });
+                                        },
+                                    );
+                                });
 
-                                        ui.column().w_fill().gap(5.0).body(|ui| {
-                                            ui.text(crate::t_str(MsgKey::MonitorNameLabel))
+                                // AGY plugin_data mis-selection correction alert
+                                if draft.detected.plugin_data_correction.is_some() {
+                                    ui.column()
+                                        .w_fill()
+                                        .bg(p.warning_bg)
+                                        .border(1.0, p.warning.alpha(0.35))
+                                        .rounded(R_ROW)
+                                        .px(10.0)
+                                        .py(8.0)
+                                        .gap(6.0)
+                                        .body(|ui| {
+                                            ui.text(crate::t_str(MsgKey::MonitorPluginDataWarn))
                                                 .text_size(FS_SUB)
-                                                .font_medium()
-                                                .text_color(p.text2);
-                                            ui.text_input(&mut draft.note_name)
-                                                .placeholder(crate::t_str(MsgKey::MonitorNamePh))
-                                                .small()
-                                                .w_fill();
-                                        });
-
-                                        ui.row()
-                                            .w_fill()
-                                            .justify_between()
-                                            .items_center()
-                                            .gap(10.0)
-                                            .body(|ui| {
-                                                ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
-                                                    ui.text(crate::t_str(MsgKey::MonitorPreTitle))
-                                                        .text_size(FS_CTRL)
-                                                        .font_medium()
-                                                        .text_color(p.text1);
-                                                    ui.text(crate::t_str(MsgKey::MonitorPreSub))
-                                                        .text_size(FS_META)
-                                                        .text_color(p.text3);
-                                                });
-                                                ui.switch(&mut draft.include_prerelease, "");
+                                                .text_color(p.warning);
+                                            ui.row().body(|ui| {
+                                                if ui
+                                                    .button(t_pub(
+                                                        MsgKey::MonitorPluginDataFix,
+                                                    ))
+                                                    .small()
+                                                    .clicked()
+                                                {
+                                                    apply_plugin_fix = true;
+                                                }
                                             });
+                                        });
+                                }
 
-                                        if draft.target_kind == TargetKind::Directory
-                                            && (draft.detected.git_commit.is_some()
-                                                || draft.detected.source == VersionSource::GitHead)
-                                        {
+                                // Live detection preview box
+                                if !draft.local_path.trim().is_empty() {
+                                    let has_det = draft.detected.version.is_some()
+                                        || draft.detected.git_commit.is_some();
+                                    ui.column()
+                                        .w_fill()
+                                        .bg(p.l0)
+                                        .border(1.0, p.outline)
+                                        .rounded(R_ROW)
+                                        .px(10.0)
+                                        .py(8.0)
+                                        .gap(4.0)
+                                        .body(|ui| {
                                             ui.row()
                                                 .w_fill()
                                                 .justify_between()
                                                 .items_center()
-                                                .gap(10.0)
                                                 .body(|ui| {
-                                                    ui.column().w(Sizing::FILL).gap(1.0).body(
-                                                        |ui| {
-                                                            ui.text(t_pub(
-                                                                MsgKey::MonitorGitCommitTitle,
-                                                            ))
-                                                            .text_size(FS_CTRL)
-                                                            .font_medium()
-                                                            .text_color(p.text1);
-                                                            ui.text(t_pub(
-                                                                MsgKey::MonitorGitCommitSub,
+                                                    ui.text(t_pub(
+                                                        MsgKey::MonitorDetectTitle,
+                                                    ))
+                                                    .text_size(FS_SUB)
+                                                    .font_medium()
+                                                    .text_color(p.text2);
+                                                    if let Some(src) =
+                                                        version_source_label(
+                                                            draft.detected.source,
+                                                        )
+                                                    {
+                                                        pill_tag(
+                                                            ui,
+                                                            p,
+                                                            &src,
+                                                            TagTone::Success,
+                                                        );
+                                                    }
+                                                });
+                                            if has_det {
+                                                drawer_kv_group(ui, |ui| {
+                                                    let mut prev = false;
+                                                    if let Some(ver) =
+                                                        &draft.detected.version
+                                                    {
+                                                        drawer_kv_row(
+                                                            ui,
+                                                            p,
+                                                            &t_pub(
+                                                                MsgKey::MonitorDetectVer,
+                                                            ),
+                                                            ver,
+                                                        );
+                                                        prev = true;
+                                                    }
+                                                    if let Some(br) =
+                                                        &draft.detected.git_branch
+                                                    {
+                                                        if prev {
+                                                            ui.separator();
+                                                        }
+                                                        let val = match &draft
+                                                            .detected
+                                                            .git_commit
+                                                        {
+                                                            Some(sha) => format!(
+                                                                "{br} ({})",
+                                                                sha.chars()
+                                                                    .take(7)
+                                                                    .collect::<String>()
+                                                            ),
+                                                            None => br.clone(),
+                                                        };
+                                                        drawer_kv_row(
+                                                            ui,
+                                                            p,
+                                                            &t_pub(
+                                                                MsgKey::MonitorDetectBranch,
+                                                            ),
+                                                            &val,
+                                                        );
+                                                    }
+                                                });
+                                            } else {
+                                                ui.text(crate::t_str(MsgKey::MonitorDetectNone))
+                                                    .text_size(FS_SUB)
+                                                    .text_color(p.text3);
+                                            }
+                                        });
+                                }
+
+                                // Manual version override switch
+                                ui.row()
+                                    .w_fill()
+                                    .justify_between()
+                                    .items_center()
+                                    .gap(10.0)
+                                    .body(|ui| {
+                                        ui.column().w(Sizing::FILL).gap(1.0).body(
+                                            |ui| {
+                                                ui.text(t_pub(
+                                                    MsgKey::MonitorManualVerTitle,
+                                                ))
+                                                .text_size(FS_CTRL)
+                                                .font_medium()
+                                                .text_color(p.text1);
+                                                ui.text(t_pub(
+                                                    MsgKey::MonitorManualVerSub,
+                                                ))
+                                                .text_size(FS_META)
+                                                .text_color(p.text3);
+                                            },
+                                        );
+                                        ui.switch(&mut draft.manual_version_on, "");
+                                    });
+
+                                if draft.manual_version_on {
+                                    ui.text_input(&mut draft.manual_version)
+                                        .placeholder(crate::t_str(MsgKey::MonitorManualVerPh))
+                                        .small()
+                                        .w_fill();
+                                }
+                            }
+                        });
+
+                        // Card 2: GitHub Repository
+                        sheet_card(ui, p, crate::t_str(MsgKey::MonitorSecRepo), |ui| {
+                            ui.column().w_fill().gap(5.0).body(|ui| {
+                                ui.row()
+                                    .w_fill()
+                                    .justify_between()
+                                    .items_center()
+                                    .body(|ui| {
+                                        ui.text(crate::t_str(MsgKey::MonitorRepoLabel))
+                                            .text_size(FS_SUB)
+                                            .font_medium()
+                                            .text_color(p.text2);
+                                        ui.text(crate::t_str(MsgKey::MonitorRepoHint))
+                                            .text_size(FS_META)
+                                            .text_color(p.text3);
+                                    });
+                                let before_repo = draft.repo_input.clone();
+                                ui.text_input(&mut draft.repo_input)
+                                    .placeholder(crate::t_str(MsgKey::MonitorRepoPh))
+                                    .small()
+                                    .w_fill();
+                                if draft.repo_input != before_repo {
+                                    draft.repo_auto_filled = false;
+                                }
+
+                                if draft.suggesting {
+                                    ui.row()
+                                        .w_fill()
+                                        .items_center()
+                                        .gap(6.0)
+                                        .pt(2.0)
+                                        .body(|ui| {
+                                            ui.spinner().size(12.0);
+                                            ui.text(crate::t_str(MsgKey::MonitorSuggesting))
+                                                .text_size(FS_META)
+                                                .text_color(p.text3);
+                                        });
+                                } else if !draft.suggestions.is_empty() {
+                                    let mut picked_slug: Option<String> = None;
+                                    ui.column().w_fill().gap(4.0).pt(2.0).body(|ui| {
+                                        ui.text(crate::t_str(MsgKey::MonitorSuggestLabel))
+                                            .text_size(FS_META)
+                                            .text_color(p.text3);
+                                        for sug in &draft.suggestions {
+                                            let is_cur = draft
+                                                .repo_input
+                                                .trim()
+                                                .eq_ignore_ascii_case(&sug.full_name);
+                                            let border_col = if is_cur {
+                                                p.primary
+                                            } else {
+                                                p.outline
+                                            };
+                                            let bg_col = if is_cur {
+                                                p.primary_container
+                                            } else {
+                                                p.l0
+                                            };
+                                            let resp = ui
+                                                .column()
+                                                .w_fill()
+                                                .gap(1.0)
+                                                .bg(bg_col)
+                                                .border(1.0, border_col)
+                                                .rounded(R_CTRL)
+                                                .px(8.0)
+                                                .py(5.0)
+                                                .hover(|s| s.bg(p.row_hover))
+                                                .active(|s| s.bg(p.row_active))
+                                                .body_with_response(|ui| {
+                                                    ui.row()
+                                                        .w_fill()
+                                                        .justify_between()
+                                                        .items_center()
+                                                        .gap(6.0)
+                                                        .body(|ui| {
+                                                            let mut n_el = ui
+                                                                .text(&sug.full_name)
+                                                                .w(Sizing::FILL)
+                                                                .text_size(FS_SUB)
+                                                                .font_medium()
+                                                                .text_color(p.text1)
+                                                                .truncate();
+                                                            if text_display_cols(
+                                                                &sug.full_name,
+                                                            ) >= 16
+                                                            {
+                                                                n_el = n_el.tooltip(
+                                                                    &sug.full_name,
+                                                                );
+                                                            }
+                                                            drop(n_el);
+                                                            ui.text(format_stars(
+                                                                sug.stars,
                                                             ))
                                                             .text_size(FS_META)
+                                                            .tabular_nums(true)
                                                             .text_color(p.text3);
-                                                        },
-                                                    );
-                                                    ui.switch(
-                                                        &mut draft.track_commits_fallback,
-                                                        "",
-                                                    );
+                                                        });
+                                                    if let Some(desc) = &sug.description
+                                                    {
+                                                        let mut d_el = ui
+                                                            .text(desc)
+                                                            .w_fill()
+                                                            .text_size(FS_META)
+                                                            .text_color(p.text3)
+                                                            .truncate();
+                                                        if text_display_cols(desc) >= 20
+                                                        {
+                                                            d_el = d_el.tooltip(desc);
+                                                        }
+                                                        drop(d_el);
+                                                    }
                                                 });
+                                            if resp.clicked() {
+                                                picked_slug =
+                                                    Some(sug.full_name.clone());
+                                            }
                                         }
                                     });
+                                    if let Some(slug) = picked_slug {
+                                        draft.repo_input = slug;
+                                        draft.error = None;
+                                    }
+                                }
+                            });
+
+                            ui.column().w_fill().gap(5.0).body(|ui| {
+                                ui.text(crate::t_str(MsgKey::MonitorNameLabel))
+                                    .text_size(FS_SUB)
+                                    .font_medium()
+                                    .text_color(p.text2);
+                                ui.text_input(&mut draft.note_name)
+                                    .placeholder(crate::t_str(MsgKey::MonitorNamePh))
+                                    .small()
+                                    .w_fill();
+                            });
+
+                            ui.row()
+                                .w_fill()
+                                .justify_between()
+                                .items_center()
+                                .gap(10.0)
+                                .body(|ui| {
+                                    ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
+                                        ui.text(crate::t_str(MsgKey::MonitorPreTitle))
+                                            .text_size(FS_CTRL)
+                                            .font_medium()
+                                            .text_color(p.text1);
+                                        ui.text(crate::t_str(MsgKey::MonitorPreSub))
+                                            .text_size(FS_META)
+                                            .text_color(p.text3);
+                                    });
+                                    ui.switch(&mut draft.include_prerelease, "");
                                 });
-                            });
 
-                        // Docked validation error above footer
-                        if let Some(err) = &draft.error {
-                            drawer_error_dock(ui, err);
-                        }
-
-                        ui.separator();
-                        ui.row()
-                            .w_fill()
-                            .justify_end()
-                            .items_center()
-                            .gap(8.0)
-                            .pt(10.0)
-                            .body(|ui| {
-                                if ui
-                                    .button(t_pub(MsgKey::CommonCancel))
-                                    .outline()
-                                    .small()
-                                    .clicked()
-                                {
-                                    request_close = true;
-                                }
-                                if ui
-                                    .button(t_pub(MsgKey::MonitorBtnSaveCheck))
-                                    .primary()
-                                    .small()
-                                    .clicked()
-                                {
-                                    submit_req = true;
-                                }
-                            });
+                            if draft.target_kind == TargetKind::Directory
+                                && (draft.detected.git_commit.is_some()
+                                    || draft.detected.source == VersionSource::GitHead)
+                            {
+                                ui.row()
+                                    .w_fill()
+                                    .justify_between()
+                                    .items_center()
+                                    .gap(10.0)
+                                    .body(|ui| {
+                                        ui.column().w(Sizing::FILL).gap(1.0).body(
+                                            |ui| {
+                                                ui.text(t_pub(
+                                                    MsgKey::MonitorGitCommitTitle,
+                                                ))
+                                                .text_size(FS_CTRL)
+                                                .font_medium()
+                                                .text_color(p.text1);
+                                                ui.text(t_pub(
+                                                    MsgKey::MonitorGitCommitSub,
+                                                ))
+                                                .text_size(FS_META)
+                                                .text_color(p.text3);
+                                            },
+                                        );
+                                        ui.switch(
+                                            &mut draft.track_commits_fallback,
+                                            "",
+                                        );
+                                    });
+                            }
+                        });
                     });
                 });
+
+            // Docked validation error above footer
+            if let Some(err) = &draft.error {
+                drawer_error_dock(ui, err);
+            }
+
+            ui.separator();
+            ui.row()
+                .w_fill()
+                .justify_end()
+                .items_center()
+                .gap(8.0)
+                .pt(10.0)
+                .body(|ui| {
+                    if ui
+                        .button(t_pub(MsgKey::CommonCancel))
+                        .outline()
+                        .small()
+                        .clicked()
+                    {
+                        request_close = true;
+                    }
+                    if ui
+                        .button(t_pub(MsgKey::MonitorBtnSaveCheck))
+                        .primary()
+                        .small()
+                        .clicked()
+                    {
+                        submit_req = true;
+                    }
+                });
             });
-    });
 
     if apply_plugin_fix && let Some(fixed) = draft.detected.plugin_data_correction.clone() {
         draft.local_path = fixed.to_string_lossy().to_string();
@@ -829,529 +815,515 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
         None
     };
 
-    let canvas_th = sheet_canvas_theme(ui, p);
-    let inner_th = sheet_inner_theme(ui, p);
+    let drawn = crate::ui::widgets::right_drawer(ui, p, "monitor_detail_drawer", 404.0, |ui| {
+            // Header
+            if drawer_header_with(ui, p, crate::t_str(MsgKey::MonitorDetailTitle), |ui| {
+                let pin_tip = t_pub(if repo.pinned_at.is_some() {
+                    MsgKey::MonitorBtnUnpin
+                } else {
+                    MsgKey::MonitorBtnPin
+                });
+                if crate::ui::widgets::pin_toggle_icon_btn(
+                    ui,
+                    p,
+                    repo.pinned_at.is_some(),
+                    &pin_tip,
+                ) {
+                    toggle_pin = true;
+                }
+            }) {
+                request_close = true;
+            }
 
-    let mut drawn = false;
-    ui.with_theme_body(canvas_th, |ui| {
-        drawn = ui
-            .sheet("monitor_detail_drawer")
-            .side(Side::Right)
-            .size(404.0)
-            .body(|ui| {
-                ui.with_theme_body(inner_th, |ui| {
-                    ui.column().fill().body(|ui| {
-                        // Header
-                        if drawer_header_with(ui, p, crate::t_str(MsgKey::MonitorDetailTitle), |ui| {
-                            let pin_tip = t_pub(if repo.pinned_at.is_some() {
-                                MsgKey::MonitorBtnUnpin
-                            } else {
-                                MsgKey::MonitorBtnPin
+            ui.scroll()
+                .w_fill()
+                .h(Sizing::FILL)
+                .py(12.0)
+                .pr(10.0)
+                .gap(12.0)
+                .body(|ui| {
+                    ui.column().w_fill().gap(12.0).body(|ui| {
+                        // Summary card
+                        sheet_card(ui, p, "", |ui| {
+                            ui.row().w_fill().items_center().gap(10.0).body(|ui| {
+                                let (bmp, lg, dg) = match &icon_entry {
+                                    Some((b, l, d)) => (b.as_ref(), *l, *d),
+                                    None => (None, false, false),
+                                };
+                                let fallback_icon = match repo.target_kind {
+                                    TargetKind::Exe => IconName::Terminal,
+                                    TargetKind::Directory => IconName::Folder,
+                                    TargetKind::WatchOnly => IconName::Globe,
+                                };
+                                let style = AppIconStyle::outlined(
+                                    p,
+                                    fallback_icon,
+                                    34.0,
+                                    18.0,
+                                );
+                                render_app_icon(ui, p, bmp, lg, dg, style);
+
+                                ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
+                                    let dname = repo.display_name();
+                                    let mut dn_el = ui
+                                        .text(dname)
+                                        .w(Sizing::FILL)
+                                        .text_size(FS_BODY)
+                                        .font_semibold()
+                                        .text_color(p.text1)
+                                        .truncate();
+                                    if text_display_cols(dname) >= 14 {
+                                        dn_el = dn_el.tooltip(dname);
+                                    }
+                                    drop(dn_el);
+                                    let slug = repo.slug();
+                                    let mut sl_el = ui
+                                        .text(&slug)
+                                        .w(Sizing::FILL)
+                                        .text_size(FS_SUB)
+                                        .text_color(p.text3)
+                                        .truncate();
+                                    if text_display_cols(&slug) >= 16 {
+                                        sl_el = sl_el.tooltip(&slug);
+                                    }
+                                    drop(sl_el);
+                                });
+                                let (st_lbl, st_tone) = status_badge(status);
+                                pill_tag(ui, p, &st_lbl, st_tone);
                             });
-                            if crate::ui::widgets::pin_toggle_icon_btn(
-                                ui,
-                                p,
-                                repo.pinned_at.is_some(),
-                                &pin_tip,
-                            ) {
-                                toggle_pin = true;
-                            }
-                        }) {
-                            request_close = true;
-                        }
 
-                        ui.scroll()
-                            .w_fill()
-                            .h(Sizing::FILL)
-                            .py(12.0)
-                            .pr(10.0)
-                            .gap(12.0)
-                            .body(|ui| {
-                                ui.column().w_fill().gap(12.0).body(|ui| {
-                                    // Summary card
-                                    sheet_card(ui, p, "", |ui| {
-                                        ui.row().w_fill().items_center().gap(10.0).body(|ui| {
-                                            let (bmp, lg, dg) = match &icon_entry {
-                                                Some((b, l, d)) => (b.as_ref(), *l, *d),
-                                                None => (None, false, false),
-                                            };
-                                            let fallback_icon = match repo.target_kind {
-                                                TargetKind::Exe => IconName::Terminal,
-                                                TargetKind::Directory => IconName::Folder,
-                                                TargetKind::WatchOnly => IconName::Globe,
-                                            };
-                                            let style = AppIconStyle::outlined(
-                                                p,
-                                                fallback_icon,
-                                                34.0,
-                                                18.0,
-                                            );
-                                            render_app_icon(ui, p, bmp, lg, dg, style);
+                            ui.separator();
 
-                                            ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
-                                                let dname = repo.display_name();
-                                                let mut dn_el = ui
-                                                    .text(dname)
-                                                    .w(Sizing::FILL)
-                                                    .text_size(FS_BODY)
-                                                    .font_semibold()
-                                                    .text_color(p.text1)
-                                                    .truncate();
-                                                if text_display_cols(dname) >= 14 {
-                                                    dn_el = dn_el.tooltip(dname);
-                                                }
-                                                drop(dn_el);
-                                                let slug = repo.slug();
-                                                let mut sl_el = ui
-                                                    .text(&slug)
-                                                    .w(Sizing::FILL)
-                                                    .text_size(FS_SUB)
-                                                    .text_color(p.text3)
-                                                    .truncate();
-                                                if text_display_cols(&slug) >= 16 {
-                                                    sl_el = sl_el.tooltip(&slug);
-                                                }
-                                                drop(sl_el);
-                                            });
-                                            let (st_lbl, st_tone) = status_badge(status);
-                                            pill_tag(ui, p, &st_lbl, st_tone);
-                                        });
+                            drawer_kv_group(ui, |ui| {
+                                let local_v = repo
+                                    .effective_local_version()
+                                    .map(version_compare::display_version_short)
+                                    .map(ToString::to_string)
+                                    .or_else(|| {
+                                        repo.detected_commit
+                                            .as_deref()
+                                            .map(|s| s.chars().take(7).collect())
+                                    })
+                                    .unwrap_or_else(|| "—".into());
+                                drawer_kv_row(
+                                    ui,
+                                    p,
+                                    crate::t_str(MsgKey::MonitorDetailLocalVer),
+                                    &local_v,
+                                );
 
-                                        ui.separator();
-
-                                        drawer_kv_group(ui, |ui| {
-                                            let local_v = repo
-                                                .effective_local_version()
-                                                .map(version_compare::display_version_short)
-                                                .map(ToString::to_string)
-                                                .or_else(|| {
-                                                    repo.detected_commit
-                                                        .as_deref()
-                                                        .map(|s| s.chars().take(7).collect())
-                                                })
-                                                .unwrap_or_else(|| "—".into());
-                                            drawer_kv_row(
-                                                ui,
-                                                p,
-                                                crate::t_str(MsgKey::MonitorDetailLocalVer),
-                                                &local_v,
-                                            );
-
-                                            ui.separator();
-                                            let remote_v = snap
-                                                .as_ref()
-                                                .and_then(|s| {
-                                                    if let Some(rel) = &s.latest_release {
-                                                        Some(
-                                                            version_compare::display_version_short(
-                                                                &rel.comparable_version(),
-                                                            )
-                                                            .to_string(),
-                                                        )
-                                                    } else {
-                                                        s.last_commit_sha
-                                                            .as_deref()
-                                                            .map(|c| c.chars().take(7).collect())
-                                                    }
-                                                })
-                                                .unwrap_or_else(|| "—".into());
-                                            drawer_kv_row(
-                                                ui,
-                                                p,
-                                                crate::t_str(MsgKey::MonitorDetailRemoteVer),
-                                                &remote_v,
-                                            );
-
-                                            if let Some(date_str) = snap.as_ref().and_then(|s| {
-                                                s.latest_release
-                                                    .as_ref()
-                                                    .and_then(|r| r.effective_time_str())
-                                                    .or(s.last_commit_date.as_deref())
-                                            }) {
-                                                ui.separator();
-                                                drawer_kv_row(
-                                                    ui,
-                                                    p,
-                                                    crate::t_str(MsgKey::MonitorDetailPublished),
-                                                    &format_date_short(date_str),
-                                                );
-                                            }
-                                        });
-
-                                        if !repo.local_path.is_empty() {
-                                            row_divider(ui, p);
-                                            ui.column().w_fill().gap(6.0).body(|ui| {
-                                                ui.text(crate::t_str(MsgKey::MonitorDetailPath))
-                                                    .text_size(FS_SUB)
-                                                    .font_medium()
-                                                    .text_color(p.text2);
-                                                crate::ui::widgets::render_mono_path_box(
-                                                    ui,
-                                                    p,
-                                                    &repo.local_path,
-                                                    R_CTRL,
-                                                );
-                                                ui.row().body(|ui| {
-                                                    if ghost_accent_btn(
-                                                        ui,
-                                                        p,
-                                                        crate::t_str(MsgKey::CtxmOpenFileLoc),
-                                                        None,
-                                                    ) {
-                                                        open_local_path =
-                                                            Some(repo.local_path.clone());
-                                                    }
-                                                });
-                                            });
+                                ui.separator();
+                                let remote_v = snap
+                                    .as_ref()
+                                    .and_then(|s| {
+                                        if let Some(rel) = &s.latest_release {
+                                            Some(
+                                                version_compare::display_version_short(
+                                                    &rel.comparable_version(),
+                                                )
+                                                .to_string(),
+                                            )
+                                        } else {
+                                            s.last_commit_sha
+                                                .as_deref()
+                                                .map(|c| c.chars().take(7).collect())
                                         }
+                                    })
+                                    .unwrap_or_else(|| "—".into());
+                                drawer_kv_row(
+                                    ui,
+                                    p,
+                                    crate::t_str(MsgKey::MonitorDetailRemoteVer),
+                                    &remote_v,
+                                );
 
-                                        if let Some(err) =
-                                            snap.as_ref().and_then(|s| s.last_error.as_deref())
-                                        {
-                                            ui.alert(format!(
-                                                "{}: {err}",
-                                                t_pub(MsgKey::MonitorDetailError)
-                                            ))
-                                            .danger();
-                                        }
-                                    });
+                                if let Some(date_str) = snap.as_ref().and_then(|s| {
+                                    s.latest_release
+                                        .as_ref()
+                                        .and_then(|r| r.effective_time_str())
+                                        .or(s.last_commit_date.as_deref())
+                                }) {
+                                    ui.separator();
+                                    drawer_kv_row(
+                                        ui,
+                                        p,
+                                        crate::t_str(MsgKey::MonitorDetailPublished),
+                                        &format_date_short(date_str),
+                                    );
+                                }
+                            });
 
-                                    // Release Assets card (Windows prioritized, in-place accelerated download)
-                                    if let Some(rel) =
-                                        snap.as_ref().and_then(|s| s.latest_release.as_ref())
-                                    {
-                                        sheet_card(
+                            if !repo.local_path.is_empty() {
+                                row_divider(ui, p);
+                                ui.column().w_fill().gap(6.0).body(|ui| {
+                                    ui.text(crate::t_str(MsgKey::MonitorDetailPath))
+                                        .text_size(FS_SUB)
+                                        .font_medium()
+                                        .text_color(p.text2);
+                                    crate::ui::widgets::render_mono_path_box(
+                                        ui,
+                                        p,
+                                        &repo.local_path,
+                                        R_CTRL,
+                                    );
+                                    ui.row().body(|ui| {
+                                        if ghost_accent_btn(
                                             ui,
                                             p,
-                                            crate::t_str(MsgKey::MonitorDetailAssets),
-                                            |ui| {
-                                                if let Some((ref node, ms)) = fastest_mirror {
-                                                    ui.row()
-                                                        .w_fill()
-                                                        .justify_end()
-                                                        .body(|ui| {
-                                                            let tag = t_args(
-                                                                MsgKey::MonitorNetFastest,
-                                                                &[node.host(), &ms.to_string()],
-                                                            );
-                                                            pill_tag(ui, p, &tag, TagTone::Success);
-                                                        });
-                                                }
-                                                if rel.assets.is_empty() {
-                                                    ui.text(crate::t_str(MsgKey::MonitorDetailAssetsEmpty))
-                                                        .text_size(FS_SUB)
-                                                        .text_color(p.text3);
-                                                } else {
-                                                    let is_x64 = cfg!(target_arch = "x86_64");
-                                                    let sorted = core_mon::sort_windows_assets(
-                                                        &rel.assets,
-                                                        repo.preferred_asset_pattern.as_deref(),
-                                                        is_x64,
-                                                    );
-                                                    for asset in sorted.into_iter().take(6) {
-                                                        let is_this_downloading = active_dl_snapshot
-                                                            .as_ref()
-                                                            .is_some_and(|(rid, aname, _, _)| {
-                                                                rid == &detail_id
-                                                                    && aname == &asset.name
-                                                            });
-                                                        let done_entry = completed_dls.get(&(
-                                                            detail_id.clone(),
-                                                            asset.name.clone(),
-                                                        ));
-                                                        ui.column()
-                                                            .w_fill()
-                                                            .gap(6.0)
-                                                            .bg(p.l0)
-                                                            .border(1.0, p.outline)
-                                                            .rounded(R_ROW)
-                                                            .px(10.0)
-                                                            .py(7.0)
-                                                            .body(|ui| {
-                                                                ui.row()
-                                                                    .w_fill()
-                                                                    .justify_between()
-                                                                    .items_center()
-                                                                    .gap(8.0)
-                                                                    .body(|ui| {
-                                                                        let info_resp = ui
-                                                                            .column()
-                                                                            .w(Sizing::FILL)
-                                                                            .gap(1.0)
-                                                                            .body_with_response(|ui| {
-                                                                                ui.text(&asset.name)
-                                                                                    .text_size(
-                                                                                        FS_SUB,
-                                                                                    )
-                                                                                    .font_medium()
-                                                                                    .text_color(
-                                                                                        p.text1,
-                                                                                    )
-                                                                                    .truncate();
-                                                                                let sub = if let Some(
-                                                                                    (_, mirror),
-                                                                                ) = done_entry
-                                                                                {
-                                                                                    let via = match mirror {
-                                                                                        Some(h) => t_args(MsgKey::MonitorDlVia, &[h]),
-                                                                                        None => t_pub(MsgKey::MonitorDlDirect),
-                                                                                    };
-                                                                                    format!(
-                                                                                        "{} · {via}",
-                                                                                        format_bytes(asset.size)
-                                                                                    )
-                                                                                } else {
-                                                                                    format_bytes(
-                                                                                        asset.size,
-                                                                                    )
-                                                                                };
-                                                                                ui.text(&sub)
-                                                                                    .text_size(
-                                                                                        FS_META,
-                                                                                    )
-                                                                                    .tabular_nums(
-                                                                                        true,
-                                                                                    )
-                                                                                    .text_color(
-                                                                                        p.text3,
-                                                                                    );
-                                                                            });
-                                                                        ui.tooltip_with(
-                                                                            &info_resp,
-                                                                            &asset.name,
-                                                                        );
-                                                                        if is_this_downloading {
-                                                                            if ui
-                                                                                .button(t_pub(
-                                                                                    MsgKey::MonitorDlCancel,
-                                                                                ))
-                                                                                .small()
-                                                                                .clicked()
-                                                                            {
-                                                                                cancel_download_req =
-                                                                                    true;
-                                                                            }
-                                                                        } else if let Some((
-                                                                            saved_path,
-                                                                            _,
-                                                                        )) = done_entry
-                                                                        {
-                                                                            if ui
-                                                                                .button(t_pub(
-                                                                                    MsgKey::MonitorDlOpenDir,
-                                                                                ))
-                                                                                .small()
-                                                                                .clicked()
-                                                                            {
-                                                                                open_local_path =
-                                                                                    Some(
-                                                                                        saved_path
-                                                                                            .to_string_lossy()
-                                                                                            .to_string(),
-                                                                                    );
-                                                                            }
-                                                                        } else {
-                                                                            let any_dl =
-                                                                                active_dl_snapshot
-                                                                                    .is_some();
-                                                                            if ui
-                                                                                .button(t_pub(
-                                                                                    MsgKey::MonitorDlBtn,
-                                                                                ))
-                                                                                .small()
-                                                                                .disabled(any_dl)
-                                                                                .clicked()
-                                                                                && !any_dl
-                                                                            {
-                                                                                download_asset_req = Some((
-                                                                                    asset.name.clone(),
-                                                                                    asset.download_url.clone(),
-                                                                                ));
-                                                                            }
-                                                                        }
-                                                                    });
-                                                                if is_this_downloading
-                                                                    && let Some((_, _, done, tot)) =
-                                                                        &active_dl_snapshot
-                                                                {
-                                                                    let denom = if *tot > 0 {
-                                                                        *tot
-                                                                    } else {
-                                                                        asset.size
-                                                                    };
-                                                                    let frac = (denom > 0).then(
-                                                                        || {
-                                                                            (*done as f64
-                                                                                / denom as f64)
-                                                                                .clamp(0.0, 1.0)
-                                                                        },
-                                                                    );
-                                                                    ui.progress(frac).w_fill();
-                                                                }
-                                                            });
-                                                    }
-                                                }
-                                            },
-                                        );
+                                            crate::t_str(MsgKey::CtxmOpenFileLoc),
+                                            None,
+                                        ) {
+                                            open_local_path =
+                                                Some(repo.local_path.clone());
+                                        }
+                                    });
+                                });
+                            }
 
-                                        // Release notes card (Markdown rendered via native cpui::RichText)
-                                        sheet_card(ui, p, crate::t_str(MsgKey::MonitorDetailNotes), |ui| {
-                                            let body_clean = rel.body.trim();
+                            if let Some(err) =
+                                snap.as_ref().and_then(|s| s.last_error.as_deref())
+                            {
+                                ui.alert(format!(
+                                    "{}: {err}",
+                                    t_pub(MsgKey::MonitorDetailError)
+                                ))
+                                .danger();
+                            }
+                        });
+
+                        // Release Assets card (Windows prioritized, in-place accelerated download)
+                        if let Some(rel) =
+                            snap.as_ref().and_then(|s| s.latest_release.as_ref())
+                        {
+                            sheet_card(
+                                ui,
+                                p,
+                                crate::t_str(MsgKey::MonitorDetailAssets),
+                                |ui| {
+                                    if let Some((ref node, ms)) = fastest_mirror {
+                                        ui.row()
+                                            .w_fill()
+                                            .justify_end()
+                                            .body(|ui| {
+                                                let tag = t_args(
+                                                    MsgKey::MonitorNetFastest,
+                                                    &[node.host(), &ms.to_string()],
+                                                );
+                                                pill_tag(ui, p, &tag, TagTone::Success);
+                                            });
+                                    }
+                                    if rel.assets.is_empty() {
+                                        ui.text(crate::t_str(MsgKey::MonitorDetailAssetsEmpty))
+                                            .text_size(FS_SUB)
+                                            .text_color(p.text3);
+                                    } else {
+                                        let is_x64 = cfg!(target_arch = "x86_64");
+                                        let sorted = core_mon::sort_windows_assets(
+                                            &rel.assets,
+                                            repo.preferred_asset_pattern.as_deref(),
+                                            is_x64,
+                                        );
+                                        for asset in sorted.into_iter().take(6) {
+                                            let is_this_downloading = active_dl_snapshot
+                                                .as_ref()
+                                                .is_some_and(|(rid, aname, _, _)| {
+                                                    rid == &detail_id
+                                                        && aname == &asset.name
+                                                });
+                                            let done_entry = completed_dls.get(&(
+                                                detail_id.clone(),
+                                                asset.name.clone(),
+                                            ));
                                             ui.column()
                                                 .w_fill()
+                                                .gap(6.0)
                                                 .bg(p.l0)
                                                 .border(1.0, p.outline)
                                                 .rounded(R_ROW)
                                                 .px(10.0)
-                                                .py(8.0)
+                                                .py(7.0)
                                                 .body(|ui| {
-                                                    if body_clean.is_empty() {
-                                                        ui.text(crate::t_str(MsgKey::MonitorDetailNoNotes))
-                                                            .text_size(FS_SUB)
-                                                            .text_color(p.text3);
-                                                    } else if let Some(clicked) =
-                                                        markdown::render_markdown_notes(
-                                                            ui, p, body_clean,
-                                                        )
+                                                    ui.row()
+                                                        .w_fill()
+                                                        .justify_between()
+                                                        .items_center()
+                                                        .gap(8.0)
+                                                        .body(|ui| {
+                                                            let info_resp = ui
+                                                                .column()
+                                                                .w(Sizing::FILL)
+                                                                .gap(1.0)
+                                                                .body_with_response(|ui| {
+                                                                    ui.text(&asset.name)
+                                                                        .text_size(
+                                                                            FS_SUB,
+                                                                        )
+                                                                        .font_medium()
+                                                                        .text_color(
+                                                                            p.text1,
+                                                                        )
+                                                                        .truncate();
+                                                                    let sub = if let Some(
+                                                                        (_, mirror),
+                                                                    ) = done_entry
+                                                                    {
+                                                                        let via = match mirror {
+                                                                            Some(h) => t_args(MsgKey::MonitorDlVia, &[h]),
+                                                                            None => t_pub(MsgKey::MonitorDlDirect),
+                                                                        };
+                                                                        format!(
+                                                                            "{} · {via}",
+                                                                            format_bytes(asset.size)
+                                                                        )
+                                                                    } else {
+                                                                        format_bytes(
+                                                                            asset.size,
+                                                                        )
+                                                                    };
+                                                                    ui.text(&sub)
+                                                                        .text_size(
+                                                                            FS_META,
+                                                                        )
+                                                                        .tabular_nums(
+                                                                            true,
+                                                                        )
+                                                                        .text_color(
+                                                                            p.text3,
+                                                                        );
+                                                                });
+                                                            ui.tooltip_with(
+                                                                &info_resp,
+                                                                &asset.name,
+                                                            );
+                                                            if is_this_downloading {
+                                                                if ui
+                                                                    .button(t_pub(
+                                                                        MsgKey::MonitorDlCancel,
+                                                                    ))
+                                                                    .small()
+                                                                    .clicked()
+                                                                {
+                                                                    cancel_download_req =
+                                                                        true;
+                                                                }
+                                                            } else if let Some((
+                                                                saved_path,
+                                                                _,
+                                                            )) = done_entry
+                                                            {
+                                                                if ui
+                                                                    .button(t_pub(
+                                                                        MsgKey::MonitorDlOpenDir,
+                                                                    ))
+                                                                    .small()
+                                                                    .clicked()
+                                                                {
+                                                                    open_local_path =
+                                                                        Some(
+                                                                            saved_path
+                                                                                .to_string_lossy()
+                                                                                .to_string(),
+                                                                        );
+                                                                }
+                                                            } else {
+                                                                let any_dl =
+                                                                    active_dl_snapshot
+                                                                        .is_some();
+                                                                if ui
+                                                                    .button(t_pub(
+                                                                        MsgKey::MonitorDlBtn,
+                                                                    ))
+                                                                    .small()
+                                                                    .disabled(any_dl)
+                                                                    .clicked()
+                                                                    && !any_dl
+                                                                {
+                                                                    download_asset_req = Some((
+                                                                        asset.name.clone(),
+                                                                        asset.download_url.clone(),
+                                                                    ));
+                                                                }
+                                                            }
+                                                        });
+                                                    if is_this_downloading
+                                                        && let Some((_, _, done, tot)) =
+                                                            &active_dl_snapshot
                                                     {
-                                                        open_url = Some(clicked);
+                                                        let denom = if *tot > 0 {
+                                                            *tot
+                                                        } else {
+                                                            asset.size
+                                                        };
+                                                        let frac = (denom > 0).then(
+                                                            || {
+                                                                (*done as f64
+                                                                    / denom as f64)
+                                                                    .clamp(0.0, 1.0)
+                                                            },
+                                                        );
+                                                        ui.progress(frac).w_fill();
                                                     }
                                                 });
-                                        });
-                                    } else if let Some(commits) = snap
-                                        .as_ref()
-                                        .map(|s| &s.recent_commits)
-                                        .filter(|c| !c.is_empty())
-                                    {
-                                        // Git commit list card
-                                        sheet_card(
-                                            ui,
-                                            p,
-                                            crate::t_str(MsgKey::MonitorDetailCommits),
-                                            |ui| {
-                                                for c in commits.iter().take(8) {
-                                                    ui.column()
-                                                        .w_fill()
-                                                        .bg(p.l0)
-                                                        .border(1.0, p.outline)
-                                                        .rounded(R_ROW)
-                                                        .px(10.0)
-                                                        .py(6.0)
-                                                        .gap(2.0)
-                                                        .body(|ui| {
-                                                            let subj = c.subject();
-                                                            let mut c_el = ui
-                                                                .text(subj)
-                                                                .w_fill()
-                                                                .text_size(FS_SUB)
-                                                                .font_medium()
-                                                                .text_color(p.text1)
-                                                                .truncate();
-                                                            if text_display_cols(subj) >= 18 {
-                                                                c_el = c_el.tooltip(subj);
-                                                            }
-                                                            drop(c_el);
-                                                            let meta = match (&c.author, &c.date) {
-                                                                (Some(a), Some(d)) => format!(
-                                                                    "{} · {a} · {}",
-                                                                    c.short_sha(),
-                                                                    format_date_short(d)
-                                                                ),
-                                                                (_, Some(d)) => format!(
-                                                                    "{} · {}",
-                                                                    c.short_sha(),
-                                                                    format_date_short(d)
-                                                                ),
-                                                                _ => c.short_sha().to_string(),
-                                                            };
-                                                            ui.text(&meta)
-                                                                .text_size(FS_META)
-                                                                .tabular_nums(true)
-                                                                .text_color(p.text3);
-                                                        });
-                                                }
-                                            },
-                                        );
+                                        }
                                     }
-                                });
+                                },
+                            );
+
+                            // Release notes card (Markdown rendered via native cpui::RichText)
+                            sheet_card(ui, p, crate::t_str(MsgKey::MonitorDetailNotes), |ui| {
+                                let body_clean = rel.body.trim();
+                                ui.column()
+                                    .w_fill()
+                                    .bg(p.l0)
+                                    .border(1.0, p.outline)
+                                    .rounded(R_ROW)
+                                    .px(10.0)
+                                    .py(8.0)
+                                    .body(|ui| {
+                                        if body_clean.is_empty() {
+                                            ui.text(crate::t_str(MsgKey::MonitorDetailNoNotes))
+                                                .text_size(FS_SUB)
+                                                .text_color(p.text3);
+                                        } else if let Some(clicked) =
+                                            markdown::render_markdown_notes(
+                                                ui, p, body_clean,
+                                            )
+                                        {
+                                            open_url = Some(clicked);
+                                        }
+                                    });
                             });
-
-                        ui.separator();
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .gap(8.0)
-                            .pt(10.0)
-                            .body(|ui| {
-                                let (web_lbl, web_url) = if let Some(rel) =
-                                    snap.as_ref().and_then(|s| s.latest_release.as_ref())
-                                {
-                                    let url = if !rel.html_url.is_empty() {
-                                        rel.html_url.clone()
-                                    } else {
-                                        format!(
-                                            "https://github.com/{}/{}/releases/tag/{}",
-                                            repo.owner, repo.repo, rel.tag_name
-                                        )
-                                    };
-                                    (t_pub(MsgKey::MonitorDetailOpenRelease), url)
-                                } else {
-                                    (
-                                        t_pub(MsgKey::MonitorDetailOpenRepo),
-                                        format!("https://github.com/{}/{}", repo.owner, repo.repo),
-                                    )
-                                };
-                                if ghost_accent_btn(
-                                    ui,
-                                    p,
-                                    &web_lbl,
-                                    Some(IconName::ArrowUpRight),
-                                ) {
-                                    open_url = Some(web_url);
-                                }
-
-                                ui.row().items_center().gap(6.0).body(|ui| {
-                                    if ui
-                                        .button(t_pub(MsgKey::MonitorDetailEdit))
-                                        .outline()
-                                        .small()
-                                        .clicked()
-                                    {
-                                        open_edit = true;
-                                    }
-                                    const RECHECK_BTN_W: f32 = 96.0;
-                                    if is_busy {
-                                        ui.row()
-                                            .w(RECHECK_BTN_W)
-                                            .h(28.0)
-                                            .rounded(R_CTRL)
+                        } else if let Some(commits) = snap
+                            .as_ref()
+                            .map(|s| &s.recent_commits)
+                            .filter(|c| !c.is_empty())
+                        {
+                            // Git commit list card
+                            sheet_card(
+                                ui,
+                                p,
+                                crate::t_str(MsgKey::MonitorDetailCommits),
+                                |ui| {
+                                    for c in commits.iter().take(8) {
+                                        ui.column()
+                                            .w_fill()
                                             .bg(p.l0)
                                             .border(1.0, p.outline)
-                                            .items_center()
-                                            .justify_center()
-                                            .gap(6.0)
+                                            .rounded(R_ROW)
+                                            .px(10.0)
+                                            .py(6.0)
+                                            .gap(2.0)
                                             .body(|ui| {
-                                                ui.spinner().size(12.0);
-                                                ui.text(crate::t_str(MsgKey::MonitorChecking))
-                                                    .text_size(FS_CTRL)
-                                                    .text_color(p.text2);
+                                                let subj = c.subject();
+                                                let mut c_el = ui
+                                                    .text(subj)
+                                                    .w_fill()
+                                                    .text_size(FS_SUB)
+                                                    .font_medium()
+                                                    .text_color(p.text1)
+                                                    .truncate();
+                                                if text_display_cols(subj) >= 18 {
+                                                    c_el = c_el.tooltip(subj);
+                                                }
+                                                drop(c_el);
+                                                let meta = match (&c.author, &c.date) {
+                                                    (Some(a), Some(d)) => format!(
+                                                        "{} · {a} · {}",
+                                                        c.short_sha(),
+                                                        format_date_short(d)
+                                                    ),
+                                                    (_, Some(d)) => format!(
+                                                        "{} · {}",
+                                                        c.short_sha(),
+                                                        format_date_short(d)
+                                                    ),
+                                                    _ => c.short_sha().to_string(),
+                                                };
+                                                ui.text(&meta)
+                                                    .text_size(FS_META)
+                                                    .tabular_nums(true)
+                                                    .text_color(p.text3);
                                             });
-                                    } else if ui
-                                        .button(t_pub(MsgKey::MonitorDetailRecheck))
-                                        .outline()
-                                        .small()
-                                        .w(RECHECK_BTN_W)
-                                        .clicked()
-                                    {
-                                        recheck = true;
                                     }
+                                },
+                            );
+                        }
+                    });
+                });
+
+            ui.separator();
+            ui.row()
+                .w_fill()
+                .justify_between()
+                .items_center()
+                .gap(8.0)
+                .pt(10.0)
+                .body(|ui| {
+                    let (web_lbl, web_url) = if let Some(rel) =
+                        snap.as_ref().and_then(|s| s.latest_release.as_ref())
+                    {
+                        let url = if !rel.html_url.is_empty() {
+                            rel.html_url.clone()
+                        } else {
+                            format!(
+                                "https://github.com/{}/{}/releases/tag/{}",
+                                repo.owner, repo.repo, rel.tag_name
+                            )
+                        };
+                        (t_pub(MsgKey::MonitorDetailOpenRelease), url)
+                    } else {
+                        (
+                            t_pub(MsgKey::MonitorDetailOpenRepo),
+                            format!("https://github.com/{}/{}", repo.owner, repo.repo),
+                        )
+                    };
+                    if ghost_accent_btn(
+                        ui,
+                        p,
+                        &web_lbl,
+                        Some(IconName::ArrowUpRight),
+                    ) {
+                        open_url = Some(web_url);
+                    }
+
+                    ui.row().items_center().gap(6.0).body(|ui| {
+                        if ui
+                            .button(t_pub(MsgKey::MonitorDetailEdit))
+                            .outline()
+                            .small()
+                            .clicked()
+                        {
+                            open_edit = true;
+                        }
+                        const RECHECK_BTN_W: f32 = 96.0;
+                        if is_busy {
+                            ui.row()
+                                .w(RECHECK_BTN_W)
+                                .h(28.0)
+                                .rounded(R_CTRL)
+                                .bg(p.l0)
+                                .border(1.0, p.outline)
+                                .items_center()
+                                .justify_center()
+                                .gap(6.0)
+                                .body(|ui| {
+                                    ui.spinner().size(12.0);
+                                    ui.text(crate::t_str(MsgKey::MonitorChecking))
+                                        .text_size(FS_CTRL)
+                                        .text_color(p.text2);
                                 });
-                            });
+                        } else if ui
+                            .button(t_pub(MsgKey::MonitorDetailRecheck))
+                            .outline()
+                            .small()
+                            .w(RECHECK_BTN_W)
+                            .clicked()
+                        {
+                            recheck = true;
+                        }
                     });
                 });
             });
-    });
 
     if let Some(url) = open_url {
         crate::ui::pages::settings_page::open_shell_target(&url);
@@ -1543,6 +1515,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                     FS_CTRL,
                                     p.text1,
                                     true,
+                                    false,
                                     18,
                                 );
                                 if let Some(badge) = tool_badge {
@@ -1558,7 +1531,7 @@ pub fn render_ai_scan_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                             if let Some((o, r)) = github_slug {
                                 let slug = format!("{o}/{r}");
                                 crate::ui::widgets::truncated_text(
-                                    ui, &slug, FS_META, p.text3, false, 20,
+                                    ui, &slug, FS_META, p.text3, false, false, 20,
                                 );
                             } else {
                                 ui.text(crate::t_str(MsgKey::MonitorAiScanNoRepo))
