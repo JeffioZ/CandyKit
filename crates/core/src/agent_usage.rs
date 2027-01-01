@@ -139,6 +139,58 @@ pub struct QuotaWindow {
     pub reset_hint: String,
 }
 
+/// Per-model-group quota breakdown (e.g. Antigravity Gemini vs. Claude/GPT pools).
+#[derive(Debug, Clone, PartialEq, Default, CandyPack)]
+#[pack(default)]
+pub struct ModelGroupQuota {
+    pub name: String,
+    pub windows: Vec<QuotaWindow>,
+}
+
+/// Burn-rate warning computed locally from a rolling window's remaining fraction and reset time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QuotaPace {
+    /// Projected seconds until exhaustion at the current average burn rate.
+    pub eta_secs: i64,
+}
+
+impl QuotaWindow {
+    /// Returns a burn-rate warning when this rolling window is burning at least
+    /// 35% faster than sustainable pace and is projected to exhaust before reset.
+    pub fn pace(&self, now_unix: i64) -> Option<QuotaPace> {
+        let window_secs: i64 = match self.label.as_str() {
+            "5h" => 5 * 3600,
+            "7d" => 7 * 86_400,
+            _ => return None,
+        };
+        if self.remain_pct == 0 || self.remain_pct > 85 {
+            return None;
+        }
+        let reset = self.reset_at_unix?;
+        let rem_secs = reset - now_unix;
+        if rem_secs <= 0 || rem_secs >= window_secs {
+            return None;
+        }
+        let elapsed_secs = window_secs - rem_secs;
+        // Skip the very beginning of a window so a single burst doesn't trigger noise.
+        if elapsed_secs < window_secs / 12 {
+            return None;
+        }
+        let used = 1.0 - (f64::from(self.remain_pct) / 100.0);
+        let elapsed_frac = elapsed_secs as f64 / window_secs as f64;
+        if used / elapsed_frac < 1.35 {
+            return None;
+        }
+        let rate_per_sec = used / elapsed_secs as f64;
+        let remain_frac = f64::from(self.remain_pct) / 100.0;
+        let eta_secs = (remain_frac / rate_per_sec).round() as i64;
+        if eta_secs <= 0 || eta_secs >= rem_secs - 60 {
+            return None;
+        }
+        Some(QuotaPace { eta_secs })
+    }
+}
+
 /// Local JSONL or official API usage summary (USD-denominated only).
 #[derive(Debug, Clone, PartialEq, Default, CandyPack)]
 #[pack(default)]
@@ -161,7 +213,13 @@ pub struct ProviderSnapshot {
     pub plan: String,
     pub account: String,
     pub windows: Vec<QuotaWindow>,
+    /// Optional per-model-group quota breakdown shown in the detail drawer.
+    #[pack(default, skip_serializing_if = "Vec::is_empty")]
+    pub model_groups: Vec<ModelGroupQuota>,
     pub usage: Option<TokenUsageSummary>,
+    /// Strategy that produced this snapshot (e.g. `"agy-cli"`, `"local-rpc"`, `"oauth"`, `"github-pat"`, `"api-key"`).
+    #[pack(default, skip_serializing_if = "String::is_empty")]
+    pub fetch_source: String,
     /// Whether this provider's cost belongs to the top-level USD estimate sum.
     pub currency_usd: bool,
     pub updated_at_unix: i64,
@@ -179,7 +237,9 @@ impl Default for ProviderSnapshot {
             plan: String::new(),
             account: String::new(),
             windows: Vec::new(),
+            model_groups: Vec::new(),
             usage: None,
+            fetch_source: String::new(),
             currency_usd: true,
             updated_at_unix: 0,
             retry_after_unix: None,
@@ -277,11 +337,32 @@ impl AgentUsageStore {
 
     pub fn upsert(&mut self, snap: ProviderSnapshot) {
         let key = snap.store_key();
-        // If we now have a concrete account identity, drop any legacy account-less placeholder.
         if !snap.account.trim().is_empty() {
+            // Concrete account identity replaces any legacy account-less placeholder.
             self.snapshots.remove(snap.id.as_str());
+        } else if self
+            .snapshots
+            .values()
+            .any(|s| s.id == snap.id && !s.account.trim().is_empty())
+        {
+            // Never spawn a ghost anonymous row alongside an existing named account.
+            return;
         }
         self.snapshots.insert(key, snap);
+    }
+
+    /// Removes stale account-less placeholder entries for any provider that already
+    /// has at least one concrete named account snapshot.
+    pub fn prune_anonymous_placeholders(&mut self) {
+        let mut named_ids = Vec::new();
+        for snap in self.snapshots.values() {
+            if !snap.account.trim().is_empty() && !named_ids.contains(&snap.id) {
+                named_ids.push(snap.id);
+            }
+        }
+        for id in named_ids {
+            self.snapshots.remove(id.as_str());
+        }
     }
 
     /// Returns up to `limit` snapshots across enabled providers, lowest remaining % first.
@@ -629,8 +710,18 @@ pub fn parse_codex_usage_json(body: &str, now_unix: i64) -> Result<ParsedQuotaMe
     Ok((windows, plan, email))
 }
 
-/// Parses `agy usage --json` output into `(windows, optional account, optional plan)`.
-pub fn parse_antigravity_usage_json(body: &str) -> Result<ParsedQuotaMeta, String> {
+/// Parsed Antigravity quota summary including optional per-model-group breakdown.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParsedAntigravityQuota {
+    pub windows: Vec<QuotaWindow>,
+    pub model_groups: Vec<ModelGroupQuota>,
+    pub account: Option<String>,
+    pub plan: Option<String>,
+}
+
+/// Parses `agy usage --json` or `RetrieveUserQuotaSummary` output into summary
+/// windows, per-model-group breakdown, and optional account/plan metadata.
+pub fn parse_antigravity_usage_json(body: &str) -> Result<ParsedAntigravityQuota, String> {
     // Some CLI builds emit trailing/leading non-JSON lines; locate the outer JSON object.
     let trimmed = body.trim();
     let json_slice = match (trimmed.find('{'), trimmed.rfind('}')) {
@@ -660,13 +751,32 @@ pub fn parse_antigravity_usage_json(body: &str) -> Result<ParsedQuotaMeta, Strin
 
     let mut best_5h: Option<QuotaWindow> = None;
     let mut best_7d: Option<QuotaWindow> = None;
+    let mut model_groups: Vec<ModelGroupQuota> = Vec::new();
 
     for g in groups {
         let Some(buckets) = g.get("buckets").and_then(Value::as_array) else {
             continue;
         };
+        let group_name = json_str(g, "displayName")
+            .or_else(|| json_str(g, "display_name"))
+            .or_else(|| json_str(g, "name"))
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let mut g_5h: Option<QuotaWindow> = None;
+        let mut g_7d: Option<QuotaWindow> = None;
+
         for b in buckets {
-            let raw_id = json_str(b, "id").unwrap_or("").to_ascii_lowercase();
+            let raw_id = json_str(b, "id")
+                .or_else(|| json_str(b, "bucketId"))
+                .or_else(|| json_str(b, "bucket_id"))
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let raw_win = json_str(b, "window")
+                .or_else(|| json_str(b, "displayName"))
+                .or_else(|| json_str(b, "display_name"))
+                .unwrap_or("")
+                .to_ascii_lowercase();
             let frac =
                 json_f64(b, "remaining_fraction").or_else(|| json_f64(b, "remainingFraction"));
             let Some(frac) = frac else {
@@ -677,8 +787,12 @@ pub fn parse_antigravity_usage_json(body: &str) -> Result<ParsedQuotaMeta, Strin
                 .or_else(|| json_str(b, "resetTime"))
                 .and_then(parse_iso8601_unix)
                 .filter(|&ts| ts > 86_400); // ignore 1970-01-01 placeholder
-            let is_week =
-                raw_id.contains("week") || raw_id.contains("7d") || raw_id.contains("7-day");
+            let is_week = raw_id.contains("week")
+                || raw_id.contains("7d")
+                || raw_id.contains("7-day")
+                || raw_win.contains("week")
+                || raw_win.contains("7d")
+                || raw_win.contains("7-day");
             let w = QuotaWindow {
                 label: if is_week { "7d" } else { "5h" }.to_string(),
                 remain_pct: remain,
@@ -686,8 +800,149 @@ pub fn parse_antigravity_usage_json(body: &str) -> Result<ParsedQuotaMeta, Strin
                 reset_at_unix: reset_at,
                 reset_hint: String::new(),
             };
+            let g_slot = if is_week { &mut g_7d } else { &mut g_5h };
+            if g_slot
+                .as_ref()
+                .is_none_or(|cur| w.remain_pct < cur.remain_pct)
+            {
+                *g_slot = Some(w.clone());
+            }
             let slot = if is_week { &mut best_7d } else { &mut best_5h };
             // Keep the most constrained bucket across model groups so alerts surface accurately.
+            if slot
+                .as_ref()
+                .is_none_or(|cur| w.remain_pct < cur.remain_pct)
+            {
+                *slot = Some(w);
+            }
+        }
+
+        if let Some(name) = group_name {
+            let mut gwins = Vec::new();
+            if let Some(w) = g_5h {
+                gwins.push(w);
+            }
+            if let Some(w) = g_7d {
+                gwins.push(w);
+            }
+            if !gwins.is_empty() {
+                model_groups.push(ModelGroupQuota {
+                    name,
+                    windows: gwins,
+                });
+            }
+        }
+    }
+
+    let mut windows = Vec::new();
+    if let Some(w) = best_5h {
+        windows.push(w);
+    }
+    if let Some(w) = best_7d {
+        windows.push(w);
+    }
+    if windows.is_empty() {
+        return Err("no quota buckets in agy usage output".to_string());
+    }
+    // Only surface model_groups when there are >= 2 distinct groups (otherwise top-level windows already show it).
+    if model_groups.len() < 2 {
+        model_groups.clear();
+    }
+    Ok(ParsedAntigravityQuota {
+        windows,
+        model_groups,
+        account,
+        plan,
+    })
+}
+
+/// Parses local Antigravity `LanguageServerService/GetUserStatus` JSON response
+/// into summary windows, per-model-group breakdown, and optional account/plan.
+pub fn parse_antigravity_user_status_json(
+    body: &str,
+    now_unix: i64,
+) -> Result<ParsedAntigravityQuota, String> {
+    let val: Value = candypack::json::from_str(body).map_err(|e| format!("invalid json: {e}"))?;
+    let status = val.get("userStatus").unwrap_or(&val);
+    let account = json_str(status, "email")
+        .or_else(|| status.get("user").and_then(|u| json_str(u, "email")))
+        .or_else(|| json_str(status, "name"))
+        .map(str::to_string);
+    let plan_info = status
+        .get("planStatus")
+        .and_then(|p| p.get("planInfo"))
+        .or_else(|| status.get("planInfo"));
+    let plan = plan_info
+        .and_then(|pi| {
+            json_str(pi, "planName")
+                .or_else(|| json_str(pi, "teamsTier"))
+                .or_else(|| json_str(pi, "tier"))
+        })
+        .map(|raw| {
+            let trimmed = raw
+                .strip_prefix("TEAMS_TIER_")
+                .or_else(|| raw.strip_prefix("PLAN_TIER_"))
+                .unwrap_or(raw);
+            title_case_plan(&trimmed.to_ascii_lowercase())
+        });
+
+    let configs = status
+        .get("cascadeModelConfigData")
+        .and_then(|c| c.get("clientModelConfigs"))
+        .and_then(Value::as_array);
+
+    let mut best_5h: Option<QuotaWindow> = None;
+    let mut best_7d: Option<QuotaWindow> = None;
+    let mut group_buckets: BTreeMap<String, (Option<QuotaWindow>, Option<QuotaWindow>)> =
+        BTreeMap::new();
+
+    if let Some(configs) = configs {
+        for cfg in configs {
+            let Some(qi) = cfg.get("quotaInfo") else {
+                continue;
+            };
+            let Some(frac) =
+                json_f64(qi, "remainingFraction").or_else(|| json_f64(qi, "remaining_fraction"))
+            else {
+                continue;
+            };
+            let remain = (frac.clamp(0.0, 1.0) * 100.0).round() as u8;
+            let reset_at = json_str(qi, "resetTime")
+                .or_else(|| json_str(qi, "reset_time"))
+                .and_then(parse_iso8601_unix)
+                .filter(|&ts| ts > 86_400);
+            let is_week = reset_at.is_some_and(|ts| ts - now_unix > 36 * 3600);
+            let w = QuotaWindow {
+                label: if is_week { "7d" } else { "5h" }.to_string(),
+                remain_pct: remain,
+                detail: format!("{remain}%"),
+                reset_at_unix: reset_at,
+                reset_hint: String::new(),
+            };
+
+            if let Some(raw_label) = json_str(cfg, "label")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let lower = raw_label.to_ascii_lowercase();
+                let family = if lower.contains("gemini") {
+                    "Gemini".to_string()
+                } else if lower.contains("claude") || lower.contains("gpt") {
+                    "Claude / GPT".to_string()
+                } else {
+                    raw_label.to_string()
+                };
+                let entry = group_buckets.entry(family).or_default();
+                let g_slot = if is_week { &mut entry.1 } else { &mut entry.0 };
+                if g_slot
+                    .as_ref()
+                    .is_none_or(|cur| w.remain_pct < cur.remain_pct)
+                {
+                    *g_slot = Some(w.clone());
+                }
+            }
+
+            let slot = if is_week { &mut best_7d } else { &mut best_5h };
             if slot
                 .as_ref()
                 .is_none_or(|cur| w.remain_pct < cur.remain_pct)
@@ -705,9 +960,159 @@ pub fn parse_antigravity_usage_json(body: &str) -> Result<ParsedQuotaMeta, Strin
         windows.push(w);
     }
     if windows.is_empty() {
-        return Err("no quota buckets in agy usage output".to_string());
+        return Err("no quotaInfo in GetUserStatus output".to_string());
     }
-    Ok((windows, account, plan))
+    let mut model_groups: Vec<ModelGroupQuota> = group_buckets
+        .into_iter()
+        .filter_map(|(name, (w5, w7))| {
+            let mut gwins = Vec::new();
+            if let Some(w) = w5 {
+                gwins.push(w);
+            }
+            if let Some(w) = w7 {
+                gwins.push(w);
+            }
+            (!gwins.is_empty()).then_some(ModelGroupQuota {
+                name,
+                windows: gwins,
+            })
+        })
+        .collect();
+    if model_groups.len() < 2 {
+        model_groups.clear();
+    }
+    Ok(ParsedAntigravityQuota {
+        windows,
+        model_groups,
+        account,
+        plan,
+    })
+}
+
+/// Extracts `(csrf_token, optional extension_server_port)` from an Antigravity
+/// `language_server` process command line. Returns `None` if the command line
+/// does not belong to Antigravity or lacks a non-empty `--csrf_token`.
+pub fn parse_antigravity_ls_cmdline(cmdline: &str) -> Option<(String, Option<u16>)> {
+    let lower = cmdline.to_ascii_lowercase();
+    let is_antigravity = lower.contains("antigravity")
+        || lower.contains("cloudcode")
+        || lower.contains("generativelanguage.googleapis.com")
+        || lower.contains("\\agy\\")
+        || lower.contains("/agy/");
+    if !is_antigravity {
+        return None;
+    }
+    let tokens = split_windows_cmdline(cmdline);
+    let mut csrf: Option<String> = None;
+    let mut ext_port: Option<u16> = None;
+
+    let mut i = 0;
+    while i < tokens.len() {
+        let tok = tokens[i].as_str();
+        if let Some(val) = tok
+            .strip_prefix("--csrf_token=")
+            .or_else(|| tok.strip_prefix("--csrf-token="))
+        {
+            if !val.is_empty() {
+                csrf = Some(val.to_string());
+            }
+        } else if matches!(tok, "--csrf_token" | "--csrf-token") {
+            if let Some(val) = tokens.get(i + 1)
+                && !val.is_empty()
+            {
+                csrf = Some(val.clone());
+                i += 1;
+            }
+        } else if let Some(val) = tok
+            .strip_prefix("--extension_server_port=")
+            .or_else(|| tok.strip_prefix("--extension-server-port="))
+        {
+            if let Ok(p) = val.parse::<u16>()
+                && p > 0
+            {
+                ext_port = Some(p);
+            }
+        } else if matches!(tok, "--extension_server_port" | "--extension-server-port")
+            && let Some(val) = tokens.get(i + 1)
+            && let Ok(p) = val.parse::<u16>()
+            && p > 0
+        {
+            ext_port = Some(p);
+            i += 1;
+        }
+        i += 1;
+    }
+
+    Some((csrf?, ext_port))
+}
+
+/// Local Antigravity daemon discovery record parsed from `~/.gemini/antigravity/daemon/*.json`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedDaemonDiscovery {
+    pub pid: Option<u32>,
+    pub https_port: Option<u16>,
+    pub http_port: Option<u16>,
+    pub csrf_token: String,
+}
+
+/// Parses an Antigravity local daemon discovery JSON file.
+pub fn parse_antigravity_daemon_json(body: &str) -> Option<ParsedDaemonDiscovery> {
+    let val: Value = candypack::json::from_str(body).ok()?;
+    let csrf_token = json_str(&val, "csrfToken")
+        .or_else(|| json_str(&val, "csrf_token"))?
+        .to_string();
+    let as_u16 = |k: &str| {
+        val.get(k)
+            .and_then(|v| {
+                v.as_u64()
+                    .or_else(|| v.as_i64().and_then(|i| u64::try_from(i).ok()))
+                    .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+            })
+            .and_then(|n| u16::try_from(n).ok())
+            .filter(|&p| p > 0)
+    };
+    let pid = val
+        .get("pid")
+        .and_then(|v| {
+            v.as_u64()
+                .or_else(|| v.as_i64().and_then(|i| u64::try_from(i).ok()))
+                .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+        })
+        .and_then(|n| u32::try_from(n).ok());
+    let https_port = as_u16("httpsPort").or_else(|| as_u16("https_port"));
+    let http_port = as_u16("httpPort")
+        .or_else(|| as_u16("http_port"))
+        .or_else(|| as_u16("port"));
+    if https_port.is_none() && http_port.is_none() && pid.is_none() {
+        return None;
+    }
+    Some(ParsedDaemonDiscovery {
+        pid,
+        https_port,
+        http_port,
+        csrf_token,
+    })
+}
+
+fn split_windows_cmdline(cmdline: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut in_quotes = false;
+    for ch in cmdline.chars() {
+        match ch {
+            '"' => in_quotes = !in_quotes,
+            c if c.is_whitespace() && !in_quotes => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
 }
 
 /// Parses GitHub Copilot internal user quota JSON (`quota_snapshots.premium_interactions`).
@@ -952,15 +1357,119 @@ mod tests {
             ]
         }}}
         trailing log"#;
-        let (wins, acct, plan) = parse_antigravity_usage_json(body).expect("valid agy payload");
-        assert_eq!(acct.as_deref(), Some("user@example.com"));
-        assert_eq!(plan.as_deref(), Some("Team Premium"));
-        assert_eq!(wins.len(), 2);
-        assert_eq!(wins[0].label, "5h");
-        assert_eq!(wins[0].remain_pct, 35);
-        assert!(wins[0].reset_at_unix.is_some());
-        assert_eq!(wins[1].label, "7d");
-        assert_eq!(wins[1].remain_pct, 60);
+        let parsed = parse_antigravity_usage_json(body).expect("valid agy payload");
+        assert_eq!(parsed.account.as_deref(), Some("user@example.com"));
+        assert_eq!(parsed.plan.as_deref(), Some("Team Premium"));
+        assert_eq!(parsed.windows.len(), 2);
+        assert_eq!(parsed.windows[0].label, "5h");
+        assert_eq!(parsed.windows[0].remain_pct, 35);
+        assert!(parsed.windows[0].reset_at_unix.is_some());
+        assert_eq!(parsed.windows[1].label, "7d");
+        assert_eq!(parsed.windows[1].remain_pct, 60);
+
+        // RetrieveUserQuotaSummary shape (bucketId + window + 2 named groups)
+        let summary = r#"{
+            "groups": [
+                {"displayName": "Gemini Models", "buckets": [
+                    {"bucketId": "gemini-weekly", "window": "weekly", "remainingFraction": 0.85, "resetTime": "2026-10-18T00:00:00Z"},
+                    {"bucketId": "gemini-5h", "window": "5h", "remainingFraction": 0.42, "resetTime": "2026-10-14T05:00:00Z"}
+                ]},
+                {"displayName": "Claude & GPT", "buckets": [
+                    {"bucketId": "3p-5h", "window": "5h", "remainingFraction": 0.90, "resetTime": "2026-10-14T05:00:00Z"}
+                ]}
+            ]
+        }"#;
+        let sp = parse_antigravity_usage_json(summary).expect("valid summary");
+        assert_eq!(sp.windows.len(), 2);
+        assert_eq!(sp.windows[0].label, "5h");
+        assert_eq!(sp.windows[0].remain_pct, 42);
+        assert_eq!(sp.windows[1].label, "7d");
+        assert_eq!(sp.windows[1].remain_pct, 85);
+        assert_eq!(sp.model_groups.len(), 2);
+        assert_eq!(sp.model_groups[0].name, "Gemini Models");
+        assert_eq!(sp.model_groups[1].name, "Claude & GPT");
+
+        // GetUserStatus shape
+        let user_status = r#"{
+            "userStatus": {
+                "email": "dev@example.com",
+                "planStatus": {"planInfo": {"teamsTier": "TEAMS_TIER_PRO"}},
+                "cascadeModelConfigData": {
+                    "clientModelConfigs": [
+                        {"label": "Gemini 3.1 Pro", "quotaInfo": {"remainingFraction": 0.72, "resetTime": "2026-10-14T05:00:00Z"}},
+                        {"label": "Claude Sonnet 4.6", "quotaInfo": {"remainingFraction": 0.25, "resetTime": "2026-10-14T04:00:00Z"}}
+                    ]
+                }
+            }
+        }"#;
+        let now = parse_iso8601_unix("2026-10-14T01:00:00Z").unwrap();
+        let up = parse_antigravity_user_status_json(user_status, now).expect("valid userStatus");
+        assert_eq!(up.account.as_deref(), Some("dev@example.com"));
+        assert_eq!(up.plan.as_deref(), Some("Pro"));
+        assert_eq!(up.windows.len(), 1);
+        assert_eq!(up.windows[0].label, "5h");
+        assert_eq!(up.windows[0].remain_pct, 25);
+        assert_eq!(up.model_groups.len(), 2);
+
+        // Burn-rate pace math: 5h window, 2h elapsed (40%), 70% used (30% remain) => fast pace
+        let fast_win = QuotaWindow {
+            label: "5h".to_string(),
+            remain_pct: 30,
+            detail: "30%".to_string(),
+            reset_at_unix: Some(now + 3 * 3600),
+            reset_hint: String::new(),
+        };
+        let pace = fast_win.pace(now).expect("expected fast pace warning");
+        assert!(pace.eta_secs > 0 && pace.eta_secs < 3 * 3600);
+
+        // Normal pace: 2h elapsed (40%), 30% used (70% remain) => None
+        let normal_win = QuotaWindow {
+            label: "5h".to_string(),
+            remain_pct: 70,
+            detail: "70%".to_string(),
+            reset_at_unix: Some(now + 3 * 3600),
+            reset_hint: String::new(),
+        };
+        assert!(normal_win.pace(now).is_none());
+
+        // Command line extraction (Antigravity vs non-Antigravity)
+        let cmd = r#""C:\Users\u\AppData\Local\Programs\Antigravity\language_server_windows_x64.exe" --app_data_dir antigravity --csrf_token tok-123 --extension_server_port 54321"#;
+        assert_eq!(
+            parse_antigravity_ls_cmdline(cmd),
+            Some(("tok-123".to_string(), Some(54321)))
+        );
+        let windsurf = r#""C:\Users\u\AppData\Local\Programs\Windsurf\language_server_windows_x64.exe" --csrf_token=tok-999"#;
+        assert_eq!(parse_antigravity_ls_cmdline(windsurf), None);
+
+        // Daemon discovery JSON
+        let daemon = r#"{"pid":1234,"httpsPort":58768,"httpPort":58769,"csrfToken":"csrf-abc"}"#;
+        let parsed_d = parse_antigravity_daemon_json(daemon).expect("valid daemon json");
+        assert_eq!(parsed_d.pid, Some(1234));
+        assert_eq!(parsed_d.https_port, Some(58768));
+        assert_eq!(parsed_d.http_port, Some(58769));
+        assert_eq!(parsed_d.csrf_token, "csrf-abc");
+
+        // Store placeholder deduplication (named replaces anonymous; anonymous never duplicates named)
+        let mut store = AgentUsageStore::default();
+        store.upsert(ProviderSnapshot {
+            id: AgentProviderId::Antigravity,
+            status: ProviderStatus::Unauthenticated,
+            ..Default::default()
+        });
+        assert_eq!(store.snapshots_for(AgentProviderId::Antigravity).len(), 1);
+        store.upsert(ProviderSnapshot {
+            id: AgentProviderId::Antigravity,
+            status: ProviderStatus::Ok,
+            account: "dev@example.com".to_string(),
+            ..Default::default()
+        });
+        assert_eq!(store.snapshots_for(AgentProviderId::Antigravity).len(), 1);
+        store.upsert(ProviderSnapshot {
+            id: AgentProviderId::Antigravity,
+            status: ProviderStatus::Unauthenticated,
+            ..Default::default()
+        });
+        assert_eq!(store.snapshots_for(AgentProviderId::Antigravity).len(), 1);
     }
 
     #[test]

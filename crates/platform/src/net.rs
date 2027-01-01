@@ -10,10 +10,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use windows::Win32::Networking::WinHttp::{
-    URL_COMPONENTS, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ADDREQ_FLAG_ADD,
-    WINHTTP_ADDREQ_FLAG_REPLACE, WINHTTP_FLAG_SECURE, WINHTTP_INTERNET_SCHEME_HTTPS,
-    WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_REDIRECT_POLICY,
-    WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP, WINHTTP_OPTION_REDIRECT_POLICY_NEVER,
+    SECURITY_FLAG_IGNORE_CERT_CN_INVALID, SECURITY_FLAG_IGNORE_CERT_DATE_INVALID,
+    SECURITY_FLAG_IGNORE_UNKNOWN_CA, URL_COMPONENTS, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_ADDREQ_FLAG_ADD, WINHTTP_ADDREQ_FLAG_REPLACE,
+    WINHTTP_FLAG_SECURE, WINHTTP_INTERNET_SCHEME_HTTPS, WINHTTP_OPEN_REQUEST_FLAGS,
+    WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP,
+    WINHTTP_OPTION_REDIRECT_POLICY_NEVER, WINHTTP_OPTION_SECURITY_FLAGS,
     WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_CONTENT_TYPE, WINHTTP_QUERY_FLAG_NUMBER,
     WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_QUERY_STATUS_CODE, WinHttpAddRequestHeaders,
     WinHttpCloseHandle, WinHttpConnect, WinHttpCrackUrl, WinHttpOpen, WinHttpOpenRequest,
@@ -90,9 +92,35 @@ unsafe impl Send for SessionHandle {}
 unsafe impl Sync for SessionHandle {}
 
 static TRANSPORT: Mutex<Option<SessionHandle>> = Mutex::new(None);
+static LOOPBACK_TRANSPORT: Mutex<Option<SessionHandle>> = Mutex::new(None);
 
 fn lock_transport() -> MutexGuard<'static, Option<SessionHandle>> {
     TRANSPORT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn loopback_session() -> Result<*mut core::ffi::c_void, NetError> {
+    let mut slot = LOOPBACK_TRANSPORT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if let Some(handle) = slot.as_ref() {
+        return Ok(handle.0);
+    }
+    let version = option_env!("CANDYKIT_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"));
+    let agent = format!("CandyKit/{version}");
+    let handle = unsafe {
+        WinHttpOpen(
+            PCWSTR(crate::wide(&agent).as_ptr()),
+            WINHTTP_ACCESS_TYPE_NO_PROXY,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            0,
+        )
+    };
+    if handle.is_null() {
+        return Err(NetError::Network("WinHttpOpen (loopback) failed".into()));
+    }
+    *slot = Some(SessionHandle(handle));
+    Ok(handle)
 }
 
 fn shared_session() -> Result<*mut core::ffi::c_void, NetError> {
@@ -363,6 +391,161 @@ pub fn http_get_with_headers(
         }
         Ok(HttpResponse {
             status: opened.status,
+            headers,
+            body,
+        })
+    }
+}
+
+/// One-shot POST to `127.0.0.1:<port><path>` bypassing system proxies.
+/// When `https` is true, self-signed loopback certificates are accepted
+/// strictly because the host is hardcoded to `127.0.0.1`.
+pub fn http_post_loopback_json(
+    port: u16,
+    https: bool,
+    path: &str,
+    req_headers: &[(&str, &str)],
+    req_body: &[u8],
+    timeouts: Timeouts,
+    max_bytes: usize,
+) -> Result<HttpResponse, NetError> {
+    let session = loopback_session()?;
+    let norm_path = if path.starts_with('/') {
+        path.to_string()
+    } else {
+        format!("/{path}")
+    };
+    unsafe {
+        let connect = HandleGuard(WinHttpConnect(
+            session,
+            PCWSTR(crate::wide("127.0.0.1").as_ptr()),
+            port,
+            0,
+        ));
+        if connect.0.is_null() {
+            return Err(NetError::Network("WinHttpConnect failed".into()));
+        }
+        let flags = if https {
+            WINHTTP_FLAG_SECURE
+        } else {
+            WINHTTP_OPEN_REQUEST_FLAGS(0)
+        };
+        let request = HandleGuard(WinHttpOpenRequest(
+            connect.0,
+            PCWSTR(crate::wide("POST").as_ptr()),
+            PCWSTR(crate::wide(&norm_path).as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            std::ptr::null(),
+            flags,
+        ));
+        if request.0.is_null() {
+            return Err(NetError::Network("WinHttpOpenRequest failed".into()));
+        }
+        WinHttpSetTimeouts(request.0, timeouts.0, timeouts.1, timeouts.2, timeouts.3)
+            .map_err(|error| NetError::Network(error.to_string()))?;
+        let redirect_policy: u32 = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+        let _ = WinHttpSetOption(
+            Some(request.0),
+            WINHTTP_OPTION_REDIRECT_POLICY,
+            Some(&redirect_policy.to_ne_bytes()),
+        );
+        if https {
+            let sec_flags: u32 = SECURITY_FLAG_IGNORE_UNKNOWN_CA
+                | SECURITY_FLAG_IGNORE_CERT_CN_INVALID
+                | SECURITY_FLAG_IGNORE_CERT_DATE_INVALID;
+            let _ = WinHttpSetOption(
+                Some(request.0),
+                WINHTTP_OPTION_SECURITY_FLAGS,
+                Some(&sec_flags.to_ne_bytes()),
+            );
+        }
+        for (name, value) in req_headers {
+            if name.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0'))
+                || value.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0'))
+            {
+                return Err(NetError::Network("invalid request header".into()));
+            }
+            let line = format!("{name}: {value}\r\n");
+            let wide_line: Vec<u16> = line.encode_utf16().collect();
+            WinHttpAddRequestHeaders(
+                request.0,
+                &wide_line,
+                WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE,
+            )
+            .map_err(|error| NetError::Network(error.to_string()))?;
+        }
+        let body_len = u32::try_from(req_body.len())
+            .map_err(|_| NetError::Network("request body too large".into()))?;
+        let body_ptr = if req_body.is_empty() {
+            None
+        } else {
+            Some(req_body.as_ptr().cast())
+        };
+        WinHttpSendRequest(request.0, None, body_ptr, body_len, body_len, 0)
+            .map_err(|error| NetError::Network(error.to_string()))?;
+        WinHttpReceiveResponse(request.0, std::ptr::null_mut())
+            .map_err(|error| NetError::Network(error.to_string()))?;
+
+        let mut status: u32 = 0;
+        let mut status_size = std::mem::size_of::<u32>() as u32;
+        WinHttpQueryHeaders(
+            request.0,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            PCWSTR::null(),
+            Some((&mut status as *mut u32).cast()),
+            &mut status_size,
+            std::ptr::null_mut(),
+        )
+        .map_err(|error| NetError::Network(error.to_string()))?;
+        let headers = query_headers_block(request.0)?;
+        if status == 304 || status == 204 {
+            return Ok(HttpResponse {
+                status: status as u16,
+                headers,
+                body: Vec::new(),
+            });
+        }
+        let mut body = Vec::new();
+        loop {
+            let mut available: u32 = 0;
+            if let Err(error) = WinHttpQueryDataAvailable(request.0, &mut available) {
+                return Err(NetError::Network(format!(
+                    "WinHttpQueryDataAvailable failed: {error}"
+                )));
+            }
+            if available == 0 {
+                break;
+            }
+            let old_len = body.len();
+            let avail = available as usize;
+            if old_len.saturating_add(avail) > max_bytes.saturating_add(1) {
+                return Err(NetError::Oversize);
+            }
+            body.resize(old_len + avail, 0);
+            let mut read: u32 = 0;
+            if let Err(error) = WinHttpReadData(
+                request.0,
+                body[old_len..].as_mut_ptr().cast(),
+                available,
+                &mut read,
+            ) {
+                body.truncate(old_len);
+                return Err(NetError::Network(format!(
+                    "WinHttpReadData failed: {error}"
+                )));
+            }
+            if read == 0 {
+                body.truncate(old_len);
+                return Err(NetError::Network("WinHttpReadData returned 0 bytes".into()));
+            }
+            body.truncate(old_len + read as usize);
+        }
+        if body.len() > max_bytes {
+            return Err(NetError::Oversize);
+        }
+        Ok(HttpResponse {
+            status: status as u16,
             headers,
             body,
         })

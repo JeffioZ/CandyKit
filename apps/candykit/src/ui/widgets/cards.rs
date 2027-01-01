@@ -432,6 +432,7 @@ pub fn setting_row(
 
 /// Standard setting row with a leading icon/graphic placed before the title column.
 #[inline]
+#[allow(dead_code)]
 pub fn setting_row_leading(
     ui: &mut Ui<'_>,
     p: &CandyPalette,

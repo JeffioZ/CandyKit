@@ -17,7 +17,7 @@ use crate::ui::tokens::{
 use crate::ui::widgets::{
     ContainerDynExt, TagTone, draw_provider_logo, drawer_header, drawer_header_leading,
     drawer_kv_group, drawer_kv_row, l1_card, outline_icon_btn, pill_tag, render_mono_path_box,
-    row_divider, section_label, select_index, setting_row, setting_row_leading, setting_switch_row,
+    row_divider, section_label, select_index, setting_row, setting_switch_row,
     setting_switch_row_leading, sheet_card, sheet_list_card,
 };
 use crate::{cfg_map, edit_config, t_args, t_pub};
@@ -114,7 +114,7 @@ pub(crate) fn on_refresh_finished(state: &mut UiState, store: AgentUsageStore) {
             .get(&key)
             .is_some_and(|cur| cur.updated_at_unix > snap.updated_at_unix);
         if !keep_existing {
-            state.agents.store.snapshots.insert(key, snap);
+            state.agents.store.upsert(snap);
         }
     }
     state.agents.refreshing = false;
@@ -780,6 +780,7 @@ fn render_window_meter(ui: &mut Ui<'_>, p: &CandyPalette, w: &QuotaWindow, now: 
     } else {
         w.reset_hint.clone()
     };
+    let pace = w.pace(now);
 
     ui.column().w_fill().gap(4.0).body(|ui| {
         ui.row()
@@ -809,6 +810,17 @@ fn render_window_meter(ui: &mut Ui<'_>, p: &CandyPalette, w: &QuotaWindow, now: 
 
         let frac = (f64::from(w.remain_pct) / 100.0).clamp(0.0, 1.0);
         crate::ui::widgets::quota_progress_bar(ui, p, frac, is_low);
+
+        if let Some(pace) = pace {
+            let eta = format_countdown(now + pace.eta_secs, now);
+            let hint = t_args(MsgKey::AgentsPaceEta, &[&eta]);
+            ui.row().w_fill().justify_end().body(|ui| {
+                ui.text(&hint)
+                    .text_size(FS_META)
+                    .tabular_nums(true)
+                    .text_color(p.warning);
+            });
+        }
     });
 }
 
@@ -910,6 +922,14 @@ fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) 
                                 crate::t_str(MsgKey::AgentsDrawerAcctLabel),
                                 &acct,
                             );
+                            if !snap.fetch_source.is_empty() {
+                                drawer_kv_row(
+                                    ui,
+                                    p,
+                                    crate::t_str(MsgKey::AgentsDrawerFetchSource),
+                                    &localize_fetch_source(&snap.fetch_source),
+                                );
+                            }
                             if let Some(u) = &snap.usage {
                                 drawer_kv_row(
                                     ui,
@@ -940,6 +960,24 @@ fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) 
                             ui.column().w_fill().gap(10.0).body(|ui| {
                                 for w in &snap.windows {
                                     render_window_meter(ui, p, w, now);
+                                }
+                            });
+                        });
+                    }
+
+                    if !snap.model_groups.is_empty() {
+                        sheet_card(ui, p, crate::t_str(MsgKey::AgentsDrawerModelGroups), |ui| {
+                            ui.column().w_fill().gap(12.0).body(|ui| {
+                                for group in &snap.model_groups {
+                                    ui.column().w_fill().gap(6.0).body(|ui| {
+                                        ui.text(&group.name)
+                                            .text_size(FS_SUB)
+                                            .font_semibold()
+                                            .text_color(p.text1);
+                                        for w in &group.windows {
+                                            render_window_meter(ui, p, w, now);
+                                        }
+                                    });
                                 }
                             });
                         });
@@ -1104,25 +1142,6 @@ fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
                                 cfg_changed = true;
                             }
                         }
-                        // Probe-only Gemini CLI status row
-                        setting_row_leading(
-                            ui,
-                            p,
-                            AgentProviderId::GeminiCli.display_name(),
-                            Some(crate::t_str(MsgKey::AgentsNotLoggedIn)),
-                            false,
-                            |ui| {
-                                draw_provider_logo(ui, AgentProviderId::GeminiCli, 16.0, p.text2);
-                            },
-                            |ui| {
-                                pill_tag(
-                                    ui,
-                                    p,
-                                    crate::t_str(MsgKey::AgentsNotLoggedIn),
-                                    TagTone::Neutral,
-                                );
-                            },
-                        );
                     });
 
                     // API Key balances (OpenRouter & DeepSeek)
@@ -1258,6 +1277,17 @@ fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
     if close_req {
         state.agents.settings_drawer_open = false;
         ui.close_dialog("agents_settings_drawer");
+    }
+}
+
+fn localize_fetch_source(raw: &str) -> String {
+    match raw {
+        "agy-cli" => t_pub(MsgKey::AgentsSrcAgyCli),
+        "local-rpc" => t_pub(MsgKey::AgentsSrcLocalRpc),
+        "oauth" => t_pub(MsgKey::AgentsSrcOauth),
+        "github-pat" => t_pub(MsgKey::AgentsSrcGithubPat),
+        "api-key" => t_pub(MsgKey::AgentsSrcApiKey),
+        other => other.to_string(),
     }
 }
 

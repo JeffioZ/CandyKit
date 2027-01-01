@@ -1,0 +1,105 @@
+//! DeepSeek API key balance fetcher.
+
+use candykit_core::agent_usage::{
+    AgentProviderId, ProviderSnapshot, ProviderStatus, parse_deepseek_balance_json,
+};
+use candykit_platform::net::http_get_with_headers;
+
+use super::{MAX_RESP_BYTES, http_timeouts, retry_after_secs};
+use crate::agent_usage::load_api_key;
+
+pub(super) fn fetch(
+    prev: Option<ProviderSnapshot>,
+    skip_remote: bool,
+    now: i64,
+) -> ProviderSnapshot {
+    let Some(key) = load_api_key(AgentProviderId::DeepSeek) else {
+        return ProviderSnapshot {
+            id: AgentProviderId::DeepSeek,
+            status: ProviderStatus::Unauthenticated,
+            plan: "API".to_string(),
+            fetch_source: "api-key".to_string(),
+            currency_usd: false,
+            cred_path: "Windows DPAPI".to_string(),
+            log_path: "api.deepseek.com/user/balance".to_string(),
+            ..Default::default()
+        };
+    };
+    if skip_remote && let Some(mut p) = prev {
+        p.recompute_status(now);
+        return p;
+    }
+    match fetch_with_key(&key, prev.clone(), now) {
+        Ok(snap) => snap,
+        Err(err) => {
+            let mut snap = prev.unwrap_or_else(|| ProviderSnapshot {
+                id: AgentProviderId::DeepSeek,
+                plan: "API".to_string(),
+                fetch_source: "api-key".to_string(),
+                currency_usd: false,
+                cred_path: "Windows DPAPI".to_string(),
+                log_path: "api.deepseek.com/user/balance".to_string(),
+                ..Default::default()
+            });
+            snap.error_message = Some(err);
+            snap.recompute_status(now);
+            snap
+        }
+    }
+}
+
+pub(super) fn fetch_with_key(
+    key: &str,
+    prev: Option<ProviderSnapshot>,
+    now: i64,
+) -> Result<ProviderSnapshot, String> {
+    let auth = format!("Bearer {key}");
+    let headers = [
+        ("Authorization", auth.as_str()),
+        ("Accept", "application/json"),
+        ("User-Agent", "CandyKit"),
+    ];
+    let resp = http_get_with_headers(
+        "https://api.deepseek.com/user/balance",
+        &headers,
+        http_timeouts(),
+        MAX_RESP_BYTES,
+    )
+    .map_err(|e| e.to_string())?;
+
+    let mut snap = prev.unwrap_or_else(|| ProviderSnapshot {
+        id: AgentProviderId::DeepSeek,
+        currency_usd: false,
+        ..Default::default()
+    });
+    snap.id = AgentProviderId::DeepSeek;
+    snap.plan = "API".to_string();
+    snap.fetch_source = "api-key".to_string();
+    snap.currency_usd = false;
+    snap.cred_path = "Windows DPAPI".to_string();
+    snap.log_path = "api.deepseek.com/user/balance".to_string();
+
+    if resp.status == 429 {
+        snap.retry_after_unix = Some(now + retry_after_secs(&resp));
+        snap.error_message = Some("err:rate_limit".to_string());
+        snap.recompute_status(now);
+        return Ok(snap);
+    }
+    if resp.status == 401 || resp.status == 403 {
+        return Err("err:auth".to_string());
+    }
+    if resp.status != 200 {
+        return Err(format!("err:http:{}", resp.status));
+    }
+    let body = String::from_utf8_lossy(&resp.body);
+    let windows = parse_deepseek_balance_json(&body)?;
+    snap.windows = windows;
+    if snap.account.is_empty() {
+        snap.account = "Key: deepseek".to_string();
+    }
+    snap.updated_at_unix = now;
+    snap.retry_after_unix = None;
+    snap.error_message = None;
+    snap.recompute_status(now);
+    Ok(snap)
+}

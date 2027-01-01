@@ -279,8 +279,8 @@ pub fn run_cli(args: &[String]) -> i32 {
     };
     let rest = &args[1..];
     let arguments_valid = match command.as_str() {
-        // nosleep validates its own flags below (allows --for plus --screen).
-        "nosleep" | "hosts" => true,
+        // nosleep/hosts/agents validate their own flags below.
+        "nosleep" | "hosts" | "agents" => true,
         "monitor" | "autostart" => rest.len() <= 1,
         "screen" => rest.len() == 1 && rest[0] == "off",
         "logoff" => rest.is_empty(),
@@ -397,6 +397,7 @@ pub fn run_cli(args: &[String]) -> i32 {
             }
         }
         "hosts" => run_hosts_cli(rest),
+        "agents" => run_agents_cli(rest),
         "config:reload" => pipe_or_error("config:reload"),
         "status" => pipe_or_error("status"),
         "version" | "--version" | "-V" => {
@@ -412,6 +413,98 @@ pub fn run_cli(args: &[String]) -> i32 {
             console_println(&crate::t_pub(MsgKey::CliUsage));
             1
         }
+    }
+}
+
+/// Runs `candykit agents [--json] [--refresh]`.
+fn run_agents_cli(args: &[String]) -> i32 {
+    let mut as_json = false;
+    let mut do_refresh = false;
+    for arg in args {
+        match arg.as_str() {
+            "--json" | "-j" => as_json = true,
+            "--refresh" | "-r" => do_refresh = true,
+            "--help" | "-h" => {
+                console_println(&crate::t_pub(MsgKey::CliUsageAgents));
+                return 0;
+            }
+            _ => {
+                console_error(&crate::t_pub(MsgKey::CliUsageAgents));
+                return 1;
+            }
+        }
+    }
+
+    let cfg = candykit_core::schema::load_config(&crate::paths::read_config_path())
+        .map(|l| l.config.agent_usage)
+        .unwrap_or_default();
+    let mut store = crate::agent_usage::load_store();
+    if do_refresh {
+        let enabled = if cfg.enabled_providers.is_empty() {
+            crate::agent_usage::detect_local_sources().detected_providers()
+        } else {
+            cfg.enabled_providers.clone()
+        };
+        store = crate::agent_usage::refresh_providers(&enabled, store, None);
+    }
+
+    if cfg.hide_accounts {
+        for snap in store.snapshots.values_mut() {
+            if !snap.account.is_empty() {
+                snap.account = candykit_core::agent_usage::mask_account(&snap.account);
+            }
+        }
+    }
+
+    if as_json {
+        match candypack::json::to_string_pretty(&store) {
+            Ok(text) => {
+                console_println(&text);
+                0
+            }
+            Err(err) => {
+                console_error(&err.to_string());
+                1
+            }
+        }
+    } else {
+        if store.snapshots.is_empty() {
+            console_println(&crate::t_pub(MsgKey::CliAgentsEmpty));
+            return 0;
+        }
+        let now = crate::agent_usage::logs::now_unix_secs();
+        for snap in store.snapshots.values() {
+            let plan = if snap.plan.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", snap.plan)
+            };
+            let wins: Vec<String> = snap
+                .windows
+                .iter()
+                .map(|w| {
+                    if let Some(ts) = w.reset_at_unix {
+                        format!(
+                            "{}: {} (reset {})",
+                            w.label,
+                            w.detail,
+                            candykit_core::agent_usage::format_countdown(ts, now)
+                        )
+                    } else {
+                        format!("{}: {}", w.label, w.detail)
+                    }
+                })
+                .collect();
+            let summary = if wins.is_empty() {
+                snap.error_message
+                    .clone()
+                    .unwrap_or_else(|| format!("{:?}", snap.status))
+            } else {
+                wins.join(" | ")
+            };
+            console_println(&format!("{}{}: {}", snap.id.display_name(), plan, summary));
+        }
+        0
     }
 }
 
