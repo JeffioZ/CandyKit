@@ -435,22 +435,12 @@ pub(super) fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
             ) {
                 state.ctx_mgr.scene = manage_scenes[next];
             }
-            ui.text_input(&mut state.ctx_mgr.query)
-                .small()
-                .w(Sizing::FILL)
-                .placeholder(crate::t_str(MsgKey::CtxmSearchPlaceholder));
-            if !state.ctx_mgr.query.is_empty()
-                && ghost_icon_btn(
-                    ui,
-                    p,
-                    IconName::Close,
-                    crate::t_str(MsgKey::CtxmClearSearch),
-                    false,
-                    false,
-                )
-            {
-                state.ctx_mgr.query.clear();
-            }
+            crate::ui::widgets::search_input(
+                ui,
+                &mut state.ctx_mgr.query,
+                crate::t_str(MsgKey::CtxmSearchPlaceholder),
+                Sizing::FILL,
+            );
         });
 
     // On-demand extension picker bar when "By extension..." scene is active
@@ -465,6 +455,7 @@ pub(super) fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                 ui.text_input(&mut state.ctx_mgr.ext_query)
                     .small()
                     .w(Sizing::Fixed(116.0))
+                    .reject_multiline_paste()
                     .placeholder(crate::t_str(MsgKey::CtxmExtInputPh));
                 let mut scan_btn = ui
                     .button(crate::t_str(MsgKey::CtxmExtScanBtn))
@@ -919,6 +910,7 @@ pub fn render_manager_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                     ui.text_input(&mut state.ctx_mgr.edit_title_buf)
                                         .small()
                                         .w(Sizing::FILL)
+                                        .reject_multiline_paste()
                                         .max_length(80)
                                         .placeholder(t_pub(MsgKey::CtxmCustomNamePlaceholder));
                                     if ui.button(t_pub(MsgKey::CtxmApply)).small().clicked()

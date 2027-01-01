@@ -187,6 +187,7 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                                         .mono()
                                         .small()
                                         .w_fill()
+                                        .reject_multiline_paste()
                                         .placeholder(
                                             "https://doh.example.com/resolve?name={domain}&type=A",
                                         )
@@ -275,6 +276,7 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                             .mono()
                             .small()
                             .w_fill()
+                            .reject_multiline_paste()
                             .placeholder(crate::t_str(MsgKey::HostsSettingsPostCmdPh))
                             .changed()
                         {
@@ -776,6 +778,7 @@ pub fn render_preset_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                 ui.text_input(&mut d.title)
                                     .small()
                                     .w_fill()
+                                    .reject_multiline_paste()
                                     .placeholder(crate::t_str(MsgKey::HostsDrawerNamePh));
                             });
 
@@ -817,6 +820,7 @@ pub fn render_preset_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                         .mono()
                                         .small()
                                         .w_fill()
+                                        .reject_multiline_paste()
                                         .placeholder("https://raw.hellogithub.com/hosts");
                                 });
                                 let intervals = [
@@ -1152,58 +1156,27 @@ pub fn render_apply_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
 // 6. Empty Trash Destructive Confirmation Modal
 // ============================================================================
 
-pub fn render_empty_trash_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
+pub fn render_empty_trash_modal(ui: &mut Ui<'_>, _p: &CandyPalette, state: &mut UiState) {
     if !state.hosts.empty_trash_modal_open {
         return;
     }
-    if ui.dialog_dismissed("hosts_empty_trash_modal") {
-        state.hosts.empty_trash_modal_open = false;
-        return;
-    }
 
-    let mut confirm = false;
-    let mut cancel = false;
+    let confirmed = ui
+        .alert_dialog("hosts_empty_trash_modal", t_pub(MsgKey::HostsTrashEmptyBtn))
+        .description(t_pub(MsgKey::HostsTrashConfirmDesc))
+        .cancel(t_pub(MsgKey::CommonCancel))
+        .confirm(t_pub(MsgKey::HostsTrashEmptyBtn))
+        .danger()
+        .confirmed();
 
-    ui.dialog("hosts_empty_trash_modal").body(|ui| {
-        ui.column().w_fill().gap(12.0).body(|ui| {
-            ui.text(crate::t_str(MsgKey::HostsTrashEmptyBtn))
-                .text_size(FS_MODAL)
-                .font_semibold()
-                .text_color(p.text1);
-            ui.text(crate::t_str(MsgKey::HostsTrashConfirmDesc))
-                .text_size(FS_CTRL)
-                .text_color(p.text2);
-            ui.row().w_fill().pt(2.0).justify_end().gap(8.0).body(|ui| {
-                if ui
-                    .button(t_pub(MsgKey::CommonCancel))
-                    .outline()
-                    .small()
-                    .clicked()
-                {
-                    cancel = true;
-                }
-                if ui
-                    .button(t_pub(MsgKey::HostsTrashEmptyBtn))
-                    .danger()
-                    .small()
-                    .clicked()
-                {
-                    confirm = true;
-                }
-            });
-        });
-    });
-
-    if cancel {
+    if confirmed {
         state.hosts.empty_trash_modal_open = false;
-        state.close_dialog_queue.push("hosts_empty_trash_modal");
-    } else if confirm {
-        state.hosts.empty_trash_modal_open = false;
-        state.close_dialog_queue.push("hosts_empty_trash_modal");
         state.hosts.trash.clear();
         state.hosts.committed_trash.clear();
         let _ = svc::store::save_trash(&state.hosts.committed_trash);
         state.toast(ToastKind::Info, t_pub(MsgKey::HostsToastTrashEmptied));
+    } else if ui.dialog_dismissed("hosts_empty_trash_modal") {
+        state.hosts.empty_trash_modal_open = false;
     }
 }
 

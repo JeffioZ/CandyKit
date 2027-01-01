@@ -321,7 +321,6 @@ pub struct StartupUiState {
     pub add_drawer: Option<AddStartupDrawer>,
     pub pending_delete_app_id: Option<String>,
     pub pending_ms_svc_op: Option<(String, String, crate::startup::PendingStartupOp)>,
-    pub copied_until: Option<Instant>,
 }
 
 impl Default for StartupUiState {
@@ -351,7 +350,6 @@ impl Default for StartupUiState {
             add_drawer: None,
             pending_delete_app_id: None,
             pending_ms_svc_op: None,
-            copied_until: None,
         }
     }
 }

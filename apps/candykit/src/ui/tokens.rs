@@ -65,15 +65,29 @@ pub const HUD_BADGE_OFF_FG_DARK_RGB: u32 = 0xB2BCCB;
 pub const L3_BORDER_DARK_RGB: u32 = 0x3E4657;
 pub const L3_PILL_IDLE_DARK_RGB: u32 = 0x2E3442;
 
-// ---- Keystroke HUD Pill & Modifier Colors (shared by hud_page.rs & popups.rs) -
+// ---- Keystroke HUD Pill & Modifier Colors (shared by hud_page.rs & popups/) --
 pub const HUD_CAPSULE_KEY_DARK_RGB: u32 = 0x313846;
+pub const HUD_MECH_HOUSING_LIGHT_RGB: u32 = 0xD3DDEB;
+pub const HUD_MECH_HOUSING_DARK_RGB: u32 = 0x1B202B;
+pub const HUD_MOD_MECH_HOUSING_LIGHT_RGB: u32 = 0xB5CCF7;
 pub const HUD_MOD_MECH_HOUSING_DARK_RGB: u32 = 0x1B2B4B;
+pub const HUD_ELEV_SKIRT_LIGHT_RGB: u32 = 0xCED8E6;
+pub const HUD_ELEV_SKIRT_DARK_RGB: u32 = 0x12151C;
+pub const HUD_MOD_ELEV_SKIRT_LIGHT_RGB: u32 = 0x183D9E;
+pub const HUD_MOD_ELEV_SKIRT_DARK_RGB: u32 = 0x3E6CE0;
 pub const HUD_COUNT_BG_LIGHT_RGB: u32 = 0xE8F0FE;
 pub const HUD_COUNT_RIM_LIGHT_RGB: u32 = 0xC4D8FC;
 pub const HUD_COUNT_FG_LIGHT_RGB: u32 = 0x193E9E;
 pub const HUD_COUNT_BG_DARK_RGB: u32 = 0x273B63;
 pub const HUD_COUNT_RIM_DARK_RGB: u32 = 0x3E5D99;
 pub const HUD_COUNT_FG_DARK_RGB: u32 = 0xDCE8FF;
+
+// ---- Find My Mouse Preview Stage Colors (hud_page.rs) ----------------------
+pub const HUD_FIND_STAGE_BG_RGB: u32 = 0x111318;
+pub const HUD_FIND_DISC_BG_RGB: u32 = 0x2A2F3A;
+pub const HUD_FIND_DOT_BG_RGB: u32 = 0xFFFFFF;
+pub const HUD_FIND_TITLE_FG_RGB: u32 = 0xF1F5F9;
+pub const HUD_FIND_SUB_FG_RGB: u32 = 0x94A3B8;
 
 /// Converts `0xRRGGBB` to Win32 `COLORREF` (`0x00BBGGRR`).
 pub const fn rgb_to_bgr(rgb: u32) -> u32 {
@@ -483,13 +497,14 @@ pub fn candy_fonts(lang: candykit_core::i18n::Lang) -> FontSet {
     fonts
 }
 
-/// Built-in `cpui::Locale` configured for 24-hour `HH:MM` clock across all locales.
+/// Built-in `cpui::Locale` configured for 24-hour `HH:MM` clock across all 5 locales.
 pub fn candy_locale(lang: candykit_core::i18n::Lang) -> Locale {
     let mut locale = match lang {
-        candykit_core::i18n::Lang::ZhCn | candykit_core::i18n::Lang::ZhTw => Locale::zh_cn(),
-        candykit_core::i18n::Lang::En
-        | candykit_core::i18n::Lang::Ja
-        | candykit_core::i18n::Lang::Ko => Locale::en(),
+        candykit_core::i18n::Lang::En => Locale::en(),
+        candykit_core::i18n::Lang::ZhCn => Locale::zh_cn(),
+        candykit_core::i18n::Lang::ZhTw => Locale::zh_tw(),
+        candykit_core::i18n::Lang::Ja => Locale::ja(),
+        candykit_core::i18n::Lang::Ko => Locale::ko(),
     };
     locale.twelve_hour_clock = false;
     locale

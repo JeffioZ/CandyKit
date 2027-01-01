@@ -109,10 +109,12 @@ pub(super) fn render_new_menu_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
         .gap(8.0)
         .mb(8.0)
         .body(|ui| {
-            ui.text_input(&mut state.ctx_mgr.new_query)
-                .placeholder(crate::t_str(MsgKey::CtxNewSearchPh))
-                .small()
-                .w(Sizing::FILL);
+            crate::ui::widgets::search_input(
+                ui,
+                &mut state.ctx_mgr.new_query,
+                crate::t_str(MsgKey::CtxNewSearchPh),
+                Sizing::FILL,
+            );
             let mut restore_btn = ui
                 .button(crate::t_str(MsgKey::CtxNewRestoreDefaultBtn))
                 .outline()
@@ -393,174 +395,157 @@ pub fn render_add_new_menu_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut
     let mut request_close = false;
     let mut submit_req = false;
     let mut browse_req = false;
-    let canvas_th = sheet_canvas_theme(ui, p);
-    let inner_th = sheet_inner_theme(ui, p);
 
-    let mut drawn = false;
-    ui.with_theme_body(canvas_th, |ui| {
-        drawn = ui
-            .sheet("add_new_menu_drawer")
-            .side(Side::Right)
-            .size(404.0)
+    let drawn = crate::ui::widgets::right_drawer(ui, p, "add_new_menu_drawer", 404.0, |ui| {
+        let Some(drawer) = state.ctx_mgr.add_new_drawer.as_mut() else {
+            return;
+        };
+        if drawer_header(ui, p, crate::t_str(MsgKey::CtxNewAddTitle)) {
+            request_close = true;
+        }
+
+        ui.scroll()
+            .w_fill()
+            .h(Sizing::FILL)
+            .py(12.0)
+            .pr(10.0)
+            .gap(12.0)
             .body(|ui| {
-                let Some(drawer) = state.ctx_mgr.add_new_drawer.as_mut() else {
-                    return;
-                };
-                ui.with_theme_body(inner_th, |ui| {
-                    ui.column().fill().body(|ui| {
-                        if drawer_header(ui, p, crate::t_str(MsgKey::CtxNewAddTitle)) {
-                            request_close = true;
+                // Quick presets card
+                sheet_card(ui, p, crate::t_str(MsgKey::CtxNewPresetsLabel), |ui| {
+                    ui.flow().w_fill().gap(6.0).body(|ui| {
+                        for (ext, name_key) in [
+                            (".md", MsgKey::CtxmNewPresetMd),
+                            (".py", MsgKey::CtxmNewPresetPy),
+                            (".yaml", MsgKey::CtxmNewPresetYaml),
+                            (".json", MsgKey::CtxmNewPresetJson),
+                        ] {
+                            let active = drawer.ext.eq_ignore_ascii_case(ext);
+                            if chip_button(
+                                ui,
+                                ("nm_preset", ext),
+                                p,
+                                ext,
+                                active,
+                                None,
+                                false,
+                                state.reduced_motion,
+                            ) {
+                                drawer.ext = ext.to_string();
+                                drawer.name = t_pub(name_key);
+                                drawer.error = None;
+                            }
                         }
-
-                        ui.scroll()
-                            .w_fill()
-                            .h(Sizing::FILL)
-                            .py(12.0)
-                            .pr(10.0)
-                            .gap(12.0)
-                            .body(|ui| {
-                                // Quick presets card
-                                sheet_card(ui, p, crate::t_str(MsgKey::CtxNewPresetsLabel), |ui| {
-                                    ui.flow().w_fill().gap(6.0).body(|ui| {
-                                        for (ext, name_key) in [
-                                            (".md", MsgKey::CtxmNewPresetMd),
-                                            (".py", MsgKey::CtxmNewPresetPy),
-                                            (".yaml", MsgKey::CtxmNewPresetYaml),
-                                            (".json", MsgKey::CtxmNewPresetJson),
-                                        ] {
-                                            let active = drawer.ext.eq_ignore_ascii_case(ext);
-                                            if chip_button(
-                                                ui,
-                                                ("nm_preset", ext),
-                                                p,
-                                                ext,
-                                                active,
-                                                None,
-                                                false,
-                                                state.reduced_motion,
-                                            ) {
-                                                drawer.ext = ext.to_string();
-                                                drawer.name = t_pub(name_key);
-                                                drawer.error = None;
-                                            }
-                                        }
-                                    });
-                                });
-
-                                // Form card
-                                sheet_card(ui, p, "", |ui| {
-                                    ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(crate::t_str(MsgKey::CtxNewFieldExt))
-                                            .text_size(FS_SUB)
-                                            .font_medium()
-                                            .text_color(p.text2);
-                                        if ui
-                                            .text_input(&mut drawer.ext)
-                                            .placeholder(".md")
-                                            .small()
-                                            .w_fill()
-                                            .changed()
-                                        {
-                                            drawer.error = None;
-                                        }
-                                    });
-                                    ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(crate::t_str(MsgKey::CtxNewFieldName))
-                                            .text_size(FS_SUB)
-                                            .font_medium()
-                                            .text_color(p.text2);
-                                        if ui
-                                            .text_input(&mut drawer.name)
-                                            .placeholder(crate::t_str(MsgKey::CtxNewFieldNamePh))
-                                            .small()
-                                            .w_fill()
-                                            .changed()
-                                        {
-                                            drawer.error = None;
-                                        }
-                                    });
-                                    ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(crate::t_str(MsgKey::CtxNewFieldMode))
-                                            .text_size(FS_SUB)
-                                            .font_medium()
-                                            .text_color(p.text2);
-                                        let labels = [
-                                            t_pub(MsgKey::CtxNewModeBlank),
-                                            t_pub(MsgKey::CtxNewModeTemplate),
-                                        ];
-                                        let refs = [labels[0].as_str(), labels[1].as_str()];
-                                        let idx = usize::from(drawer.use_template);
-                                        if let Some(next) =
-                                            select_index(ui, idx, &refs, Sizing::FILL, false, None)
-                                        {
-                                            drawer.use_template = next == 1;
-                                            drawer.error = None;
-                                        }
-                                    });
-                                    if drawer.use_template {
-                                        ui.column().w_fill().gap(4.0).body(|ui| {
-                                            ui.text(crate::t_str(MsgKey::CtxNewFieldTpl))
-                                                .text_size(FS_SUB)
-                                                .font_medium()
-                                                .text_color(p.text2);
-                                            ui.row().w_fill().gap(6.0).body(|ui| {
-                                                if ui
-                                                    .text_input(&mut drawer.template_path)
-                                                    .placeholder(crate::t_str(
-                                                        MsgKey::CtxNewFieldTplPh,
-                                                    ))
-                                                    .small()
-                                                    .w(Sizing::FILL)
-                                                    .changed()
-                                                {
-                                                    drawer.error = None;
-                                                }
-                                                if ui
-                                                    .button(t_pub(MsgKey::BtnBrowse))
-                                                    .small()
-                                                    .clicked()
-                                                {
-                                                    browse_req = true;
-                                                }
-                                            });
-                                        });
-                                    }
-                                });
-                            });
-
-                        if let Some(err) = drawer.error.as_deref() {
-                            drawer_error_dock(ui, err);
-                        }
-
-                        ui.separator();
-                        ui.row()
-                            .w_fill()
-                            .justify_end()
-                            .items_center()
-                            .gap(8.0)
-                            .pt(10.0)
-                            .body(|ui| {
-                                if ui
-                                    .button(t_pub(MsgKey::CommonCancel))
-                                    .outline()
-                                    .small()
-                                    .clicked()
-                                {
-                                    request_close = true;
-                                }
-                                let mut save_btn = ui
-                                    .button(crate::t_str(MsgKey::CtxNewAddSubmit))
-                                    .primary()
-                                    .small();
-                                if state.ctx_mgr.op_busy {
-                                    save_btn = save_btn.disabled(true);
-                                }
-                                if save_btn.clicked() && !state.ctx_mgr.op_busy {
-                                    submit_req = true;
-                                }
-                            });
                     });
                 });
+
+                // Form card
+                sheet_card(ui, p, "", |ui| {
+                    ui.column().w_fill().gap(4.0).body(|ui| {
+                        ui.text(crate::t_str(MsgKey::CtxNewFieldExt))
+                            .text_size(FS_SUB)
+                            .font_medium()
+                            .text_color(p.text2);
+                        if ui
+                            .text_input(&mut drawer.ext)
+                            .placeholder(".md")
+                            .small()
+                            .w_fill()
+                            .reject_multiline_paste()
+                            .changed()
+                        {
+                            drawer.error = None;
+                        }
+                    });
+                    ui.column().w_fill().gap(4.0).body(|ui| {
+                        ui.text(crate::t_str(MsgKey::CtxNewFieldName))
+                            .text_size(FS_SUB)
+                            .font_medium()
+                            .text_color(p.text2);
+                        if ui
+                            .text_input(&mut drawer.name)
+                            .placeholder(crate::t_str(MsgKey::CtxNewFieldNamePh))
+                            .small()
+                            .w_fill()
+                            .reject_multiline_paste()
+                            .changed()
+                        {
+                            drawer.error = None;
+                        }
+                    });
+                    ui.column().w_fill().gap(4.0).body(|ui| {
+                        ui.text(crate::t_str(MsgKey::CtxNewFieldMode))
+                            .text_size(FS_SUB)
+                            .font_medium()
+                            .text_color(p.text2);
+                        let labels = [
+                            t_pub(MsgKey::CtxNewModeBlank),
+                            t_pub(MsgKey::CtxNewModeTemplate),
+                        ];
+                        let refs = [labels[0].as_str(), labels[1].as_str()];
+                        let idx = usize::from(drawer.use_template);
+                        if let Some(next) = select_index(ui, idx, &refs, Sizing::FILL, false, None)
+                        {
+                            drawer.use_template = next == 1;
+                            drawer.error = None;
+                        }
+                    });
+                    if drawer.use_template {
+                        ui.column().w_fill().gap(4.0).body(|ui| {
+                            ui.text(crate::t_str(MsgKey::CtxNewFieldTpl))
+                                .text_size(FS_SUB)
+                                .font_medium()
+                                .text_color(p.text2);
+                            ui.row().w_fill().gap(6.0).body(|ui| {
+                                if ui
+                                    .text_input(&mut drawer.template_path)
+                                    .placeholder(crate::t_str(MsgKey::CtxNewFieldTplPh))
+                                    .small()
+                                    .reject_multiline_paste()
+                                    .w(Sizing::FILL)
+                                    .changed()
+                                {
+                                    drawer.error = None;
+                                }
+                                if ui.button(t_pub(MsgKey::BtnBrowse)).small().clicked() {
+                                    browse_req = true;
+                                }
+                            });
+                        });
+                    }
+                });
+            });
+
+        if let Some(err) = drawer.error.as_deref() {
+            drawer_error_dock(ui, err);
+        }
+
+        ui.separator();
+        ui.row()
+            .w_fill()
+            .justify_end()
+            .items_center()
+            .gap(8.0)
+            .pt(10.0)
+            .body(|ui| {
+                if ui
+                    .button(t_pub(MsgKey::CommonCancel))
+                    .outline()
+                    .small()
+                    .clicked()
+                {
+                    request_close = true;
+                }
+                let mut save_btn = ui
+                    .button(crate::t_str(MsgKey::CtxNewAddSubmit))
+                    .primary()
+                    .small();
+                if state.ctx_mgr.op_busy {
+                    save_btn = save_btn.disabled(true);
+                }
+                if save_btn.clicked() && !state.ctx_mgr.op_busy {
+                    submit_req = true;
+                }
             });
     });
 

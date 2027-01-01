@@ -92,10 +92,12 @@ pub(super) fn render_apps_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
         .gap(8.0)
         .mb(8.0)
         .body(|ui| {
-            ui.text_input(&mut state.startup.app_query)
-                .placeholder(crate::t_str(MsgKey::StartupAppsSearchPh))
-                .small()
-                .w(Sizing::FILL);
+            crate::ui::widgets::search_input(
+                ui,
+                &mut state.startup.app_query,
+                crate::t_str(MsgKey::StartupAppsSearchPh),
+                Sizing::FILL,
+            );
             if let Some(next) = select_index(
                 ui,
                 state.startup.app_loc_idx,

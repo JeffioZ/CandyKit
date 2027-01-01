@@ -1042,14 +1042,7 @@ fn render_home_agents_card(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiStat
                                             .text_color(if is_low { p.warning } else { p.text1 });
                                     });
                                 let frac = (f64::from(pct) / 100.0).clamp(0.0, 1.0);
-                                let mut bar_th = ui.theme();
-                                let track = p.text1.alpha(if p.dark { 0.14 } else { 0.10 });
-                                bar_th.accent = if is_low { p.warning } else { p.primary };
-                                bar_th.muted = track;
-                                bar_th.secondary = track;
-                                ui.with_theme(bar_th, |ui| {
-                                    ui.progress(frac).w_fill();
-                                });
+                                crate::ui::widgets::quota_progress_bar(ui, p, frac, is_low);
                                 if !reset.is_empty() {
                                     ui.text(&reset)
                                         .text_size(FS_META)

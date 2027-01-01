@@ -624,7 +624,7 @@ pub fn move_preset_to_trash(state: &mut UiState, id: &str) {
 // Sticky sub-toolbar
 // ============================================================================
 
-pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
+pub fn render_header(ui: &mut Ui<'_>, _p: &CandyPalette, state: &mut UiState) {
     ensure_loaded(state);
 
     ui.row()
@@ -683,31 +683,16 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     state.open_dialog_queue.push("hosts_preset_drawer");
                 }
 
-                if state.hosts.refreshing {
-                    let spin_resp = ui
-                        .row()
-                        .w(28.0)
-                        .h(28.0)
-                        .rounded(R_CTRL)
-                        .bg(if p.dark { p.l2 } else { p.l1 })
-                        .border(1.0, p.outline)
-                        .items_center()
-                        .justify_center()
-                        .body_with_response(|ui| {
-                            ui.spinner().size(14.0);
-                        });
-                    ui.tooltip_with(&spin_resp, t_pub(MsgKey::HostsBtnRefreshAll));
-                } else {
-                    let disabled = state.hosts.op_busy;
-                    if outline_icon_btn(
-                        ui,
-                        IconName::Refresh,
-                        crate::t_str(MsgKey::HostsBtnRefreshAll),
-                        disabled,
-                    ) && !disabled
-                    {
-                        spawn_refresh(state, None);
-                    }
+                let disabled = state.hosts.op_busy;
+                if crate::ui::widgets::outline_icon_btn_loading(
+                    ui,
+                    IconName::Refresh,
+                    crate::t_str(MsgKey::HostsBtnRefreshAll),
+                    disabled,
+                    state.hosts.refreshing,
+                ) && !disabled
+                {
+                    spawn_refresh(state, None);
                 }
             });
         });
@@ -988,7 +973,7 @@ fn render_left_list(
                                 .body(|_| {});
                         }
 
-                        ui.row().w(1.0).h(16.0).bg(p.divider).body(|_| {});
+                        crate::ui::widgets::vertical_row_divider(ui, p);
 
                         if ui.switch(&mut enabled, "").changed() {
                             sw_changed = true;
@@ -1067,13 +1052,16 @@ fn render_merged_pane(
                     pill_tag(ui, p, &dup_lbl, TagTone::Warning);
                 }
             });
+            const HOSTS_COPY_KEY: &str = "hosts_copy_all";
+            if ui.take_copy_result(HOSTS_COPY_KEY) == Some(cpui::CopyOutcome::Copied) {
+                state.toast(ToastKind::Info, t_pub(MsgKey::HostsCopied));
+            }
             if ui
                 .button(crate::t_str(MsgKey::HostsCopyAll))
                 .small()
                 .clicked()
             {
-                crate::startup::copy_text_to_clipboard(&merged.managed_text);
-                state.toast(ToastKind::Info, t_pub(MsgKey::HostsCopied));
+                ui.copy_text_with_id(HOSTS_COPY_KEY, &merged.managed_text);
             }
         });
 

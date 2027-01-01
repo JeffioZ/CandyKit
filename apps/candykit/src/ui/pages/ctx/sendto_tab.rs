@@ -96,10 +96,12 @@ pub(super) fn render_sendto_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
         .gap(8.0)
         .mb(8.0)
         .body(|ui| {
-            ui.text_input(&mut state.ctx_mgr.sendto_query)
-                .placeholder(crate::t_str(MsgKey::CtxSendtoSearchPh))
-                .small()
-                .w(Sizing::FILL);
+            crate::ui::widgets::search_input(
+                ui,
+                &mut state.ctx_mgr.sendto_query,
+                crate::t_str(MsgKey::CtxSendtoSearchPh),
+                Sizing::FILL,
+            );
             let mut restore_btn = ui
                 .button(crate::t_str(MsgKey::CtxNewRestoreDefaultBtn))
                 .outline()
@@ -396,215 +398,190 @@ pub fn render_add_sendto_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
     let mut request_close = false;
     let mut submit_req = false;
     let mut browse_req: Option<bool> = None; // Some(is_folder)
-    let canvas_th = sheet_canvas_theme(ui, p);
-    let inner_th = sheet_inner_theme(ui, p);
 
-    let mut drawn = false;
-    ui.with_theme_body(canvas_th, |ui| {
-        drawn = ui
-            .sheet("add_sendto_drawer")
-            .side(Side::Right)
-            .size(404.0)
+    let drawn = crate::ui::widgets::right_drawer(ui, p, "add_sendto_drawer", 404.0, |ui| {
+        let Some(drawer) = state.ctx_mgr.add_sendto_drawer.as_mut() else {
+            return;
+        };
+        if drawer_header(ui, p, crate::t_str(MsgKey::CtxSendtoAddTitle)) {
+            request_close = true;
+        }
+
+        ui.scroll()
+            .w_fill()
+            .h(Sizing::FILL)
+            .py(12.0)
+            .pr(10.0)
+            .gap(12.0)
             .body(|ui| {
-                let Some(drawer) = state.ctx_mgr.add_sendto_drawer.as_mut() else {
-                    return;
-                };
-                ui.with_theme_body(inner_th, |ui| {
-                    ui.column().fill().body(|ui| {
-                        if drawer_header(ui, p, crate::t_str(MsgKey::CtxSendtoAddTitle)) {
-                            request_close = true;
+                // Quick presets card
+                sheet_card(ui, p, crate::t_str(MsgKey::CtxSendtoPresetsLabel), |ui| {
+                    let presets = [
+                        (
+                            "notepad",
+                            MsgKey::CtxmSendtoPresetNotepad,
+                            "%SystemRoot%\\System32\\notepad.exe",
+                            false,
+                        ),
+                        (
+                            "desktop",
+                            MsgKey::CtxmSendtoPresetDesktop,
+                            "%USERPROFILE%\\Desktop",
+                            true,
+                        ),
+                        (
+                            "downloads",
+                            MsgKey::CtxmSendtoPresetDownloads,
+                            "%USERPROFILE%\\Downloads",
+                            true,
+                        ),
+                        (
+                            "documents",
+                            MsgKey::CtxmSendtoPresetDocuments,
+                            "%USERPROFILE%\\Documents",
+                            true,
+                        ),
+                    ];
+                    ui.flow().w_fill().gap(6.0).body(|ui| {
+                        for (key, lbl_key, raw_target, is_folder) in presets {
+                            let lbl = t_pub(lbl_key);
+                            let expanded = crate::reg::expand_env_vars(raw_target);
+                            let active = drawer.target_path.eq_ignore_ascii_case(&expanded);
+                            if chip_button(
+                                ui,
+                                ("st_preset", key),
+                                p,
+                                &lbl,
+                                active,
+                                None,
+                                false,
+                                state.reduced_motion,
+                            ) {
+                                drawer.is_folder = is_folder;
+                                drawer.target_path = expanded;
+                                drawer.name = lbl;
+                                drawer.args.clear();
+                                drawer.error = None;
+                            }
                         }
-
-                        ui.scroll()
-                            .w_fill()
-                            .h(Sizing::FILL)
-                            .py(12.0)
-                            .pr(10.0)
-                            .gap(12.0)
-                            .body(|ui| {
-                                // Quick presets card
-                                sheet_card(
-                                    ui,
-                                    p,
-                                    crate::t_str(MsgKey::CtxSendtoPresetsLabel),
-                                    |ui| {
-                                        let presets = [
-                                            (
-                                                "notepad",
-                                                MsgKey::CtxmSendtoPresetNotepad,
-                                                "%SystemRoot%\\System32\\notepad.exe",
-                                                false,
-                                            ),
-                                            (
-                                                "desktop",
-                                                MsgKey::CtxmSendtoPresetDesktop,
-                                                "%USERPROFILE%\\Desktop",
-                                                true,
-                                            ),
-                                            (
-                                                "downloads",
-                                                MsgKey::CtxmSendtoPresetDownloads,
-                                                "%USERPROFILE%\\Downloads",
-                                                true,
-                                            ),
-                                            (
-                                                "documents",
-                                                MsgKey::CtxmSendtoPresetDocuments,
-                                                "%USERPROFILE%\\Documents",
-                                                true,
-                                            ),
-                                        ];
-                                        ui.flow().w_fill().gap(6.0).body(|ui| {
-                                            for (key, lbl_key, raw_target, is_folder) in presets {
-                                                let lbl = t_pub(lbl_key);
-                                                let expanded =
-                                                    crate::reg::expand_env_vars(raw_target);
-                                                let active = drawer
-                                                    .target_path
-                                                    .eq_ignore_ascii_case(&expanded);
-                                                if chip_button(
-                                                    ui,
-                                                    ("st_preset", key),
-                                                    p,
-                                                    &lbl,
-                                                    active,
-                                                    None,
-                                                    false,
-                                                    state.reduced_motion,
-                                                ) {
-                                                    drawer.is_folder = is_folder;
-                                                    drawer.target_path = expanded;
-                                                    drawer.name = lbl;
-                                                    drawer.args.clear();
-                                                    drawer.error = None;
-                                                }
-                                            }
-                                        });
-                                    },
-                                );
-
-                                // Form card
-                                sheet_card(ui, p, "", |ui| {
-                                    ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(crate::t_str(MsgKey::CtxSendtoFieldType))
-                                            .text_size(FS_SUB)
-                                            .font_medium()
-                                            .text_color(p.text2);
-                                        let labels = [
-                                            t_pub(MsgKey::CtxSendtoTypeApp),
-                                            t_pub(MsgKey::CtxSendtoTypeFolder),
-                                        ];
-                                        let refs = [labels[0].as_str(), labels[1].as_str()];
-                                        let idx = usize::from(drawer.is_folder);
-                                        if let Some(next) =
-                                            select_index(ui, idx, &refs, Sizing::FILL, false, None)
-                                        {
-                                            drawer.is_folder = next == 1;
-                                            if drawer.is_folder {
-                                                drawer.args.clear();
-                                            }
-                                            drawer.error = None;
-                                        }
-                                    });
-                                    ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(crate::t_str(MsgKey::CtxSendtoFieldTarget))
-                                            .text_size(FS_SUB)
-                                            .font_medium()
-                                            .text_color(p.text2);
-                                        ui.row().w_fill().gap(6.0).body(|ui| {
-                                            let ph = if drawer.is_folder {
-                                                t_pub(MsgKey::CtxSendtoFieldTargetFolderPh)
-                                            } else {
-                                                t_pub(MsgKey::CtxSendtoFieldTargetAppPh)
-                                            };
-                                            if ui
-                                                .text_input(&mut drawer.target_path)
-                                                .placeholder(ph)
-                                                .small()
-                                                .w(Sizing::FILL)
-                                                .changed()
-                                            {
-                                                drawer.error = None;
-                                            }
-                                            if ui
-                                                .button(crate::t_str(MsgKey::BtnBrowse))
-                                                .small()
-                                                .clicked()
-                                            {
-                                                browse_req = Some(drawer.is_folder);
-                                            }
-                                        });
-                                    });
-                                    ui.column().w_fill().gap(4.0).body(|ui| {
-                                        ui.text(crate::t_str(MsgKey::CtxSendtoFieldName))
-                                            .text_size(FS_SUB)
-                                            .font_medium()
-                                            .text_color(p.text2);
-                                        if ui
-                                            .text_input(&mut drawer.name)
-                                            .placeholder(crate::t_str(MsgKey::CtxSendtoFieldNamePh))
-                                            .small()
-                                            .w_fill()
-                                            .changed()
-                                        {
-                                            drawer.error = None;
-                                        }
-                                    });
-                                    if !drawer.is_folder {
-                                        ui.column().w_fill().gap(4.0).body(|ui| {
-                                            ui.text(crate::t_str(MsgKey::CtxSendtoFieldArgs))
-                                                .text_size(FS_SUB)
-                                                .font_medium()
-                                                .text_color(p.text2);
-                                            if ui
-                                                .text_input(&mut drawer.args)
-                                                .placeholder(crate::t_str(
-                                                    MsgKey::CtxSendtoFieldArgsPh,
-                                                ))
-                                                .small()
-                                                .w_fill()
-                                                .changed()
-                                            {
-                                                drawer.error = None;
-                                            }
-                                        });
-                                    }
-                                });
-                            });
-
-                        if let Some(err) = drawer.error.as_deref() {
-                            drawer_error_dock(ui, err);
-                        }
-
-                        ui.separator();
-                        ui.row()
-                            .w_fill()
-                            .justify_end()
-                            .items_center()
-                            .gap(8.0)
-                            .pt(10.0)
-                            .body(|ui| {
-                                if ui
-                                    .button(t_pub(MsgKey::CommonCancel))
-                                    .outline()
-                                    .small()
-                                    .clicked()
-                                {
-                                    request_close = true;
-                                }
-                                let mut save_btn = ui
-                                    .button(t_pub(MsgKey::CtxSendtoAddSubmit))
-                                    .primary()
-                                    .small();
-                                if state.ctx_mgr.op_busy {
-                                    save_btn = save_btn.disabled(true);
-                                }
-                                if save_btn.clicked() && !state.ctx_mgr.op_busy {
-                                    submit_req = true;
-                                }
-                            });
                     });
                 });
+
+                // Form card
+                sheet_card(ui, p, "", |ui| {
+                    ui.column().w_fill().gap(4.0).body(|ui| {
+                        ui.text(crate::t_str(MsgKey::CtxSendtoFieldType))
+                            .text_size(FS_SUB)
+                            .font_medium()
+                            .text_color(p.text2);
+                        let labels = [
+                            t_pub(MsgKey::CtxSendtoTypeApp),
+                            t_pub(MsgKey::CtxSendtoTypeFolder),
+                        ];
+                        let refs = [labels[0].as_str(), labels[1].as_str()];
+                        let idx = usize::from(drawer.is_folder);
+                        if let Some(next) = select_index(ui, idx, &refs, Sizing::FILL, false, None)
+                        {
+                            drawer.is_folder = next == 1;
+                            if drawer.is_folder {
+                                drawer.args.clear();
+                            }
+                            drawer.error = None;
+                        }
+                    });
+                    ui.column().w_fill().gap(4.0).body(|ui| {
+                        ui.text(crate::t_str(MsgKey::CtxSendtoFieldTarget))
+                            .text_size(FS_SUB)
+                            .font_medium()
+                            .text_color(p.text2);
+                        ui.row().w_fill().gap(6.0).body(|ui| {
+                            let ph = if drawer.is_folder {
+                                t_pub(MsgKey::CtxSendtoFieldTargetFolderPh)
+                            } else {
+                                t_pub(MsgKey::CtxSendtoFieldTargetAppPh)
+                            };
+                            if ui
+                                .text_input(&mut drawer.target_path)
+                                .placeholder(ph)
+                                .small()
+                                .w(Sizing::FILL)
+                                .reject_multiline_paste()
+                                .changed()
+                            {
+                                drawer.error = None;
+                            }
+                            if ui.button(crate::t_str(MsgKey::BtnBrowse)).small().clicked() {
+                                browse_req = Some(drawer.is_folder);
+                            }
+                        });
+                    });
+                    ui.column().w_fill().gap(4.0).body(|ui| {
+                        ui.text(crate::t_str(MsgKey::CtxSendtoFieldName))
+                            .text_size(FS_SUB)
+                            .font_medium()
+                            .text_color(p.text2);
+                        if ui
+                            .text_input(&mut drawer.name)
+                            .placeholder(crate::t_str(MsgKey::CtxSendtoFieldNamePh))
+                            .small()
+                            .w_fill()
+                            .reject_multiline_paste()
+                            .changed()
+                        {
+                            drawer.error = None;
+                        }
+                    });
+                    if !drawer.is_folder {
+                        ui.column().w_fill().gap(4.0).body(|ui| {
+                            ui.text(crate::t_str(MsgKey::CtxSendtoFieldArgs))
+                                .text_size(FS_SUB)
+                                .font_medium()
+                                .text_color(p.text2);
+                            if ui
+                                .text_input(&mut drawer.args)
+                                .placeholder(crate::t_str(MsgKey::CtxSendtoFieldArgsPh))
+                                .small()
+                                .reject_multiline_paste()
+                                .w_fill()
+                                .changed()
+                            {
+                                drawer.error = None;
+                            }
+                        });
+                    }
+                });
+            });
+
+        if let Some(err) = drawer.error.as_deref() {
+            drawer_error_dock(ui, err);
+        }
+
+        ui.separator();
+        ui.row()
+            .w_fill()
+            .justify_end()
+            .items_center()
+            .gap(8.0)
+            .pt(10.0)
+            .body(|ui| {
+                if ui
+                    .button(t_pub(MsgKey::CommonCancel))
+                    .outline()
+                    .small()
+                    .clicked()
+                {
+                    request_close = true;
+                }
+                let mut save_btn = ui
+                    .button(t_pub(MsgKey::CtxSendtoAddSubmit))
+                    .primary()
+                    .small();
+                if state.ctx_mgr.op_busy {
+                    save_btn = save_btn.disabled(true);
+                }
+                if save_btn.clicked() && !state.ctx_mgr.op_busy {
+                    submit_req = true;
+                }
             });
     });
 

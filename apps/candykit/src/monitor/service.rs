@@ -53,10 +53,13 @@ pub fn store_revision() -> u64 {
 }
 
 /// Pre-warms the in-memory summary cache from disk at startup so the tray
-/// tooltip reflects persisted update counts immediately without waiting for the
-/// first background sync or main window open.
+/// tooltip reflects persisted update counts immediately, and schedules a
+/// zero-network background local version check when stale updates are cached.
 pub fn warm_cache() {
-    let _ = load_store();
+    let store = load_store();
+    if store.updatable_count() > 0 {
+        crate::monitor::scheduler::trigger_local_refresh();
+    }
 }
 
 pub fn now_unix_secs() -> u64 {

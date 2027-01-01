@@ -25,9 +25,9 @@ use crate::ui::tokens::{
 use crate::ui::widgets::{
     AppIconStyle, ContainerDynExt, DropdownMenuDynExt, EmptyDynExt, MenuChoice, TagTone,
     animated_paused_banner, chip_button, day_chip, format_cpui_date, ghost_accent_btn,
-    ghost_icon_btn, int_input, l1_card, loading_state, menu_select, outline_icon_btn,
-    parse_cpui_date, pill_tag, render_app_icon, row_divider, select_index, setting_switch_row,
-    sheet_card, time_hhmm_input, vertical_row_divider,
+    ghost_icon_btn, int_input, l1_card, loading_state, menu_select, parse_cpui_date, pill_tag,
+    render_app_icon, row_divider, select_index, setting_switch_row, sheet_card, time_hhmm_input,
+    vertical_row_divider,
 };
 use crate::{cfg_map, t_args, t_pub};
 

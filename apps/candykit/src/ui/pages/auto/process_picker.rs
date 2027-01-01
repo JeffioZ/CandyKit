@@ -91,9 +91,16 @@ pub(super) fn render_inline_process_picker(
                 .max_length(128)
                 .icon(IconName::Search)
                 .clearable()
+                .reject_multiline_paste()
                 .placeholder(crate::t_str(MsgKey::ProcessPickerSearchHint));
             let refresh_tip = t_pub(MsgKey::TipProcessRefresh);
-            if outline_icon_btn(ui, IconName::Refresh, &refresh_tip, false) {
+            if crate::ui::widgets::outline_icon_btn_loading(
+                ui,
+                IconName::Refresh,
+                &refresh_tip,
+                false,
+                drawer.picker_loading,
+            ) {
                 spawn_process_refresh(drawer);
             }
             if ui
@@ -117,106 +124,112 @@ pub(super) fn render_inline_process_picker(
     let selected_keys: std::collections::HashSet<String> =
         drawer.draft.processes.iter().map(|t| t.key()).collect();
 
-    ui.scroll()
-        .w_fill()
-        .h(Sizing::FILL)
-        .pb(10.0)
-        .pr(10.0)
-        .body(|ui| {
+    let mut toggle_action: Option<(auto::ProcessTarget, bool)> = None;
+    ui.column().w_fill().h(Sizing::FILL).pb(10.0).body(|ui| {
+        if drawer.picker_loading && drawer.picker_items.is_empty() {
             l1_card(ui, p, |ui| {
-                if drawer.picker_loading && drawer.picker_items.is_empty() {
-                    loading_state(ui, p, crate::t_str(MsgKey::ProcessPickerLoading));
-                    return;
-                }
-                if drawer.picker_cached_indices.is_empty() {
-                    ui.column().w_fill().py(20.0).body(|ui| {
-                        ui.empty(crate::t_str(MsgKey::ProcessPickerNoResultsTitle))
-                            .icon(IconName::Search)
-                            .description(t_pub(MsgKey::ProcessPickerNoResultsSub));
-                    });
-                    return;
-                }
-                let mut toggle_action: Option<(auto::ProcessTarget, bool)> = None;
-                for (pos, &item_idx) in drawer.picker_cached_indices.iter().enumerate() {
-                    let item = &drawer.picker_items[item_idx];
-                    if pos > 0 {
-                        row_divider(ui, p);
-                    }
-                    let key = item.target.key();
-                    let mut checked = selected_keys.contains(&key);
-                    let mut row_clicked = false;
-                    let mut cb_changed = false;
-                    ui.row().w_fill().px(3.0).py(3.0).body(|ui| {
-                        row_clicked =
-                            ui.row()
-                                .w_fill()
-                                .h(42.0)
-                                .justify_between()
-                                .items_center()
-                                .gap(8.0)
-                                .px(8.0)
-                                .rounded(R_ROW)
-                                .row_interactive(p)
-                                .body_with_response(|ui| {
-                                    render_app_icon(
-                                        ui,
-                                        p,
-                                        item.icon.as_ref(),
-                                        item.icon_light_glyph,
-                                        item.icon_dark_glyph,
-                                        AppIconStyle::filled(IconName::Terminal, p.l2, p.text3),
-                                    );
-                                    ui.column().w(Sizing::FILL).justify_center().gap(1.0).body(
-                                        |ui| {
-                                            ui.row().items_center().gap(6.0).body(|ui| {
-                                                crate::ui::widgets::truncated_text(
-                                                    ui, &item.name, FS_CTRL, p.text1, true, true,
-                                                    14,
-                                                );
-                                                if item.count > 0 {
-                                                    pill_tag(
-                                                        ui,
-                                                        p,
-                                                        &t_args(
-                                                            MsgKey::AutoProcInstances,
-                                                            &[&item.count.to_string()],
-                                                        ),
-                                                        TagTone::Neutral,
-                                                    );
-                                                }
-                                            });
-                                            if !item.description.is_empty() {
-                                                let mut d_el = ui
-                                                    .text(&item.description)
-                                                    .text_size(FS_SUB)
-                                                    .text_color(p.text2)
-                                                    .truncate();
-                                                if crate::ui::widgets::text_display_cols(
-                                                    &item.description,
-                                                ) >= 16
-                                                {
-                                                    d_el = d_el.tooltip(&item.description);
-                                                }
-                                                drop(d_el);
-                                            }
-                                        },
-                                    );
-                                    cb_changed = ui.checkbox(&mut checked, "").changed();
-                                    if cb_changed {
-                                        toggle_action = Some((item.target.clone(), checked));
-                                    }
-                                })
-                                .clicked();
-                    });
-                    if row_clicked && !cb_changed {
-                        toggle_action = Some((item.target.clone(), !selected_keys.contains(&key)));
-                    }
-                }
-                if let Some((target, next)) = toggle_action {
-                    toggle_draft_proc(drawer, &target, next);
-                }
+                loading_state(ui, p, crate::t_str(MsgKey::ProcessPickerLoading));
             });
-        });
+            return;
+        }
+        if drawer.picker_cached_indices.is_empty() {
+            l1_card(ui, p, |ui| {
+                ui.column().w_fill().py(20.0).body(|ui| {
+                    ui.empty(crate::t_str(MsgKey::ProcessPickerNoResultsTitle))
+                        .icon(IconName::Search)
+                        .description(t_pub(MsgKey::ProcessPickerNoResultsSub));
+                });
+            });
+            return;
+        }
+        let count = drawer.picker_cached_indices.len();
+        crate::ui::widgets::l1_virtual_list(
+            ui,
+            p,
+            "auto_process_picker_list",
+            count,
+            49.0,
+            |ui, pos| {
+                let item_idx = drawer.picker_cached_indices[pos];
+                let item = &drawer.picker_items[item_idx];
+                if pos > 0 {
+                    row_divider(ui, p);
+                }
+                let key = item.target.key();
+                let mut checked = selected_keys.contains(&key);
+                let mut row_clicked = false;
+                let mut cb_changed = false;
+                ui.row().w_fill().px(3.0).py(3.0).body(|ui| {
+                    row_clicked = ui
+                        .row()
+                        .w_fill()
+                        .h(42.0)
+                        .justify_between()
+                        .items_center()
+                        .gap(8.0)
+                        .px(8.0)
+                        .rounded(R_ROW)
+                        .row_interactive(p)
+                        .body_with_response(|ui| {
+                            render_app_icon(
+                                ui,
+                                p,
+                                item.icon.as_ref(),
+                                item.icon_light_glyph,
+                                item.icon_dark_glyph,
+                                AppIconStyle::filled(IconName::Terminal, p.l2, p.text3),
+                            );
+                            ui.column()
+                                .w(Sizing::FILL)
+                                .justify_center()
+                                .gap(1.0)
+                                .body(|ui| {
+                                    ui.row().items_center().gap(6.0).body(|ui| {
+                                        crate::ui::widgets::truncated_text(
+                                            ui, &item.name, FS_CTRL, p.text1, true, true, 14,
+                                        );
+                                        if item.count > 0 {
+                                            pill_tag(
+                                                ui,
+                                                p,
+                                                &t_args(
+                                                    MsgKey::AutoProcInstances,
+                                                    &[&item.count.to_string()],
+                                                ),
+                                                TagTone::Neutral,
+                                            );
+                                        }
+                                    });
+                                    if !item.description.is_empty() {
+                                        let mut d_el = ui
+                                            .text(&item.description)
+                                            .text_size(FS_SUB)
+                                            .text_color(p.text2)
+                                            .truncate();
+                                        if crate::ui::widgets::text_display_cols(&item.description)
+                                            >= 16
+                                        {
+                                            d_el = d_el.tooltip(&item.description);
+                                        }
+                                        drop(d_el);
+                                    }
+                                });
+                            cb_changed = ui.checkbox(&mut checked, "").changed();
+                            if cb_changed {
+                                toggle_action = Some((item.target.clone(), checked));
+                            }
+                        })
+                        .clicked();
+                });
+                if row_clicked && !cb_changed {
+                    toggle_action = Some((item.target.clone(), !selected_keys.contains(&key)));
+                }
+            },
+        );
+    });
+    if let Some((target, next)) = toggle_action {
+        toggle_draft_proc(drawer, &target, next);
+    }
 
     ui.separator();
     let sel_count = drawer.draft.processes.len();

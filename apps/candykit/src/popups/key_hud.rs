@@ -535,10 +535,14 @@ fn render_key_hud_surface(
                     crate::ui::tokens::rgb_to_bgr(if dark {
                         crate::ui::tokens::HUD_MOD_MECH_HOUSING_DARK_RGB
                     } else {
-                        0xB5CCF7
+                        crate::ui::tokens::HUD_MOD_MECH_HOUSING_LIGHT_RGB
                     })
                 } else {
-                    crate::ui::tokens::rgb_to_bgr(if dark { 0x1B202B } else { 0xD3DDEB })
+                    crate::ui::tokens::rgb_to_bgr(if dark {
+                        crate::ui::tokens::HUD_MECH_HOUSING_DARK_RGB
+                    } else {
+                        crate::ui::tokens::HUD_MECH_HOUSING_LIGHT_RGB
+                    })
                 };
                 fill_sdf_rect(
                     slice,
@@ -576,9 +580,17 @@ fn render_key_hud_surface(
                 let skirt_bgr = if hc {
                     c_rim
                 } else if *is_mod && cfg.hud.key_cast.mod_accent {
-                    crate::ui::tokens::rgb_to_bgr(if dark { 0x3E6CE0 } else { 0x183D9E })
+                    crate::ui::tokens::rgb_to_bgr(if dark {
+                        crate::ui::tokens::HUD_MOD_ELEV_SKIRT_DARK_RGB
+                    } else {
+                        crate::ui::tokens::HUD_MOD_ELEV_SKIRT_LIGHT_RGB
+                    })
                 } else {
-                    crate::ui::tokens::rgb_to_bgr(if dark { 0x12151C } else { 0xCED8E6 })
+                    crate::ui::tokens::rgb_to_bgr(if dark {
+                        crate::ui::tokens::HUD_ELEV_SKIRT_DARK_RGB
+                    } else {
+                        crate::ui::tokens::HUD_ELEV_SKIRT_LIGHT_RGB
+                    })
                 };
                 fill_sdf_rect(
                     slice,

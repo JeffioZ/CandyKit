@@ -99,10 +99,12 @@ pub(super) fn render_tasks_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut Ui
         .gap(8.0)
         .mb(8.0)
         .body(|ui| {
-            ui.text_input(&mut state.startup.task_query)
-                .placeholder(crate::t_str(MsgKey::StartupTasksSearchPh))
-                .small()
-                .w(Sizing::FILL);
+            crate::ui::widgets::search_input(
+                ui,
+                &mut state.startup.task_query,
+                crate::t_str(MsgKey::StartupTasksSearchPh),
+                Sizing::FILL,
+            );
             if let Some(next) = select_index(
                 ui,
                 state.startup.task_trigger_idx,

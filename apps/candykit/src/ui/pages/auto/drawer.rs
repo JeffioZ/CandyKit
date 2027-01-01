@@ -280,6 +280,7 @@ fn render_auto_form(
                         .small()
                         .w_fill()
                         .max_length(80)
+                        .reject_multiline_paste()
                         .placeholder(crate::t_str(MsgKey::AutomationNamePlaceholder));
                 });
 
@@ -407,7 +408,11 @@ fn render_auto_form(
                                         .text_color(p.text1);
                                     ui.row().items_center().gap(6.0).body(|ui| {
                                         let mut date_opt = parse_cpui_date(&d.date);
-                                        if ui.date_picker(&mut date_opt).w(124.0).changed()
+                                        if ui
+                                            .date_picker(&mut date_opt)
+                                            .w(124.0)
+                                            .today_button()
+                                            .changed()
                                             && let Some(dt) = date_opt
                                         {
                                             d.date = format_cpui_date(dt);

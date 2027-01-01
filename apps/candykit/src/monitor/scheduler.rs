@@ -40,15 +40,49 @@ pub fn on_system_resume() {
     RESUME_DUE_SECS.store(due, Ordering::Relaxed);
 }
 
+/// Triggers a zero-network background local version refresh (reusing the
+/// scheduler's single-flight lock and `SLOT_MONITOR_BG_SYNC` slot).
+pub fn trigger_local_refresh() {
+    let Some(guard) = crate::app::tasks::RunningGuard::try_acquire(&RUNNING) else {
+        return;
+    };
+    crate::app::AppRuntime::global()
+        .tasks()
+        .spawn_latest(SLOT_MONITOR_BG_SYNC, move |_token| {
+            let _guard = guard;
+            let mut store = service::load_store();
+            if store.repos.is_empty() {
+                return None;
+            }
+            if service::refresh_local_versions(&mut store) && service::save_store(&store).is_ok() {
+                return Some(store);
+            }
+            None
+        });
+}
+
 /// Called once per second from `host_window.rs`'s `STATUS_TIMER`.
 /// Performs zero disk or network I/O except when a scheduled trigger fires.
 pub fn tick() {
-    let freq = crate::cfg_map(|c| c.monitor.sync_frequency);
-    if freq == MonitorSyncFrequency::Manual || RUNNING.load(Ordering::Relaxed) {
+    if RUNNING.load(Ordering::Relaxed) {
         return;
     }
 
     let now = uptime_secs();
+    let freq = crate::cfg_map(|c| c.monitor.sync_frequency);
+    if freq == MonitorSyncFrequency::Manual {
+        // Even in Manual mode, reconcile local installed versions every 60s
+        // while updatable items are cached so tray tips clear automatically
+        // after external updates (zero I/O when updatable == 0).
+        if service::cached_summary().1 > 0 {
+            let last_poll = LAST_POLL_TICK_SECS.load(Ordering::Relaxed);
+            if now.saturating_sub(last_poll) >= POLL_CHECK_INTERVAL_SECS {
+                LAST_POLL_TICK_SECS.store(now, Ordering::Relaxed);
+                trigger_local_refresh();
+            }
+        }
+        return;
+    }
 
     // 1. Cold-start 45s delayed check
     if !STARTUP_DONE.load(Ordering::Relaxed) {
@@ -138,6 +172,9 @@ fn run_overdue_sync(
     // Reload latest store before merging so user add/edit/pin/delete changes
     // made while network requests were in flight are never clobbered.
     let mut latest = service::load_store();
+    if local_changed {
+        let _ = service::refresh_local_versions(&mut latest);
+    }
     let mut newly_notified: Vec<(String, String)> = Vec::new();
     for outcome in outcomes {
         let Some(repo) = latest.repos.iter_mut().find(|r| r.id == outcome.repo_id) else {

@@ -754,36 +754,6 @@ fn shell_open_exe(file: &str, params: &str) -> Result<(), String> {
     }
 }
 
-pub fn copy_text_to_clipboard(text: &str) {
-    use windows::Win32::Foundation::GlobalFree;
-    use windows::Win32::System::DataExchange::{
-        CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
-    };
-    use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
-    const CF_UNICODETEXT: u32 = 13;
-    let w = wide(text);
-    let byte_len = w.len() * 2;
-    unsafe {
-        if OpenClipboard(None).is_err() {
-            return;
-        }
-        let _ = EmptyClipboard();
-        if let Ok(hmem) = GlobalAlloc(GMEM_MOVEABLE, byte_len) {
-            let ptr = GlobalLock(hmem) as *mut u16;
-            if !ptr.is_null() {
-                std::ptr::copy_nonoverlapping(w.as_ptr(), ptr, w.len());
-                let _ = GlobalUnlock(hmem);
-                if SetClipboardData(CF_UNICODETEXT, Some(HANDLE(hmem.0))).is_err() {
-                    let _ = GlobalFree(Some(hmem));
-                }
-            } else {
-                let _ = GlobalFree(Some(hmem));
-            }
-        }
-        let _ = CloseClipboard();
-    }
-}
-
 pub fn format_pwstr(p: PWSTR) -> String {
     if p.is_null() {
         return String::new();

@@ -15,7 +15,7 @@ use crate::ui::tokens::{
     CandyPalette, FS_BODY, FS_CTRL, FS_META, FS_SUB, R_CARD, R_CTRL, R_ROW, W_CTRL_SM,
 };
 use crate::ui::widgets::{
-    ContainerDynExt, TagTone, UiDynExt, draw_provider_logo, drawer_header, drawer_header_leading,
+    ContainerDynExt, TagTone, draw_provider_logo, drawer_header, drawer_header_leading,
     drawer_kv_group, drawer_kv_row, l1_card, outline_icon_btn, pill_tag, render_mono_path_box,
     row_divider, section_label, select_index, setting_row, setting_row_leading, setting_switch_row,
     setting_switch_row_leading, sheet_card, sheet_list_card,
@@ -212,7 +212,7 @@ pub fn render_topbar_pill(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
     }
 }
 
-pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
+pub fn render_header(ui: &mut Ui<'_>, _p: &CandyPalette, state: &mut UiState) {
     ensure_loaded(state);
     let (enabled, hide_accounts, providers) = cfg_map(|c| {
         (
@@ -255,25 +255,17 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 open_settings(state);
             }
 
-            if state.agents.refreshing {
-                let spin_resp = ui
-                    .row()
-                    .w(28.0)
-                    .h(28.0)
-                    .rounded(R_CTRL)
-                    .bg(if p.dark { p.l2 } else { p.l1 })
-                    .border(1.0, p.outline)
-                    .items_center()
-                    .justify_center()
-                    .body_with_response(|ui| {
-                        ui.spinner().size(14.0);
-                    });
-                ui.tooltip_with(&spin_resp, t_pub(MsgKey::AgentsRefreshing));
-            } else if outline_icon_btn(
+            let refresh_tip = if state.agents.refreshing {
+                crate::t_str(MsgKey::AgentsRefreshing)
+            } else {
+                crate::t_str(MsgKey::AgentsBtnRefresh)
+            };
+            if crate::ui::widgets::outline_icon_btn_loading(
                 ui,
                 IconName::Refresh,
-                crate::t_str(MsgKey::AgentsBtnRefresh),
+                refresh_tip,
                 providers.is_empty(),
+                state.agents.refreshing,
             ) {
                 start_refresh(state, None);
             }
@@ -816,14 +808,7 @@ fn render_window_meter(ui: &mut Ui<'_>, p: &CandyPalette, w: &QuotaWindow, now: 
             });
 
         let frac = (f64::from(w.remain_pct) / 100.0).clamp(0.0, 1.0);
-        let mut bar_theme = ui.theme();
-        let track = p.text1.alpha(if p.dark { 0.14 } else { 0.10 });
-        bar_theme.accent = if is_low { p.warning } else { p.primary };
-        bar_theme.muted = track;
-        bar_theme.secondary = track;
-        ui.with_theme_body(bar_theme, |ui| {
-            ui.progress(frac).w_fill();
-        });
+        crate::ui::widgets::quota_progress_bar(ui, p, frac, is_low);
     });
 }
 
@@ -1328,17 +1313,18 @@ fn render_apikey_block(
         ui.row().w_fill().items_center().gap(6.0).body(|ui| {
             ui.text_input(input)
                 .password()
+                .reject_multiline_paste()
                 .placeholder(crate::t_str(MsgKey::AgentsKeyPh))
                 .small()
                 .w(Sizing::FILL);
             let can_verify = !verifying && !input.trim().is_empty();
-            if ui
-                .button(t_pub(MsgKey::AgentsKeyVerify))
-                .small()
-                .disabled(!can_verify)
-                .clicked()
-                && can_verify
-            {
+            let mut verify_btn = ui.button(t_pub(MsgKey::AgentsKeyVerify)).small();
+            if verifying {
+                verify_btn = verify_btn.loading(true);
+            } else if !can_verify {
+                verify_btn = verify_btn.disabled(true);
+            }
+            if verify_btn.clicked() && can_verify {
                 *verify_req = Some((id, input.clone()));
             }
             if saved

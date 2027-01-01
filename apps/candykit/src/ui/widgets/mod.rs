@@ -17,7 +17,7 @@ use std::hash::Hash;
 use cpui::{
     Align, Color, ColorStop, Container, Date, Dialog, DropdownMenu, Empty, FillRule, Font,
     FontWeight, GradientShape, IconName, Key, LineCap, LineJoin, Path, Rect, Response, Sheet, Side,
-    Sizing, StrokeStyle, Theme, Time, Ui,
+    Sizing, StrokeStyle, Theme, Time, Tone, Ui,
 };
 
 use super::tokens::{

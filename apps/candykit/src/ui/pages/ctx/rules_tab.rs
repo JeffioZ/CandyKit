@@ -455,6 +455,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .small()
                             .w_fill()
                             .max_length(64)
+                            .reject_multiline_paste()
                             .placeholder(crate::t_str(MsgKey::CtxTitlePlaceholder))
                             .changed()
                         {
@@ -474,6 +475,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 .mono()
                                 .w(Sizing::FILL)
                                 .max_length(512)
+                                .reject_multiline_paste()
                                 .placeholder(crate::t_str(MsgKey::CtxProgramPlaceholder))
                                 .changed()
                             {
@@ -498,6 +500,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 .mono()
                                 .w_fill()
                                 .max_length(512)
+                                .reject_multiline_paste()
                                 .placeholder(crate::t_str(MsgKey::CtxCueArgs))
                                 .tooltip(crate::t_str(MsgKey::TipCtxFArgs))
                                 .changed()
@@ -580,6 +583,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                         .mono()
                                         .w_fill()
                                         .max_length(256)
+                                        .reject_multiline_paste()
                                         .placeholder(crate::t_str(MsgKey::CtxCueMatch))
                                         .tooltip(crate::t_str(MsgKey::TipCtxFMatch))
                                         .changed()
@@ -684,6 +688,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                         .mono()
                                         .w(Sizing::FILL)
                                         .max_length(512)
+                                        .reject_multiline_paste()
                                         .placeholder(t_pub(MsgKey::CtxIconPlaceholder));
                                     let browse_icon_tip = t_pub(MsgKey::CtxBrowseIconTitle);
                                     if outline_icon_btn(
@@ -708,6 +713,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                         .mono()
                                         .w(Sizing::FILL)
                                         .max_length(512)
+                                        .reject_multiline_paste()
                                         .placeholder(t_pub(MsgKey::CtxWorkdirPlaceholder));
                                     let browse_work_tip = t_pub(MsgKey::CtxBrowseWorkTitle);
                                     if outline_icon_btn(

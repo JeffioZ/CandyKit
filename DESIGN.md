@@ -1,6 +1,6 @@
 ---
 name: CandyKit Desktop Design System
-description: Pure-solid Mineral Cobalt design specification for CandyKit v4.0 on Windows (cpui 0.4.3 + lightweight Win32 tray & layered HUD)
+description: Pure-solid Mineral Cobalt design specification for CandyKit v4.0 on Windows (cpui 0.5.0 + lightweight Win32 tray & layered HUD)
 colors:
   l0-light: "#F4F6F9"
   l1-light: "#FFFFFF"
@@ -99,9 +99,9 @@ components:
 
 # CandyKit Desktop Design System Specification (`DESIGN.md`)
 
-> **版本基线：** CandyKit v4.0.0 × `cpui 0.4.3` 桌面端设计规范  
+> **版本基线：** CandyKit v4.0.0 × `cpui 0.5.0` 桌面端设计规范  
 > **目标平台：** Windows 10 1607 / Windows Server 2016 及以上（`x86_64-pc-windows-msvc`）  
-> **UI 栈：** `cpui 0.4.3`（纯 Rust CPU 渲染 + 内置 `Motion` / `cpui-icons` / `FileDialog`）+ 轻量 Win32 系统托盘与分层浮卡  
+> **UI 栈：** `cpui 0.5.0`（纯 Rust CPU 渲染 + 内置 `Motion` / `cpui-icons` / `FileDialog`）+ 轻量 Win32 系统托盘与分层浮卡  
 > **家族对齐：** 视觉基调、色阶与动效语汇与移动端产品 `CandyTick` 保持一致（Mineral Cobalt + L0–L3 纯实底、无实时模糊）
 
 ---

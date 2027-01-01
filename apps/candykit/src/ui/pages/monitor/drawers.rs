@@ -182,10 +182,12 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                             .gap(6.0)
                             .pt(10.0)
                             .body(|ui| {
-                                ui.text_input(&mut m.query)
-                                    .placeholder(crate::t_str(MsgKey::MonitorAiScanSearchPh))
-                                    .small()
-                                    .w(Sizing::FILL);
+                                crate::ui::widgets::search_input(
+                                    ui,
+                                    &mut m.query,
+                                    crate::t_str(MsgKey::MonitorAiScanSearchPh),
+                                    Sizing::FILL,
+                                );
                                 if ghost_accent_btn(
                                     ui,
                                     p,
@@ -583,7 +585,8 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                     ui.text_input(&mut draft.npm_input)
                                         .placeholder(crate::t_str(MsgKey::MonitorSrcNpmPkgPh))
                                         .small()
-                                        .w_fill();
+                                        .w_fill()
+                                        .reject_multiline_paste();
                                 });
 
                                 ui.column().w_fill().gap(5.0).body(|ui| {
@@ -594,7 +597,8 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                     ui.text_input(&mut draft.note_name)
                                         .placeholder(crate::t_str(MsgKey::MonitorNamePh))
                                         .small()
-                                        .w_fill();
+                                        .w_fill()
+                                        .reject_multiline_paste();
                                 });
                             });
                         } else {
@@ -617,7 +621,8 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                     ui.text_input(&mut draft.repo_input)
                                         .placeholder(crate::t_str(MsgKey::MonitorRepoPh))
                                         .small()
-                                        .w_fill();
+                                        .w_fill()
+                                        .reject_multiline_paste();
                                     if draft.repo_input != before_repo {
                                         draft.repo_auto_filled = false;
                                     }
@@ -716,7 +721,8 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                     ui.text_input(&mut draft.note_name)
                                         .placeholder(crate::t_str(MsgKey::MonitorNamePh))
                                         .small()
-                                        .w_fill();
+                                        .w_fill()
+                                        .reject_multiline_paste();
                                 });
 
                                 ui.row()
@@ -821,6 +827,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
 
                                     ui.row().w_fill().items_center().gap(6.0).body(|ui| {
                                         ui.text_input(&mut draft.local_path)
+                                            .reject_multiline_paste()
                                             .placeholder(t_pub(
                                                 if draft.target_kind == TargetKind::Exe {
                                                     MsgKey::MonitorPathExePh
@@ -955,7 +962,8 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                                     ui.text_input(&mut draft.manual_version)
                                         .placeholder(crate::t_str(MsgKey::MonitorManualVerPh))
                                         .small()
-                                        .w_fill();
+                                        .w_fill()
+                                        .reject_multiline_paste();
                                 }
                             }
                         });
@@ -1393,6 +1401,10 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
     let mut cancel_download_req = false;
     let mut copy_update_cmd: Option<String> = None;
     let mut run_terminal_update = false;
+    const MONITOR_COPY_KEY: &str = "monitor_detail_copy_cmd";
+    if ui.take_copy_result(MONITOR_COPY_KEY) == Some(cpui::CopyOutcome::Copied) {
+        state.toast(ToastKind::Success, t_pub(MsgKey::MonitorDetailCmdCopied));
+    }
 
     let active_dl_snapshot = state.monitor.active_download.as_ref().map(|dl| {
         (
@@ -1666,7 +1678,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                                                                 .text_size(FS_SUB)
                                                                 .font_medium()
                                                                 .text_color(p.text1)
-                                                                .truncate();
+                                                                .truncate_middle();
                                                             let sub = if let Some((_, mirror)) =
                                                                 done_entry
                                                             {
@@ -1977,27 +1989,18 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                         open_edit = true;
                     }
                     const RECHECK_BTN_W: f32 = 96.0;
-                    if is_busy {
-                        ui.row()
-                            .w(RECHECK_BTN_W)
-                            .h(28.0)
-                            .rounded(R_CTRL)
-                            .bg(p.l0)
-                            .border(1.0, p.outline)
-                            .items_center()
-                            .justify_center()
-                            .gap(6.0)
-                            .body(|ui| {
-                                ui.spinner().size(12.0);
-                                ui.text(crate::t_str(MsgKey::MonitorChecking))
-                                    .text_size(FS_CTRL)
-                                    .text_color(p.text2);
-                            });
-                    } else if ui
-                        .button(t_pub(MsgKey::MonitorDetailRecheck))
+                    let recheck_lbl = t_pub(if is_busy {
+                        MsgKey::MonitorChecking
+                    } else {
+                        MsgKey::MonitorDetailRecheck
+                    });
+                    if ui
+                        .button(&recheck_lbl)
                         .outline()
                         .small()
                         .w(RECHECK_BTN_W)
+                        .icon_size(12.0)
+                        .loading(is_busy)
                         .clicked()
                     {
                         recheck = true;
@@ -2010,8 +2013,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
         crate::ui::pages::settings_page::open_shell_target(&url);
     }
     if let Some(cmd) = copy_update_cmd {
-        crate::startup::copy_text_to_clipboard(&cmd);
-        state.toast(ToastKind::Success, t_pub(MsgKey::MonitorDetailCmdCopied));
+        ui.copy_text_with_id(MONITOR_COPY_KEY, &cmd);
     }
     if run_terminal_update {
         match service::launch_terminal_update(&repo) {

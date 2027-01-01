@@ -186,18 +186,20 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                             ui.row().w_fill().items_center().gap(6.0).body(|ui| {
                                 ui.text_input(&mut state.monitor.token_input)
                                     .password()
+                                    .reject_multiline_paste()
                                     .placeholder(crate::t_str(MsgKey::MonitorNetTokenPh))
                                     .small()
                                     .w(Sizing::FILL);
                                 let can_verify = !state.monitor.token_verifying
                                     && !state.monitor.token_input.trim().is_empty();
-                                if ui
-                                    .button(t_pub(MsgKey::MonitorNetTokenVerify))
-                                    .small()
-                                    .disabled(!can_verify)
-                                    .clicked()
-                                    && can_verify
-                                {
+                                let mut verify_btn =
+                                    ui.button(t_pub(MsgKey::MonitorNetTokenVerify)).small();
+                                if state.monitor.token_verifying {
+                                    verify_btn = verify_btn.loading(true);
+                                } else if !can_verify {
+                                    verify_btn = verify_btn.disabled(true);
+                                }
+                                if verify_btn.clicked() && can_verify {
                                     verify_token_req = true;
                                 }
                             });
@@ -634,7 +636,8 @@ pub fn render_network_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
                                             ui.text_input(&mut state.monitor.sub_url_input)
                                                 .placeholder(t_pub(MsgKey::MonitorNetSubPh))
                                                 .small()
-                                                .w(Sizing::FILL);
+                                                .w(Sizing::FILL)
+                                                .reject_multiline_paste();
                                             let can_fetch = !state.monitor.sub_fetching
                                                 && !state.monitor.sub_url_input.trim().is_empty();
                                             if ui

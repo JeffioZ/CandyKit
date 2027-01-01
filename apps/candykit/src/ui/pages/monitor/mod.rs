@@ -687,7 +687,7 @@ pub fn render_topbar_pill(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
     let _ = crate::ui::topbar_pill(ui, p, &label, false, true);
 }
 
-fn render_toolbar_actions(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
+fn render_toolbar_actions(ui: &mut Ui<'_>, _p: &CandyPalette, state: &mut UiState) {
     let busy = state.monitor.checking || state.monitor.checking_single_id.is_some();
 
     if outline_icon_btn(
@@ -709,31 +709,21 @@ fn render_toolbar_actions(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState
         open_add_drawer(state, MonitorAddMode::Scan);
     }
 
-    if state.monitor.checking {
-        let spin_resp = ui
-            .row()
-            .w(28.0)
-            .h(28.0)
-            .rounded(R_CTRL)
-            .bg(if p.dark { p.l2 } else { p.l1 })
-            .border(1.0, p.outline)
-            .items_center()
-            .justify_center()
-            .body_with_response(|ui| {
-                ui.spinner().size(14.0);
-            });
-        ui.tooltip_with(&spin_resp, t_pub(MsgKey::MonitorChecking));
+    let check_disabled = busy || state.monitor.store.repos.is_empty();
+    let check_tip = if state.monitor.checking {
+        crate::t_str(MsgKey::MonitorChecking)
     } else {
-        let check_disabled = busy || state.monitor.store.repos.is_empty();
-        if outline_icon_btn(
-            ui,
-            IconName::Refresh,
-            crate::t_str(MsgKey::MonitorBtnCheckAll),
-            check_disabled,
-        ) && !check_disabled
-        {
-            start_check_all(state);
-        }
+        crate::t_str(MsgKey::MonitorBtnCheckAll)
+    };
+    if crate::ui::widgets::outline_icon_btn_loading(
+        ui,
+        IconName::Refresh,
+        check_tip,
+        check_disabled,
+        state.monitor.checking,
+    ) && !check_disabled
+    {
+        start_check_all(state);
     }
 }
 
@@ -792,10 +782,12 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             });
 
         if !empty {
-            ui.text_input(&mut state.monitor.query)
-                .placeholder(crate::t_str(MsgKey::MonitorSearchPh))
-                .small()
-                .w_fill();
+            crate::ui::widgets::search_input(
+                ui,
+                &mut state.monitor.query,
+                crate::t_str(MsgKey::MonitorSearchPh),
+                Sizing::FILL,
+            );
         }
     });
 }
@@ -1242,22 +1234,18 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         {
                             run_update_idx = Some(idx);
                         }
-                        if is_row_busy {
-                            ui.row()
-                                .w(28.0)
-                                .h(28.0)
-                                .items_center()
-                                .justify_center()
-                                .body(|ui| {
-                                    ui.spinner().size(13.0);
-                                });
-                        } else if ghost_icon_btn(
+                        if crate::ui::widgets::ghost_icon_btn_loading(
                             ui,
                             p,
                             IconName::Refresh,
-                            crate::t_str(MsgKey::MonitorBtnCheckOne),
+                            crate::t_str(if is_row_busy {
+                                MsgKey::MonitorChecking
+                            } else {
+                                MsgKey::MonitorBtnCheckOne
+                            }),
                             false,
                             false,
+                            is_row_busy,
                         ) {
                             check_one_id = Some(repo_id_for_row.clone());
                         }

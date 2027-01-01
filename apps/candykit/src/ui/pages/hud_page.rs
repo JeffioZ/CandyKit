@@ -14,8 +14,12 @@ use crate::ui::tokens::{
     HUD_BADGE_ON_BG_DARK_RGB, HUD_BADGE_ON_BG_LIGHT_RGB, HUD_BADGE_ON_FG_DARK_RGB,
     HUD_BADGE_ON_FG_LIGHT_RGB, HUD_CAPSULE_KEY_DARK_RGB, HUD_COUNT_BG_DARK_RGB,
     HUD_COUNT_BG_LIGHT_RGB, HUD_COUNT_FG_DARK_RGB, HUD_COUNT_FG_LIGHT_RGB, HUD_COUNT_RIM_DARK_RGB,
-    HUD_COUNT_RIM_LIGHT_RGB, HUD_DOT_ON_DARK_RGB, HUD_MOD_MECH_HOUSING_DARK_RGB, HUD_RIM_DARK_RGB,
-    LIGHT, R_CARD, R_CTRL, R_SM, W_CTRL_LG, W_CTRL_SM, decel,
+    HUD_COUNT_RIM_LIGHT_RGB, HUD_DOT_ON_DARK_RGB, HUD_ELEV_SKIRT_DARK_RGB,
+    HUD_ELEV_SKIRT_LIGHT_RGB, HUD_FIND_DISC_BG_RGB, HUD_FIND_DOT_BG_RGB, HUD_FIND_STAGE_BG_RGB,
+    HUD_FIND_SUB_FG_RGB, HUD_FIND_TITLE_FG_RGB, HUD_MECH_HOUSING_DARK_RGB,
+    HUD_MECH_HOUSING_LIGHT_RGB, HUD_MOD_ELEV_SKIRT_DARK_RGB, HUD_MOD_ELEV_SKIRT_LIGHT_RGB,
+    HUD_MOD_MECH_HOUSING_DARK_RGB, HUD_MOD_MECH_HOUSING_LIGHT_RGB, HUD_RIM_DARK_RGB, LIGHT, R_CARD,
+    R_CTRL, R_SM, W_CTRL_LG, W_CTRL_SM, decel,
 };
 use crate::ui::widgets::{
     ContainerDynExt, TagTone, chip_button, int_input_gated, l1_card, pill_tag, row_divider,
@@ -1145,7 +1149,8 @@ fn render_lock_specimen(
     };
 
     if is_mech {
-        let housing = Color::hex(0xD3DDEB).mix(Color::hex(0x1B202B), t);
+        let housing =
+            Color::hex(HUD_MECH_HOUSING_LIGHT_RGB).mix(Color::hex(HUD_MECH_HOUSING_DARK_RGB), t);
         let mut outer = ui
             .row()
             .bg(housing)
@@ -1170,7 +1175,8 @@ fn render_lock_specimen(
                 .body(render_lock_inner);
         });
     } else if is_elev {
-        let skirt = Color::hex(0xCED8E6).mix(Color::hex(0x12151C), t);
+        let skirt =
+            Color::hex(HUD_ELEV_SKIRT_LIGHT_RGB).mix(Color::hex(HUD_ELEV_SKIRT_DARK_RGB), t);
         let mut outer = ui
             .row()
             .bg(skirt)
@@ -1310,10 +1316,14 @@ fn render_key_specimen(ui: &mut Ui<'_>, p: &CandyPalette, cfg: &candykit_core::s
                             Color::hex(if p.dark {
                                 HUD_MOD_MECH_HOUSING_DARK_RGB
                             } else {
-                                0xB5CCF7
+                                HUD_MOD_MECH_HOUSING_LIGHT_RGB
                             })
                         } else {
-                            Color::hex(if p.dark { 0x1B202B } else { 0xD3DDEB })
+                            Color::hex(if p.dark {
+                                HUD_MECH_HOUSING_DARK_RGB
+                            } else {
+                                HUD_MECH_HOUSING_LIGHT_RGB
+                            })
                         };
                         let mut outer = ui
                             .row()
@@ -1346,9 +1356,17 @@ fn render_key_specimen(ui: &mut Ui<'_>, p: &CandyPalette, cfg: &candykit_core::s
                         let skirt = if hc {
                             p.l2
                         } else if *is_mod && cfg.hud.key_cast.mod_accent {
-                            Color::hex(if p.dark { 0x3E6CE0 } else { 0x183D9E })
+                            Color::hex(if p.dark {
+                                HUD_MOD_ELEV_SKIRT_DARK_RGB
+                            } else {
+                                HUD_MOD_ELEV_SKIRT_LIGHT_RGB
+                            })
                         } else {
-                            Color::hex(if p.dark { 0x12151C } else { 0xCED8E6 })
+                            Color::hex(if p.dark {
+                                HUD_ELEV_SKIRT_DARK_RGB
+                            } else {
+                                HUD_ELEV_SKIRT_LIGHT_RGB
+                            })
                         };
                         let mut outer = ui
                             .row()
@@ -1416,11 +1434,31 @@ fn render_find_mouse_specimen(
         _ => t_pub(MsgKey::FmmTriggerCtrl),
     };
     let hc = crate::theme::contrast::active();
-    let stage_bg = if hc { p.l0 } else { Color::hex(0x111318) };
-    let disc_bg = if hc { p.l2 } else { Color::hex(0x2A2F3A) };
-    let dot_bg = if hc { p.text1 } else { Color::hex(0xFFFFFF) };
-    let title_fg = if hc { p.text1 } else { Color::hex(0xF1F5F9) };
-    let sub_fg = if hc { p.text2 } else { Color::hex(0x94A3B8) };
+    let stage_bg = if hc {
+        p.l0
+    } else {
+        Color::hex(HUD_FIND_STAGE_BG_RGB)
+    };
+    let disc_bg = if hc {
+        p.l2
+    } else {
+        Color::hex(HUD_FIND_DISC_BG_RGB)
+    };
+    let dot_bg = if hc {
+        p.text1
+    } else {
+        Color::hex(HUD_FIND_DOT_BG_RGB)
+    };
+    let title_fg = if hc {
+        p.text1
+    } else {
+        Color::hex(HUD_FIND_TITLE_FG_RGB)
+    };
+    let sub_fg = if hc {
+        p.text2
+    } else {
+        Color::hex(HUD_FIND_SUB_FG_RGB)
+    };
     ui.row()
         .w(240.0)
         .h(74.0)

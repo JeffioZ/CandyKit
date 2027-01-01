@@ -1161,14 +1161,7 @@ fn render_agents_subview(
                                 });
                             });
                         let frac = (f64::from(pct) / 100.0).clamp(0.0, 1.0);
-                        let mut bar_th = ui.theme();
-                        let track = p.text1.alpha(if p.dark { 0.14 } else { 0.10 });
-                        bar_th.accent = if is_low { p.warning } else { p.primary };
-                        bar_th.muted = track;
-                        bar_th.secondary = track;
-                        ui.with_theme_body(bar_th, |ui| {
-                            ui.progress(frac).w_fill();
-                        });
+                        crate::ui::widgets::quota_progress_bar(ui, p, frac, is_low);
                     });
                 if resp.clicked() {
                     open_detail_req = Some((snap.id, snap.store_key()));

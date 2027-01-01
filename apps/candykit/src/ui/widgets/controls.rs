@@ -1,7 +1,11 @@
 use super::*;
 
 pub fn parse_cpui_time(s: &str) -> Option<Time> {
-    let (h, m) = s.trim().split_once(':')?;
+    let trimmed = s.trim();
+    if let Ok(t) = trimmed.parse::<Time>() {
+        return Some(t);
+    }
+    let (h, m) = trimmed.split_once(':')?;
     let hh: u8 = h.parse().ok()?;
     let mm: u8 = m.parse().ok()?;
     Time::new(hh, mm)
@@ -84,7 +88,8 @@ pub fn int_input_gated(
             .text_input(&mut buf)
             .small()
             .w(width)
-            .max_length(max_digits);
+            .max_length(max_digits)
+            .reject_multiline_paste();
         if let Some(t) = tip
             && !t.is_empty()
         {
@@ -144,46 +149,48 @@ pub fn int_input_gated(
         }
         was_focused = focused;
 
-        let mut stepper_th = ui.theme();
-        stepper_th.font_size_sm = 14.0;
-        ui.with_theme_body(stepper_th, |ui| {
-            let dec_btn = ui
-                .button(dec_lbl)
-                .outline()
-                .small()
-                .icon(IconName::Minus)
-                .icon_only()
-                .tooltip(dec_lbl)
-                .disabled(!parent_disabled && *value <= lo)
-                .response();
-            if stepper_repeat(ui, ("int_dec", key), &dec_btn) && !parent_disabled {
-                let next = value.saturating_sub(1).clamp(lo, hi);
-                if next != *value {
-                    *value = next;
-                    changed = true;
-                }
-                buf = value.to_string();
-                last_synced = *value;
+        if ui
+            .button(dec_lbl)
+            .outline()
+            .small()
+            .icon(IconName::Minus)
+            .icon_size(16.0)
+            .icon_only()
+            .repeat_on_hold()
+            .tooltip(dec_lbl)
+            .disabled(!parent_disabled && *value <= lo)
+            .clicked()
+            && !parent_disabled
+        {
+            let next = value.saturating_sub(1).clamp(lo, hi);
+            if next != *value {
+                *value = next;
+                changed = true;
             }
-            let inc_btn = ui
-                .button(inc_lbl)
-                .outline()
-                .small()
-                .icon(IconName::Plus)
-                .icon_only()
-                .tooltip(inc_lbl)
-                .disabled(!parent_disabled && *value >= hi)
-                .response();
-            if stepper_repeat(ui, ("int_inc", key), &inc_btn) && !parent_disabled {
-                let next = value.saturating_add(1).clamp(lo, hi);
-                if next != *value {
-                    *value = next;
-                    changed = true;
-                }
-                buf = value.to_string();
-                last_synced = *value;
+            buf = value.to_string();
+            last_synced = *value;
+        }
+        if ui
+            .button(inc_lbl)
+            .outline()
+            .small()
+            .icon(IconName::Plus)
+            .icon_size(16.0)
+            .icon_only()
+            .repeat_on_hold()
+            .tooltip(inc_lbl)
+            .disabled(!parent_disabled && *value >= hi)
+            .clicked()
+            && !parent_disabled
+        {
+            let next = value.saturating_add(1).clamp(lo, hi);
+            if next != *value {
+                *value = next;
+                changed = true;
             }
-        });
+            buf = value.to_string();
+            last_synced = *value;
+        }
     });
 
     ui.local_mut(
@@ -196,38 +203,13 @@ pub fn int_input_gated(
     changed
 }
 
-/// Hold-to-repeat helper matching `cpui::NumberInput`'s cadence (step on press,
-/// repeat after 400ms every 80ms while pointer stays over the button, and still
-/// accept keyboard activation clicks).
-fn stepper_repeat(ui: &mut Ui<'_>, key: impl Hash + Copy, resp: &Response) -> bool {
-    const REPEAT_AFTER: std::time::Duration = std::time::Duration::from_millis(400);
-    const REPEAT_EVERY: std::time::Duration = std::time::Duration::from_millis(80);
-
-    let now = std::time::Instant::now();
-    let next: Option<std::time::Instant> = ui.local(key, || None);
-    let (steps, next) = match (resp.pressed(), next) {
-        (true, None) => (true, Some(now + REPEAT_AFTER)),
-        (true, Some(at)) if resp.hovered() && now >= at => {
-            let next_at = if at + REPEAT_EVERY > now {
-                at + REPEAT_EVERY
-            } else {
-                now + REPEAT_EVERY
-            };
-            (true, Some(next_at))
-        }
-        (true, Some(_)) => (false, next),
-        (false, _) => (resp.clicked() && next.is_none(), None),
-    };
-    if let Some(at) = next.filter(|_| resp.hovered()) {
-        ui.request_repaint_after(at.saturating_duration_since(now));
-    }
-    ui.local_mut(key, || None, |slot| *slot = next);
-    steps
-}
-
 /// Parses `"YYYY-MM-DD"` into `Option<cpui::Date>`.
 pub fn parse_cpui_date(s: &str) -> Option<Date> {
-    let mut parts = s.trim().split('-');
+    let trimmed = s.trim();
+    if let Ok(d) = trimmed.parse::<Date>() {
+        return Some(d);
+    }
+    let mut parts = trimmed.split('-');
     let y: i32 = parts.next()?.parse().ok()?;
     let m: u8 = parts.next()?.parse().ok()?;
     let d: u8 = parts.next()?.parse().ok()?;
@@ -361,9 +343,9 @@ pub fn menu_select<V: PartialEq + Clone>(
 }
 
 /// Scoped `cpui::Theme` for right-side `Sheet` drawer outer shell (`L0` canvas
-/// contrasting inner `L1` cards + crisp subtle border). Clears outer sheet
-/// shadow to avoid `cpui 0.4.x`'s `overflow_hidden` shadow-in-corner-tile
-/// square artifact; `sheet_inner_theme` restores `p.shadow_l3` for inner popups.
+/// contrasting inner `L1` cards + crisp subtle border). Keeps the outer sheet
+/// shadow flat so drawers match CandyKit's pure-solid elevation system;
+/// `sheet_inner_theme` restores `p.shadow_l3` for inner popups.
 pub fn sheet_canvas_theme(ui: &Ui<'_>, p: &CandyPalette) -> cpui::Theme {
     let mut t = ui.theme();
     t.surface = p.l0;
@@ -466,8 +448,7 @@ pub fn sheet_inner_theme(ui: &Ui<'_>, p: &CandyPalette) -> cpui::Theme {
 }
 
 /// Quiet native `cpui::Button::ghost()` compact icon button (`28×28` with a
-/// `16px` icon via `font_size_sm = 14.0` so insets land on whole physical
-/// pixels at 100/150/200% DPI).
+/// `16px` icon so insets land on whole physical pixels at 100/150/200% DPI).
 /// - Normal: calm `text2` at rest (matching the topbar pin button), stepping
 ///   through `muted` -> `secondary` on hover/press.
 /// - Danger (e.g. list delete): high-contrast semantic rose foreground with
@@ -481,10 +462,22 @@ pub fn ghost_icon_btn(
     danger: bool,
     disabled: bool,
 ) -> bool {
+    ghost_icon_btn_loading(ui, p, icon, tip, danger, disabled, false)
+}
+
+/// [`ghost_icon_btn`] with native `cpui::Button::loading` support.
+pub fn ghost_icon_btn_loading(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    icon: IconName,
+    tip: &str,
+    danger: bool,
+    disabled: bool,
+    loading: bool,
+) -> bool {
     let hc = crate::theme::contrast::active();
     let mut th = ui.theme();
-    th.font_size_sm = 14.0;
-    if danger && !disabled {
+    if danger && !disabled && !loading {
         if hc {
             th.foreground = p.error;
             th.muted = p.primary;
@@ -496,22 +489,27 @@ pub fn ghost_icon_btn(
             th.muted = danger_hover_bg;
             th.secondary = danger_active_bg;
         }
-    } else if !disabled {
+    } else if !disabled || loading {
         th.foreground = if hc { p.text1 } else { p.text2 };
     }
     let mut clicked = false;
     ui.with_theme_body(th, |ui| {
-        clicked = ui
+        let mut btn = ui
             .button(tip)
             .ghost()
             .small()
             .w(28.0)
             .icon(icon)
+            .icon_size(16.0)
             .icon_only()
             .tooltip(tip)
-            .disabled(disabled)
-            .focusable_when_disabled(true)
-            .clicked();
+            .focusable_when_disabled(true);
+        if loading {
+            btn = btn.loading(true);
+        } else if disabled {
+            btn = btn.disabled(true);
+        }
+        clicked = btn.clicked();
     });
     clicked
 }
@@ -521,7 +519,6 @@ pub fn ghost_icon_btn(
 pub fn pin_toggle_icon_btn(ui: &mut Ui<'_>, p: &CandyPalette, pinned: bool, tip: &str) -> bool {
     let hc = crate::theme::contrast::active();
     let mut pin_th = ui.theme();
-    pin_th.font_size_sm = 14.0;
     if pinned {
         if hc {
             pin_th.secondary = p.primary;
@@ -542,7 +539,7 @@ pub fn pin_toggle_icon_btn(ui: &mut Ui<'_>, p: &CandyPalette, pinned: bool, tip:
         } else {
             btn.ghost().icon(IconName::Pin)
         };
-        clicked = btn.icon_only().tooltip(tip).clicked();
+        clicked = btn.icon_size(16.0).icon_only().tooltip(tip).clicked();
     });
     clicked
 }
@@ -574,7 +571,6 @@ pub fn window_close_btn(ui: &mut Ui<'_>, p: &CandyPalette, tip: &str) -> bool {
     ui.local_mut("win_close_hot", || false, |h| was_hot = *h);
 
     let mut th = ui.theme();
-    th.font_size_sm = 14.0;
     th.foreground = if was_hot { active_fg } else { rest_fg };
     th.muted = hover_bg;
     th.secondary = active_bg;
@@ -587,6 +583,7 @@ pub fn window_close_btn(ui: &mut Ui<'_>, p: &CandyPalette, tip: &str) -> bool {
             .ghost()
             .small()
             .icon(IconName::Close)
+            .icon_size(16.0)
             .icon_only()
             .tooltip(tip)
             .response();
@@ -598,25 +595,60 @@ pub fn window_close_btn(ui: &mut Ui<'_>, p: &CandyPalette, tip: &str) -> bool {
 }
 
 /// Outlined native `cpui::Button::outline()` compact `28×28` icon button with
-/// a `16px` icon (`font_size_sm = 14.0`) for crisp pixel-centered alignment.
+/// a `16px` icon for crisp pixel-centered alignment.
 pub fn outline_icon_btn(ui: &mut Ui<'_>, icon: IconName, tip: &str, disabled: bool) -> bool {
-    let mut th = ui.theme();
-    th.font_size_sm = 14.0;
-    let mut clicked = false;
-    ui.with_theme_body(th, |ui| {
-        clicked = ui
-            .button(tip)
-            .outline()
-            .small()
-            .w(28.0)
-            .icon(icon)
-            .icon_only()
-            .tooltip(tip)
-            .disabled(disabled)
-            .focusable_when_disabled(true)
-            .clicked();
+    outline_icon_btn_loading(ui, icon, tip, disabled, false)
+}
+
+/// [`outline_icon_btn`] with native `cpui::Button::loading` support.
+pub fn outline_icon_btn_loading(
+    ui: &mut Ui<'_>,
+    icon: IconName,
+    tip: &str,
+    disabled: bool,
+    loading: bool,
+) -> bool {
+    let mut btn = ui
+        .button(tip)
+        .outline()
+        .small()
+        .w(28.0)
+        .icon(icon)
+        .icon_size(16.0)
+        .icon_only()
+        .tooltip(tip)
+        .focusable_when_disabled(true);
+    if loading {
+        btn = btn.loading(true);
+    } else if disabled {
+        btn = btn.disabled(true);
+    }
+    btn.clicked()
+}
+
+/// Unified single-line search input with native leading search icon,
+/// one-click clear button, and multiline-paste protection.
+pub fn search_input(ui: &mut Ui<'_>, query: &mut String, placeholder: &str, width: Sizing) {
+    ui.text_input(query)
+        .small()
+        .w(width)
+        .icon(IconName::Search)
+        .clearable()
+        .reject_multiline_paste()
+        .placeholder(placeholder);
+}
+
+/// Quota meter progress bar using native `cpui::Progress::tone` with
+/// Mineral Cobalt track contrast tuned for L1/L3 surfaces.
+pub fn quota_progress_bar(ui: &mut Ui<'_>, p: &CandyPalette, frac: f64, is_low: bool) {
+    let mut bar_th = ui.theme();
+    let track = p.text1.alpha(if p.dark { 0.14 } else { 0.10 });
+    bar_th.muted = track;
+    bar_th.secondary = track;
+    let tone = if is_low { Tone::Warning } else { Tone::Accent };
+    ui.with_theme_body(bar_th, |ui| {
+        ui.progress(frac).tone(tone).w_fill();
     });
-    clicked
 }
 
 /// Native `cpui::Button::ghost().small()` tinted in Mineral Cobalt brand accent
@@ -766,7 +798,7 @@ pub fn loading_state(ui: &mut Ui<'_>, p: &CandyPalette, label: &str) {
 /// copying from the box always yields the exact original path/command without
 /// stray line breaks.
 ///
-/// NOTE: Do NOT add `.overflow_hidden()` on a height-less column in `cpui 0.4.x`:
+/// NOTE: Do NOT add `.overflow_hidden()` on a height-less column:
 /// `overflow_hidden` stops the column from growing along its main axis and shrinks
 /// it down to its vertical padding.
 pub fn render_mono_path_box(ui: &mut Ui<'_>, p: &CandyPalette, text: &str, radius: f32) {

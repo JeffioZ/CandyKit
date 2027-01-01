@@ -261,6 +261,8 @@ impl CandyKitApp {
             .decorations(false)
             .transparent(false)
             .always_on_top(self.state.pinned)
+            .pause_loading_when_unfocused(true)
+            .popups_outside(true)
             .themes(
                 build_cpui_theme(false, reduced),
                 build_cpui_theme(true, reduced),
@@ -729,6 +731,7 @@ impl App for CandyKitApp {
         }
 
         ui.set_toast_position(ToastPosition::BottomRight);
+        ui.set_toast_width(272.0);
         ui.set_toast_insets(Edges {
             left: SIDEBAR_W,
             top: 48.0,
