@@ -613,8 +613,14 @@ pub fn scan_ai_tool_addons() -> Vec<AiToolAddonCandidate> {
         let count = group.len();
         results.push(AiToolAddonCandidate {
             tool_name: "Well-Known",
-            display_name: format!("{host} Skills ({count})"),
-            version: Some(format!("{count} skills")),
+            display_name: crate::t_args(
+                candykit_core::i18n::MsgKey::MonitorSkillSuiteName,
+                &[&host, &count.to_string()],
+            ),
+            version: Some(crate::t_args(
+                candykit_core::i18n::MsgKey::MonitorSkillCount,
+                &[&count.to_string()],
+            )),
             install_dir: agents_skills_dir.clone(),
             github_slug: None,
             source_kind: SourceKind::Skill,

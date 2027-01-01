@@ -223,13 +223,21 @@ pub fn run_post_apply_cmd(cmd: &str) -> Result<(), String> {
         .args(["/C", trimmed])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map_err(|e| format!("post-apply command failed to start: {e}"))?;
+        .map_err(|e| {
+            crate::t_args(
+                candykit_core::i18n::MsgKey::HostsErrPostCmdStart,
+                &[&e.to_string()],
+            )
+        })?;
     if output.status.success() {
         Ok(())
     } else {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         Err(if stderr.is_empty() {
-            format!("post-apply command exited with {}", output.status)
+            crate::t_args(
+                candykit_core::i18n::MsgKey::HostsErrPostCmdExit,
+                &[&output.status.to_string()],
+            )
         } else {
             stderr
         })

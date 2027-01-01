@@ -53,7 +53,13 @@ pub fn render_settings_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiS
                 );
                 apply_immediately_if_direct(state);
             }
-            Err(err) => state.toast(ToastKind::Error, err),
+            Err(err) => {
+                let msg = err
+                    .strip_prefix("invalid hosts export JSON: ")
+                    .map(|rest| t_args(MsgKey::HostsErrImportJson, &[rest]))
+                    .unwrap_or(err);
+                state.toast(ToastKind::Error, msg);
+            }
         }
     }
 

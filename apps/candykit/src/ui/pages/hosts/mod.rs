@@ -1435,7 +1435,7 @@ fn render_preset_pane(
         HostsSourceKind::DohDomains => {
             let prov_lbl = doh_provider_spec(cfg.doh_provider)
                 .map(|s| s.label)
-                .unwrap_or("Custom DoH");
+                .unwrap_or_else(|| crate::t_str(MsgKey::HostsSettingsDohCustom));
             ui.row()
                 .w_fill()
                 .px(14.0)

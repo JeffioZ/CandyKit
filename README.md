@@ -12,7 +12,7 @@
 
 <p><strong>Native Windows desktop utility &amp; power automation in one standalone EXE.</strong></p>
 
-<p>Prevent automatic sleep while you work, run power actions after real input inactivity,<br>schedule Windows day/night themes, automate tasks, manage startup items and Explorer's context menu,<br>track GitHub project updates, and show keyboard &amp; mouse HUDs.</p>
+<p>Prevent automatic sleep while you work, run power actions after real input inactivity,<br>schedule Windows day/night themes, automate tasks, manage startup items, Explorer's context menu, and Hosts,<br>track GitHub, npm, and Agent Skill updates, and show keyboard &amp; mouse HUDs.</p>
 
 <p>
   <a href="https://github.com/JeffioZ/CandyKit/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/JeffioZ/CandyKit?display_name=tag&amp;sort=semver&amp;style=flat&amp;color=2658D6"></a>
@@ -31,7 +31,7 @@
 
 > [!NOTE]
 > **v4.0: Startup, Project Updates, and a sectioned config file**
-> - **New pages:** **Startup** manages startup apps, scheduled tasks, and Windows services; **Project Updates** tracks GitHub releases or commits for local apps, folders, and repositories and downloads new assets in place. The main window is now `860 × 540` with 9 sidebar pages.
+> - **New pages:** **Startup** manages startup apps, scheduled tasks, and Windows services; **Project Updates** tracks GitHub releases or commits for local apps, folders, and repositories and downloads new assets in place (later updates also added **Hosts Manager**, optional **AI Quota**, and npm / Agent Skill tracking). The main window is `860 × 540`.
 > - **Upgrading from v3.x:** replace the EXE and launch. The flat v3 `config.toml` is migrated once to the sectioned v4 format, and the original file is kept as `config.v3.bak`.
 > - **Formerly IdleTrigger:** the app was renamed CandyKit in v3.0 (it shares its icon and color language with the mobile app CandyTick). v4 no longer migrates IdleTrigger-era data folders or instances; to keep IdleTrigger settings, run a v3.x release once before upgrading.
 
@@ -87,7 +87,7 @@
 | 📂&nbsp;**Context&nbsp;Menu** | Read-only scanner &amp; manager for Win11 Modern, classic, COM, and by-extension menus, dedicated **New Menu** &amp; **Send To** tabs with Restore Defaults, 11 built-in enhancements (Copy Path/Content, Hash, Unblock, Folder Tree, Terminal, Take Ownership, and more), and custom rules ([guide](docs/user-guide.md#explorer-context-menu)). |
 | ⌨️&nbsp;**Screen&nbsp;HUD** | **Keyboard** notices (lock-key pills + optional Keystroke HUD with 4 styles, 9-grid placement, and password-field silence) and **Mouse** locator (optional multi-monitor **Find My Mouse** spotlight via double-tap Left Ctrl or mouse shake). |
 | 🚀&nbsp;**Startup** | Enable, disable, add, or delete startup apps (registry Run keys, Startup folders, Store apps), manage scheduled tasks, and start/stop Windows services or change their startup type. Admin changes are queued and applied with one UAC prompt ([guide](docs/user-guide.md#startup-management)). |
-| ✨&nbsp;**AI&nbsp;Quota** | Off by default; tracks remaining subscription quotas, reset countdowns, and API balances for Antigravity (`agy` CLI / desktop app), Claude, Codex, Copilot, OpenRouter, and DeepSeek with read-only local credentials, DPAPI key storage, Home summary card, and tray subview. |
+| ✨&nbsp;**AI&nbsp;Quota** | Off by default; tracks remaining subscription quotas, reset countdowns, today's local usage, and API balances for Antigravity (`agy` CLI / desktop app), Claude, Codex, Copilot, OpenRouter, and DeepSeek with read-only local credentials, DPAPI key storage, Home summary card, and tray subview ([guide](docs/user-guide.md#ai-quota)). |
 | 📦&nbsp;**Project&nbsp;Updates** | Track GitHub releases or commits, global npm / pnpm packages, and Agent Skills (`.agents\.skill-lock.json`); bulk-import via local scan, download Windows assets in place or run whitelisted terminal updates, and get tray notifications ([guide](docs/user-guide.md#project-updates)). |
 | 🌐&nbsp;**Hosts&nbsp;Manager** | Manage local rules, remote URL feeds, and public DoH domain resolution with exclusive environments and stackable rules, live merged preview, IPv4/IPv6-separated deduplication, permanent original backup & history snapshots, trash, batched one-shot UAC apply (or optional single-file direct write), in-place tray toggle, and automatic DNS cache flush ([guide](docs/user-guide.md#hosts-manager)). |
 | 🔄&nbsp;**Self-Update** | Quiet background checks with on-demand checks from the tray or Settings; confirm once to download, verify with SHA-256, and restart. Optional download acceleration through HTTPS mirrors. |
@@ -108,8 +108,8 @@
 
 | Document | Covers |
 | --- | --- |
-| 📖&nbsp;[User guide](docs/user-guide.md) | Features, automatic tasks, startup, context menu, Project Updates, HUD, and CLI |
-| 📝&nbsp;[Configuration reference](CandyKit.example.toml) | Every TOML field in English and Chinese |
+| 📖&nbsp;[User guide](docs/user-guide.md) | Features, automatic tasks, startup, context menu, Project Updates, Hosts Manager, AI Quota, HUD, and CLI |
+| 📝&nbsp;[Configuration reference](CandyKit.example.toml) | Annotated TOML fields and enum values (Chinese comments) |
 | 🎨&nbsp;[Design specification](DESIGN.md) | Mineral Cobalt tokens, layout, and motion |
 | 🛠️&nbsp;[Development guide](docs/development.md) | Architecture, builds, verification, and diagnostics |
 | 🔒&nbsp;[Privacy statement](docs/privacy.md) | Every network feature and what stays on your PC |

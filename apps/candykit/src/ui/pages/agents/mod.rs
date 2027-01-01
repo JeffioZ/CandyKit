@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 use candykit_core::agent_usage::{
     AgentProviderId, AgentSyncInterval, AgentUsageStore, MANUAL_REFRESH_COOLDOWN_SECS,
-    OPEN_REFRESH_COOLDOWN_SECS, ProviderSnapshot, ProviderStatus, QuotaWindow, format_countdown,
-    format_tokens, format_usd, mask_account,
+    OPEN_REFRESH_COOLDOWN_SECS, ProviderSnapshot, ProviderStatus, QuotaWindow, format_tokens,
+    format_usd, mask_account,
 };
 use candykit_core::i18n::MsgKey;
 use cpui::{IconName, Sizing, Ui};
@@ -688,7 +688,7 @@ fn render_provider_card(
         if snap.is_in_backoff(now)
             && let Some(until) = snap.retry_after_unix
         {
-            let wait = format_countdown(until, now);
+            let wait = format_countdown_localized(until, now);
             let msg = t_args(MsgKey::AgentsBackoffNotice, &[&wait]);
             ui.row()
                 .w_fill()
@@ -776,7 +776,10 @@ fn render_window_meter(ui: &mut Ui<'_>, p: &CandyPalette, w: &QuotaWindow, now: 
     let is_low = w.remain_pct <= candykit_core::agent_usage::LOW_QUOTA_THRESHOLD_PCT;
     let detail = t_args(MsgKey::AgentsRemain, &[&w.detail]);
     let reset = if let Some(ts) = w.reset_at_unix {
-        t_args(MsgKey::AgentsResetIn, &[&format_countdown(ts, now)])
+        t_args(
+            MsgKey::AgentsResetIn,
+            &[&format_countdown_localized(ts, now)],
+        )
     } else {
         w.reset_hint.clone()
     };
@@ -812,7 +815,7 @@ fn render_window_meter(ui: &mut Ui<'_>, p: &CandyPalette, w: &QuotaWindow, now: 
         crate::ui::widgets::quota_progress_bar(ui, p, frac, is_low);
 
         if let Some(pace) = pace {
-            let eta = format_countdown(now + pace.eta_secs, now);
+            let eta = format_countdown_localized(now + pace.eta_secs, now);
             let hint = t_args(MsgKey::AgentsPaceEta, &[&eta]);
             ui.row().w_fill().justify_end().body(|ui| {
                 ui.text(&hint)
@@ -842,11 +845,8 @@ fn format_usage_line(snap: &ProviderSnapshot) -> Option<String> {
         return Some(format!("{} · {req_str}", t_pub(MsgKey::AgentsPeriodToday)));
     }
     if u.today_tokens > 0 {
-        return Some(format!(
-            "{} · {} tokens",
-            t_pub(MsgKey::AgentsPeriodToday),
-            format_tokens(u.today_tokens)
-        ));
+        let tok_str = t_args(MsgKey::AgentsTokensCount, &[&format_tokens(u.today_tokens)]);
+        return Some(format!("{} · {tok_str}", t_pub(MsgKey::AgentsPeriodToday)));
     }
     None
 }
@@ -1291,15 +1291,43 @@ fn localize_fetch_source(raw: &str) -> String {
     }
 }
 
+fn format_countdown_localized(reset_at_unix: i64, now_unix: i64) -> String {
+    let diff = reset_at_unix.saturating_sub(now_unix);
+    if diff <= 0 {
+        return t_args(MsgKey::DurationM, &["0"]);
+    }
+    if diff < 60 {
+        return t_pub(MsgKey::DurationLt1m);
+    }
+    let mins = diff.saturating_add(59) / 60;
+    if mins < 60 {
+        t_args(MsgKey::DurationM, &[&mins.to_string()])
+    } else if mins < 24 * 60 {
+        let h = mins / 60;
+        let m = mins % 60;
+        if m == 0 {
+            t_args(MsgKey::DurationH, &[&h.to_string()])
+        } else {
+            t_args(MsgKey::DurationHm, &[&h.to_string(), &m.to_string()])
+        }
+    } else {
+        let d = mins.saturating_add(12 * 60) / (24 * 60);
+        t_args(MsgKey::DurationD, &[&d.to_string()])
+    }
+}
+
 fn localize_error(raw: &str) -> String {
     match raw {
         "err:agy_missing" | "agy CLI not found on PATH" => t_pub(MsgKey::AgentsErrAgyMissing),
         "err:auth" => t_pub(MsgKey::AgentsErrAuth),
         "err:rate_limit" | "HTTP 429" => t_pub(MsgKey::AgentsErrRateLimit),
         "err:key_empty" | "API key is empty" => t_pub(MsgKey::AgentsErrKeyEmpty),
+        "err:unsupported_key" => t_pub(MsgKey::AgentsErrUnsupportedKey),
         other => {
             if let Some(code) = other.strip_prefix("err:http:") {
                 t_args(MsgKey::AgentsErrHttp, &[code])
+            } else if let Some(secs) = other.strip_prefix("err:timeout:") {
+                t_args(MsgKey::AgentsErrTimeout, &[secs])
             } else {
                 other.to_string()
             }

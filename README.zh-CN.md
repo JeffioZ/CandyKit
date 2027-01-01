@@ -12,7 +12,7 @@
 
 <p><strong>轻量级原生 Windows 桌面效率与电源自动化工具，一个 EXE 即可使用。</strong></p>
 
-<p>防止电脑在工作期间自动睡眠，在键鼠真实空闲后执行电源动作，<br>定时或按日出日落切换 Windows 昼夜主题，按条件运行自动任务，管理启动项与右键菜单，<br>跟踪 GitHub 项目更新，并提供键盘与鼠标屏幕提示。</p>
+<p>防止电脑在工作期间自动睡眠，在键鼠真实空闲后执行电源动作，<br>定时或按日出日落切换 Windows 昼夜主题，按条件运行自动任务，管理启动项、右键菜单与 Hosts，<br>跟踪 GitHub、npm 与 Agent Skill 更新，并提供键盘与鼠标屏幕提示。</p>
 
 <p>
   <a href="https://github.com/JeffioZ/CandyKit/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/JeffioZ/CandyKit?display_name=tag&amp;sort=semver&amp;style=flat&amp;color=2658D6"></a>
@@ -31,7 +31,7 @@
 
 > [!NOTE]
 > **v4.0：启动管理、项目更新与分区配置文件**
-> - **新增页面**：**启动管理**可管理开机自启、计划任务与系统服务；**项目更新**可跟踪本地软件、项目目录或 GitHub 仓库的 Release 与提交，并直接下载新版文件。主窗口调整为 `860 × 540`，侧栏共 9 个页面。
+> - **新增页面**：**启动管理**可管理开机自启、计划任务与系统服务；**项目更新**可跟踪本地软件、项目目录或 GitHub 仓库的 Release 与提交，并直接下载新版文件（后续版本进一步新增了 **Hosts 管理**、可选 **AI 额度**，以及 npm / Agent Skill 更新跟踪）。主窗口为 `860 × 540`。
 > - **从 v3.x 升级**：替换 EXE 后运行即可。v3 的扁平 `config.toml` 会一次性迁移为 v4 分区格式，原文件备份为 `config.v3.bak`。
 > - **原 IdleTrigger**：v3.0 起更名为 CandyKit（与移动端项目 CandyTick 共用图标与配色）。v4 不再迁移 IdleTrigger 时期的数据目录，也不再识别其运行实例；如需保留 IdleTrigger 设置，请先运行一次 v3.x 版本再升级。
 
@@ -87,7 +87,7 @@
 | 📂&nbsp;**右&#8288;键&#8288;菜&#8288;单** | 只读扫描并管理 Win11 新菜单、经典项、COM 扩展与按扩展名查询；提供独立的 **新建菜单** 与 **发送到** 页签（支持恢复系统默认），内置复制路径、哈希、解除锁定、目录树等 11 项增强与自定义规则（见[指南](docs/user-guide.zh-CN.md#右键菜单)）。 |
 | ⌨️&nbsp;**屏&#8288;幕&#8288;提&#8288;示** | **键盘提示**（锁定键浮卡与可选按键提示，支持 4 套样式、9 宫格停靠与密码框自动静默）和 **鼠标提示**（跨多屏「查找鼠标」聚光灯，双击左 Ctrl 或晃动鼠标即可定位光标）。 |
 | 🚀&nbsp;**启&#8288;动&#8288;管&#8288;理** | 启用、禁用、添加或删除开机自启项（注册表 Run 键、启动文件夹、商店应用），管理计划任务，启动/停止系统服务或修改启动类型；需要管理员权限的改动先暂存，再通过一次 UAC 确认统一应用（见[指南](docs/user-guide.zh-CN.md#启动管理)）。 |
-| ✨&nbsp;**AI&nbsp;额&#8288;度** | 默认关闭；只读本地 CLI 凭据或 DPAPI 加密保存 API Key，查看 Antigravity（`agy` CLI / 桌面端）、Claude、Codex、Copilot、OpenRouter 与 DeepSeek 的剩余额度、重置倒计时与今日本地用量，并在启用后同步展示于首页与托盘菜单。 |
+| ✨&nbsp;**AI&nbsp;额&#8288;度** | 默认关闭；只读本地 CLI 凭据或 DPAPI 加密保存 API Key，查看 Antigravity（`agy` CLI / 桌面端）、Claude、Codex、Copilot、OpenRouter 与 DeepSeek 的剩余额度、重置倒计时、今日本地用量与 API 余额，并在启用后同步展示于首页与托盘菜单（见[指南](docs/user-guide.zh-CN.md#ai-额度)）。 |
 | 📦&nbsp;**项&#8288;目&#8288;更&#8288;新** | 统一跟踪 GitHub Release/提交、npm/pnpm 全局包与 Agent Skill（`.agents\.skill-lock.json`），支持本机扫描一键批量导入、直接下载 Windows 安装文件或终端一键更新，并在发现新版时托盘通知（见[指南](docs/user-guide.zh-CN.md#项目更新)）。 |
 | 🌐&nbsp;**Hosts&nbsp;管&#8288;理** | 管理本地规则、远程 URL 订阅和公共 DoH 域名解析，支持环境互斥、规则叠加、合并预览与 IPv4/IPv6 独立去重。改动先暂存，确认后一次 UAC 写入并自动刷新 DNS 缓存（可选单文件免提权），附带历史快照、回收站和托盘原位切换（见[指南](docs/user-guide.zh-CN.md#hosts-管理)）。 |
 | 🔄&nbsp;**自&#8288;动&#8288;更&#8288;新** | 支持后台静默检查与手动检查，确认后自动下载、完成 SHA-256 校验并重启更新；可选通过 HTTPS 镜像加速下载。 |
@@ -108,8 +108,8 @@
 
 | 文档 | 说明 |
 | --- | --- |
-| 📖&nbsp;[使用指南](docs/user-guide.zh-CN.md) | 功能说明、自动任务、启动管理、右键菜单、项目更新、屏幕提示与命令行用法 |
-| 📝&nbsp;[配置参考](CandyKit.example.toml) | 所有 TOML 字段的中英文说明 |
+| 📖&nbsp;[使用指南](docs/user-guide.zh-CN.md) | 功能说明、自动任务、启动管理、右键菜单、项目更新、Hosts 管理、AI 额度、屏幕提示与命令行用法 |
+| 📝&nbsp;[配置参考](CandyKit.example.toml) | 完整 TOML 字段与枚举值参考（中文注释） |
 | 🎨&nbsp;[设计规范](DESIGN.md) | CandyKit 矿钴色阶、布局与动效体系 |
 | 🛠️&nbsp;[开发指南](docs/development.md) | 架构说明、构建验证与诊断开关 |
 | 🔒&nbsp;[隐私说明](docs/privacy.md) | 全部联网行为，以及留在本机的数据 |

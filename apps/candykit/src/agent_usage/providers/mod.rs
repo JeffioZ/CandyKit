@@ -73,7 +73,7 @@ pub(super) fn run_command_with_timeout(
                 let _ = child.wait();
                 let _ = out_handle.join();
                 let _ = err_handle.join();
-                return Err(format!("agy usage timed out after {}s", timeout.as_secs()));
+                return Err(format!("err:timeout:{}", timeout.as_secs()));
             }
             None => std::thread::sleep(std::time::Duration::from_millis(25)),
         }
@@ -112,6 +112,6 @@ pub(crate) fn verify_api_key(
     match id {
         AgentProviderId::OpenRouter => openrouter::fetch_with_key(key, None, now),
         AgentProviderId::DeepSeek => deepseek::fetch_with_key(key, None, now),
-        _ => Err("unsupported API key provider".to_string()),
+        _ => Err("err:unsupported_key".to_string()),
     }
 }

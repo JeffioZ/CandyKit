@@ -146,18 +146,18 @@ enum TrayAction {
 
 fn format_remaining_compact(secs: u64) -> String {
     if secs < 60 {
-        return "<1m".to_string();
+        return t_pub(MsgKey::DurationLt1m);
     }
     let mins = secs.div_ceil(60);
     if mins < 60 {
-        format!("{mins}m")
+        t_args(MsgKey::DurationM, &[&mins.to_string()])
     } else {
         let h = mins / 60;
         let m = mins % 60;
         if m == 0 {
-            format!("{h}h")
+            t_args(MsgKey::DurationH, &[&h.to_string()])
         } else {
-            format!("{h}h {m}m")
+            t_args(MsgKey::DurationHm, &[&h.to_string(), &m.to_string()])
         }
     }
 }

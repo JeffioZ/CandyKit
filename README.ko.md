@@ -12,7 +12,7 @@
 
 <p><strong>단일 EXE로 실행되는 네이티브 Windows 데스크톱 유틸리티 및 전원 자동화 도구.</strong></p>
 
-<p>작업 중 자동 절전 방지, 실제 입력 유휴 상태 후 전원 동작 실행,<br>Windows 주간/야간 테마 자동 전환, 자동 작업, 시작 프로그램 및 컨텍스트 메뉴 관리,<br>GitHub 프로젝트 업데이트 추적, 키보드·마우스 화면 HUD를 하나로 제공합니다.</p>
+<p>작업 중 자동 절전 방지, 실제 입력 유휴 상태 후 전원 동작 실행,<br>Windows 주간/야간 테마 자동 전환, 자동 작업, 시작 프로그램·컨텍스트 메뉴·Hosts 관리,<br>GitHub·npm·Agent Skill 업데이트 추적, 키보드·마우스 화면 HUD를 하나로 제공합니다.</p>
 
 <p>
   <a href="https://github.com/JeffioZ/CandyKit/releases/latest"><img alt="최신 릴리스" src="https://img.shields.io/github/v/release/JeffioZ/CandyKit?display_name=tag&amp;sort=semver&amp;style=flat&amp;color=2658D6"></a>
@@ -31,7 +31,7 @@
 
 > [!NOTE]
 > **v4.0: 시작 프로그램, 프로젝트 업데이트 및 섹션형 설정 파일**
-> - **새 페이지:** **시작 프로그램**에서 시작 앱, 예약된 작업, Windows 서비스를 관리하고, **프로젝트 업데이트**에서 로컬 앱·폴더·저장소의 GitHub 릴리스/커밋을 추적하고 바로 다운로드할 수 있습니다. 메인 창 크기는 `860 × 540`이며 사이드바에 총 9개 페이지가 배치됩니다.
+> - **새 페이지:** **시작 프로그램**에서 시작 앱, 예약된 작업, Windows 서비스를 관리하고, **프로젝트 업데이트**에서 로컬 앱·폴더·저장소의 GitHub 릴리스/커밋을 추적하고 바로 다운로드할 수 있습니다(이후 업데이트에서 **Hosts 관리**, 선택형 **AI 할당량**, npm/Agent Skill 추적이 추가되었습니다). 메인 창 크기는 `860 × 540`입니다.
 > - **v3.x에서 업그레이드:** EXE를 교체하고 실행하면 됩니다. 기존 평면형 v3 `config.toml`은 최초 실행 시 v4 섹션 형식으로 자동 마이그레이션되며 원본은 `config.v3.bak`으로 보존됩니다.
 > - **구 IdleTrigger:** v3.0부터 CandyKit으로 이름을 변경했습니다(모바일 앱 CandyTick과 아이콘 및 색상 언어를 공유). v4에서는 IdleTrigger 시절의 데이터 폴더를 더 이상 마이그레이션하지 않으므로, 설정을 유지하려면 v3.x를 한 번 실행한 뒤 업그레이드하세요.
 
@@ -86,10 +86,10 @@
 | 🔁&nbsp;**자동 작업** | 프로세스, 일정, 잠금/해제, 절전 해제, 배터리 잔량에 따라 전원 상태나 시스템 동작을 자동화합니다. 편집 가능한 템플릿과 인라인 프로세스 선택기를 제공합니다. |
 | 📂&nbsp;**컨텍스트 메뉴** | Win11 모던/클래식/COM/확장자별 메뉴를 읽기 전용으로 스캔·관리하고, **새로 만들기** 및 **보내기** 탭(기본값 복원 포함), 내장 확장 11종(경로/내용 복사, 해시, 차단 해제, 폴더 트리, 터미널, 소유권 가져오기 등)과 사용자 규칙을 지원합니다([영문 가이드](docs/user-guide.md#explorer-context-menu)). |
 | ⌨️&nbsp;**화면 HUD** | **키보드** 알림(잠금 키 배지 + 4가지 스타일, 9분할 배치, 암호 입력창 자동 음소거를 지원하는 키 입력 HUD)과 **마우스** 찾기(왼쪽 Ctrl 두 번 누르기/마우스 흔들기로 실행하는 다중 모니터 스포트라이트). |
-| 🚀&nbsp;**시작 프로그램** | 시작 앱(레지스트리 Run 키, 시작 폴더, 스토어 앱), 예약된 작업, Windows 서비스를 관리합니다. 관리자 권한이 필요한 변경은 대기열에 모아 한 번의 UAC 승인으로 일괄 적용합니다. |
-| ✨&nbsp;**AI&nbsp;할당량** | 기본 꺼짐. 로컬 CLI 자격 증명(읽기 전용) 또는 DPAPI 암호화 API 키로 Antigravity(`agy` CLI / 데스크톱 앱), Claude, Codex, Copilot, OpenRouter, DeepSeek의 남은 할당량과 초기화 시간을 확인하며, 활성화 시 홈과 트레이 메뉴에도 표시됩니다. |
-| 📦&nbsp;**프로젝트 업데이트** | 로컬 EXE, 프로젝트 폴더 또는 관심 저장소의 GitHub 릴리스/커밋을 추적합니다. 릴리스 노트 확인, Windows 파일 직접 다운로드, 설치된 앱 및 AI 플러그인 일괄 가져오기, 트레이 알림을 지원합니다. |
-| 🌐&nbsp;**Hosts&nbsp;관리** | 로컬 규칙, 원격 URL 구독, 공개 DoH 도메인 조회를 지원합니다. 환경 단일 선택 및 규칙 중복 적용, 실시간 병합 미리보기, IPv4/IPv6 개별 중복 제거, 기록 스냅샷, 휴지통, 변경 사항 일괄 UAC 적용(선택적 단일 파일 직접 쓰기 권한 허용), 트레이 내 전환 및 자동 DNS 캐시 초기화를 제공합니다. |
+| 🚀&nbsp;**시작 프로그램** | 시작 앱(레지스트리 Run 키, 시작 폴더, 스토어 앱), 예약된 작업, Windows 서비스를 관리합니다. 관리자 권한이 필요한 변경은 대기열에 모아 한 번의 UAC 승인으로 일괄 적용합니다([영문 가이드](docs/user-guide.md#startup-management)). |
+| ✨&nbsp;**AI&nbsp;할당량** | 기본 꺼짐. 로컬 CLI 자격 증명(읽기 전용) 또는 DPAPI 암호화 API 키로 Antigravity(`agy` CLI / 데스크톱 앱), Claude, Codex, Copilot, OpenRouter, DeepSeek의 남은 할당량, 초기화 시간, 오늘의 로컬 사용량 및 API 잔액을 확인하며, 활성화 시 홈과 트레이 메뉴에도 표시됩니다([영문 가이드](docs/user-guide.md#ai-quota)). |
+| 📦&nbsp;**프로젝트 업데이트** | GitHub 릴리스/커밋, 전역 npm/pnpm 패키지, Agent Skill(`.agents\.skill-lock.json`)을 함께 추적합니다. 로컬 스캔 일괄 가져오기, Windows 파일 직접 다운로드 또는 터미널 업데이트, 트레이 알림을 지원합니다([영문 가이드](docs/user-guide.md#project-updates)). |
+| 🌐&nbsp;**Hosts&nbsp;관리** | 로컬 규칙, 원격 URL 구독, 공개 DoH 도메인 조회를 지원합니다. 환경 단일 선택 및 규칙 중복 적용, 실시간 병합 미리 보기, IPv4/IPv6 개별 중복 제거, 기록 스냅샷, 휴지통, 변경 사항 일괄 UAC 적용(선택적 단일 파일 직접 쓰기 권한 허용), 트레이 내 전환 및 자동 DNS 캐시 초기화를 제공합니다([영문 가이드](docs/user-guide.md#hosts-manager)). |
 | 🔄&nbsp;**자동 업데이트** | 백그라운드 자동 확인과 수동 확인을 지원하며, 승인 후 다운로드·SHA-256 검증·재시작을 자동으로 처리합니다. HTTPS 미러를 통한 다운로드 가속도 선택할 수 있습니다. |
 
 **가볍고 독립적인 단일 실행 파일:** CandyKit은 Rust와 [`cpui`](https://github.com/DEEIX-AI/cpui)로 만든 네이티브 Windows 단일 EXE입니다. 5개 UI 언어(`English`, `简体中文`, `繁體中文`, `日本語`, `한국어`)를 지원하고 시스템 글꼴만 사용하며, 설치 프로그램, 백그라운드 서비스, WebView, 입력 시뮬레이션 또는 별도 런타임이 필요 없습니다. 모든 설정은 `%LOCALAPPDATA%\CandyKit`(포터블 모드에서는 EXE 옆 `data` 폴더)의 읽기 쉬운 TOML 파일에 저장됩니다.
@@ -108,8 +108,8 @@
 
 | 문서 | 내용 |
 | --- | --- |
-| 📖&nbsp;[사용 가이드 (English)](docs/user-guide.md) / [简体中文](docs/user-guide.zh-CN.md) | 기능 설명, 자동 작업, 시작 프로그램, 컨텍스트 메뉴, 프로젝트 업데이트, 화면 HUD, CLI |
-| 📝&nbsp;[설정 레퍼런스](CandyKit.example.toml) | 모든 TOML 필드 설명 |
+| 📖&nbsp;[사용 가이드 (English)](docs/user-guide.md) / [简体中文](docs/user-guide.zh-CN.md) | 기능 설명, 자동 작업, 시작 프로그램, 컨텍스트 메뉴, 프로젝트 업데이트, Hosts 관리, AI 할당량, 화면 HUD, CLI |
+| 📝&nbsp;[설정 레퍼런스](CandyKit.example.toml) | 모든 TOML 필드 설명(중국어 주석) |
 | 🎨&nbsp;[디자인 명세](DESIGN.md) | Mineral Cobalt 토큰, 레이아웃 및 모션 규칙 |
 | 🛠️&nbsp;[개발 가이드](docs/development.md) | 아키텍처, 빌드, 검증 및 진단 스위치 |
 | 🔒&nbsp;[개인정보 처리](docs/privacy.md) | 모든 네트워크 동작과 로컬 저장 데이터 |

@@ -11,6 +11,7 @@
 - [Explorer Context Menu](#explorer-context-menu)
 - [Project Updates](#project-updates)
 - [Hosts Manager](#hosts-manager)
+- [AI Quota](#ai-quota)
 - [Day / Night Themes and Screen HUD](#day--night-themes-and-screen-hud)
 - [Self-Update](#self-update)
 - [Files and Saves](#files-and-saves)
@@ -22,14 +23,14 @@
 
 1. Place `CandyKit-x64.exe` in a writable folder you intend to keep (required for in-place self-updates) and run it.
 2. **Left-click** the tray icon to open or hide the main window.
-3. **Right-click** the tray icon for quick controls: **Open CandyKit**, **Stay Awake**, one-click **Timed Stay Awake** preset pills (`30m` / `1h` / `2h`), **Idle Monitoring**, **Switch dark/light**, **Settings**, **Check for Updates**, and **Exit** (supports `↑` / `↓` / `←` / `→` / `Enter` / `Space` / `Esc` keyboard navigation).
+3. **Right-click** the tray icon for quick controls: **Open CandyKit**, **Stay Awake**, one-click **Timed Stay Awake** preset pills (`30m` / `1h` / `2h`), **Idle Monitoring**, **Switch dark/light**, **Settings**, **Check for Updates**, and **Exit** (plus **Hosts Manager ›** when custom profiles exist and **AI Quota ›** when enabled; supports `↑` / `↓` / `←` / `→` / `Enter` / `Space` / `Esc` keyboard navigation).
 
-- **Window & pin**: the main window is `860 × 540` (it gets shorter when the work area is under 556 px tall) with a topbar **Pin** button to keep it on top (remembered across restarts). Clicking **×** hides CandyKit to the tray.
+- **Window & pin**: the main window is `900 × 580` (it gets shorter when the work area is under 596 px tall) with a topbar **Pin** button to keep it on top (remembered across restarts). Clicking **×** hides CandyKit to the tray.
 - Only one GUI instance runs per Windows session, even if launched from another copy of the EXE.
 - Enable **Start at sign-in** in **Settings** if needed. If you later move the EXE, running it from the new location automatically repairs its startup path.
 - Startup flags: `--minimized` starts hidden in the tray; `--delay=N` delays initialization by up to 60 seconds.
-- **Sidebar**: 9 pages — **Overview**; **Efficiency**: **Power**, **Automatic Tasks**; **Appearance**: **Day/Night**, **Screen HUD**; **System**: **Startup**, **Context Menu**, **Project Updates**; and **Settings** pinned at the bottom. Badges on Startup, Context Menu, and Project Updates show pending changes or available updates.
-- **Shortcuts**: `Ctrl+1` … `Ctrl+9` open the pages in sidebar order (`Ctrl+8` Project Updates, `Ctrl+9` Settings); `Ctrl+Z` undoes the last deletion within 6 seconds.
+- **Sidebar**: 11 built-in pages — **Overview**; **Efficiency**: **Power**, **Automatic Tasks**; **Appearance**: **Day/Night**, **Screen HUD**; **System**: **Startup**, **Context Menu**, **AI Quota** (hidden while off), **Project Updates**, **Hosts Manager**; and **Settings** pinned at the bottom. Badges on Startup, Context Menu, Project Updates, and Hosts Manager show pending changes or available updates.
+- **Shortcuts**: `Ctrl+1` … `Ctrl+9` / `Ctrl+0` open the first 10 pages in sidebar order, and `Ctrl+,` opens Settings; `Ctrl+Z` undoes the last deletion within 6 seconds.
 
 ---
 
@@ -102,7 +103,7 @@ Scans Windows Explorer context-menu entries in the background as strictly read-o
 - Automatically resolves localized display names and crisp app icons (monochrome light/dark glyphs get a contrasting backdrop so they stay legible in both themes).
 - Filter by 8 general locations (All scenes / Files / Folders / Folder area / Desktop / All objects / Drives / This PC/Bin), or pick **By extension…** to scan any file type on demand (includes `.pdf`, `.zip`, `.jpg`, `.mp4`, `.txt`, and `.docx` presets; editing a shared `ProgID` or `PerceivedType` shows a scope warning in the detail drawer).
 - Narrow results further with source/status chips (All items / 3rd-party / Win11 Modern on Win11 / Disabled / Broken) and keyword search.
-- Click any row to open the right detail drawer to change visibility (**Normal** / **Shift+Click** / **Disabled**), customize the display title, open the target file location or jump straight to its registry key, or restore defaults.
+- Click any row to open the right detail drawer to change visibility (**Normal** / **Shift+Right-click** / **Disabled**), customize the display title, open the target file location or jump straight to its registry key, or restore defaults.
 - Current-user (HKCU) and shell-extension block changes apply immediately without UAC; system-wide (HKLM) edits queue for a single elevated batch write, with a refresh banner when File Explorer needs to reload. **Restore (N)** appears in the toolbar whenever session changes exist.
 - Third-party classic items and shell-extension references also support permanent **Delete** behind a confirmation dialog; built-in Windows items and Win11 Modern items remain protected and can only be disabled non-destructively.
 
@@ -177,14 +178,14 @@ Use `"%1"` (equivalent to `%L` / `%V`) for one path, or `%*` for all paths with 
 
 The **Project Updates** page tracks updates across **GitHub repositories**, **global npm / pnpm packages**, and **Agent Skills** (`.agents\.skill-lock.json`). The list is saved in `data\monitor\repo_monitor.json` inside the data folder.
 
-- **Add Project (single unified drawer)** opens with two top-level modes — **Scan Local** and **Add Manually** (no nested modal overlays):
-  - **Scan Local** lists detected **Skills & Plugins** (`.agents\.skill-lock.json` GitHub skills + aggregated Well-Known suites, plus `.gemini`, `.claude`, `.codex`, `.opencode`, `.cursor`), **npm Global** packages (`.npmrc` prefix, `%APPDATA%\npm\node_modules`, `%LOCALAPPDATA%\pnpm\global`, Volta), and **Installed Apps** (Windows Uninstall registry) in one searchable, grouped view for one-click batch import.
+- **Add Project** opens a right drawer with two modes — **Scan Local** and **Add Manually**:
+  - **Scan Local** lists detected **Skills & Plugins** (`.agents\.skill-lock.json` GitHub skills + aggregated Well-Known suites, plus `.gemini`, `.claude`, `.codex`, `.opencode`, `.cursor`), **npm Global** packages (`.npmrc` prefix, `%APPDATA%\npm\node_modules`, `%LOCALAPPDATA%\pnpm\global`, Volta), and **Installed Apps** (Windows Uninstall registry) in one searchable, grouped view for batch import.
   - **Add Manually** lets you pick **GitHub Repo** or **npm Package** first, then optionally bind a local EXE or folder (or choose **Watch Version Only**). GitHub repos also support **Include pre-releases**, **Track branch commits when no releases exist**, and manual version overrides.
-- **List**: filter by All / Updates / Up to Date / Issues, search by name, repo, npm package, or skill, and pin items. The **All** view groups items into **Pinned**, **Updates available** (with a quick **Update All Skills** action when 2+ skills have updates), **Needs attention**, and **Up to Date** (or **No updates** when pending/watch-only items are present). Updatable npm and Skill rows offer a direct **Update** button; returning focus to the CandyKit window automatically re-reads local manifests with zero network traffic to clear updated badges.
-- **Details**: action-first layout — version summary and primary update/download actions sit at the top (**Run Update in Terminal** with whitelisted `npm install -g` / `pnpm add -g` / `npx -y skills update` commands + one-click copy for npm/Skills; Windows-prioritized downloads for GitHub), followed by release notes, recent commits, or Well-Known suite skill lists, with local path and Skill fingerprint tucked into a collapsible card at the bottom.
+- **List**: filter by All / Updates / Up to Date / Issues, search by name, repo, npm package, or skill, and pin items. The **All** view groups items into **Pinned**, **Updates available** (with a quick **Update All Skills** action when 2+ skills have updates), **Needs attention**, and **Up to Date** (or **No updates** when pending/watch-only items are present). Updatable npm and Skill rows offer a direct **Update** button; returning focus to the CandyKit window automatically re-reads local manifests (without making network requests) to clear updated badges.
+- **Details**: version summary and primary update/download actions sit at the top (**Run Update in Terminal** with whitelisted `npm install -g` / `pnpm add -g` / `npx -y skills update` commands + copy for npm/Skills; Windows-prioritized downloads for GitHub), followed by release notes, recent commits, or Well-Known suite skill lists, with local path and Skill fingerprint tucked into a collapsible card at the bottom.
 - **Feature Settings** (toolbar gear button, split into **General** and **GitHub Network** tabs):
-  - **General**: check automatically on open (when last check was 5+ minutes ago), background check interval (Manual / 1h / 3h / 6h / 12h / Daily), tray notifications (with test button), and download folder management.
-  - **GitHub Network**: optional GitHub PAT (encrypted with Windows DPAPI, raises quota from 60 to 5,000 req/hr; `304 Not Modified` ETag responses don't count) and **Download Acceleration** (with one-click **Speed Test** and a collapsible mirror node list).
+  - **General**: check automatically on open (when last check was 5+ minutes ago), background check interval (Manual / 1h / 3h / 6h / 12h / Daily; default every 6 hours), tray notifications (with test button), and download folder management.
+  - **GitHub Network**: optional GitHub PAT (encrypted with Windows DPAPI, sent only to `api.github.com`, never written to `config.toml` or logs; raises quota from 60 to 5,000 req/hr; `304 Not Modified` ETag responses don't count) and **Download Acceleration** (with **Speed Test** and a collapsible mirror node list).
 
 ### Download Acceleration
 
@@ -206,6 +207,18 @@ Manage the Windows `hosts` file (`%SystemRoot%\System32\drivers\etc\hosts`) with
 - **Batched one-shot UAC apply:** Toggling switches and editing rules stays in draft until you apply once via the bottom bar, preserving the original file encoding/line endings and flushing the Windows DNS cache automatically. You can optionally choose **Grant direct write for current user** on the single `hosts` file (reversible anytime under **Hosts Settings**).
 - **Safety and recovery:** Captures a permanent **System Original Backup** before first use, pinned at the top of the **History** drawer (with **Clear custom rules** and **Restore original** actions). Rolling snapshots are saved automatically after each apply, and deleted profiles move to **Trash** alongside a 4.5-second undo toast.
 - **In-place tray toggle:** When at least one custom profile exists, the tray menu shows a **Hosts Manager ›** row that drills into the profile checklist inside the same tray window.
+
+---
+
+## AI Quota
+
+Off by default (makes no network calls and stays hidden from Home and the tray while off). Enable it in **Settings** or on the page to track remaining subscription quotas, reset countdowns, today's local usage, and API balances across your AI coding tools.
+
+- **Supported sources**:
+  - **Antigravity**: queries the official local `agy usage --json` CLI first and falls back to the running desktop app's local RPC (`127.0.0.1`), showing remaining quota and reset countdowns by model group.
+  - **Claude / Codex / GitHub Copilot**: reads existing local CLI credentials and session logs strictly read-only to query official quotas and today's usage; never modifies files or reads browser cookies.
+  - **OpenRouter / DeepSeek**: optionally store an API key (encrypted per-user via Windows DPAPI, never written to `config.toml` or logs) to check account balance.
+- **Surfaces & refresh**: when enabled, shows a summary card on **Overview** and an **AI Quota ›** subview in the tray menu; supports 15m / 30m / on-open-or-manual refresh (with a 5-minute open cooldown) and automatic backoff on HTTP 429 while keeping cached snapshots visible.
 
 ---
 
@@ -254,7 +267,7 @@ The **Screen HUD** page is split into two sub-tabs — **Keyboard** and **Mouse*
 
 ## Self-Update
 
-- When enabled in **Settings**, opening the window checks GitHub Releases quietly in the background (**up-to-date results cache for 12 hours; failed checks retry after 10 minutes**).
+- When enabled in **Settings**, opening the window checks GitHub Releases quietly in the background (up-to-date results cache for 12 hours; failed checks retry after 10 minutes).
 - **Check for Updates** in the tray menu and **Settings → About & Updates** runs an explicit check and opens the update confirmation dialog when a newer version is available.
 - After confirmation, the update downloads, verifies with SHA-256, installs, and restarts the app. The `update/` staging folder beside the EXE is reclaimed automatically after a successful upgrade (any non-updater files inside are left untouched).
 - With [Download Acceleration](#download-acceleration) on, the EXE may come through a mirror, but `SHA256SUMS.txt` is always fetched directly from github.com and the EXE must match its SHA-256 before it replaces the running copy.
@@ -282,6 +295,8 @@ All user data lives in **`%LOCALAPPDATA%\CandyKit`**. For portable use, put an e
 | `state.json` | Runtime task checkpoints and window pin state |
 | `data\monitor\repo_monitor.json` | Project Updates list |
 | `data\github\` | DPAPI-encrypted GitHub PAT and the verified username (only if set) |
+| `hosts\` | Hosts profiles, original system backup, rolling history snapshots, and trash |
+| `agent_usage.json`, `agent_*.dpapi` | Cached AI Quota snapshots and DPAPI-encrypted OpenRouter / DeepSeek API keys (only if enabled/set) |
 | `app.log`, `app.log.1` | Optional rotating diagnostic logs (only when logging is enabled) |
 | `update/` *(beside the EXE)* | Self-update staging, cleaned up automatically after upgrade |
 
@@ -309,6 +324,7 @@ Run from a terminal (`help` lists all options). Tray-state commands require a ru
 | `nosleep on\|off\|toggle\|status` | Control Stay Awake; add `--screen` to also keep the display on; `on --for <n>[m\|h\|s]` arms timed Stay Awake (bare numbers = minutes) |
 | `monitor on\|off\|toggle\|status` | Control Idle Monitoring |
 | `hosts list\|show\|on\|off\|toggle\|use\|refresh [name]` | List, toggle, or refresh Hosts profiles and apply to system `hosts` |
+| `agents [--json] [--refresh]` | Show cached AI Quota snapshots (`--refresh` queries providers; `--json` prints JSON) |
 | `config:reload` | Reload `config.toml` |
 | `autostart enable\|disable\|status` | Manage login startup |
 | `lock`, `sleep`, `hibernate`, `shutdown`, `restart`, `logoff` | Run a Windows action immediately |

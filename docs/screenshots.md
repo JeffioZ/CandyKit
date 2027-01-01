@@ -1,8 +1,8 @@
 # Screenshots / 界面截图
 
-CandyKit has 9 sidebar pages across 5 UI languages (`English`, `简体中文`, `繁體中文`, `日本語`, `한국어`). This gallery shows all 9 pages in light and dark themes for every language. Click any image to view full resolution.
+CandyKit supports 5 UI languages (`English`, `简体中文`, `繁體中文`, `日本語`, `한국어`). This gallery shows 9 core pages in light and dark themes for every language (recently added Hosts Manager and optional AI Quota pages are not yet pictured). Click any image to view full resolution.
 
-CandyKit 侧栏共有 9 个页面，支持 5 种界面语言（`English`、`简体中文`、`繁體中文`、`日本語`、`한국어`）。此处提供全部 5 种语言 × 9 个页面的浅色与深色对照图，点击图片可查看大图。
+CandyKit 支持 5 种界面语言（`English`、`简体中文`、`繁體中文`、`日本語`、`한국어`）。此处提供全部 5 种语言 × 9 个主要页面的浅色与深色对照图（近期新增的 Hosts 管理与可选 AI 额度页尚未补图），点击图片可查看大图。
 
 [English](#english) · [简体中文](#简体中文) · [繁體中文](#繁體中文) · [日本語](#日本語) · [한국어](#한국어)
 
@@ -70,7 +70,7 @@ Startup apps, scheduled tasks, and Windows services, with admin changes applied 
 
 ### Project Updates
 
-GitHub release and commit tracking for local apps, folders, and repositories, with release notes, asset downloads, and download acceleration settings.
+GitHub release/commit, global npm/pnpm package, and Agent Skill tracking with release notes, asset downloads, terminal updates, and download acceleration settings.
 
 | Light | Dark |
 | :---: | :---: |
@@ -148,7 +148,7 @@ Windows 资源管理器菜单管理（支持 Win11 新菜单与经典菜单）�
 
 ### 项目更新
 
-为本地软件、项目目录和 GitHub 仓库跟踪 Release 与提交，可查看更新说明、下载安装文件并设置下载加速。
+统一跟踪 GitHub Release/提交、npm/pnpm 全局包与 Agent Skill，可查看更新说明、下载安装文件或终端更新，并设置下载加速。
 
 | 浅色 | 深色 |
 | :---: | :---: |

@@ -13,11 +13,15 @@ const MAX_DOH_JSON_BYTES: usize = 256 * 1024;
 pub fn fetch_remote_hosts(url: &str) -> Result<String, String> {
     let trimmed = url.trim();
     if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
-        return Err("URL must start with http:// or https://".into());
+        return Err(crate::t_pub(candykit_core::i18n::MsgKey::HostsErrUrlScheme));
     }
     let timeouts: Timeouts = (8_000, 10_000, 10_000, 15_000);
-    let resp = http_get(trimmed, timeouts, MAX_REMOTE_HOSTS_BYTES)
-        .map_err(|e| format!("fetch failed: {e}"))?;
+    let resp = http_get(trimmed, timeouts, MAX_REMOTE_HOSTS_BYTES).map_err(|e| {
+        crate::t_args(
+            candykit_core::i18n::MsgKey::HostsErrFetch,
+            &[&e.to_string()],
+        )
+    })?;
     if resp.status < 200 || resp.status >= 300 {
         return Err(format!("HTTP {}", resp.status));
     }
@@ -106,11 +110,18 @@ fn query_single_doh(
     if resp.status < 200 || resp.status >= 300 {
         return Err(format!("HTTP {}", resp.status));
     }
-    let val: candypack::Value =
-        candypack::json::from_slice(&resp.body).map_err(|e| format!("invalid DoH JSON: {e}"))?;
+    let val: candypack::Value = candypack::json::from_slice(&resp.body).map_err(|e| {
+        crate::t_args(
+            candykit_core::i18n::MsgKey::HostsErrDohJson,
+            &[&e.to_string()],
+        )
+    })?;
     let status = val.get("Status").and_then(|v| v.as_i64()).unwrap_or(-1);
     if status != 0 {
-        return Err(format!("DNS status {status}"));
+        return Err(crate::t_args(
+            candykit_core::i18n::MsgKey::HostsErrDnsStatus,
+            &[&status.to_string()],
+        ));
     }
     if let Some(answers) = val.get("Answer").and_then(|v| v.as_array()) {
         for ans in answers {
@@ -125,5 +136,5 @@ fn query_single_doh(
             }
         }
     }
-    Err("no IPv4 A record".into())
+    Err(crate::t_pub(candykit_core::i18n::MsgKey::HostsErrNoIpv4))
 }

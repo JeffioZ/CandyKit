@@ -676,7 +676,9 @@ fn verify_embedded_signature(path: &str) -> bool {
 pub fn open_file_location(target_path: &str) -> Result<(), String> {
     let p = Path::new(target_path);
     if !p.exists() {
-        return Err("Target file does not exist".into());
+        return Err(crate::t_pub(
+            candykit_core::i18n::MsgKey::CtxmErrTargetMissing,
+        ));
     }
     let arg = format!("/select,\"{}\"", target_path);
     std::process::Command::new("explorer.exe")
@@ -688,7 +690,9 @@ pub fn open_file_location(target_path: &str) -> Result<(), String> {
 
 pub fn open_registry_key(reg_path: &str) -> Result<(), String> {
     if reg_path.is_empty() {
-        return Err("Registry path unavailable".into());
+        return Err(crate::t_pub(
+            candykit_core::i18n::MsgKey::CtxmErrRegUnavailable,
+        ));
     }
     // Strip trailing value name if it's a Run value path so regedit lands on the key.
     let key_only = reg_path

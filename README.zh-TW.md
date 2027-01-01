@@ -12,7 +12,7 @@
 
 <p><strong>輕量級原生 Windows 桌面效率與電源自動化工具，單一 EXE 即可使用。</strong></p>
 
-<p>防止電腦在工作期間自動睡眠，在鍵鼠真實閒置後執行電源動作，<br>定時或依日出日落切換 Windows 晝夜主題，依條件執行自動任務，管理啟動項與右鍵選單，<br>追蹤 GitHub 專案更新，並提供鍵盤與滑鼠螢幕提示。</p>
+<p>防止電腦在工作期間自動睡眠，在鍵鼠真實閒置後執行電源動作，<br>定時或依日出日落切換 Windows 晝夜主題，依條件執行自動任務，管理啟動項、右鍵選單與 Hosts，<br>追蹤 GitHub、npm 與 Agent Skill 更新，並提供鍵盤與滑鼠螢幕提示。</p>
 
 <p>
   <a href="https://github.com/JeffioZ/CandyKit/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/JeffioZ/CandyKit?display_name=tag&amp;sort=semver&amp;style=flat&amp;color=2658D6"></a>
@@ -31,9 +31,9 @@
 
 > [!NOTE]
 > **v4.0：啟動管理、專案更新與分區設定檔**
-> - **新增頁面**：**啟動管理**可管理開機自啟、排程工作與系統服務；**專案更新**可追蹤本機軟體、專案目錄或 GitHub 倉庫的 Release 與提交，並直接下載新版檔案。主視窗調整為 `860 × 540`，側欄共 9 個頁面。
+> - **新增頁面**：**啟動管理**可管理開機自啟、排程工作與系統服務；**專案更新**可追蹤本機軟體、專案目錄或 GitHub 倉庫的 Release 與提交，並直接下載新版檔案（後續版本進一步新增了 **Hosts 管理**、可選 **AI 額度**，以及 npm / Agent Skill 更新追蹤）。主視窗為 `860 × 540`。
 > - **從 v3.x 升級**：替換 EXE 後執行即可。v3 的扁平 `config.toml` 會一次性遷移為 v4 分區格式，原檔案備份為 `config.v3.bak`。
-> - **原 IdleTrigger**：v3.0 起更名為 CandyKit（與行動端專案 CandyTick 共用圖示與配色）。v4 不再遷移 IdleTrigger 時期的資料目錄，也不再辨識其執行執行個體；如需保留 IdleTrigger 設定，請先執行一次 v3.x 版本再升級。
+> - **原 IdleTrigger**：v3.0 起更名為 CandyKit（與行動端專案 CandyTick 共用圖示與配色）。v4 不再遷移 IdleTrigger 時期的資料目錄，也不再辨識其運作中的執行個體；如需保留 IdleTrigger 設定，請先執行一次 v3.x 版本再升級。
 
 ## 🖥️ 介面預覽
 
@@ -86,10 +86,10 @@
 | 🔁&nbsp;**自動任務** | 依處理程序、排程、鎖定/解鎖、睡眠喚醒或低電量自動控制電源與系統動作，提供多組內建範本與抽屜式處理程序選擇器。 |
 | 📂&nbsp;**右鍵選單** | 唯讀掃描並管理 Win11 新選單、傳統項目、COM 擴充與依副檔名查詢；提供獨立的 **新增選單** 與 **傳送到** 分頁（支援恢復系統預設），內建複製路徑、雜湊、解除封鎖、目錄樹等 11 項增強與自訂規則（見[英文指南](docs/user-guide.md#explorer-context-menu) / [簡中指南](docs/user-guide.zh-CN.md#右键菜单)）。 |
 | ⌨️&nbsp;**螢幕 HUD** | **鍵盤提示**（鎖定鍵浮卡與可選按鍵提示，支援 4 套樣式、9 宮格停靠與密碼欄自動靜默）與 **滑鼠提示**（跨多螢幕「尋找滑鼠」聚光燈，雙擊左 Ctrl 或晃動滑鼠即可定位游標）。 |
-| 🚀&nbsp;**啟動管理** | 啟用、停用、新增或刪除開機自啟項（登錄 Run 機碼、啟動資料夾、市集應用程式），管理排程工作，啟動/停止系統服務或修改啟動類型；需要系統管理員權限的變更會先暫存，再透過一次 UAC 確認統一套用。 |
-| ✨&nbsp;**AI&nbsp;額度** | 預設關閉；唯讀本機 CLI 憑證或透過 DPAPI 加密儲存 API Key，檢視 Antigravity（`agy` CLI / 桌面端）、Claude、Codex、Copilot、OpenRouter 與 DeepSeek 的剩餘額度、重設倒數與今日用量，啟用後同步顯示於首頁與系統匣選單。 |
-| 📦&nbsp;**專案更新** | 為本機 EXE、專案目錄或僅關注的倉庫追蹤 GitHub Release 與提交，檢視更新說明並直接下載 Windows 安裝檔；可批次匯入已安裝軟體與 AI 外掛，發現新版時系統匣通知。 |
-| 🌐&nbsp;**Hosts&nbsp;管理** | 支援本機規則、遠端 URL 訂閱與公共 DoH 網域解析，提供環境互斥與規則疊加、合併即時預覽、IPv4/IPv6 獨立去重、歷史快照、資源回收筒、暫存後一次 UAC 提權寫入（可選單檔免提權授權）與原位系統匣快捷切換，寫入後自動重新整理 DNS 快取。 |
+| 🚀&nbsp;**啟動管理** | 啟用、停用、新增或刪除開機自啟項（登錄 Run 機碼、啟動資料夾、市集應用程式），管理排程工作，啟動/停止系統服務或修改啟動類型；需要系統管理員權限的變更會先暫存，再透過一次 UAC 確認統一套用（見[英文指南](docs/user-guide.md#startup-management) / [簡中指南](docs/user-guide.zh-CN.md#启动管理)）。 |
+| ✨&nbsp;**AI&nbsp;額度** | 預設關閉；唯讀本機 CLI 憑證或透過 DPAPI 加密儲存 API Key，檢視 Antigravity（`agy` CLI / 桌面端）、Claude、Codex、Copilot、OpenRouter 與 DeepSeek 的剩餘額度、重設倒數、今日本機用量與 API 餘額，啟用後同步顯示於首頁與系統匣選單（見[英文指南](docs/user-guide.md#ai-quota) / [簡中指南](docs/user-guide.zh-CN.md#ai-额度)）。 |
+| 📦&nbsp;**專案更新** | 統一追蹤 GitHub Release/提交、npm/pnpm 全域套件與 Agent Skill（`.agents\.skill-lock.json`），支援本機掃描批次匯入、直接下載 Windows 安裝檔或終端更新，並在發現新版時系統匣通知（見[英文指南](docs/user-guide.md#project-updates) / [簡中指南](docs/user-guide.zh-CN.md#项目更新)）。 |
+| 🌐&nbsp;**Hosts&nbsp;管理** | 管理本機規則、遠端 URL 訂閱與公共 DoH 網域解析，支援環境互斥、規則疊加、合併即時預覽與 IPv4/IPv6 獨立去重。變更先暫存，確認後一次 UAC 寫入並自動重新整理 DNS 快取（可選單檔免 UAC 授權），附帶歷史快照、資源回收筒與系統匣原位切換（見[英文指南](docs/user-guide.md#hosts-manager) / [簡中指南](docs/user-guide.zh-CN.md#hosts-管理)）。 |
 | 🔄&nbsp;**自動更新** | 支援背景靜默檢查與手動檢查，確認後自動下載、完成 SHA-256 校驗並重新啟動更新；可選透過 HTTPS 鏡像加速下載。 |
 
 **輕量免安裝：** CandyKit 以 Rust 與 [`cpui`](https://github.com/DEEIX-AI/cpui) 撰寫，為免安裝單一執行檔。介面支援 5 種語言（`English`、`简体中文`、`繁體中文`、`日本語`、`한국어`），僅使用 Windows 系統字型，不需要安裝程式、背景服務、WebView、模擬輸入或額外執行階段。所有設定以可讀的 TOML 檔案保存在 `%LOCALAPPDATA%\CandyKit`（可攜模式下為 EXE 旁的 `data` 目錄）。
@@ -108,8 +108,8 @@
 
 | 文件 | 說明 |
 | --- | --- |
-| 📖&nbsp;[使用指南（English）](docs/user-guide.md) / [简体中文](docs/user-guide.zh-CN.md) | 功能說明、自動任務、啟動管理、右鍵選單、專案更新、螢幕 HUD 與命令列用法 |
-| 📝&nbsp;[設定參考](CandyKit.example.toml) | 完整 TOML 欄位說明 |
+| 📖&nbsp;[使用指南（English）](docs/user-guide.md) / [简体中文](docs/user-guide.zh-CN.md) | 功能說明、自動任務、啟動管理、右鍵選單、專案更新、Hosts 管理、AI 額度、螢幕 HUD 與命令列用法 |
+| 📝&nbsp;[設定參考](CandyKit.example.toml) | 完整 TOML 欄位與列舉值參考（簡體中文註解） |
 | 🎨&nbsp;[設計規範](DESIGN.md) | CandyKit 礦鈷色階、版面與動效體系 |
 | 🛠️&nbsp;[開發指南](docs/development.md) | 架構說明、建置驗證與診斷開關 |
 | 🔒&nbsp;[隱私說明](docs/privacy.md) | 全部聯網行為與留在本機的資料 |
