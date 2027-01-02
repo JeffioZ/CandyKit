@@ -449,10 +449,19 @@ fn run_agents_cli(args: &[String]) -> i32 {
     }
 
     if cfg.hide_accounts {
-        for snap in store.snapshots.values_mut() {
+        let old = std::mem::take(&mut store.snapshots);
+        for mut snap in old.into_values() {
             if !snap.account.is_empty() {
                 snap.account = candykit_core::agent_usage::mask_account(&snap.account);
             }
+            let base_key = snap.store_key();
+            let mut key = base_key.clone();
+            let mut idx = 2usize;
+            while store.snapshots.contains_key(&key) {
+                key = format!("{base_key}#{idx}");
+                idx += 1;
+            }
+            store.snapshots.insert(key, snap);
         }
     }
 
@@ -473,11 +482,22 @@ fn run_agents_cli(args: &[String]) -> i32 {
             return 0;
         }
         let now = crate::agent_usage::logs::now_unix_secs();
+        let mut counts_by_id = std::collections::HashMap::new();
+        for snap in store.snapshots.values() {
+            *counts_by_id.entry(snap.id).or_insert(0usize) += 1;
+        }
         for snap in store.snapshots.values() {
             let plan = if snap.plan.is_empty() {
                 String::new()
             } else {
                 format!(" ({})", snap.plan)
+            };
+            let acct = if !snap.account.is_empty()
+                && counts_by_id.get(&snap.id).copied().unwrap_or(0) > 1
+            {
+                format!(" [{}]", snap.account)
+            } else {
+                String::new()
             };
             let wins: Vec<String> = snap
                 .windows
@@ -497,12 +517,19 @@ fn run_agents_cli(args: &[String]) -> i32 {
                 .collect();
             let summary = if wins.is_empty() {
                 snap.error_message
-                    .clone()
+                    .as_deref()
+                    .map(crate::ui::pages::agents::localize_error)
                     .unwrap_or_else(|| format!("{:?}", snap.status))
             } else {
                 wins.join(" | ")
             };
-            console_println(&format!("{}{}: {}", snap.id.display_name(), plan, summary));
+            console_println(&format!(
+                "{}{}{}: {}",
+                snap.id.display_name(),
+                plan,
+                acct,
+                summary
+            ));
         }
         0
     }

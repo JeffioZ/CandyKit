@@ -38,6 +38,11 @@ use crate::ui::widgets::{
 use crate::{t_args, t_pub};
 
 pub(crate) const SLOT_STARTUP_SCAN: &str = "startup.scan";
+
+pub(crate) fn clear_frame_caches() {
+    apps_tab::clear_frame_cache();
+    tasks_tab::clear_frame_cache();
+}
 pub(crate) const SLOT_STARTUP_OP: &str = "startup.op";
 
 pub(crate) fn start_async_scan(state: &mut UiState, show_toast: bool) {

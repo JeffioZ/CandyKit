@@ -437,6 +437,9 @@ pub const COMMON_ALIASES: &[FriendlyAlias] = &[
 #[inline]
 fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
     let nb = needle.as_bytes();
+    if nb.is_empty() {
+        return true;
+    }
     haystack
         .as_bytes()
         .windows(nb.len())

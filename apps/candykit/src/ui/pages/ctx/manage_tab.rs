@@ -1,4 +1,149 @@
 use super::*;
+use std::cell::RefCell;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
+#[derive(Default)]
+struct ManageFilterCache {
+    valid: bool,
+    items_version: u64,
+    is_by_ext: bool,
+    ext_len: usize,
+    ext_scanned_for: String,
+    scene: Option<SceneFilter>,
+    view_filter: Option<CtxViewFilter>,
+    query: String,
+    pending_hash: u64,
+    scoped_len: usize,
+    third_cnt: usize,
+    modern_cnt: usize,
+    disabled_cnt: usize,
+    broken_cnt: usize,
+    filtered: Vec<usize>,
+}
+
+thread_local! {
+    static MANAGE_FILTER_CACHE: RefCell<ManageFilterCache> =
+        RefCell::new(ManageFilterCache::default());
+}
+
+pub(super) fn clear_frame_cache() {
+    MANAGE_FILTER_CACHE.with(|cell| {
+        *cell.borrow_mut() = ManageFilterCache::default();
+    });
+}
+
+fn pending_hklm_manage_hash(state: &UiState) -> u64 {
+    let mut h = DefaultHasher::new();
+    state.ctx_mgr.pending_hklm.len().hash(&mut h);
+    for patch in &state.ctx_mgr.pending_hklm {
+        if !patch.is_shell_new {
+            patch.id.hash(&mut h);
+            (patch.mode as u8).hash(&mut h);
+            patch.title.hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+fn ensure_manage_cache(state: &UiState, cache: &mut ManageFilterCache) {
+    let is_by_ext = state.ctx_mgr.scene == SceneFilter::ByExtension;
+    let ext_len = state.ctx_mgr.ext_items.len();
+    let p_hash = pending_hklm_manage_hash(state);
+    if cache.valid
+        && cache.items_version == state.ctx_mgr.items_version
+        && cache.is_by_ext == is_by_ext
+        && (!is_by_ext
+            || (cache.ext_len == ext_len && cache.ext_scanned_for == state.ctx_mgr.ext_scanned_for))
+        && cache.scene == Some(state.ctx_mgr.scene)
+        && cache.view_filter == Some(state.ctx_mgr.view_filter)
+        && cache.query == state.ctx_mgr.query
+        && cache.pending_hash == p_hash
+    {
+        return;
+    }
+
+    let source_items = if is_by_ext {
+        &state.ctx_mgr.ext_items
+    } else {
+        &state.ctx_mgr.items
+    };
+    let q_lower = state.ctx_mgr.query.trim().to_lowercase();
+    let mut scoped_len = 0usize;
+    let mut third_cnt = 0usize;
+    let mut modern_cnt = 0usize;
+    let mut disabled_cnt = 0usize;
+    let mut broken_cnt = 0usize;
+    cache.filtered.clear();
+
+    for (i, item) in source_items.iter().enumerate() {
+        if matches!(item.kind, EntryKind::ShellNew | EntryKind::SendTo) {
+            continue;
+        }
+        if !is_by_ext
+            && state.ctx_mgr.scene != SceneFilter::All
+            && !item.scenes.contains(&state.ctx_mgr.scene)
+        {
+            continue;
+        }
+        let (eff_mode, eff_title, _) = effective_entry_state(item, &state.ctx_mgr.pending_hklm);
+        if !q_lower.is_empty() {
+            let hit = eff_title.to_lowercase().contains(&q_lower)
+                || item.raw_key.to_lowercase().contains(&q_lower)
+                || item.publisher.to_lowercase().contains(&q_lower)
+                || item.pkg_family.to_lowercase().contains(&q_lower)
+                || item.target_path.to_lowercase().contains(&q_lower)
+                || item.reg_path.to_lowercase().contains(&q_lower);
+            if !hit {
+                continue;
+            }
+        }
+        scoped_len += 1;
+        if !item.is_builtin {
+            third_cnt += 1;
+        }
+        if item.kind == EntryKind::Modern {
+            modern_cnt += 1;
+        }
+        if eff_mode == DisplayMode::Disabled {
+            disabled_cnt += 1;
+        }
+        if item.broken {
+            broken_cnt += 1;
+        }
+        let pass_view = match state.ctx_mgr.view_filter {
+            CtxViewFilter::ThirdParty => !item.is_builtin,
+            CtxViewFilter::Modern => item.kind == EntryKind::Modern,
+            CtxViewFilter::Disabled => eff_mode == DisplayMode::Disabled,
+            CtxViewFilter::Broken => item.broken,
+            CtxViewFilter::All => true,
+        };
+        if pass_view {
+            cache.filtered.push(i);
+        }
+    }
+
+    cache.valid = true;
+    cache.items_version = state.ctx_mgr.items_version;
+    cache.is_by_ext = is_by_ext;
+    cache.ext_len = ext_len;
+    cache.ext_scanned_for.clear();
+    if is_by_ext {
+        cache
+            .ext_scanned_for
+            .push_str(&state.ctx_mgr.ext_scanned_for);
+    }
+    cache.scene = Some(state.ctx_mgr.scene);
+    cache.view_filter = Some(state.ctx_mgr.view_filter);
+    cache.query.clear();
+    cache.query.push_str(&state.ctx_mgr.query);
+    cache.pending_hash = p_hash;
+    cache.scoped_len = scoped_len;
+    cache.third_cnt = third_cnt;
+    cache.modern_cnt = modern_cnt;
+    cache.disabled_cnt = disabled_cnt;
+    cache.broken_cnt = broken_cnt;
+}
 
 fn scene_label(scene: SceneFilter) -> String {
     t_pub(scene.label_key())
@@ -114,6 +259,7 @@ pub(super) fn apply_or_queue_entry(
             {
                 slot.mode = next_mode;
                 slot.title = target_title;
+                state.ctx_mgr.items_version = state.ctx_mgr.items_version.wrapping_add(1);
             }
             if need_refresh {
                 state.ctx_mgr.needs_explorer_refresh = true;
@@ -344,80 +490,19 @@ pub(super) fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
         .collect();
 
     let is_by_ext = state.ctx_mgr.scene == SceneFilter::ByExtension;
-    let source_items = if is_by_ext {
-        &state.ctx_mgr.ext_items
-    } else {
-        &state.ctx_mgr.items
-    };
-    let q_lower = state.ctx_mgr.query.trim().to_lowercase();
-    let scoped_indices: Vec<usize> = source_items
-        .iter()
-        .enumerate()
-        .filter(|(_, item)| {
-            // ShellNew and SendTo each have their own dedicated tab.
-            if matches!(item.kind, EntryKind::ShellNew | EntryKind::SendTo) {
-                return false;
-            }
-            if !is_by_ext
-                && state.ctx_mgr.scene != SceneFilter::All
-                && !item.scenes.contains(&state.ctx_mgr.scene)
-            {
-                return false;
-            }
-            let (_eff_mode, eff_title, _) =
-                effective_entry_state(item, &state.ctx_mgr.pending_hklm);
-            if !q_lower.is_empty() {
-                let hit = eff_title.to_lowercase().contains(&q_lower)
-                    || item.raw_key.to_lowercase().contains(&q_lower)
-                    || item.publisher.to_lowercase().contains(&q_lower)
-                    || item.pkg_family.to_lowercase().contains(&q_lower)
-                    || item.target_path.to_lowercase().contains(&q_lower)
-                    || item.reg_path.to_lowercase().contains(&q_lower);
-                if !hit {
-                    return false;
-                }
-            }
-            true
-        })
-        .map(|(i, _)| i)
-        .collect();
-
-    let mut third_cnt = 0usize;
-    let mut modern_cnt = 0usize;
-    let mut disabled_cnt = 0usize;
-    let mut broken_cnt = 0usize;
-    for &i in &scoped_indices {
-        let item = &source_items[i];
-        let (eff_mode, _, _) = effective_entry_state(item, &state.ctx_mgr.pending_hklm);
-        if !item.is_builtin {
-            third_cnt += 1;
-        }
-        if item.kind == EntryKind::Modern {
-            modern_cnt += 1;
-        }
-        if eff_mode == DisplayMode::Disabled {
-            disabled_cnt += 1;
-        }
-        if item.broken {
-            broken_cnt += 1;
-        }
-    }
-
-    let filtered_indices: Vec<usize> = scoped_indices
-        .iter()
-        .copied()
-        .filter(|&i| {
-            let item = &source_items[i];
-            let (eff_mode, _, _) = effective_entry_state(item, &state.ctx_mgr.pending_hklm);
-            match state.ctx_mgr.view_filter {
-                CtxViewFilter::ThirdParty => !item.is_builtin,
-                CtxViewFilter::Modern => item.kind == EntryKind::Modern,
-                CtxViewFilter::Disabled => eff_mode == DisplayMode::Disabled,
-                CtxViewFilter::Broken => item.broken,
-                CtxViewFilter::All => true,
-            }
-        })
-        .collect();
+    let (scoped_len, third_cnt, modern_cnt, disabled_cnt, broken_cnt, filtered_indices) =
+        MANAGE_FILTER_CACHE.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            ensure_manage_cache(state, &mut cache);
+            (
+                cache.scoped_len,
+                cache.third_cnt,
+                cache.modern_cnt,
+                cache.disabled_cnt,
+                cache.broken_cnt,
+                cache.filtered.clone(),
+            )
+        });
 
     ui.row()
         .w_fill()
@@ -500,7 +585,7 @@ pub(super) fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
         .body(|ui| {
             for (pos, &vf) in view_filters.iter().enumerate() {
                 let (cnt, show) = match vf {
-                    CtxViewFilter::All => (scoped_indices.len(), true),
+                    CtxViewFilter::All => (scoped_len, true),
                     CtxViewFilter::ThirdParty => (third_cnt, true),
                     CtxViewFilter::Modern => (modern_cnt, is_win11 && !is_by_ext),
                     CtxViewFilter::Disabled => (
@@ -660,96 +745,103 @@ pub(super) fn render_manage_tab(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut U
                 scenes_txt
             };
 
-            ui.row()
-                .w_fill()
-                .h(Sizing::Fixed(ROW_H))
-                .justify_between()
-                .items_center()
-                .gap(8.0)
-                .pl(3.0)
-                .pr(12.0)
-                .body(|ui| {
-                    let info_resp = ui
-                        .row()
-                        .w(Sizing::FILL)
-                        .items_center()
-                        .gap(10.0)
-                        .px(9.0)
-                        .py(6.0)
-                        .rounded(R_ROW)
-                        .row_interactive(p)
-                        .body_with_response(|ui| {
-                            render_entry_icon_well(ui, p, item, 28.0, 20.0);
-                            ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
-                                ui.row().items_center().gap(6.0).body(|ui| {
+            ui.column().w_fill().h(ROW_H).body(|ui| {
+                if pos > 0 {
+                    row_divider(ui, p);
+                }
+                ui.row()
+                    .w_fill()
+                    .h(Sizing::FILL)
+                    .justify_between()
+                    .items_center()
+                    .gap(8.0)
+                    .pl(3.0)
+                    .pr(12.0)
+                    .body(|ui| {
+                        let info_resp = ui
+                            .row()
+                            .w(Sizing::FILL)
+                            .items_center()
+                            .gap(10.0)
+                            .px(9.0)
+                            .py(6.0)
+                            .rounded(R_ROW)
+                            .row_interactive(p)
+                            .body_with_response(|ui| {
+                                render_entry_icon_well(ui, p, item, 28.0, 20.0);
+                                ui.column().w(Sizing::FILL).gap(2.0).body(|ui| {
+                                    ui.row().items_center().gap(6.0).body(|ui| {
+                                        truncated_text(
+                                            ui,
+                                            &eff_title,
+                                            FS_BODY,
+                                            if eff_mode == DisplayMode::Disabled {
+                                                p.text2
+                                            } else {
+                                                p.text1
+                                            },
+                                            true,
+                                            false,
+                                            18,
+                                        );
+                                        if item.kind == EntryKind::Modern {
+                                            pill_tag(
+                                                ui,
+                                                p,
+                                                crate::t_str(MsgKey::CtxmKindModern),
+                                                TagTone::Primary,
+                                            );
+                                        }
+                                        if item.broken {
+                                            pill_tag(
+                                                ui,
+                                                p,
+                                                crate::t_str(MsgKey::CtxmBrokenBadge),
+                                                TagTone::Warning,
+                                            );
+                                        }
+                                        if eff_mode == DisplayMode::ShiftOnly {
+                                            pill_tag(
+                                                ui,
+                                                p,
+                                                crate::t_str(MsgKey::CtxmShiftBadge),
+                                                TagTone::Primary,
+                                            );
+                                        }
+                                        if is_queued {
+                                            pill_tag(
+                                                ui,
+                                                p,
+                                                crate::t_str(MsgKey::CtxmQueuedBadge),
+                                                TagTone::Warning,
+                                            );
+                                        }
+                                    });
                                     truncated_text(
-                                        ui,
-                                        &eff_title,
-                                        FS_BODY,
-                                        if eff_mode == DisplayMode::Disabled {
-                                            p.text2
-                                        } else {
-                                            p.text1
-                                        },
-                                        true,
-                                        false,
-                                        18,
+                                        ui, &sub_line, FS_SUB, p.text2, false, false, 24,
                                     );
-                                    if item.kind == EntryKind::Modern {
-                                        pill_tag(
-                                            ui,
-                                            p,
-                                            crate::t_str(MsgKey::CtxmKindModern),
-                                            TagTone::Primary,
-                                        );
-                                    }
-                                    if item.broken {
-                                        pill_tag(
-                                            ui,
-                                            p,
-                                            crate::t_str(MsgKey::CtxmBrokenBadge),
-                                            TagTone::Warning,
-                                        );
-                                    }
-                                    if eff_mode == DisplayMode::ShiftOnly {
-                                        pill_tag(
-                                            ui,
-                                            p,
-                                            crate::t_str(MsgKey::CtxmShiftBadge),
-                                            TagTone::Primary,
-                                        );
-                                    }
-                                    if is_queued {
-                                        pill_tag(
-                                            ui,
-                                            p,
-                                            crate::t_str(MsgKey::CtxmQueuedBadge),
-                                            TagTone::Warning,
-                                        );
-                                    }
                                 });
-                                truncated_text(ui, &sub_line, FS_SUB, p.text2, false, false, 24);
                             });
-                        });
-                    if info_resp.clicked() {
-                        to_open = Some((item.id.clone(), eff_title.clone()));
-                    }
+                        if info_resp.clicked() {
+                            to_open = Some((item.id.clone(), eff_title.clone()));
+                        }
 
-                    vertical_row_divider(ui, p);
-                    let mut on = eff_mode != DisplayMode::Disabled;
-                    let mut sw_changed = false;
-                    ui.row().disabled(state.ctx_mgr.op_busy).body(|ui| {
-                        sw_changed = ui.switch(&mut on, "").min_h(28.0).changed();
+                        vertical_row_divider(ui, p);
+                        let mut on = eff_mode != DisplayMode::Disabled;
+                        let mut sw_changed = false;
+                        ui.row().disabled(state.ctx_mgr.op_busy).body(|ui| {
+                            sw_changed = ui.switch(&mut on, "").min_h(28.0).changed();
+                        });
+                        if sw_changed && !state.ctx_mgr.op_busy {
+                            let next_mode = if on {
+                                DisplayMode::Normal
+                            } else {
+                                DisplayMode::Disabled
+                            };
+                            to_toggle = Some((item.id.clone(), next_mode));
+                        }
                     });
-                    if sw_changed && !state.ctx_mgr.op_busy {
-                        let next_mode = if on {
-                            DisplayMode::Normal
-                        } else {
-                            DisplayMode::Disabled
-                        };
-                        to_toggle = Some((item.id.clone(), next_mode));
-                    }
-                });
+            });
         },
     );
 

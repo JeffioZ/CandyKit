@@ -166,6 +166,10 @@ fn run_overdue_sync(
 
     let outcomes = service::check_all_repos(overdue, store.snapshots.clone(), token);
     if outcomes.is_empty() {
+        if local_changed {
+            let _ = service::save_store(&store);
+            return Some(store);
+        }
         return None;
     }
 

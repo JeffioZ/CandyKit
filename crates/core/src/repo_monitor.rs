@@ -1263,7 +1263,7 @@ pub fn compute_status(repo: &TrackedRepo, snap: Option<&RepoSnapshot>) -> Monito
         return match repo.skill_protocol {
             SkillProtocol::WellKnownSuite => {
                 if snap.suite_skills.is_empty() {
-                    MonitorStatus::UpToDate
+                    MonitorStatus::Uncomparable
                 } else if snap.suite_skills.iter().any(|s| s.updated) {
                     MonitorStatus::UpdateAvailable
                 } else {

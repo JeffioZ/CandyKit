@@ -232,11 +232,14 @@ fn open_get_request(
         } else {
             WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP
         };
-        let _ = WinHttpSetOption(
+        let redirect_res = WinHttpSetOption(
             Some(request.0),
             WINHTTP_OPTION_REDIRECT_POLICY,
             Some(&redirect_policy.to_ne_bytes()),
         );
+        if has_auth {
+            redirect_res.map_err(|error| NetError::Network(error.to_string()))?;
+        }
         for (name, value) in headers {
             if name.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0'))
                 || value.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0'))
@@ -409,6 +412,9 @@ pub fn http_post_loopback_json(
     timeouts: Timeouts,
     max_bytes: usize,
 ) -> Result<HttpResponse, NetError> {
+    if port == 0 {
+        return Err(NetError::Network("invalid loopback port 0".into()));
+    }
     let session = loopback_session()?;
     let norm_path = if path.starts_with('/') {
         path.to_string()
@@ -445,11 +451,12 @@ pub fn http_post_loopback_json(
         WinHttpSetTimeouts(request.0, timeouts.0, timeouts.1, timeouts.2, timeouts.3)
             .map_err(|error| NetError::Network(error.to_string()))?;
         let redirect_policy: u32 = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-        let _ = WinHttpSetOption(
+        WinHttpSetOption(
             Some(request.0),
             WINHTTP_OPTION_REDIRECT_POLICY,
             Some(&redirect_policy.to_ne_bytes()),
-        );
+        )
+        .map_err(|error| NetError::Network(error.to_string()))?;
         if https {
             let sec_flags: u32 = SECURITY_FLAG_IGNORE_UNKNOWN_CA
                 | SECURITY_FLAG_IGNORE_CERT_CN_INVALID

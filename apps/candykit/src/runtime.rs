@@ -10,8 +10,7 @@ use candykit_core::schema::{self, AppConfig};
 
 mod config_state {
     use super::*;
-    pub(crate) static CONFIG_APP: Mutex<Option<AppConfig>> = Mutex::new(None);
-    pub(crate) static CONFIG_SNAPSHOT: Mutex<Option<std::sync::Arc<AppConfig>>> = Mutex::new(None);
+    pub(crate) static CONFIG_APP: Mutex<Option<std::sync::Arc<AppConfig>>> = Mutex::new(None);
     pub(crate) static CONFIG_WRITER: Mutex<()> = Mutex::new(());
     pub(crate) static CONFIG_SOURCE: Mutex<Option<String>> = Mutex::new(None);
     pub(crate) static CONFIG_LOAD_FAILED: AtomicBool = AtomicBool::new(false);
@@ -27,8 +26,7 @@ pub(crate) static CTX_SYNC_BLOCKED: AtomicBool = AtomicBool::new(false);
 pub(crate) static LOG_FILE: Mutex<Option<std::fs::File>> = Mutex::new(None);
 
 fn publish_config_app(app: AppConfig) {
-    *lock(&CONFIG_SNAPSHOT) = Some(std::sync::Arc::new(app.clone()));
-    *lock(&CONFIG_APP) = Some(app);
+    *lock(&CONFIG_APP) = Some(std::sync::Arc::new(app));
 }
 
 /// Serializes consumers that must not run across a configuration publication.
@@ -38,7 +36,7 @@ pub(crate) fn config_writer() -> std::sync::MutexGuard<'static, ()> {
 }
 
 pub(crate) fn config_app() -> Option<AppConfig> {
-    lock(&CONFIG_APP).clone()
+    lock(&CONFIG_APP).as_deref().cloned()
 }
 
 pub(crate) fn config_path() -> Option<PathBuf> {
@@ -108,25 +106,14 @@ pub(crate) fn catch_and_log(_name: &str, body: impl FnOnce()) -> bool {
 /// Returns an O(1) reference-counted snapshot of the active `AppConfig`,
 /// avoiding per-frame deep clones on UI render paths and keystroke hooks.
 pub(crate) fn cfg_snapshot() -> std::sync::Arc<AppConfig> {
+    let arc = std::sync::Arc::clone(lock(&CONFIG_APP).as_ref().expect("config initialized"));
     #[cfg(feature = "devtools")]
     if crate::devtools::ENABLED.load(Ordering::SeqCst) {
-        let mut runtime = lock(&CONFIG_APP)
-            .as_ref()
-            .expect("config initialized")
-            .clone();
+        let mut runtime = (*arc).clone();
         crate::devtools::apply_idle_test(&mut runtime);
         crate::devtools::apply_config_overrides(&mut runtime);
         return std::sync::Arc::new(runtime);
     }
-    if let Some(arc) = lock(&CONFIG_SNAPSHOT).as_ref() {
-        return std::sync::Arc::clone(arc);
-    }
-    let cloned = lock(&CONFIG_APP)
-        .as_ref()
-        .expect("config initialized")
-        .clone();
-    let arc = std::sync::Arc::new(cloned);
-    *lock(&CONFIG_SNAPSHOT) = Some(std::sync::Arc::clone(&arc));
     arc
 }
 
@@ -134,23 +121,20 @@ pub(crate) fn cfg_map<T>(f: impl FnOnce(&AppConfig) -> T) -> T {
     let guard = lock(&CONFIG_APP);
     #[cfg(feature = "devtools")]
     if crate::devtools::ENABLED.load(Ordering::SeqCst) {
-        let mut runtime = guard.as_ref().expect("config initialized").clone();
+        let mut runtime = guard.as_deref().expect("config initialized").clone();
         drop(guard);
         crate::devtools::apply_idle_test(&mut runtime);
         crate::devtools::apply_config_overrides(&mut runtime);
         return f(&runtime);
     }
-    f(guard.as_ref().expect("config initialized"))
+    f(guard.as_deref().expect("config initialized"))
 }
 
 #[cfg(test)]
 pub(crate) fn cfg_edit<T>(f: impl FnOnce(&mut AppConfig) -> T) -> T {
     let mut guard = lock(&CONFIG_APP);
-    let out = f(guard.as_mut().expect("config initialized"));
-    if let Some(app) = guard.as_ref() {
-        *lock(&CONFIG_SNAPSHOT) = Some(std::sync::Arc::new(app.clone()));
-    }
-    out
+    let arc = guard.as_mut().expect("config initialized");
+    f(std::sync::Arc::make_mut(arc))
 }
 
 pub(crate) fn log_line(msg: &str) {
@@ -267,7 +251,8 @@ pub(crate) fn commit_config(
         return Err(message);
     }
     let mut app_cfg = lock(&CONFIG_APP)
-        .clone()
+        .as_deref()
+        .cloned()
         .ok_or_else(|| crate::t_pub(MsgKey::ConfigUnavailable))?;
     let nosleep_was_on = app_cfg.power.stay_awake;
     edit(&mut app_cfg)?;

@@ -21,6 +21,12 @@ thread_local! {
     static TASKS_FILTER_CACHE: RefCell<TasksFilterCache> = RefCell::new(TasksFilterCache::default());
 }
 
+pub(super) fn clear_frame_cache() {
+    TASKS_FILTER_CACHE.with(|cell| {
+        *cell.borrow_mut() = TasksFilterCache::default();
+    });
+}
+
 fn ensure_tasks_cache(state: &UiState, cache: &mut TasksFilterCache) {
     if cache.valid
         && cache.version == state.startup.snapshot_version

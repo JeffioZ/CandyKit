@@ -160,10 +160,10 @@ impl LocalDetection {
     }
 }
 
-pub(crate) fn detect_local_sources() -> LocalDetection {
+/// Lightweight UI-thread probe (file/DPAPI checks only; skips process/PEB/TCP enumeration).
+pub(crate) fn detect_local_sources_fast() -> LocalDetection {
     LocalDetection {
-        antigravity: find_agy_cli().is_some()
-            || providers::antigravity::has_local_language_server(),
+        antigravity: find_agy_cli().is_some(),
         claude: claude_cred_path().is_some_and(|p| p.is_file()),
         codex: codex_auth_path().is_some_and(|p| p.is_file()),
         copilot: crate::github::load_token().is_some(),
@@ -171,6 +171,14 @@ pub(crate) fn detect_local_sources() -> LocalDetection {
         deepseek: has_api_key(AgentProviderId::DeepSeek),
         gemini: gemini_cred_path().is_some_and(|p| p.is_file()),
     }
+}
+
+pub(crate) fn detect_local_sources() -> LocalDetection {
+    let mut det = detect_local_sources_fast();
+    if !det.antigravity {
+        det.antigravity = providers::antigravity::has_local_language_server();
+    }
+    det
 }
 
 /// Verifies an API key against the official endpoint and saves it via DPAPI on success.

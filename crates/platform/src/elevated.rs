@@ -58,7 +58,16 @@ pub fn run_self_elevated(
 
     std::fs::create_dir_all(ops_dir).map_err(|e| ElevatedRunError::Io(e.to_string()))?;
     let payload_path = ops_dir.join(payload_filename(file_prefix, nonce, file_ext));
-    std::fs::write(&payload_path, body).map_err(|e| ElevatedRunError::Io(e.to_string()))?;
+    {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&payload_path)
+            .map_err(|e| ElevatedRunError::Io(e.to_string()))?;
+        f.write_all(body)
+            .map_err(|e| ElevatedRunError::Io(e.to_string()))?;
+    }
 
     let w_verb = wide("runas");
     let w_exe = wide(&exe.to_string_lossy());

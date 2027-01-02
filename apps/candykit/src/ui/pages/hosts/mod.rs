@@ -48,6 +48,7 @@ pub struct HostsApplyTaskResult {
 
 #[derive(Default)]
 struct HostsFrameCache {
+    lang: Option<candykit_core::i18n::Lang>,
     draft_snapshot: Vec<HostsPreset>,
     committed_snapshot: Vec<HostsPreset>,
     live_system_external: Option<String>,
@@ -62,6 +63,12 @@ struct HostsFrameCache {
 thread_local! {
     static HOSTS_FRAME_CACHE: std::cell::RefCell<HostsFrameCache> =
         std::cell::RefCell::new(HostsFrameCache::default());
+}
+
+pub(crate) fn clear_frame_cache() {
+    HOSTS_FRAME_CACHE.with(|cell| {
+        *cell.borrow_mut() = HostsFrameCache::default();
+    });
 }
 
 fn get_or_compute_hosts_frame(
@@ -79,6 +86,7 @@ fn get_or_compute_hosts_frame(
     HOSTS_FRAME_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
         let hit = cache.merged.is_some()
+            && cache.lang == Some(state.lang)
             && cache.write_mode == hosts_cfg.write_mode
             && cache.remove_duplicate == hosts_cfg.remove_duplicate
             && cache.suppress_dirty == suppress_dirty
@@ -147,6 +155,7 @@ fn get_or_compute_hosts_frame(
                 .collect(),
         );
 
+        cache.lang = Some(state.lang);
         cache.draft_snapshot = state.hosts.draft.clone();
         cache.committed_snapshot = state.hosts.committed.clone();
         cache.live_system_external = state.hosts.live_system_external.clone();

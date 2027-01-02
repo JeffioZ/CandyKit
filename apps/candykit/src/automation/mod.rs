@@ -1009,8 +1009,9 @@ mod runtime_tests {
     #[test]
     fn scheduled_process_conditions_wait_and_expire_without_dispatch() {
         let _test = crate::runtime::lock(&crate::CONFIG_TEST_LOCK);
-        let previous_config = crate::runtime::lock(&crate::CONFIG_APP)
-            .replace(candykit_core::schema::AppConfig::default());
+        let previous_config = crate::runtime::lock(&crate::CONFIG_APP).replace(
+            std::sync::Arc::new(candykit_core::schema::AppConfig::default()),
+        );
         crate::cfg_edit(|c| c.automation.enabled = true);
         let rule = test_rule(
             r#"
@@ -1323,8 +1324,9 @@ days = []
     #[test]
     fn incoming_events_wait_for_a_fresh_observation_and_keep_their_deadline() {
         let _test = crate::runtime::lock(&crate::CONFIG_TEST_LOCK);
-        let previous_config = crate::runtime::lock(&crate::CONFIG_APP)
-            .replace(candykit_core::schema::AppConfig::default());
+        let previous_config = crate::runtime::lock(&crate::CONFIG_APP).replace(
+            std::sync::Arc::new(candykit_core::schema::AppConfig::default()),
+        );
         crate::cfg_edit(|c| c.automation.enabled = true);
         let rule = test_rule(
             r#"
@@ -1415,8 +1417,9 @@ executable = "missing.exe"
     #[test]
     fn rule_edits_invalidate_pending_work_but_unchanged_rules_wait_on() {
         let _test = crate::runtime::lock(&crate::CONFIG_TEST_LOCK);
-        let previous_config = crate::runtime::lock(&crate::CONFIG_APP)
-            .replace(candykit_core::schema::AppConfig::default());
+        let previous_config = crate::runtime::lock(&crate::CONFIG_APP).replace(
+            std::sync::Arc::new(candykit_core::schema::AppConfig::default()),
+        );
         crate::cfg_edit(|c| c.automation.enabled = true);
         let previous_app = crate::runtime::lock(&crate::CONFIG_APP).take();
         let previous_rules = std::mem::take(&mut *crate::runtime::lock(&RULES));
@@ -1468,7 +1471,7 @@ battery_level = 40
         let rules = auto::runtime_rules(norm, &iss);
         assert_eq!(rules.len(), 3);
         let find = |id: &str| rules.iter().find(|rule| rule.id == id).unwrap().clone();
-        *crate::runtime::lock(&crate::CONFIG_APP) = Some(first);
+        *crate::runtime::lock(&crate::CONFIG_APP) = Some(std::sync::Arc::new(first));
         *crate::runtime::lock(&RULES) = rules.clone();
         let deadline = std::time::Instant::now() + Duration::from_secs(120);
         crate::runtime::lock(&WAITING_EVENTS).insert(
@@ -1518,7 +1521,7 @@ trigger = "battery_below"
 battery_level = 50
 "#,
         );
-        *crate::runtime::lock(&crate::CONFIG_APP) = Some(second);
+        *crate::runtime::lock(&crate::CONFIG_APP) = Some(std::sync::Arc::new(second));
         reload_rules();
         assert!(crate::runtime::lock(&WAITING_EVENTS).is_empty());
         assert!(crate::runtime::lock(&INCOMING_EVENTS.0).is_empty());

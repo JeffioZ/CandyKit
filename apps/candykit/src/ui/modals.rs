@@ -881,6 +881,9 @@ pub(super) fn execute_undo(state: &mut UiState, payload: UndoPayload) {
     match payload {
         UndoPayload::RestoreAutoRule { index, rule } => {
             let base = crate::runtime::lock(&crate::automation::RULES).clone();
+            if base.iter().any(|r| r.id == rule.id) {
+                return;
+            }
             let mut next = base.clone();
             let pos = index.min(next.len());
             next.insert(pos, rule);
@@ -893,6 +896,9 @@ pub(super) fn execute_undo(state: &mut UiState, payload: UndoPayload) {
         }
         UndoPayload::RestoreCtxRule { index, rule } => {
             let base = crate::runtime::lock(&crate::ctx::exec::CTX_RULES).clone();
+            if base.iter().any(|r| r.id == rule.id) {
+                return;
+            }
             let mut next = base.clone();
             let pos = index.min(next.len());
             next.insert(pos, rule);
@@ -955,7 +961,7 @@ pub(super) fn execute_undo(state: &mut UiState, payload: UndoPayload) {
                     state.monitor.store.snapshots.insert(repo_id, *snap);
                 }
                 state.monitor.frozen_order = None;
-                if let Err(err) = crate::monitor::service::save_store(&state.monitor.store) {
+                if let Err(err) = crate::ui::pages::monitor::save_ui_store(state) {
                     state.toast(ToastKind::Error, err);
                 }
             }

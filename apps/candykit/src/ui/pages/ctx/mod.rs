@@ -122,6 +122,7 @@ pub(crate) fn start_async_ext_scan(state: &mut UiState, raw_ext: &str) {
 pub(crate) fn on_ext_scan_finished(state: &mut UiState, ext: String, items: Vec<ManagedEntry>) {
     state.ctx_mgr.ext_scanned_for = ext;
     state.ctx_mgr.ext_items = items;
+    state.ctx_mgr.items_version = state.ctx_mgr.items_version.wrapping_add(1);
     state.ctx_mgr.ext_scanning = false;
 }
 
@@ -381,12 +382,21 @@ fn render_win11_classic_hint(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSt
         });
 }
 
+pub(crate) fn clear_frame_caches() {
+    manage_tab::clear_frame_cache();
+    new_menu_tab::clear_frame_cache();
+    sendto_tab::clear_frame_cache();
+}
+
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let cfg = crate::runtime::cfg_snapshot();
     let master_disabled = !cfg.ctx.enabled;
 
     let mut root_col = ui.column().w_fill();
-    if matches!(state.ctx_tab, CtxSubTab::NewMenu | CtxSubTab::SendTo) {
+    if matches!(
+        state.ctx_tab,
+        CtxSubTab::Manage | CtxSubTab::NewMenu | CtxSubTab::SendTo
+    ) {
         root_col = root_col.h_fill();
     }
     root_col.body(|ui| match state.ctx_tab {

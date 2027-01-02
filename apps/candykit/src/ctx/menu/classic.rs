@@ -326,13 +326,13 @@ mod tests {
         let old_failed = crate::runtime::CONFIG_LOAD_FAILED.swap(false, Ordering::SeqCst);
         assert!(desired_entries().is_err());
         test_cfg.ctx.enabled = false;
-        *crate::runtime::lock(&crate::CONFIG_APP) = Some(test_cfg.clone());
+        *crate::runtime::lock(&crate::CONFIG_APP) = Some(std::sync::Arc::new(test_cfg.clone()));
         assert!(desired_entries().unwrap().is_empty());
         crate::runtime::CTX_SYNC_BLOCKED.store(true, Ordering::SeqCst);
         assert!(desired_entries().is_err());
         crate::runtime::CTX_SYNC_BLOCKED.store(false, Ordering::SeqCst);
         test_cfg.ctx.enabled = true;
-        *crate::runtime::lock(&crate::CONFIG_APP) = Some(test_cfg);
+        *crate::runtime::lock(&crate::CONFIG_APP) = Some(std::sync::Arc::new(test_cfg));
         assert!(desired_entries().unwrap().is_empty());
         *crate::runtime::lock(&crate::CONFIG_APP) = old_app;
         crate::runtime::CTX_SYNC_BLOCKED.store(old_blocked, Ordering::SeqCst);

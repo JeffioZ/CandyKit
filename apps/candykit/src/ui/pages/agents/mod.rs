@@ -24,16 +24,40 @@ use crate::{cfg_map, edit_config, t_args, t_pub};
 
 pub(crate) const SLOT_AGENTS_REFRESH: &str = "agents.refresh";
 pub(crate) const SLOT_AGENTS_VERIFY_KEY: &str = "agents.verify_key";
+pub(crate) const SLOT_AGENTS_DETECT: &str = "agents.detect";
+
+fn spawn_detect_local_sources() {
+    crate::app::AppRuntime::global()
+        .tasks()
+        .spawn_latest(SLOT_AGENTS_DETECT, move |_token| {
+            crate::agent_usage::detect_local_sources()
+        });
+}
+
+pub(crate) fn on_detect_finished(
+    state: &mut UiState,
+    mut detected: crate::agent_usage::LocalDetection,
+) {
+    // Re-read current DPAPI API key presence so an in-flight background probe
+    // cannot overwrite a key just saved or cleared on the UI thread.
+    let fast = crate::agent_usage::detect_local_sources_fast();
+    detected.openrouter = fast.openrouter;
+    detected.deepseek = fast.deepseek;
+    state.agents.openrouter_saved = detected.openrouter;
+    state.agents.deepseek_saved = detected.deepseek;
+    state.agents.detected = detected;
+}
 
 pub(crate) fn ensure_loaded(state: &mut UiState) {
     if state.agents.loaded {
         return;
     }
     state.agents.store = crate::agent_usage::load_store();
-    state.agents.detected = crate::agent_usage::detect_local_sources();
+    state.agents.detected = crate::agent_usage::detect_local_sources_fast();
     state.agents.openrouter_saved = state.agents.detected.openrouter;
     state.agents.deepseek_saved = state.agents.detected.deepseek;
     state.agents.loaded = true;
+    spawn_detect_local_sources();
 }
 
 /// Whether AI Quota is active and should appear on Home & Tray surfaces.
@@ -118,7 +142,7 @@ pub(crate) fn on_refresh_finished(state: &mut UiState, store: AgentUsageStore) {
         }
     }
     state.agents.refreshing = false;
-    state.agents.detected = crate::agent_usage::detect_local_sources();
+    spawn_detect_local_sources();
 }
 
 pub(crate) fn on_key_verified(
@@ -177,9 +201,19 @@ pub(crate) fn open_detail_key(state: &mut UiState, id: AgentProviderId, key: Str
 
 pub(crate) fn open_settings(state: &mut UiState) {
     ensure_loaded(state);
-    state.agents.detected = crate::agent_usage::detect_local_sources();
-    state.agents.openrouter_saved = state.agents.detected.openrouter;
-    state.agents.deepseek_saved = state.agents.detected.deepseek;
+    let fast = crate::agent_usage::detect_local_sources_fast();
+    state.agents.openrouter_saved = fast.openrouter;
+    state.agents.deepseek_saved = fast.deepseek;
+    state.agents.detected.claude = fast.claude;
+    state.agents.detected.codex = fast.codex;
+    state.agents.detected.copilot = fast.copilot;
+    state.agents.detected.openrouter = fast.openrouter;
+    state.agents.detected.deepseek = fast.deepseek;
+    state.agents.detected.gemini = fast.gemini;
+    if fast.antigravity {
+        state.agents.detected.antigravity = true;
+    }
+    spawn_detect_local_sources();
     state.agents.key_error = None;
     state.agents.settings_drawer_open = true;
     state.open_dialog_queue.push("agents_settings_drawer");
@@ -1316,7 +1350,7 @@ fn format_countdown_localized(reset_at_unix: i64, now_unix: i64) -> String {
     }
 }
 
-fn localize_error(raw: &str) -> String {
+pub(crate) fn localize_error(raw: &str) -> String {
     match raw {
         "err:agy_missing" | "agy CLI not found on PATH" => t_pub(MsgKey::AgentsErrAgyMissing),
         "err:auth" => t_pub(MsgKey::AgentsErrAuth),

@@ -19,6 +19,12 @@ thread_local! {
     static APPS_FILTER_CACHE: RefCell<AppsFilterCache> = RefCell::new(AppsFilterCache::default());
 }
 
+pub(super) fn clear_frame_cache() {
+    APPS_FILTER_CACHE.with(|cell| {
+        *cell.borrow_mut() = AppsFilterCache::default();
+    });
+}
+
 fn ensure_apps_cache(state: &UiState, cache: &mut AppsFilterCache) {
     if cache.valid
         && cache.version == state.startup.snapshot_version

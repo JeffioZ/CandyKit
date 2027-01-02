@@ -185,7 +185,12 @@ fn apply_parsed(
     snap.windows = parsed.windows;
     snap.model_groups = parsed.model_groups;
     if let Some(a) = parsed.account {
-        snap.account = a;
+        // Avoid overwriting a known email identity with a non-email display name
+        // fallback (e.g. from `GetUserStatus`) which would split `store_key()`.
+        let keep_existing_email = snap.account.contains('@') && !a.contains('@');
+        if !keep_existing_email {
+            snap.account = a;
+        }
     }
     if let Some(p) = parsed.plan {
         snap.plan = p;
@@ -305,9 +310,7 @@ fn fetch_via_local_rpc(now: i64) -> Result<LocalRpcResult, String> {
                         });
                     }
                 }
-                Ok(resp) => {
-                    last_err = format!("err:http:{}", resp.status);
-                }
+                Ok(_) => {}
                 Err(e) => {
                     last_err = e.to_string();
                     continue;
@@ -315,7 +318,7 @@ fn fetch_via_local_rpc(now: i64) -> Result<LocalRpcResult, String> {
             }
 
             // 2. Fallback: GetUserStatus
-            if let Ok(resp) = http_post_loopback_json(
+            match http_post_loopback_json(
                 port,
                 https,
                 RPC_USER_STATUS_PATH,
@@ -323,18 +326,25 @@ fn fetch_via_local_rpc(now: i64) -> Result<LocalRpcResult, String> {
                 USER_STATUS_BODY,
                 LOOPBACK_TIMEOUTS,
                 MAX_RESP_BYTES,
-            ) && resp.status == 200
-            {
-                let body = String::from_utf8_lossy(&resp.body);
-                match parse_antigravity_user_status_json(&body, now) {
-                    Ok(parsed) => {
-                        return Ok(LocalRpcResult {
-                            parsed,
-                            port,
-                            endpoint: "GetUserStatus",
-                        });
+            ) {
+                Ok(resp) if resp.status == 200 => {
+                    let body = String::from_utf8_lossy(&resp.body);
+                    match parse_antigravity_user_status_json(&body, now) {
+                        Ok(parsed) => {
+                            return Ok(LocalRpcResult {
+                                parsed,
+                                port,
+                                endpoint: "GetUserStatus",
+                            });
+                        }
+                        Err(err) => last_err = err,
                     }
-                    Err(err) => last_err = err,
+                }
+                Ok(resp) => {
+                    last_err = format!("err:http:{}", resp.status);
+                }
+                Err(e) => {
+                    last_err = e.to_string();
                 }
             }
         }
@@ -381,20 +391,41 @@ fn discover_rpc_targets() -> Vec<RpcTarget> {
                     continue;
                 };
                 let mut ports = Vec::new();
-                if let Some(p) = d.https_port {
-                    ports.push((p, true));
-                }
-                if let Some(p) = d.http_port {
-                    ports.push((p, false));
-                    if !ports.contains(&(p, true)) {
+                if let Some(pid) = d.pid {
+                    // Validate daemon file against live listening ports owned by `pid`
+                    // so stale files from crashed sessions never cause false positives
+                    // or send CSRF tokens to unrelated services reusing old ports.
+                    let live_ports = listening_loopback_ports(pid);
+                    if live_ports.is_empty() {
+                        continue;
+                    }
+                    if let Some(p) = d.https_port
+                        && live_ports.contains(&p)
+                    {
                         ports.push((p, true));
                     }
-                }
-                if let Some(pid) = d.pid {
-                    for p in listening_loopback_ports(pid) {
+                    if let Some(p) = d.http_port
+                        && live_ports.contains(&p)
+                    {
+                        ports.push((p, false));
+                        if !ports.contains(&(p, true)) {
+                            ports.push((p, true));
+                        }
+                    }
+                    for p in live_ports {
                         if !ports.iter().any(|&(ep, _)| ep == p) {
                             ports.push((p, true));
                             ports.push((p, false));
+                        }
+                    }
+                } else {
+                    if let Some(p) = d.https_port {
+                        ports.push((p, true));
+                    }
+                    if let Some(p) = d.http_port {
+                        ports.push((p, false));
+                        if !ports.contains(&(p, true)) {
+                            ports.push((p, true));
                         }
                     }
                 }
@@ -604,6 +635,9 @@ fn read_process_cmdline_x64(pid: u32) -> Option<String> {
 
 /// Returns IPv4 loopback/wildcard TCP listener ports owned by `pid`.
 fn listening_loopback_ports(pid: u32) -> Vec<u16> {
+    const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
+    const MAX_TABLE_BYTES: u32 = 16 * 1024 * 1024;
+
     let mut size: u32 = 0;
     let _ = unsafe {
         GetExtendedTcpTable(
@@ -615,27 +649,63 @@ fn listening_loopback_ports(pid: u32) -> Vec<u16> {
             0,
         )
     };
-    if size == 0 || size > 16 * 1024 * 1024 {
-        return Vec::new();
-    }
-    let mut buf = vec![0u8; size as usize];
-    let rc = unsafe {
-        GetExtendedTcpTable(
-            Some(buf.as_mut_ptr().cast()),
-            &mut size,
-            true,
-            AF_INET.0 as u32,
-            TCP_TABLE_OWNER_PID_LISTENER,
-            0,
-        )
-    };
-    if rc != 0 {
+    if size == 0 || size > MAX_TABLE_BYTES {
         return Vec::new();
     }
 
-    let table = unsafe { &*(buf.as_ptr() as *const MIB_TCPTABLE_OWNER_PID) };
-    let count = table.dwNumEntries as usize;
-    let rows = unsafe { std::slice::from_raw_parts(table.table.as_ptr(), count) };
+    // Use `Vec<u32>` to guarantee 4-byte alignment required by `MIB_TCPTABLE_OWNER_PID`.
+    let mut words: Vec<u32> = Vec::new();
+    let mut ok = false;
+    for _ in 0..3 {
+        if size == 0 || size > MAX_TABLE_BYTES {
+            return Vec::new();
+        }
+        let needed_words = (size as usize).div_ceil(std::mem::size_of::<u32>());
+        words.resize(needed_words, 0);
+        let mut cap = (words.len() * std::mem::size_of::<u32>()) as u32;
+        let rc = unsafe {
+            GetExtendedTcpTable(
+                Some(words.as_mut_ptr().cast()),
+                &mut cap,
+                true,
+                AF_INET.0 as u32,
+                TCP_TABLE_OWNER_PID_LISTENER,
+                0,
+            )
+        };
+        if rc == 0 {
+            size = cap;
+            ok = true;
+            break;
+        }
+        if rc != ERROR_INSUFFICIENT_BUFFER {
+            return Vec::new();
+        }
+        size = cap.max(size.saturating_add(4096));
+    }
+    if !ok {
+        return Vec::new();
+    }
+
+    let buf_bytes = (size as usize).min(words.len() * std::mem::size_of::<u32>());
+    let header_offset = std::mem::offset_of!(MIB_TCPTABLE_OWNER_PID, table);
+    let row_size =
+        std::mem::size_of::<windows::Win32::NetworkManagement::IpHelper::MIB_TCPROW_OWNER_PID>();
+    if words.is_empty() || buf_bytes < std::mem::size_of::<u32>() {
+        return Vec::new();
+    }
+    let num_entries = words[0] as usize;
+    let max_rows = buf_bytes.saturating_sub(header_offset) / row_size;
+    let count = num_entries.min(max_rows);
+    if count == 0 {
+        return Vec::new();
+    }
+    let rows_ptr = unsafe {
+        (words.as_ptr() as *const u8)
+            .add(header_offset)
+            .cast::<windows::Win32::NetworkManagement::IpHelper::MIB_TCPROW_OWNER_PID>()
+    };
+    let rows = unsafe { std::slice::from_raw_parts(rows_ptr, count) };
 
     const LOOPBACK_BE: u32 = u32::from_ne_bytes([127, 0, 0, 1]);
     let mut ports = Vec::new();

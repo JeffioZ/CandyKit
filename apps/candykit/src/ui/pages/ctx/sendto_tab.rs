@@ -20,6 +20,12 @@ thread_local! {
     static SENDTO_FILTER_CACHE: RefCell<SendtoFilterCache> = RefCell::new(SendtoFilterCache::default());
 }
 
+pub(super) fn clear_frame_cache() {
+    SENDTO_FILTER_CACHE.with(|cell| {
+        *cell.borrow_mut() = SendtoFilterCache::default();
+    });
+}
+
 fn ensure_sendto_cache(state: &UiState, cache: &mut SendtoFilterCache) {
     if cache.valid
         && cache.version == state.ctx_mgr.items_version

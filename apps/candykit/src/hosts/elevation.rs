@@ -121,8 +121,21 @@ fn has_reparse_point(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+fn has_reparse_point_in_chain(path: &Path) -> bool {
+    for ancestor in path.ancestors() {
+        // Stop at drive root / prefix (e.g. `C:\`) which may carry volume attributes.
+        if ancestor.parent().is_none() {
+            break;
+        }
+        if has_reparse_point(ancestor) {
+            return true;
+        }
+    }
+    false
+}
+
 fn is_allowed_hosts_target(target: &Path) -> bool {
-    if has_reparse_point(target) || target.parent().is_some_and(has_reparse_point) {
+    if has_reparse_point_in_chain(target) {
         return false;
     }
     let Some(norm_target) = normalize_win_path(target) else {
@@ -136,8 +149,7 @@ fn is_allowed_hosts_target(target: &Path) -> bool {
         let custom = loaded.config.hosts.custom_hosts_path.trim();
         if !custom.is_empty() {
             let custom_hosts = super::io::system_hosts_path(custom);
-            if !has_reparse_point(&custom_hosts)
-                && custom_hosts.parent().is_none_or(|p| !has_reparse_point(p))
+            if !has_reparse_point_in_chain(&custom_hosts)
                 && normalize_win_path(&custom_hosts).as_deref() == Some(norm_target.as_str())
             {
                 return true;
@@ -315,6 +327,18 @@ pub fn run_elevated_ops(args: &[OsString]) -> i32 {
     let Some(path) = args.first() else {
         return 2;
     };
+    // Defense-in-depth: only accept op files produced by `run_elevated_payload`.
+    let path_ref = Path::new(path);
+    let name_ok = path_ref.is_absolute()
+        && path_ref
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with("candykit-hosts-op-") && n.ends_with(".json"));
+    // Check only the op file and its immediate parent (`elevated/`), not arbitrary
+    // user-profile/portable ancestor junctions (e.g. Scoop `current` or OneDrive).
+    if !name_ok || has_reparse_point(path_ref) || path_ref.parent().is_some_and(has_reparse_point) {
+        return 2;
+    }
     let Ok(raw) = std::fs::read(path) else {
         return 3;
     };

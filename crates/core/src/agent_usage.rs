@@ -167,7 +167,7 @@ impl QuotaWindow {
             return None;
         }
         let reset = self.reset_at_unix?;
-        let rem_secs = reset - now_unix;
+        let rem_secs = reset.saturating_sub(now_unix);
         if rem_secs <= 0 || rem_secs >= window_secs {
             return None;
         }
@@ -801,18 +801,12 @@ pub fn parse_antigravity_usage_json(body: &str) -> Result<ParsedAntigravityQuota
                 reset_hint: String::new(),
             };
             let g_slot = if is_week { &mut g_7d } else { &mut g_5h };
-            if g_slot
-                .as_ref()
-                .is_none_or(|cur| w.remain_pct < cur.remain_pct)
-            {
+            if is_more_constrained_bucket(&w, g_slot.as_ref()) {
                 *g_slot = Some(w.clone());
             }
             let slot = if is_week { &mut best_7d } else { &mut best_5h };
             // Keep the most constrained bucket across model groups so alerts surface accurately.
-            if slot
-                .as_ref()
-                .is_none_or(|cur| w.remain_pct < cur.remain_pct)
-            {
+            if is_more_constrained_bucket(&w, slot.as_ref()) {
                 *slot = Some(w);
             }
         }
@@ -854,6 +848,22 @@ pub fn parse_antigravity_usage_json(body: &str) -> Result<ParsedAntigravityQuota
         account,
         plan,
     })
+}
+
+/// Returns true when `candidate` is more constrained than `current` (lower
+/// `remain_pct`, or on ties, preferring a valid/earlier `reset_at_unix`).
+fn is_more_constrained_bucket(candidate: &QuotaWindow, current: Option<&QuotaWindow>) -> bool {
+    let Some(cur) = current else {
+        return true;
+    };
+    if candidate.remain_pct != cur.remain_pct {
+        return candidate.remain_pct < cur.remain_pct;
+    }
+    match (candidate.reset_at_unix, cur.reset_at_unix) {
+        (Some(a), Some(b)) => a < b,
+        (Some(_), None) => true,
+        _ => false,
+    }
 }
 
 /// Parses local Antigravity `LanguageServerService/GetUserStatus` JSON response
@@ -911,7 +921,7 @@ pub fn parse_antigravity_user_status_json(
                 .or_else(|| json_str(qi, "reset_time"))
                 .and_then(parse_iso8601_unix)
                 .filter(|&ts| ts > 86_400);
-            let is_week = reset_at.is_some_and(|ts| ts - now_unix > 36 * 3600);
+            let is_week = reset_at.is_some_and(|ts| ts.saturating_sub(now_unix) > 36 * 3600);
             let w = QuotaWindow {
                 label: if is_week { "7d" } else { "5h" }.to_string(),
                 remain_pct: remain,
@@ -934,19 +944,13 @@ pub fn parse_antigravity_user_status_json(
                 };
                 let entry = group_buckets.entry(family).or_default();
                 let g_slot = if is_week { &mut entry.1 } else { &mut entry.0 };
-                if g_slot
-                    .as_ref()
-                    .is_none_or(|cur| w.remain_pct < cur.remain_pct)
-                {
+                if is_more_constrained_bucket(&w, g_slot.as_ref()) {
                     *g_slot = Some(w.clone());
                 }
             }
 
             let slot = if is_week { &mut best_7d } else { &mut best_5h };
-            if slot
-                .as_ref()
-                .is_none_or(|cur| w.remain_pct < cur.remain_pct)
-            {
+            if is_more_constrained_bucket(&w, slot.as_ref()) {
                 *slot = Some(w);
             }
         }

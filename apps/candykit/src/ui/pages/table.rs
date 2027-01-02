@@ -144,7 +144,10 @@ fn ctx_overlay_open(s: &UiState) -> bool {
 }
 
 fn ctx_owns_scroll(s: &UiState) -> bool {
-    matches!(s.ctx_tab, CtxSubTab::NewMenu | CtxSubTab::SendTo)
+    matches!(
+        s.ctx_tab,
+        CtxSubTab::Manage | CtxSubTab::NewMenu | CtxSubTab::SendTo
+    )
 }
 
 fn ctx_on_task(
@@ -310,6 +313,12 @@ fn agents_on_task(
         pages::agents::SLOT_AGENTS_REFRESH => {
             if let Ok(store) = payload.downcast::<candykit_core::agent_usage::AgentUsageStore>() {
                 pages::agents::on_refresh_finished(state, *store);
+            }
+            None
+        }
+        pages::agents::SLOT_AGENTS_DETECT => {
+            if let Ok(detected) = payload.downcast::<crate::agent_usage::LocalDetection>() {
+                pages::agents::on_detect_finished(state, *detected);
             }
             None
         }

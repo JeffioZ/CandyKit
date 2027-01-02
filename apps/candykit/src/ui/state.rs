@@ -1473,6 +1473,10 @@ impl UiState {
         self.hosts.apply_modal_open = false;
         self.hosts.empty_trash_modal_open = false;
         self.licenses_open = false;
+        crate::ui::pages::hosts::clear_frame_cache();
+        crate::ui::pages::monitor::clear_frame_cache();
+        crate::ui::pages::ctx::clear_frame_caches();
+        crate::ui::pages::startup::clear_frame_caches();
     }
 
     pub fn toast(&mut self, kind: ToastKind, message: impl Into<String>) {

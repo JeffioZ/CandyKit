@@ -41,8 +41,13 @@ pub(super) fn fetch(
                 log_path: "openrouter.ai/api/v1/auth/key".to_string(),
                 ..Default::default()
             });
+            let is_auth = err == "err:auth";
             snap.error_message = Some(err);
-            snap.recompute_status(now);
+            if is_auth {
+                snap.status = ProviderStatus::Unauthenticated;
+            } else {
+                snap.recompute_status(now);
+            }
             snap
         }
     }

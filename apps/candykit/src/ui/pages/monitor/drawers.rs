@@ -1005,22 +1005,60 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
 
     if let Some(m) = scan_modal.as_mut() {
         if select_all_scan_req {
+            let q_low = m.query.trim().to_ascii_lowercase();
+            let matches_q = |name: &str, extra: Option<&str>, sub: Option<&str>| -> bool {
+                if q_low.is_empty() {
+                    return true;
+                }
+                name.to_ascii_lowercase().contains(&q_low)
+                    || extra.is_some_and(|e| e.to_ascii_lowercase().contains(&q_low))
+                    || sub.is_some_and(|s| s.to_ascii_lowercase().contains(&q_low))
+            };
             for it in &mut m.items {
                 if !it.already_tracked
                     && (it.candidate.source_kind == SourceKind::Skill
                         || it.candidate.github_slug.is_some())
                 {
-                    it.selected = true;
+                    let slug = it
+                        .candidate
+                        .github_slug
+                        .as_ref()
+                        .map(|(o, r)| format!("{o}/{r}"))
+                        .or_else(|| it.candidate.skill_source_url.clone());
+                    if matches_q(
+                        &it.candidate.display_name,
+                        Some(it.candidate.tool_name),
+                        slug.as_deref(),
+                    ) {
+                        it.selected = true;
+                    }
                 }
             }
             for it in &mut m.npm_items {
-                if !it.already_tracked {
+                if !it.already_tracked
+                    && matches_q(
+                        &it.candidate.package_name,
+                        Some(it.candidate.manager),
+                        Some(&it.candidate.version),
+                    )
+                {
                     it.selected = true;
                 }
             }
             for it in &mut m.apps {
                 if !it.already_tracked && it.candidate.github_slug.is_some() {
-                    it.selected = true;
+                    let slug = it
+                        .candidate
+                        .github_slug
+                        .as_ref()
+                        .map(|(o, r)| format!("{o}/{r}"));
+                    if matches_q(
+                        &it.candidate.display_name,
+                        it.candidate.version.as_deref(),
+                        slug.as_deref(),
+                    ) {
+                        it.selected = true;
+                    }
                 }
             }
         }
@@ -1064,7 +1102,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
         let added = import_selected_scan_items(state, &m);
         draft.closing = true;
         ui.close_dialog("monitor_add_drawer");
-        if let Err(err) = service::save_store(&state.monitor.store) {
+        if let Err(err) = super::save_ui_store(state) {
             state.toast(ToastKind::Error, err);
         } else if added > 0 {
             state.monitor.frozen_order = None;
@@ -1137,6 +1175,10 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                             None
                         };
                     let saved_id = if let Some(edit_id) = draft.editing_id.clone() {
+                        let mut final_id = edit_id.clone();
+                        let desired_id = format!("npm:{}", pkg.to_ascii_lowercase());
+                        let can_rekey = desired_id != edit_id
+                            && !state.monitor.store.repos.iter().any(|r| r.id == desired_id);
                         if let Some(existing) = state
                             .monitor
                             .store
@@ -1147,6 +1189,10 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                             let pkg_changed = existing
                                 .effective_npm_package()
                                 .is_none_or(|p| !p.eq_ignore_ascii_case(&pkg));
+                            if pkg_changed && can_rekey {
+                                existing.id = desired_id.clone();
+                                final_id = desired_id;
+                            }
                             existing.npm_package = Some(pkg.clone());
                             existing.repo = pkg;
                             existing.note_name = note_name;
@@ -1156,18 +1202,30 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                             existing.manual_version = manual_ver;
                             existing.detected_version = detected.version;
                             existing.detected_source = detected.source;
-                            if pkg_changed
-                                && let Some(snap) = state.monitor.store.snapshots.get_mut(&edit_id)
-                            {
-                                snap.etag = None;
-                                snap.latest_release = None;
+                            if pkg_changed {
+                                if final_id != edit_id {
+                                    state.monitor.store.snapshots.remove(&edit_id);
+                                } else if let Some(snap) =
+                                    state.monitor.store.snapshots.get_mut(&edit_id)
+                                {
+                                    snap.etag = None;
+                                    snap.latest_release = None;
+                                }
                             }
                         }
+                        if state.monitor.detail_id.as_deref() == Some(edit_id.as_str()) {
+                            state.monitor.detail_id = Some(final_id.clone());
+                        }
                         state.monitor.frozen_order = None;
-                        edit_id
+                        final_id
                     } else {
                         let now = service::now_unix_secs();
-                        let new_id = format!("npm:{}", pkg.to_ascii_lowercase());
+                        let base_id = format!("npm:{}", pkg.to_ascii_lowercase());
+                        let new_id = if state.monitor.store.repos.iter().any(|r| r.id == base_id) {
+                            format!("{base_id}:{now}")
+                        } else {
+                            base_id
+                        };
                         let tracked = TrackedRepo {
                             id: new_id.clone(),
                             source_kind: SourceKind::Npm,
@@ -1188,7 +1246,10 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                         new_id
                     };
 
-                    if let Err(err) = service::save_store(&state.monitor.store) {
+                    if let Err(err) = super::save_ui_store(state) {
+                        if draft.editing_id.is_some() {
+                            draft.editing_id = Some(saved_id);
+                        }
                         draft.error = Some(err);
                     } else {
                         draft.closing = true;
@@ -1317,7 +1378,7 @@ pub fn render_add_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState)
                         new_id
                     };
 
-                    if let Err(err) = service::save_store(&state.monitor.store) {
+                    if let Err(err) = super::save_ui_store(state) {
                         draft.error = Some(err);
                     } else {
                         draft.closing = true;
@@ -2002,6 +2063,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
                         .icon_size(12.0)
                         .loading(is_busy)
                         .clicked()
+                        && !is_busy
                     {
                         recheck = true;
                     }
@@ -2010,7 +2072,10 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
     });
 
     if let Some(url) = open_url {
-        crate::ui::pages::settings_page::open_shell_target(&url);
+        let lower = url.trim().to_ascii_lowercase();
+        if lower.starts_with("https://") || lower.starts_with("http://") {
+            crate::ui::pages::settings_page::open_shell_target(url.trim());
+        }
     }
     if let Some(cmd) = copy_update_cmd {
         ui.copy_text_with_id(MONITOR_COPY_KEY, &cmd);
@@ -2050,7 +2115,7 @@ pub fn render_detail_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiSta
             };
             state.monitor.frozen_order = None;
         }
-        let _ = service::save_store(&state.monitor.store);
+        let _ = super::save_ui_store(state);
     }
     if recheck {
         start_check_one(state, detail_id.clone());
@@ -2201,12 +2266,19 @@ fn import_selected_scan_items(state: &mut UiState, modal: &AiAddonScanModal) -> 
                         "skill:wk:{}",
                         base_url.trim_end_matches('/').to_ascii_lowercase()
                     );
+                    let suite_title = base_url
+                        .trim()
+                        .strip_prefix("https://")
+                        .or_else(|| base_url.trim().strip_prefix("http://"))
+                        .map(|s| s.trim_end_matches('/').to_string())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| item.candidate.display_name.clone());
                     state.monitor.store.repos.push(TrackedRepo {
                         id,
                         source_kind: SourceKind::Skill,
                         skill_protocol: SkillProtocol::WellKnownSuite,
                         skill_source_url: Some(base_url),
-                        note_name: Some(item.candidate.display_name.clone()),
+                        note_name: Some(suite_title),
                         auto_note: false,
                         target_kind: TargetKind::Directory,
                         local_path: path_str,

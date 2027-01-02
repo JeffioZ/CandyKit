@@ -303,6 +303,7 @@ fn check_npm_package(repo: &TrackedRepo, prev: Option<&RepoSnapshot>) -> CheckRe
     let mut snap = prev.cloned().unwrap_or_default();
     let Some(pkg) = effective_repo
         .effective_npm_package()
+        .filter(|p| candykit_core::repo_monitor::is_valid_npm_package_name(p))
         .map(ToString::to_string)
     else {
         let msg = crate::t_pub(MsgKey::MonitorErrNpmInvalid);
@@ -319,8 +320,8 @@ fn check_npm_package(repo: &TrackedRepo, prev: Option<&RepoSnapshot>) -> CheckRe
         };
     };
 
-    let registry =
-        detector::read_npmrc_registry().unwrap_or_else(|| "https://registry.npmjs.org".to_string());
+    let registry = detector::read_npmrc_registry_for(&pkg)
+        .unwrap_or_else(|| "https://registry.npmjs.org".to_string());
     let encoded_pkg = pkg.replace('/', "%2f");
     let url = format!("{registry}/{encoded_pkg}");
     let mut headers: Vec<(&str, &str)> = vec![("Accept", "application/vnd.npm.install-v1+json")];
@@ -352,30 +353,67 @@ fn check_npm_package(repo: &TrackedRepo, prev: Option<&RepoSnapshot>) -> CheckRe
             match parsed {
                 Ok(val) => {
                     let obj = val.as_object();
-                    let latest_tag = obj
+                    let dist_tags = obj
                         .and_then(|o| o.get("dist-tags"))
-                        .and_then(|d| d.as_object())
+                        .and_then(|d| d.as_object());
+                    let latest_tag = dist_tags
                         .and_then(|d| d.get("latest"))
                         .and_then(|v| v.as_str())
                         .map(str::trim)
-                        .filter(|s| !s.is_empty());
+                        .filter(|s| !s.is_empty())
+                        .or_else(|| {
+                            if effective_repo.include_prerelease {
+                                dist_tags
+                                    .and_then(|d| {
+                                        d.get("next")
+                                            .or_else(|| d.get("beta"))
+                                            .or_else(|| d.get("alpha"))
+                                            .or_else(|| d.get("canary"))
+                                    })
+                                    .and_then(|v| v.as_str())
+                                    .map(str::trim)
+                                    .filter(|s| !s.is_empty())
+                            } else {
+                                None
+                            }
+                        });
+                    let Some(ver) = latest_tag else {
+                        let msg =
+                            crate::t_args(MsgKey::MonitorErrParse, &["missing dist-tags.latest"]);
+                        snap.last_error = Some(msg.clone());
+                        snap.last_sync_at = Some(now_unix_secs());
+                        return CheckRepoOutcome {
+                            repo_id: effective_repo.id,
+                            github_id: None,
+                            resolved_owner: None,
+                            resolved_repo: None,
+                            refreshed_local,
+                            snapshot: snap,
+                            error: Some(msg),
+                        };
+                    };
                     let modified = obj
                         .and_then(|o| o.get("modified"))
                         .and_then(|v| v.as_str())
+                        .or_else(|| {
+                            obj.and_then(|o| o.get("time"))
+                                .and_then(|t| t.as_object())
+                                .and_then(|t| t.get(ver).or_else(|| t.get("modified")))
+                                .and_then(|v| v.as_str())
+                        })
                         .map(ToString::to_string);
                     let npm_web = format!("https://www.npmjs.com/package/{pkg}");
-                    if let Some(ver) = latest_tag {
-                        snap.latest_release = Some(ReleaseRecord {
-                            tag_name: ver.to_string(),
-                            name: Some(ver.to_string()),
-                            published_at: modified,
-                            body: String::new(),
-                            prerelease: false,
-                            draft: false,
-                            html_url: npm_web.clone(),
-                            assets: Vec::new(),
-                        });
-                    }
+                    let is_pre = candykit_core::version_compare::is_prerelease(ver);
+                    snap.latest_release = Some(ReleaseRecord {
+                        tag_name: ver.to_string(),
+                        name: Some(ver.to_string()),
+                        published_at: modified,
+                        body: String::new(),
+                        prerelease: is_pre,
+                        draft: false,
+                        html_url: npm_web.clone(),
+                        assets: Vec::new(),
+                    });
                     snap.html_url = npm_web;
                     snap.etag = resp.header("etag");
                     snap.last_error = None;
@@ -468,10 +506,10 @@ fn check_skill_item(repo: &TrackedRepo, prev: Option<&RepoSnapshot>) -> CheckRep
             let owner = repo.owner.clone();
             let name = repo.repo.clone();
             let skill_path = repo.skill_path.as_deref().unwrap_or("SKILL.md").trim();
-            let dir_path = skill_path
+            let norm_path = skill_path.replace('\\', "/");
+            let dir_path = norm_path
                 .strip_suffix("/SKILL.md")
-                .or_else(|| skill_path.strip_suffix("\\SKILL.md"))
-                .unwrap_or(skill_path)
+                .unwrap_or(&norm_path)
                 .trim_matches('/');
 
             let use_root_commit = dir_path.is_empty()
@@ -622,7 +660,15 @@ fn check_skill_item(repo: &TrackedRepo, prev: Option<&RepoSnapshot>) -> CheckRep
 
             let index_url = format!("{base_trimmed}/.well-known/agent-skills/index.json");
             let mut headers: Vec<(&str, &str)> = vec![("Accept", "application/json")];
-            if let Some(etag) = snap.etag.as_deref() {
+            // Only send `If-None-Match` when every currently installed local skill
+            // already has a cached remote digest; otherwise fetch fresh digests.
+            let all_local_cached = !local_entries.is_empty()
+                && local_entries.iter().all(|e| {
+                    snap.suite_skills
+                        .iter()
+                        .any(|s| s.name == e.name && s.remote_digest.is_some())
+                });
+            if all_local_cached && let Some(etag) = snap.etag.as_deref() {
                 headers.push(("If-None-Match", etag));
             }
 
@@ -945,6 +991,8 @@ pub fn check_all_repos(
     let queue = Arc::new(Mutex::new(repos));
     let snaps = Arc::new(snapshots);
     let results = Arc::new(Mutex::new(Vec::new()));
+    let gh_rate_limited = Arc::new(AtomicBool::new(false));
+    let rate_limit_msg = crate::t_pub(MsgKey::MonitorErrRateLimit);
 
     let worker_count = CHECK_CONCURRENCY.min(queue.lock().unwrap_or_else(|p| p.into_inner()).len());
     let mut handles = Vec::with_capacity(worker_count);
@@ -953,6 +1001,8 @@ pub fn check_all_repos(
         let q = Arc::clone(&queue);
         let s = Arc::clone(&snaps);
         let r = Arc::clone(&results);
+        let rl = Arc::clone(&gh_rate_limited);
+        let rl_msg = rate_limit_msg.clone();
         let tok = cancel.clone();
         handles.push(std::thread::spawn(move || {
             loop {
@@ -970,8 +1020,36 @@ pub fn check_all_repos(
                 let Some(repo) = next else {
                     break;
                 };
+                let uses_github = repo.source_kind == SourceKind::GitHub
+                    || (repo.source_kind == SourceKind::Skill
+                        && repo.skill_protocol == SkillProtocol::GitHubPath);
+                if uses_github && rl.load(Ordering::Relaxed) {
+                    let mut snap = s.get(&repo.id).cloned().unwrap_or_default();
+                    snap.last_error = Some(rl_msg.clone());
+                    snap.last_sync_at = Some(now_unix_secs());
+                    r.lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .push(CheckRepoOutcome {
+                            repo_id: repo.id,
+                            github_id: None,
+                            resolved_owner: None,
+                            resolved_repo: None,
+                            refreshed_local: None,
+                            snapshot: snap,
+                            error: Some(rl_msg.clone()),
+                        });
+                    continue;
+                }
                 let prev = s.get(&repo.id);
                 let outcome = check_single_repo(&repo, prev);
+                if uses_github
+                    && outcome
+                        .error
+                        .as_deref()
+                        .is_some_and(|e| e == rl_msg.as_str())
+                {
+                    rl.store(true, Ordering::Relaxed);
+                }
                 r.lock().unwrap_or_else(|p| p.into_inner()).push(outcome);
             }
         }));

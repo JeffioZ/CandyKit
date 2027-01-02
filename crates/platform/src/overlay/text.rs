@@ -95,7 +95,9 @@ pub fn rasterize_aa_text(
         return hit.clone();
     }
     let rendered = rasterize_aa_text_uncached(dc, face, size_px, weight, text);
-    if let Ok(mut guard) = cache.lock() {
+    if rendered.is_some()
+        && let Ok(mut guard) = cache.lock()
+    {
         if guard.len() >= GLYPH_CACHE_CAP {
             guard.clear();
         }
@@ -180,7 +182,8 @@ fn rasterize_aa_text_uncached(
             ((text.chars().count() as f32 * size_px * 1.2).ceil() as i32).clamp(16, 1024)
         };
         let est_h = if measured {
-            (bounds.Height.ceil() as i32).clamp((size_px * 1.6).ceil() as i32, 256)
+            let min_h = ((size_px * 1.6).ceil() as i32).clamp(1, 256);
+            (bounds.Height.ceil() as i32).clamp(min_h, 256)
         } else {
             ((size_px * 2.0).ceil() as i32).clamp(16, 256)
         };

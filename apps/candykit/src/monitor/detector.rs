@@ -331,6 +331,9 @@ pub fn load_skill_lock() -> BTreeMap<String, SkillLockEntry> {
         return out;
     };
     for (name, entry_val) in skills_obj {
+        if !candykit_core::repo_monitor::is_valid_skill_name(name) {
+            continue;
+        }
         let Some(obj) = entry_val.as_object() else {
             continue;
         };
@@ -345,13 +348,15 @@ pub fn load_skill_lock() -> BTreeMap<String, SkillLockEntry> {
             continue;
         };
         let source = get_str("source").unwrap_or_default();
+        let source_base_url = get_str("sourceBaseUrl")
+            .and_then(|u| candykit_core::repo_monitor::normalize_accel_node_url(&u));
         out.insert(
             name.clone(),
             SkillLockEntry {
                 name: name.clone(),
                 source,
                 source_type,
-                source_base_url: get_str("sourceBaseUrl"),
+                source_base_url,
                 skill_path: get_str("skillPath"),
                 skill_folder_hash: get_str("skillFolderHash"),
                 commit: get_str("commit"),
@@ -385,8 +390,19 @@ fn read_npmrc_key(target_key: &str) -> Option<String> {
     None
 }
 
-/// Returns a custom HTTPS npm registry from `%USERPROFILE%\.npmrc` if present.
-pub fn read_npmrc_registry() -> Option<String> {
+/// Returns a custom HTTPS npm registry from `%USERPROFILE%\.npmrc` for `pkg`
+/// (preferring `@scope:registry` for scoped packages, then global `registry`).
+pub fn read_npmrc_registry_for(pkg: &str) -> Option<String> {
+    if let Some((scope, _)) = pkg.split_once('/')
+        && scope.starts_with('@')
+    {
+        let scoped_key = format!("{scope}:registry");
+        if let Some(raw) = read_npmrc_key(&scoped_key)
+            && let Some(norm) = candykit_core::repo_monitor::normalize_accel_node_url(&raw)
+        {
+            return Some(norm.trim_end_matches('/').to_string());
+        }
+    }
     let raw = read_npmrc_key("registry")?;
     let norm = candykit_core::repo_monitor::normalize_accel_node_url(&raw)?;
     Some(norm.trim_end_matches('/').to_string())
@@ -1208,6 +1224,9 @@ fn parse_skill_md_frontmatter(path: &Path) -> Option<ParsedManifest> {
     let raw = std::fs::read_to_string(path).ok()?;
     let trimmed = raw.trim_start_matches('\u{feff}').trim_start();
     let rest = trimmed.strip_prefix("---")?;
+    let rest = rest
+        .strip_prefix("\r\n")
+        .or_else(|| rest.strip_prefix('\n'))?;
     let end = rest.find("\n---")?;
     let header = &rest[..end];
 

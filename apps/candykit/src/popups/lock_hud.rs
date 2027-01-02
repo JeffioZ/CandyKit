@@ -596,7 +596,12 @@ impl Surface {
         alpha: u8,
         scale: f64,
     ) -> bool {
-        if (scale - 1.0).abs() < 0.002 || self.w <= 0 || self.h <= 0 {
+        if !scale.is_finite()
+            || scale <= 0.0
+            || (scale - 1.0).abs() < 0.002
+            || self.w <= 0
+            || self.h <= 0
+        {
             return self.present(hwnd, position, alpha);
         }
 

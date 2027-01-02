@@ -22,6 +22,12 @@ thread_local! {
     static NEW_MENU_FILTER_CACHE: RefCell<NewMenuFilterCache> = RefCell::new(NewMenuFilterCache::default());
 }
 
+pub(super) fn clear_frame_cache() {
+    NEW_MENU_FILTER_CACHE.with(|cell| {
+        *cell.borrow_mut() = NewMenuFilterCache::default();
+    });
+}
+
 fn pending_hklm_hash(state: &UiState) -> u64 {
     let mut h = DefaultHasher::new();
     state.ctx_mgr.pending_hklm.len().hash(&mut h);

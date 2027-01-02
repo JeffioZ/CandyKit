@@ -110,7 +110,7 @@ pub(crate) fn start_asset_download(
             .find(|r| r.id == repo_id)
     {
         r.preferred_asset_pattern = Some(pat);
-        let _ = service::save_store(&state.monitor.store);
+        let _ = save_ui_store(state);
     }
 
     let cancel = Arc::new(AtomicBool::new(false));
@@ -263,26 +263,88 @@ pub(crate) fn on_sub_fetched(state: &mut UiState, result: Result<Vec<AccelNode>,
     }
 }
 
+static MONITOR_UI_REV: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Default)]
+struct MonitorSortCache {
+    lang: Option<candykit_core::i18n::Lang>,
+    filter: MonitorFilter,
+    query: String,
+    indices: Vec<usize>,
+    rev: u64,
+    repos_len: usize,
+    snaps_len: usize,
+    grouped: Vec<(MonitorGroup, Vec<usize>)>,
+}
+
+thread_local! {
+    static MONITOR_SORT_CACHE: std::cell::RefCell<MonitorSortCache> =
+        std::cell::RefCell::new(MonitorSortCache::default());
+}
+
+pub(crate) fn bump_sort_cache_rev() {
+    MONITOR_UI_REV.fetch_add(1, Ordering::Relaxed);
+}
+
+pub(crate) fn clear_frame_cache() {
+    MONITOR_SORT_CACHE.with(|cell| {
+        *cell.borrow_mut() = MonitorSortCache::default();
+    });
+}
+
+pub(crate) fn save_ui_store(state: &mut UiState) -> Result<(), String> {
+    bump_sort_cache_rev();
+    let res = service::save_store(&state.monitor.store);
+    if res.is_ok() {
+        state.monitor.synced_revision = service::store_revision();
+    }
+    res
+}
+
 pub(crate) fn on_bg_sync_finished(state: &mut UiState, updated: Option<RepoMonitorStore>) {
     if let Some(store) = updated {
         if !state.monitor.loaded {
             state.monitor.store = store;
             state.monitor.loaded = true;
         } else {
-            // Merge background snapshots into the live UI store so concurrent
-            // add/edit/pin/delete actions are never silently reverted.
-            let mut merged_any = false;
+            // Merge background snapshots and freshly detected local version fields
+            // into the live UI store so concurrent add/edit/pin/delete actions are
+            // preserved without reverting background local-version refreshes.
+            let bg_repos: HashMap<&str, &TrackedRepo> =
+                store.repos.iter().map(|r| (r.id.as_str(), r)).collect();
             for repo in &mut state.monitor.store.repos {
+                if let Some(bg) = bg_repos.get(repo.id.as_str()) {
+                    repo.detected_version = bg.detected_version.clone();
+                    repo.detected_source = bg.detected_source;
+                    repo.detected_commit = bg.detected_commit.clone();
+                    repo.detected_branch = bg.detected_branch.clone();
+                    repo.detected_digest = bg.detected_digest.clone();
+                    if repo.github_id.is_none() && bg.github_id.is_some() {
+                        repo.github_id = bg.github_id;
+                    }
+                    let same_gh_rename = bg.github_id.is_some() && bg.github_id == repo.github_id;
+                    if !bg.owner.is_empty() && (repo.owner.is_empty() || same_gh_rename) {
+                        repo.owner = bg.owner.clone();
+                    }
+                    if !bg.repo.is_empty() && (repo.repo.is_empty() || same_gh_rename) {
+                        repo.repo = bg.repo.clone();
+                    }
+                    if repo.auto_note && bg.note_name.is_some() {
+                        repo.note_name = bg.note_name.clone();
+                    }
+                }
                 if let Some(mut snap) = store.snapshots.get(&repo.id).cloned() {
                     snap.scrub_disallowed_prerelease(repo.include_prerelease);
                     state.monitor.store.snapshots.insert(repo.id.clone(), snap);
-                    merged_any = true;
                 }
             }
-            if merged_any {
+            // Only re-persist when the live UI store diverged from the background
+            // store (e.g. concurrent add/edit/delete or prerelease scrub).
+            if state.monitor.store != store {
                 let _ = service::save_store(&state.monitor.store);
             }
         }
+        bump_sort_cache_rev();
         state.monitor.synced_revision = service::store_revision();
         state.monitor.frozen_order = None;
     }
@@ -300,11 +362,10 @@ pub(crate) fn refresh_local_versions_now(state: &mut UiState) {
         state.monitor.store = service::load_store();
         state.monitor.loaded = true;
         state.monitor.synced_revision = rev;
+        bump_sort_cache_rev();
     }
-    if service::refresh_local_versions(&mut state.monitor.store)
-        && service::save_store(&state.monitor.store).is_ok()
-    {
-        state.monitor.synced_revision = service::store_revision();
+    if service::refresh_local_versions(&mut state.monitor.store) {
+        let _ = save_ui_store(state);
     }
 }
 
@@ -430,11 +491,10 @@ pub(crate) fn on_check_all_finished(
     for outcome in outcomes {
         apply_outcome(state, outcome);
     }
-    if let Err(err) = service::save_store(&state.monitor.store) {
+    if let Err(err) = save_ui_store(state) {
         state.toast(ToastKind::Error, err);
         return;
     }
-    state.monitor.synced_revision = service::store_revision();
     if show_toast {
         let updatable = state.monitor.updatable_count();
         if failed > 0 {
@@ -473,11 +533,10 @@ pub(crate) fn on_check_one_finished(state: &mut UiState, outcome: CheckRepoOutco
         .unwrap_or_else(|| outcome.repo_id.clone());
     let err_opt = outcome.error.clone();
     apply_outcome(state, outcome);
-    if let Err(err) = service::save_store(&state.monitor.store) {
+    if let Err(err) = save_ui_store(state) {
         state.toast(ToastKind::Error, err);
         return;
     }
-    state.monitor.synced_revision = service::store_revision();
     if let Some(err) = err_opt {
         state.toast(
             ToastKind::Warning,
@@ -893,29 +952,20 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
     // Group & sort using locale-aware natural comparison; freeze order during
     // an active "Check All" run so rows never jump around as results arrive,
-    // and cache the sorted grouping across frames when inputs haven't changed.
-    #[derive(Default)]
-    struct MonitorSortCache {
-        lang: Option<candykit_core::i18n::Lang>,
-        filter: MonitorFilter,
-        query: String,
-        indices: Vec<usize>,
-        store: RepoMonitorStore,
-        grouped: Vec<(MonitorGroup, Vec<usize>)>,
-    }
-    thread_local! {
-        static MONITOR_SORT_CACHE: std::cell::RefCell<MonitorSortCache> =
-            std::cell::RefCell::new(MonitorSortCache::default());
-    }
-
+    // and cache the sorted grouping across frames keyed by mutation revision.
     let compute_grouped = |state: &UiState, indices: &[usize]| -> Vec<(MonitorGroup, Vec<usize>)> {
+        let cur_rev = MONITOR_UI_REV.load(Ordering::Relaxed);
+        let repos_len = state.monitor.store.repos.len();
+        let snaps_len = state.monitor.store.snapshots.len();
         MONITOR_SORT_CACHE.with(|cell| {
             let mut cache = cell.borrow_mut();
             if cache.lang == Some(state.lang)
                 && cache.filter == filter
                 && cache.query == q_low
                 && cache.indices == indices
-                && cache.store == state.monitor.store
+                && cache.rev == cur_rev
+                && cache.repos_len == repos_len
+                && cache.snaps_len == snaps_len
             {
                 return cache.grouped.clone();
             }
@@ -930,7 +980,9 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             cache.filter = filter;
             cache.query = q_low.clone();
             cache.indices = indices.to_vec();
-            cache.store = state.monitor.store.clone();
+            cache.rev = cur_rev;
+            cache.repos_len = repos_len;
+            cache.snaps_len = snaps_len;
             cache.grouped = grouped.clone();
             grouped
         })
@@ -1244,9 +1296,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                 MsgKey::MonitorBtnCheckOne
                             }),
                             false,
-                            false,
                             is_row_busy,
-                        ) {
+                            is_row_busy,
+                        ) && !is_row_busy
+                        {
                             check_one_id = Some(repo_id_for_row.clone());
                         }
                         if ghost_icon_btn(
@@ -1323,7 +1376,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         if state.monitor.detail_id.as_deref() == Some(removed.id.as_str()) {
             state.monitor.detail_id = None;
         }
-        if let Err(err) = service::save_store(&state.monitor.store) {
+        if let Err(err) = save_ui_store(state) {
             state.toast(ToastKind::Error, err);
         } else {
             state.toast_undo(

@@ -1545,7 +1545,7 @@ mod tests {
         let mut custom = candykit_core::schema::AppConfig::default();
         custom.ctx.copy.quote = candykit_core::schema::CopyQuote::None;
         custom.ctx.copy.separator = candykit_core::schema::CopySeparator::Space;
-        let old = crate::runtime::lock(&crate::CONFIG_APP).replace(custom);
+        let old = crate::runtime::lock(&crate::CONFIG_APP).replace(std::sync::Arc::new(custom));
         let reply = handle_ipc(COPY_SETTINGS_REQUEST).unwrap();
         *crate::runtime::lock(&crate::CONFIG_APP) = old;
         let must_not_read_disk = || panic!("connected instance must not fall back to disk");

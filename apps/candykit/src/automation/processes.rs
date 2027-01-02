@@ -65,7 +65,7 @@ pub(crate) fn list_running_processes(
             non_self_counts
                 .get(target.executable.to_lowercase().as_str())
                 .copied()
-                .unwrap_or_else(|| snapshot.count_target(&target))
+                .unwrap_or(0)
         } else {
             snapshot.count_target(&target)
         };
