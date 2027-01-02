@@ -31,7 +31,7 @@
 
 > [!NOTE]
 > **v4.0：啟動管理、專案更新與分區設定檔**
-> - **新增頁面**：**啟動管理**可管理開機自啟、排程工作與系統服務；**專案更新**可追蹤本機軟體、專案目錄或 GitHub 倉庫的 Release 與提交，並直接下載新版檔案（後續版本進一步新增了 **Hosts 管理**、可選 **AI 額度**，以及 npm / Agent Skill 更新追蹤）。主視窗為 `860 × 540`。
+> - **新增頁面**：**啟動管理**可管理開機自啟、排程工作與系統服務；**專案更新**可追蹤本機軟體、專案目錄或 GitHub 倉庫的 Release 與提交，並直接下載新版檔案（後續版本陸續加入了 **Hosts 管理**、可選 **AI 額度**，以及 npm / Agent Skill 更新追蹤）。主視窗為 `900 × 580`。
 > - **從 v3.x 升級**：替換 EXE 後執行即可。v3 的扁平 `config.toml` 會一次性遷移為 v4 分區格式，原檔案備份為 `config.v3.bak`。
 > - **原 IdleTrigger**：v3.0 起更名為 CandyKit（與行動端專案 CandyTick 共用圖示與配色）。v4 不再遷移 IdleTrigger 時期的資料目錄，也不再辨識其運作中的執行個體；如需保留 IdleTrigger 設定，請先執行一次 v3.x 版本再升級。
 
@@ -89,7 +89,7 @@
 | 🚀&nbsp;**啟動管理** | 啟用、停用、新增或刪除開機自啟項（登錄 Run 機碼、啟動資料夾、市集應用程式），管理排程工作，啟動/停止系統服務或修改啟動類型；需要系統管理員權限的變更會先暫存，再透過一次 UAC 確認統一套用（見[英文指南](docs/user-guide.md#startup-management) / [簡中指南](docs/user-guide.zh-CN.md#启动管理)）。 |
 | ✨&nbsp;**AI&nbsp;額度** | 預設關閉；唯讀本機 CLI 憑證或透過 DPAPI 加密儲存 API Key，檢視 Antigravity（`agy` CLI / 桌面端）、Claude、Codex、Copilot、OpenRouter 與 DeepSeek 的剩餘額度、重設倒數、今日本機用量與 API 餘額，啟用後同步顯示於首頁與系統匣選單（見[英文指南](docs/user-guide.md#ai-quota) / [簡中指南](docs/user-guide.zh-CN.md#ai-额度)）。 |
 | 📦&nbsp;**專案更新** | 統一追蹤 GitHub Release/提交、npm/pnpm 全域套件與 Agent Skill（`.agents\.skill-lock.json`），支援本機掃描批次匯入、直接下載 Windows 安裝檔或終端更新，並在發現新版時系統匣通知（見[英文指南](docs/user-guide.md#project-updates) / [簡中指南](docs/user-guide.zh-CN.md#项目更新)）。 |
-| 🌐&nbsp;**Hosts&nbsp;管理** | 管理本機規則、遠端 URL 訂閱與公共 DoH 網域解析，支援環境互斥、規則疊加、合併即時預覽與 IPv4/IPv6 獨立去重。變更先暫存，確認後一次 UAC 寫入並自動重新整理 DNS 快取（可選單檔免 UAC 授權），附帶歷史快照、資源回收筒與系統匣原位切換（見[英文指南](docs/user-guide.md#hosts-manager) / [簡中指南](docs/user-guide.zh-CN.md#hosts-管理)）。 |
+| 🌐&nbsp;**Hosts&nbsp;管理** | 管理本機規則、遠端 URL 訂閱與公共 DoH 網域解析，支援環境互斥、規則疊加、合併即時預覽與 IPv4/IPv6 獨立去重。變更先暫存，確認後一次 UAC 寫入並自動重新整理 DNS 快取（可選單檔免 UAC 授權），附帶系統原始備份、歷史快照、資源回收筒與系統匣原位切換（見[英文指南](docs/user-guide.md#hosts-manager) / [簡中指南](docs/user-guide.zh-CN.md#hosts-管理)）。 |
 | 🔄&nbsp;**自動更新** | 支援背景靜默檢查與手動檢查，確認後自動下載、完成 SHA-256 校驗並重新啟動更新；可選透過 HTTPS 鏡像加速下載。 |
 
 **輕量免安裝：** CandyKit 以 Rust 與 [`cpui`](https://github.com/DEEIX-AI/cpui) 撰寫，為免安裝單一執行檔。介面支援 5 種語言（`English`、`简体中文`、`繁體中文`、`日本語`、`한국어`），僅使用 Windows 系統字型，不需要安裝程式、背景服務、WebView、模擬輸入或額外執行階段。所有設定以可讀的 TOML 檔案保存在 `%LOCALAPPDATA%\CandyKit`（可攜模式下為 EXE 旁的 `data` 目錄）。

@@ -115,7 +115,7 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
    - 不内嵌中文字体，直接复用 `cpui-render` 内置 Windows 系统字体表（`Segoe UI`、`Microsoft YaHei`、`Cascadia Mono` / `Consolas`）；在 CJK 界面按语言设置 `cjk_language`（`zh-cn` / `zh-tw` / `ja` / `ko`），英文界面留空跟随系统区域设置。
 2. **混合窗口载体边界：**
    - **唯一主窗口（`ui/mod.rs`）：** 标准尺寸 `900 × 580` 逻辑像素；当主屏逻辑工作区高度低于 `596px` 时自动钳制到 `(work_h - 16).clamp(440, 580)`。由 `cpui::run_in_background` 托管，无系统标题栏（`decorations(false).transparent(false).resizable(false)`）。通过 `DwmSetWindowAttribute(DWMWCP_ROUND)` + `DWMWA_BORDER_COLOR`（Win10 回退 1px `DwmExtendFrameIntoClientArea` + 窗口内 1px `Outline` 描边）提供原生圆角与阴影；冷启动采用 2 帧 `DWMWA_CLOAK` 门控避免深色首帧白闪；置顶状态持久化至 `state.json`，弹出系统 `FileDialog` 时自动临时让出 `HWND_TOPMOST`。
-   - **系统托盘与自绘右键菜单（`tray.rs` / `ui/tray_menu.rs`）：** 托盘图标保留纯 Win32 `Shell_NotifyIconW`，随 `SystemUsesLightTheme` 切换资源 ID 3/4；左键单击开关主窗（双击防抖避免连触关闭）；右键弹出独立无边框非透明 `cpui` 窗口（`Window::named("candykit_tray_menu")`），固定宽度中文 `188px` / 英文 `208px`、固定高度 `299px`（Win10 含 1px 外框为 `301px`），预同步 `L3` 类背景刷，关闭前先 `SW_HIDE` 再销毁。菜单内嵌常驻「限时保持唤醒」三档快捷胶囊（`30m / 1h / 2h`）及生效倒计时 / `×` 取消按钮，支持 `↑/↓/←/→/Enter/Space/Esc` 与鼠标共享单一焦点索引。
+   - **系统托盘与自绘右键菜单（`tray.rs` / `ui/tray_menu.rs`）：** 托盘图标保留纯 Win32 `Shell_NotifyIconW`，随 `SystemUsesLightTheme` 切换资源 ID 3/4；左键单击开关主窗（双击防抖避免连触关闭）；右键弹出独立无边框非透明 `cpui` 窗口（`Window::named("candykit_tray_menu")`），固定宽度中文 `188px` / 英文 `208px`，基础高度 `299px`（Win10 含 1px 外框为 `301px`），每展示一项可选内联入口（存在自定义 Hosts 方案时的 Hosts 入口，或已开启时的 AI 额度入口）高度增加 `30px`，并支持在原位切换至 Hosts 快捷开关子视图与 AI 额度子视图；预同步 `L3` 类背景刷，关闭前先 `SW_HIDE` 再销毁。菜单内嵌常驻「限时保持唤醒」三档快捷胶囊（`30m / 1h / 2h`）及生效倒计时 / `×` 取消按钮，支持 `↑/↓/←/→/Enter/Space/Esc` 与鼠标共享单一焦点索引。
    - **两级托盘闲置资源回收：**
      1. **一级即时回收（0–2s）：** 托盘菜单关闭后立即 `close_window` 销毁窗口与视图；主窗隐藏至托盘后停止绘制，2s 后由 `cpui` 释放 `softbuffer` 帧缓冲，同时进入 30s 热启动宽限期。
      2. **二级深度回收（隐藏 30s 后）：** 若无托盘菜单打开且无未保存抽屉草稿，销毁 `Window::MAIN` 释放 `winit::Window`、`AccessKit`、`Touchpad`、`FrameClock` 与共享 `FontSystem`/字形图集，清理临时缓存，并调用 `SetProcessWorkingSetSize(..., usize::MAX, usize::MAX)` 回收空闲工作集；无主窗时右键菜单关闭后立即触发工作集回收。
@@ -124,7 +124,7 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
      - 查找鼠标（Find My Mouse）使用覆盖全虚拟桌面的非激活顶层分层窗（`CandyKitFindMouse`），由独立 `DwmFlush` VSync 线程驱动，结合 `UpdateLayeredWindowIndirect` 脏矩形上传、扫描线区间填充与 DWM `SourceConstantAlpha` 硬件淡入淡出，闲置时零内存常驻；唤起时通过 `SetWindowPos(HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW)` 置于其他顶层窗口之上。视觉上采用 50% 中性炭灰遮罩、内圈微光（深色 14% / 浅色 5%）与 `±2px` `C²` 五次平滑边缘，圆心对齐光标 hotspot 像素中心，支持 `84 / 116 / 156 px` 三档半径、跨屏 DPI 阻尼平滑与独立全屏暂停，并遵循系统减弱动画（零缩放直显/直隐）与高对比度（`2px` 抗锯齿系统高亮描边）。
      - 空闲预警与自动任务动作倒计时统一使用 `cpui` 非激活圆角窗口（`ui/countdown.rs`，`412 × 164px`，随系统文字缩放动态增高，`WS_EX_NOACTIVATE`），不抢占当前前台应用焦点。
 3. **`cpui` 优先原则：**
-   - 凡 `cpui` 原生提供的控件（`Switch`、`Checkbox`、`Select`、`Segmented`、`TextInput`、`DatePicker`、`TimeInput`、`DropdownMenu`、`Collapsible`、`Sheet`、`Dialog`、`AlertDialog`、`Alert`、`Badge`、`Progress`、`Empty`、`Toast`、`Tooltip`、`FileDialog`），均直接使用原生组件并映射 CandyKit 主题 Token。`ui.canvas` 仅用于无原生替代的 V3-B 矢量 Logo 与 24 小时太阳时间轴。
+   - 凡 `cpui` 原生提供的控件（`Switch`、`Checkbox`、`Select`、`Segmented`、`TextInput`、`Textarea`、`DatePicker`、`TimeInput`、`DropdownMenu`、`Collapsible`、`List`、`Sidebar`、`Separator`、`Sheet`、`Dialog`、`AlertDialog`、`Alert`、`Badge`、`Progress`、`Empty`、`Toast`、`Tooltip`、`FileDialog`），均直接使用原生组件并映射 CandyKit 主题 Token。`ui.canvas` 仅用于无原生替代的 V3-B 矢量 Logo、AI 额度来源单色矢量图标与 24 小时太阳时间轴。
 
 ---
 
@@ -200,11 +200,12 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
 - **主窗口骨架：** 左侧全高 `176px` 分组侧栏（顶部 `48px` 可拖拽品牌行，含 `24×24` 品牌徽标 + 应用名与版本号；导航区直接使用 `cpui` 原生 `sidebar_label` + `sidebar_item`，自带键盘焦点环与 AccessKit `Link` / `AriaCurrent::Page` 语义；存在待提权系统更改时通过原生 `.badge(count)` 提示；底部「应用设置」+ 原生 `separator`）+ `1px` 竖分割线 + 右侧主列（净宽 `683px`）。
 - **右侧主列：** `48px` 可拖拽融合顶栏（左 `20px` / 右 `10px`，与左侧品牌行水平中轴齐平）+ 可选吸顶子工具栏（`px 20 / pt 2 / pb 8`）+ 滚动浮现 `1px` 分割线（滚动超过 `2px` 时 `120ms` 淡入）+ 滚动内容区（`px 20 / pt 2 / pb 16`）。顶栏左侧放 `18px` 页面主标题及上下文胶囊（首页带电池设备展示供电胶囊，电源管理页异常暂停态展示警告胶囊，AI 额度页展示低额度/未开启胶囊，项目更新页展示「N 个可更新」`topbar_pill`），右侧只放更新胶囊、置顶图钉与隐藏到托盘按钮（业务操作按钮一律不进 48px 窗口顶栏）；子工具栏的次级图标动作统一采用 `28 × 28` 纯图标轮廓钮（悬停 Tooltip），页面内设置统一命名为「功能设置」，「刷新」锚定最右侧。
 - **分组与卡片节奏：** `section_label` 上距 `14px`（首组 `2px`）、下距 `6px`、左缩进 `2px`，保持上宽下紧的归属感；`L1` 卡片内边距 `2px`，标准 `setting_row` 内边距 `px 12 / py 10`，可点击行内缩 `3px` 留出悬停圆角呼吸边。
-- **右侧抽屉（`Sheet`）：** 固定宽度 `404px`，使用 `L0` 外画布衬托内部 `L1` `sheet_card`（内边距 `11px 13px`、项距 `10px`），滚动区右侧预留 `10px` 避免卡片贴靠滚动条；校验错误 `Alert` 固定停靠在底栏上方，确保滚动时仍可见。
+- **右侧抽屉（`Sheet`）：** 全部 `404px` 抽屉统一经由共享封装 `right_drawer`（`ui/widgets/cards.rs`，收口 `sheet_canvas_theme`、`Side::Right`、`sheet_inner_theme` 与 `column().fill()`）构建，使用 `L0` 外画布衬托内部 `L1` `sheet_card`（内边距 `11px 13px`、项距 `10px`），滚动区右侧预留 `10px` 避免卡片贴靠滚动条；校验错误 `Alert` 固定停靠在底栏上方，确保滚动时仍可见。
 - **控件高度与两档宽度收敛：** `control_height_sm = 28px`（页面与弹窗操作按钮、输入框、下拉框主力高度）、`control_height = 30px`、`control_height_lg = 36px`、`row_height = 28px`。固定宽表单控件统一收敛为两档（定义于 `ui/tokens.rs`）：`W_CTRL_SM = 120px`（`int_input` 及标准单选下拉框，保证同卡片相邻控件左边缘像素级对齐）与 `W_CTRL_LG = 180px`（用于壁纸/光标长文件名与方案名，以及屏幕提示的样式、动效、多屏与触发方式等较长选项选择器）。
 - **数字输入复合控件（`int_input`）：** `56px` 数字输入框 + `4px` + `28px (−)` + `4px` + `28px (+)` = `120px`（`W_CTRL_SM`），输入时即时过滤非数字，失焦自动钳制到 `[min, max]`，支持键盘 `↑ / ↓` 步进。
-- **主窗快捷键：** 无抽屉/弹窗打开时支持 `Ctrl+1..9` / `Ctrl+0` 按侧栏顺序切页（`Ctrl+8` AI 额度、`Ctrl+9` 项目更新、`Ctrl+0` Hosts 管理）、`Ctrl+,` 打开应用设置、`Ctrl+Z` 撤销最近 6 秒内的可撤销删除。
-- **系统工具列表统一规范（启动管理 / 右键菜单 / 项目更新）：** 行图标一律用 `AppIconStyle` `28 × 28` 槽位；单行状态胶囊 ≤ 3 个，次要属性（如启动类型）并入副文案；「系统 / 微软」归属用 `Neutral`，仅受保护与待应用项用 `Warning`；搜索/筛选 0 命中空态必须提供「清除筛选」（含隐藏微软项开关）；虚拟列表（启动管理 3 页签、右键菜单新建/发送到）统一复用 `l1_virtual_list`（单层滚动，内容超出时 `l1_card_fill` + `List::h_fill()` 填满剩余高度，不足一屏时按实测视口收缩紧包内容）；项目更新的「全部」视图按 **已置顶 / 可更新 / 需处理 / 已最新（含仅关注或待检查时显示「暂无更新」）** 分组渲染（每组独立 `l1_card`），名称按界面语言区域自然排序，批量检查期间冻结顺序防止跳行。
+- **主窗快捷键与撤销栈：** 无抽屉/弹窗打开时支持 `Ctrl+1..9` / `Ctrl+0` 按侧栏顺序切页（`Ctrl+8` AI 额度、`Ctrl+9` 项目更新、`Ctrl+0` Hosts 管理）、`Ctrl+,` 打开应用设置；`Ctrl+Z` 在 6 秒内撤销最近一条可撤销删除（Hosts 本地文本编辑器聚焦时主动让出，不劫持编辑撤销），点击通知栏「撤销」按钮有效期为 10 秒，撤销栈最多保留 8 条。长标题与路径摘要统一使用共享 `truncated_text`（单行 `.truncate()` 并在显示宽度达到阈值时自动附带悬停 Tooltip）。
+- **系统工具列表统一规范（启动管理 / 右键菜单 / 项目更新）：** 行图标一律用 `AppIconStyle` `28 × 28` 槽位；单行状态胶囊 ≤ 3 个，次要属性（如启动类型）并入副文案；「系统 / 微软」归属用 `Neutral`，仅受保护与待应用项用 `Warning`；搜索/筛选 0 命中空态必须提供「清除筛选」（含隐藏微软项开关）；虚拟列表（启动管理 3 页签、右键菜单管理 / 新建 / 发送到、自动任务进程选择器）统一复用 `l1_virtual_list`（单层滚动，每条槽位严格锁定固定 `ROW_H`，行分割线内嵌于槽位列内避免累计高度漂移；内容超出时 `l1_card_fill` + `List::h_fill()` 填满剩余高度，不足一屏时按实测视口收缩紧包内容）；项目更新的「全部」视图按 **已置顶 / 可更新 / 需处理 / 已最新（含仅关注或待检查时显示「暂无更新」）** 分组显示（每组独立 `l1_card`），名称按界面语言区域自然排序，批量检查期间冻结顺序防止跳行。
+- **AI 额度卡片与详情规范：** 供应商卡片采用 `quota_progress_bar` 展示 1–2 栏滚动窗口进度条，剩余比例 ≤ 20% 切换警告色；当 `5h`/`7d` 窗口消耗速率超出可持续节奏 35% 以上且预计在重置前用尽时，右侧以 `FS_META` 警告色显示预计耗尽倒计时（Pace 提示）；多模型分组额度收口在 `404px` 详情抽屉内展示。开启 AI 额度且存在紧迫/低额条目时，首页「更多工具」2×2 卡片下方自动展示一张紧急额度概览卡。
 - **项目更新抽屉交互规范：** 「添加项目」与「扫描本机」收口在同一 `404px` 右侧抽屉内（顶部单层切 `扫描本机 / 手动添加`，扫描区按 Skill 与插件 / npm 全局包 / 已安装软件三组平铺，不在抽屉上叠加居中弹窗）；「项目详情」优先展示顶部摘要与主更新/下载操作（有更新时主色突出、已最新时降级），下方展示更新说明、最近提交或套件清单，本地路径与 Skill 指纹折叠沉底；「功能设置」拆分为 `常规与提醒` 与 `GitHub 网络与加速` 两档，加速节点列表默认折叠且测速按钮常驻外层；主窗口重新获得焦点时自动静默重读本地版本清单。
 - **图钉切换钮（`pin_toggle_icon_btn`）：** 主窗顶栏与项目详情抽屉共用；未置顶 `Ghost + Pin`，已置顶 `Secondary` 钴蓝淡底 + `PinOff`。
 
@@ -230,7 +231,7 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
   - `Outline`（`L0` 上带描边实底）：用于 `L0` 顶栏工具条与抽屉底栏次级操作（修复主题、添加分隔线、重新写入菜单项、抽屉取消、数字步进钮、文件夹浏览钮）；纯图标工具钮使用 `.icon_only()` 固定 `28 × 28` 方形轮廓（如右键菜单管理器的刷新钮），多按钮工具栏中「刷新」锚定最右侧，条件按钮（如「还原 (N)」）从左侧平滑展开。
   - `Secondary`（无边框柔和实底）：用于 `L1` 卡片与 `L3` 弹窗内部的次级操作（打开目录、重置设置、检查更新、恢复默认、稍后再说）。
   - `Ghost`（静息透明）：用于顶栏置顶图钉、关闭按钮、列表行编辑/复制/上下移/删除图标钮（危险项仅悬停淡入柔红 `error_bg`），以及 `ghost_accent_btn`（`PrimaryVariant` 文字的链接式轻操作，如「查看发布说明」「工作日」「每天」「清除已选」「打开文件位置」「定位注册表」）。
-- **右键菜单图标槽位规则：** 通过 `PrivateExtractIconsW`（64px）+ `GetIconInfo`/`GetDIBits` 无损提取带 Alpha 图标；普通彩色图标按 `26 × 26`（抽屉头 `34 × 34`）无框直出；基于色度与亮度判定为单色白/黑剪影的图标自动衬高对比度圆角底板（浅色 `#232B3A` / 深色 `#E6ECF5`）；未命中图标时使用带 `1px Outline` 描边的 `L1/L2` 兜底槽位，避免在列表行悬停态融底。
+- **右键菜单图标槽位规则：** 通过 `PrivateExtractIconsW`（64px）+ `GetIconInfo`/`GetDIBits` 无损提取带 Alpha 图标；列表行固定 `28 × 28` 外槽位（`AppIconStyle`），普通彩色图标在内按 `26 × 26`（抽屉头 `34 × 34`）无框直出；基于色度与亮度判定为单色白/黑剪影的图标自动衬高对比度圆角底板（浅色 `#232B3A` / 深色 `#E6ECF5`）；未命中图标时使用带 `1px Outline` 描边的 `L1/L2` 兜底槽位，避免在列表行悬停态融底。
 - **状态胶囊（`pill_tag`）：** 基于原生 `cpui::Badge`，其中 `Neutral` 使用透明墨色叠加（浅色 `Text1 @ 7.5%` / 深色 `10%`），确保父行悬停或按下时胶囊边界依然清晰。
 - **开关胶囊（`chip_button`）：** 采用原生 `Button::small()` 驱动（激活态 `PrimaryContainer / OnPrimaryContainer`，未激活态 `L2 / Text2`），确保激活态仍具备完整的悬停与按下反馈。
 - **拆分行（Split Row）与工具入口卡：** 首页「快捷开关」（空闲监测 / 自动任务 / 右键菜单）与任务/规则/Hosts 列表统一采用「左侧圆角可点击导航/编辑区（`R_ROW`）+ `1px × 18px` 竖分割线 + 右侧独立 `Switch`」，避免误触开关（自动任务为空时右侧开关保持原位并设为原生禁用态）；首页下方纯导航入口（屏幕提示 / 启动管理 / 项目更新 / Hosts 管理）归入「更多工具」2×2 同级 `L1` 卡片，避免有/无开关混排。
@@ -271,8 +272,8 @@ CandyKit 是常驻 Windows 托盘的电源与系统自动化工具，属于 **Op
 
 ### 6.2 克制语义 Toast
 
-- 位置固定为 `ToastPosition::BottomRight` + `set_toast_insets(left: 176, top: 48)`，采用 `cpui` 原生固定宽度卡片式 Toast（支持叠放与悬停展开）。
-- 仅在四类事件触发：互斥自动停用提醒（`Warning`，`2.6s`）、可撤销删除（`Info` +「撤销」按钮，停留 `4.5s`，支持 `Ctrl+Z`）、异步任务结果（定位/更新/修复/恢复，`2.6s`）与校验/保存错误（`Error`，`2.6s`）。
+- 位置固定为 `ToastPosition::BottomRight` + `set_toast_insets(left: 176, top: 48)`，采用 `cpui` 原生固定宽度（`272px`）卡片式 Toast（支持叠放与悬停展开）。
+- 仅在四类事件触发：互斥自动停用提醒（`Warning`，`2.6s`）、可撤销删除（`Info` +「撤销」按钮，停留 `4.5s`，支持 `Ctrl+Z` 6 秒内撤销，栈深上限 8）、异步任务结果（定位/更新/修复/恢复，`2.6s`）与校验/保存错误（`Error`，`2.6s`）。
 - 普通开关、下拉选择、限时胶囊与添加分隔线不弹 Toast。
 
 ### 6.3 正式版 / 测试版统一骨架更新弹窗

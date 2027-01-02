@@ -14,7 +14,7 @@ hotkeys_enabled = false
 stay_awake = false
 keep_screen_on = false
 allow_on_battery = false
-battery_threshold = 20
+battery_threshold = 20    # 0..100（低电量暂停百分比）
 pause_on_lock = false
 
 [idle]
@@ -45,6 +45,7 @@ dark_time = "19:00"
 ip_location = false
 dark_on_battery = false
 skip_fullscreen = true
+# wallpapers = []            # 用户添加到壁纸库的自定义壁纸路径列表
 # light_wallpaper = ""       # 浅色时使用的壁纸路径（留空 = 不切换）
 # dark_wallpaper = ""        # 深色时使用的壁纸路径
 # light_cursor_scheme = ""   # 浅色时使用的鼠标指针方案名
@@ -70,8 +71,8 @@ filter = "hotkey"         # "hotkey" | "all"
 mod_accent = true
 icon_symbols = true
 mouse_combo = true
-max_history = 2
-duration_ms = 1600
+max_history = 2           # 1..5（同时显示的最近按键条数）
+duration_ms = 1600        # 800..4000（浮卡停留毫秒数）
 password_safe = true
 # hotkey = ""                # 开关按键提示的全局快捷键（建议在「屏幕提示」页录制）
 
@@ -104,7 +105,7 @@ reg_dll = false
 unblock = false
 copy_tree = false
 tree_dirs_only = false
-tree_max_depth = 4
+tree_max_depth = 4        # 0（不限）| 2 | 3 | 4 | 6
 tree_ignore_noise = true
 
 # [[ctx.rules]]

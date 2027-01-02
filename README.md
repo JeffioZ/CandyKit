@@ -31,7 +31,7 @@
 
 > [!NOTE]
 > **v4.0: Startup, Project Updates, and a sectioned config file**
-> - **New pages:** **Startup** manages startup apps, scheduled tasks, and Windows services; **Project Updates** tracks GitHub releases or commits for local apps, folders, and repositories and downloads new assets in place (later updates also added **Hosts Manager**, optional **AI Quota**, and npm / Agent Skill tracking). The main window is `860 × 540`.
+> - **New pages:** **Startup** manages startup apps, scheduled tasks, and Windows services; **Project Updates** tracks GitHub releases or commits for local apps, folders, and repositories and downloads new assets in place (later updates also added **Hosts Manager**, optional **AI Quota**, and npm / Agent Skill tracking). The main window is `900 × 580`.
 > - **Upgrading from v3.x:** replace the EXE and launch. The flat v3 `config.toml` is migrated once to the sectioned v4 format, and the original file is kept as `config.v3.bak`.
 > - **Formerly IdleTrigger:** the app was renamed CandyKit in v3.0 (it shares its icon and color language with the mobile app CandyTick). v4 no longer migrates IdleTrigger-era data folders or instances; to keep IdleTrigger settings, run a v3.x release once before upgrading.
 

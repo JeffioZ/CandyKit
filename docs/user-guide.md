@@ -30,7 +30,7 @@
 - Enable **Start at sign-in** in **Settings** if needed. If you later move the EXE, running it from the new location automatically repairs its startup path.
 - Startup flags: `--minimized` starts hidden in the tray; `--delay=N` delays initialization by up to 60 seconds.
 - **Sidebar**: 11 built-in pages — **Overview**; **Efficiency**: **Power**, **Automatic Tasks**; **Appearance**: **Day/Night**, **Screen HUD**; **System**: **Startup**, **Context Menu**, **AI Quota** (hidden while off), **Project Updates**, **Hosts Manager**; and **Settings** pinned at the bottom. Badges on Startup, Context Menu, Project Updates, and Hosts Manager show pending changes or available updates.
-- **Shortcuts**: `Ctrl+1` … `Ctrl+9` / `Ctrl+0` open the first 10 pages in sidebar order, and `Ctrl+,` opens Settings; `Ctrl+Z` undoes the last deletion within 6 seconds.
+- **Shortcuts & Undo**: `Ctrl+1` … `Ctrl+9` / `Ctrl+0` open the first 10 pages in sidebar order, and `Ctrl+,` opens Settings. Deleting an automatic task, custom context-menu rule, Hosts profile, wallpaper, or tracked Project Updates item shows a 4.5-second **Undo** toast and can also be undone with `Ctrl+Z` within 6 seconds (up to 8 recent deletions; `Ctrl+Z` is never hijacked while editing in the Hosts local text editor).
 
 ---
 
@@ -166,7 +166,7 @@ Use `"%1"` (equivalent to `%L` / `%V`) for one path, or `%*` for all paths with 
 
 - **Extension filters** accept simple extensions such as `*.txt;*.dll`, `.txt`, or `txt` (empty = all types). Compound extensions (`*.tar.gz`) and other wildcards are rejected. Batch launches check scope, filters, and expanded command-line length before starting; any incompatible item aborts the batch.
 - **Empty working folder** defaults to the first selected folder or the parent of the first selected file.
-- **Ordering & separators**: Up/Down buttons reorder rules; adding a separator saves immediately. Enabled separators require a submenu and appear only between rules.
+- **Ordering & separators**: Up/Down buttons reorder rules (including while a filter or search is active, swapping across adjacent visible rules); adding a separator saves immediately. Enabled separators require a submenu and appear only between rules.
 - **Limits & safety**: up to 32 rules are registered (oversized external files remain intact; invalid rules stay disabled and preserved). Same-title rules remain distinct.
 - **Moving or removing the EXE**: turn off **Enable CandyKit context menu** under **Options** before moving or deleting the EXE. If you move an enabled copy, exit the old instance and launch the new one to repair registered paths.
 
@@ -179,9 +179,9 @@ Use `"%1"` (equivalent to `%L` / `%V`) for one path, or `%*` for all paths with 
 The **Project Updates** page tracks updates across **GitHub repositories**, **global npm / pnpm packages**, and **Agent Skills** (`.agents\.skill-lock.json`). The list is saved in `data\monitor\repo_monitor.json` inside the data folder.
 
 - **Add Project** opens a right drawer with two modes — **Scan Local** and **Add Manually**:
-  - **Scan Local** lists detected **Skills & Plugins** (`.agents\.skill-lock.json` GitHub skills + aggregated Well-Known suites, plus `.gemini`, `.claude`, `.codex`, `.opencode`, `.cursor`), **npm Global** packages (`.npmrc` prefix, `%APPDATA%\npm\node_modules`, `%LOCALAPPDATA%\pnpm\global`, Volta), and **Installed Apps** (Windows Uninstall registry) in one searchable, grouped view for batch import.
-  - **Add Manually** lets you pick **GitHub Repo** or **npm Package** first, then optionally bind a local EXE or folder (or choose **Watch Version Only**). GitHub repos also support **Include pre-releases**, **Track branch commits when no releases exist**, and manual version overrides.
-- **List**: filter by All / Updates / Up to Date / Issues, search by name, repo, npm package, or skill, and pin items. The **All** view groups items into **Pinned**, **Updates available** (with a quick **Update All Skills** action when 2+ skills have updates), **Needs attention**, and **Up to Date** (or **No updates** when pending/watch-only items are present). Updatable npm and Skill rows offer a direct **Update** button; returning focus to the CandyKit window automatically re-reads local manifests (without making network requests) to clear updated badges.
+  - **Scan Local** lists detected **Skills & Plugins** (`.agents\.skill-lock.json` GitHub skills + aggregated Well-Known suites, plus `.gemini`, `.claude`, `.codex`, `.opencode`, `.cursor`), **npm Global** packages (`.npmrc` `prefix`, `%APPDATA%\npm\node_modules`, `%LOCALAPPDATA%\pnpm\global`, Volta), and **Installed Apps** (Windows Uninstall registry) in one searchable, grouped view for batch import (**Select All** selects only currently visible search-filtered items).
+  - **Add Manually** lets you pick **GitHub Repo** or **npm Package** first, then optionally bind a local EXE or folder (or choose **Watch Version Only**). npm update checks automatically follow HTTPS `registry=` and `@scope:registry=` entries in `%USERPROFILE%\.npmrc`; GitHub repos also support **Include pre-releases**, **Track branch commits when no releases exist**, and manual version overrides.
+- **List**: filter by All / Updates / Up to Date / Issues, search by name, repo, npm package, or skill, and pin items. The **All** view groups items into **Pinned**, **Updates available** (with a quick **Update All Skills** action when 2+ skills have updates), **Needs attention**, and **Up to Date** (or **No updates** when pending/watch-only items are present); row order stays frozen during **Check All** so items don't jump as results arrive. Updatable npm and Skill rows offer a direct **Update** button, deleting an item offers one-click **Undo** (`Ctrl+Z`), and returning focus to the CandyKit window automatically re-reads local manifests (without making network requests) to clear updated badges.
 - **Details**: version summary and primary update/download actions sit at the top (**Run Update in Terminal** with whitelisted `npm install -g` / `pnpm add -g` / `npx -y skills update` commands + copy for npm/Skills; Windows-prioritized downloads for GitHub), followed by release notes, recent commits, or Well-Known suite skill lists, with local path and Skill fingerprint tucked into a collapsible card at the bottom.
 - **Feature Settings** (toolbar gear button, split into **General** and **GitHub Network** tabs):
   - **General**: check automatically on open (when last check was 5+ minutes ago), background check interval (Manual / 1h / 3h / 6h / 12h / Daily; default every 6 hours), tray notifications (with test button), and download folder management.
@@ -205,7 +205,7 @@ Manage the Windows `hosts` file (`%SystemRoot%\System32\drivers\etc\hosts`) with
 - **Three profile sources:** **Local** (built-in monospace multiline editor with subtle IP highlights, line validation, and one-click external editor), **Remote URL** (manual / 1h / 6h / 24h background auto-refresh with offline cache), and **DoH Domains** (queries public DNS over HTTPS — Ali DoH, DNSPod, Cloudflare, Google, or a custom `{domain}` template — to generate standard hosts lines without intercepting traffic).
 - **Groups and live preview:** Organize profiles into **Exclusive** (environments) and **Stackable** (add-on rules). The pinned **Current Hosts** view shows the live merged result (top wins), deduplicating IPv4 and IPv6 independently (duplicates can be commented out rather than dropped) and automatically reflecting external edits to the system `hosts` file.
 - **Batched one-shot UAC apply:** Toggling switches and editing rules stays in draft until you apply once via the bottom bar, preserving the original file encoding/line endings and flushing the Windows DNS cache automatically. You can optionally choose **Grant direct write for current user** on the single `hosts` file (reversible anytime under **Hosts Settings**).
-- **Safety and recovery:** Captures a permanent **System Original Backup** before first use, pinned at the top of the **History** drawer (with **Clear custom rules** and **Restore original** actions). Rolling snapshots are saved automatically after each apply, and deleted profiles move to **Trash** alongside a 4.5-second undo toast.
+- **Safety and recovery:** Captures a permanent **System Original Backup** before first use, pinned at the top of the **History** drawer (with **Clear custom rules** and **Restore original** actions). Rolling snapshots are saved automatically after each apply, and deleted profiles move to **Trash** alongside a 4.5-second undo toast (or `Ctrl+Z` within 6 seconds).
 - **In-place tray toggle:** When at least one custom profile exists, the tray menu shows a **Hosts Manager ›** row that drills into the profile checklist inside the same tray window.
 
 ---
@@ -218,7 +218,7 @@ Off by default (makes no network calls and stays hidden from Home and the tray w
   - **Antigravity**: queries the official local `agy usage --json` CLI first and falls back to the running desktop app's local RPC (`127.0.0.1`), showing remaining quota and reset countdowns by model group.
   - **Claude / Codex / GitHub Copilot**: reads existing local CLI credentials and session logs strictly read-only to query official quotas and today's usage; never modifies files or reads browser cookies.
   - **OpenRouter / DeepSeek**: optionally store an API key (encrypted per-user via Windows DPAPI, never written to `config.toml` or logs) to check account balance.
-- **Surfaces & refresh**: when enabled, shows a summary card on **Overview** and an **AI Quota ›** subview in the tray menu; supports 15m / 30m / on-open-or-manual refresh (with a 5-minute open cooldown) and automatic backoff on HTTP 429 while keeping cached snapshots visible.
+- **Pace warning & refresh**: for `5h` and `7d` rolling windows, when usage is burning ≥35% faster than sustainable pace and is projected to exhaust before reset, a projected exhaustion ETA warning appears next to the meter. Local CLI and running `language_server` detection runs asynchronously in the background without blocking the UI. When enabled, AI Quota shows a summary card on **Overview** and an **AI Quota ›** subview in the tray menu; supports 15m / 30m / on-open-or-manual refresh (with a 5-minute open cooldown) and automatic backoff on HTTP 429 while keeping cached snapshots visible.
 
 ---
 
@@ -315,7 +315,7 @@ All user data lives in **`%LOCALAPPDATA%\CandyKit`**. For portable use, put an e
 
 ## Command Line
 
-Run from a terminal (`help` lists all options). Tray-state commands require a running instance and return a nonzero exit code on error. Direct system actions run immediately without an automatic-task countdown.
+Run from a terminal (`help` lists all options). Tray-state commands (`status`, `nosleep`, `monitor`, `config:reload`) require a running instance and return a nonzero exit code on error; `hosts`, `agents`, `autostart`, and direct system actions run standalone without needing a running tray instance.
 
 | Command | Effect |
 | --- | --- |
@@ -324,7 +324,7 @@ Run from a terminal (`help` lists all options). Tray-state commands require a ru
 | `nosleep on\|off\|toggle\|status` | Control Stay Awake; add `--screen` to also keep the display on; `on --for <n>[m\|h\|s]` arms timed Stay Awake (bare numbers = minutes) |
 | `monitor on\|off\|toggle\|status` | Control Idle Monitoring |
 | `hosts list\|show\|on\|off\|toggle\|use\|refresh [name]` | List, toggle, or refresh Hosts profiles and apply to system `hosts` |
-| `agents [--json] [--refresh]` | Show cached AI Quota snapshots (`--refresh` queries providers; `--json` prints JSON) |
+| `agents [--json\|-j] [--refresh\|-r]` | Show cached AI Quota snapshots (`--refresh` queries providers; `--json` prints JSON and masks map keys/accounts when account hiding is enabled) |
 | `config:reload` | Reload `config.toml` |
 | `autostart enable\|disable\|status` | Manage login startup |
 | `lock`, `sleep`, `hibernate`, `shutdown`, `restart`, `logoff` | Run a Windows action immediately |

@@ -10,7 +10,7 @@ CandyKit 支持 5 种界面语言（`English`、`简体中文`、`繁體中文`�
 
 ## English
 
-[Overview](#overview) · [Power](#power) · [Day/Night](#daynight) · [Automatic Tasks](#automatic-tasks) · [Context Menu](#context-menu) · [Screen HUD](#screen-hud) · [Startup](#startup) · [Project Updates](#project-updates) · [Settings](#settings)
+[Overview](#overview) · [Power](#power) · [Automatic Tasks](#automatic-tasks) · [Day/Night](#daynight) · [Screen HUD](#screen-hud) · [Startup](#startup) · [Context Menu](#context-menu) · [Project Updates](#project-updates) · [Settings](#settings)
 
 ### Overview
 
@@ -28,14 +28,6 @@ Stay Awake policies, battery thresholds, lock-screen pause, and Idle Monitoring 
 | :---: | :---: |
 | <img alt="CandyKit Power — Light (English)" src="images/power-en-light.png" width="440"> | <img alt="CandyKit Power — Dark (English)" src="images/power-en-dark.png" width="440"> |
 
-### Day/Night
-
-Sunrise/sunset or fixed-time schedule, temporary snooze, theme repair, and wallpaper/cursor pairing.
-
-| Light | Dark |
-| :---: | :---: |
-| <img alt="CandyKit Day/Night — Light (English)" src="images/theme-en-light.png" width="440"> | <img alt="CandyKit Day/Night — Dark (English)" src="images/theme-en-dark.png" width="440"> |
-
 ### Automatic Tasks
 
 Scheduled and process-watched power/keep-awake tasks with quick templates and master pause.
@@ -44,13 +36,13 @@ Scheduled and process-watched power/keep-awake tasks with quick templates and ma
 | :---: | :---: |
 | <img alt="CandyKit Automatic Tasks — Light (English)" src="images/tasks-en-light.png" width="440"> | <img alt="CandyKit Automatic Tasks — Dark (English)" src="images/tasks-en-dark.png" width="440"> |
 
-### Context Menu
+### Day/Night
 
-Windows Explorer menu manager (Win11 Modern & classic), built-in enhanced rules, and custom entries.
+Sunrise/sunset or fixed-time schedule, temporary snooze, theme repair, and wallpaper/cursor pairing.
 
 | Light | Dark |
 | :---: | :---: |
-| <img alt="CandyKit Context Menu — Light (English)" src="images/menu-en-light.png" width="440"> | <img alt="CandyKit Context Menu — Dark (English)" src="images/menu-en-dark.png" width="440"> |
+| <img alt="CandyKit Day/Night — Light (English)" src="images/theme-en-light.png" width="440"> | <img alt="CandyKit Day/Night — Dark (English)" src="images/theme-en-dark.png" width="440"> |
 
 ### Screen HUD
 
@@ -67,6 +59,14 @@ Startup apps, scheduled tasks, and Windows services, with admin changes applied 
 | Light | Dark |
 | :---: | :---: |
 | <img alt="CandyKit Startup — Light (English)" src="images/startup-en-light.png" width="440"> | <img alt="CandyKit Startup — Dark (English)" src="images/startup-en-dark.png" width="440"> |
+
+### Context Menu
+
+Windows Explorer menu manager (Win11 Modern & classic), built-in enhanced rules, and custom entries.
+
+| Light | Dark |
+| :---: | :---: |
+| <img alt="CandyKit Context Menu — Light (English)" src="images/menu-en-light.png" width="440"> | <img alt="CandyKit Context Menu — Dark (English)" src="images/menu-en-dark.png" width="440"> |
 
 ### Project Updates
 
@@ -88,7 +88,7 @@ Language, global hotkeys, sign-in autostart, data folder, reset, and in-app upda
 
 ## 简体中文
 
-[概览](#概览) · [电源管理](#电源管理) · [昼夜主题](#昼夜主题) · [自动任务](#自动任务) · [右键菜单](#右键菜单) · [屏幕提示](#屏幕提示) · [启动管理](#启动管理) · [项目更新](#项目更新) · [应用设置](#应用设置)
+[概览](#概览) · [电源管理](#电源管理) · [自动任务](#自动任务) · [昼夜主题](#昼夜主题) · [屏幕提示](#屏幕提示) · [启动管理](#启动管理) · [右键菜单](#右键菜单) · [项目更新](#项目更新) · [应用设置](#应用设置)
 
 ### 概览
 
@@ -106,14 +106,6 @@ Language, global hotkeys, sign-in autostart, data folder, reset, and in-app upda
 | :---: | :---: |
 | <img alt="CandyKit 电源管理 — 浅色（简体中文）" src="images/power-zh-light.png" width="440"> | <img alt="CandyKit 电源管理 — 深色（简体中文）" src="images/power-zh-dark.png" width="440"> |
 
-### 昼夜主题
-
-日出日落或固定时间切换计划、临时推迟、主题修复及壁纸与指针联动。
-
-| 浅色 | 深色 |
-| :---: | :---: |
-| <img alt="CandyKit 昼夜主题 — 浅色（简体中文）" src="images/theme-zh-light.png" width="440"> | <img alt="CandyKit 昼夜主题 — 深色（简体中文）" src="images/theme-zh-dark.png" width="440"> |
-
 ### 自动任务
 
 按计划或进程触发的电源与保活任务，支持快捷模板与全局暂停。
@@ -122,13 +114,13 @@ Language, global hotkeys, sign-in autostart, data folder, reset, and in-app upda
 | :---: | :---: |
 | <img alt="CandyKit 自动任务 — 浅色（简体中文）" src="images/tasks-zh-light.png" width="440"> | <img alt="CandyKit 自动任务 — 深色（简体中文）" src="images/tasks-zh-dark.png" width="440"> |
 
-### 右键菜单
+### 昼夜主题
 
-Windows 资源管理器菜单管理（支持 Win11 新菜单与经典菜单）、内置增强规则与自定义项。
+日出日落或固定时间切换计划、临时推迟、主题修复及壁纸与指针联动。
 
 | 浅色 | 深色 |
 | :---: | :---: |
-| <img alt="CandyKit 右键菜单 — 浅色（简体中文）" src="images/menu-zh-light.png" width="440"> | <img alt="CandyKit 右键菜单 — 深色（简体中文）" src="images/menu-zh-dark.png" width="440"> |
+| <img alt="CandyKit 昼夜主题 — 浅色（简体中文）" src="images/theme-zh-light.png" width="440"> | <img alt="CandyKit 昼夜主题 — 深色（简体中文）" src="images/theme-zh-dark.png" width="440"> |
 
 ### 屏幕提示
 
@@ -145,6 +137,14 @@ Windows 资源管理器菜单管理（支持 Win11 新菜单与经典菜单）�
 | 浅色 | 深色 |
 | :---: | :---: |
 | <img alt="CandyKit 启动管理 — 浅色（简体中文）" src="images/startup-zh-light.png" width="440"> | <img alt="CandyKit 启动管理 — 深色（简体中文）" src="images/startup-zh-dark.png" width="440"> |
+
+### 右键菜单
+
+Windows 资源管理器菜单管理（支持 Win11 新菜单与经典菜单）、内置增强规则与自定义项。
+
+| 浅色 | 深色 |
+| :---: | :---: |
+| <img alt="CandyKit 右键菜单 — 浅色（简体中文）" src="images/menu-zh-light.png" width="440"> | <img alt="CandyKit 右键菜单 — 深色（简体中文）" src="images/menu-zh-dark.png" width="440"> |
 
 ### 项目更新
 
@@ -173,11 +173,11 @@ Windows 资源管理器菜单管理（支持 Win11 新菜单与经典菜单）�
 | --- | :---: | :---: |
 | 狀態概覽 | <img alt="狀態概覽 — 淺色" src="images/home-zh-tw-light.png" width="360"> | <img alt="狀態概覽 — 深色" src="images/home-zh-tw-dark.png" width="360"> |
 | 電源管理 | <img alt="電源管理 — 淺色" src="images/power-zh-tw-light.png" width="360"> | <img alt="電源管理 — 深色" src="images/power-zh-tw-dark.png" width="360"> |
-| 晝夜主題 | <img alt="晝夜主題 — 淺色" src="images/theme-zh-tw-light.png" width="360"> | <img alt="晝夜主題 — 深色" src="images/theme-zh-tw-dark.png" width="360"> |
 | 自動任務 | <img alt="自動任務 — 淺色" src="images/tasks-zh-tw-light.png" width="360"> | <img alt="自動任務 — 深色" src="images/tasks-zh-tw-dark.png" width="360"> |
-| 右鍵選單 | <img alt="右鍵選單 — 淺色" src="images/menu-zh-tw-light.png" width="360"> | <img alt="右鍵選單 — 深色" src="images/menu-zh-tw-dark.png" width="360"> |
+| 晝夜主題 | <img alt="晝夜主題 — 淺色" src="images/theme-zh-tw-light.png" width="360"> | <img alt="晝夜主題 — 深色" src="images/theme-zh-tw-dark.png" width="360"> |
 | 螢幕 HUD | <img alt="螢幕 HUD — 淺色" src="images/hud-zh-tw-light.png" width="360"> | <img alt="螢幕 HUD — 深色" src="images/hud-zh-tw-dark.png" width="360"> |
 | 啟動管理 | <img alt="啟動管理 — 淺色" src="images/startup-zh-tw-light.png" width="360"> | <img alt="啟動管理 — 深色" src="images/startup-zh-tw-dark.png" width="360"> |
+| 右鍵選單 | <img alt="右鍵選單 — 淺色" src="images/menu-zh-tw-light.png" width="360"> | <img alt="右鍵選單 — 深色" src="images/menu-zh-tw-dark.png" width="360"> |
 | 專案更新 | <img alt="專案更新 — 淺色" src="images/monitor-zh-tw-light.png" width="360"> | <img alt="專案更新 — 深色" src="images/monitor-zh-tw-dark.png" width="360"> |
 | 設定 | <img alt="設定 — 淺色" src="images/settings-zh-tw-light.png" width="360"> | <img alt="設定 — 深色" src="images/settings-zh-tw-dark.png" width="360"> |
 
@@ -194,11 +194,11 @@ Windows 资源管理器菜单管理（支持 Win11 新菜单与经典菜单）�
 | --- | :---: | :---: |
 | 概要 | <img alt="概要 — ライト" src="images/home-ja-light.png" width="360"> | <img alt="概要 — ダーク" src="images/home-ja-dark.png" width="360"> |
 | 電源 | <img alt="電源 — ライト" src="images/power-ja-light.png" width="360"> | <img alt="電源 — ダーク" src="images/power-ja-dark.png" width="360"> |
-| 昼夜モード | <img alt="昼夜モード — ライト" src="images/theme-ja-light.png" width="360"> | <img alt="昼夜モード — ダーク" src="images/theme-ja-dark.png" width="360"> |
 | 自動タスク | <img alt="自動タスク — ライト" src="images/tasks-ja-light.png" width="360"> | <img alt="自動タスク — ダーク" src="images/tasks-ja-dark.png" width="360"> |
-| コンテキストメニュー | <img alt="コンテキストメニュー — ライト" src="images/menu-ja-light.png" width="360"> | <img alt="コンテキストメニュー — ダーク" src="images/menu-ja-dark.png" width="360"> |
+| 昼夜モード | <img alt="昼夜モード — ライト" src="images/theme-ja-light.png" width="360"> | <img alt="昼夜モード — ダーク" src="images/theme-ja-dark.png" width="360"> |
 | 画面 HUD | <img alt="画面 HUD — ライト" src="images/hud-ja-light.png" width="360"> | <img alt="画面 HUD — ダーク" src="images/hud-ja-dark.png" width="360"> |
 | スタートアップ | <img alt="スタートアップ — ライト" src="images/startup-ja-light.png" width="360"> | <img alt="スタートアップ — ダーク" src="images/startup-ja-dark.png" width="360"> |
+| コンテキストメニュー | <img alt="コンテキストメニュー — ライト" src="images/menu-ja-light.png" width="360"> | <img alt="コンテキストメニュー — ダーク" src="images/menu-ja-dark.png" width="360"> |
 | プロジェクト更新 | <img alt="プロジェクト更新 — ライト" src="images/monitor-ja-light.png" width="360"> | <img alt="プロジェクト更新 — ダーク" src="images/monitor-ja-dark.png" width="360"> |
 | 設定 | <img alt="設定 — ライト" src="images/settings-ja-light.png" width="360"> | <img alt="設定 — ダーク" src="images/settings-ja-dark.png" width="360"> |
 
@@ -215,11 +215,11 @@ Windows 资源管理器菜单管理（支持 Win11 新菜单与经典菜单）�
 | --- | :---: | :---: |
 | 개요 | <img alt="개요 — 라이트" src="images/home-ko-light.png" width="360"> | <img alt="개요 — 다크" src="images/home-ko-dark.png" width="360"> |
 | 전원 | <img alt="전원 — 라이트" src="images/power-ko-light.png" width="360"> | <img alt="전원 — 다크" src="images/power-ko-dark.png" width="360"> |
-| 주간/야간 | <img alt="주간/야간 — 라이트" src="images/theme-ko-light.png" width="360"> | <img alt="주간/야간 — 다크" src="images/theme-ko-dark.png" width="360"> |
 | 자동 작업 | <img alt="자동 작업 — 라이트" src="images/tasks-ko-light.png" width="360"> | <img alt="자동 작업 — 다크" src="images/tasks-ko-dark.png" width="360"> |
-| 컨텍스트 메뉴 | <img alt="컨텍스트 메뉴 — 라이트" src="images/menu-ko-light.png" width="360"> | <img alt="컨텍스트 메뉴 — 다크" src="images/menu-ko-dark.png" width="360"> |
+| 주간/야간 | <img alt="주간/야간 — 라이트" src="images/theme-ko-light.png" width="360"> | <img alt="주간/야간 — 다크" src="images/theme-ko-dark.png" width="360"> |
 | 화면 HUD | <img alt="화면 HUD — 라이트" src="images/hud-ko-light.png" width="360"> | <img alt="화면 HUD — 다크" src="images/hud-ko-dark.png" width="360"> |
 | 시작 프로그램 | <img alt="시작 프로그램 — 라이트" src="images/startup-ko-light.png" width="360"> | <img alt="시작 프로그램 — 다크" src="images/startup-ko-dark.png" width="360"> |
+| 컨텍스트 메뉴 | <img alt="컨텍스트 메뉴 — 라이트" src="images/menu-ko-light.png" width="360"> | <img alt="컨텍스트 메뉴 — 다크" src="images/menu-ko-dark.png" width="360"> |
 | 프로젝트 업데이트 | <img alt="프로젝트 업데이트 — 라이트" src="images/monitor-ko-light.png" width="360"> | <img alt="프로젝트 업데이트 — 다크" src="images/monitor-ko-dark.png" width="360"> |
 | 설정 | <img alt="설정 — 라이트" src="images/settings-ko-light.png" width="360"> | <img alt="설정 — 다크" src="images/settings-ko-dark.png" width="360"> |
 
